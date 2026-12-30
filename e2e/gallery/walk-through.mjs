@@ -418,39 +418,6 @@ async function chat(browser, admin, member) {
 
   await farTerminal(member);
 
-  const sentFrames = [];
-  await member.routeWebSocket(/\/access\/[^/]+\/stream\?/, (near) => {
-    const far = near.connectToServer();
-    near.onMessage((data) => {
-      sentFrames.push(`> ${data}`);
-      far.send(data);
-    });
-    far.onMessage((data) => {
-      sentFrames.push(`< ${String(data).slice(0, 80)}`);
-      near.send(data);
-    });
-  });
-  let lostTimes = 0;
-  for (let round = 0; round < 25; round++) {
-    sentFrames.length = 0;
-    await button(member, 'Terminal').click();
-    await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
-    await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
-    await member.keyboard.type('echo "abcdefghijklmnopqrstuvwxyz-$((40 + 2))"');
-    await member.keyboard.press('Enter');
-    try {
-      await printed.getByText('abcdefghijklmnopqrstuvwxyz-42', { exact: true }).waitFor({ timeout: 3000 });
-    } catch {
-      lostTimes++;
-      console.error(
-        `DIAG round ${round} ${JSON.stringify(sentFrames.slice(0, 60))} SCREEN ${JSON.stringify(await printed.innerText())}`,
-      );
-    }
-    await member.keyboard.press('F6');
-    await button(member, 'Close the terminal').click();
-    await terminal.waitFor({ state: 'detached' });
-  }
-  console.error(`DIAG lost ${lostTimes} of 25`);
   await button(member, 'Terminal').click();
   await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
   await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
@@ -503,17 +470,12 @@ async function chat(browser, admin, member) {
   await look(preview, 'm7-real-port-closed');
   await preview.close();
   // A second shell, and a page that is loaded again.
-  sentFrames.length = 0;
   await button(terminal, 'New terminal').click();
   const second = terminal.getByRole('tab', { name: 'Terminal 2' });
   await second.waitFor();
   await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
   await member.keyboard.type('echo "second-$((40 + 2))"');
   await member.keyboard.press('Enter');
-  await member.waitForTimeout(2000);
-  console.error(
-    `DIAG second ${JSON.stringify(sentFrames)} SCREEN ${JSON.stringify(await printed.allInnerTexts())} FOCUS ${await member.evaluate(() => globalThis.document.activeElement?.outerHTML.slice(0, 200))}`,
-  );
   await printed.getByText('second-42').first().waitFor();
   await look(member, 'm15-real-terminal-tabs');
   await member.reload();
