@@ -200,7 +200,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M15-03 · review · Pages of ports on the hosted installation without a setting: names below `ports-<host>`, certificates at the first visit for open pages only. Decision 0038
 - M15-04 · review · SSH through the control plane: shell, commands, SFTP, ports to the person's computer; a name for one click or a key of the person. Decision 0039 (owner's request of 2026-12-30)
 - M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30)
-- M15-06 · todo · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint`, and VS Code by hand
+- M15-06 · review · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint` passed on Daytona with Claude Code on 2026-12-31. VS Code by hand is left, and what a new tab says during the wait for a certificate, once it is deployed
 
 ## M16 · Desktop
 

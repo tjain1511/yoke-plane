@@ -7,6 +7,7 @@ import { queryKeys } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { PAGE_ENDS } from './port-texts.ts';
+import { explainWait } from './waiting-tab.ts';
 
 /** Nothing tells the browser that a page has ended, so the list is asked for again. */
 const REFRESH_MS = { watched: 3_000, open: 15_000 };
@@ -96,7 +97,10 @@ export function usePages(org: string, session: Session, { enabled, watched, port
     }
     // Now, because a browser blocks what comes later than the click.
     const tab = window.open('about:blank', '_blank');
-    if (tab) tab.opener = null;
+    if (tab) {
+      tab.opener = null;
+      explainWait(tab, port);
+    }
     open.mutate(
       { port },
       {

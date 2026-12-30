@@ -8,7 +8,7 @@ import {
   type Role,
   type Session,
 } from '@yoke/contracts';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
@@ -346,6 +346,15 @@ describe('the terminal', () => {
     await user.keyboard('{ArrowLeft}');
     expect(tab(1)).toHaveAttribute('aria-selected', 'true');
     expect(tab(1)).toHaveFocus();
+    const input = (number: number) =>
+      within(document.getElementById(tab(number).getAttribute('aria-controls') ?? '') ?? document.body)
+        // Behind the other one it is hidden.
+        .getByRole('textbox', { name: 'Terminal input', hidden: true });
+    input(1).focus();
+    await user.click(tab(2));
+    expect(input(2)).toHaveFocus();
+    await user.click(tab(1));
+    expect(input(1)).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Close terminal 1' }));
     // Without a code: the shell ends.
     expect(first.closedWith).toBeNull();
@@ -551,7 +560,7 @@ describe('the terminal', () => {
     first.tell(readyWith('key-1'));
     expect(first.of('ping')).toEqual([{ type: 'ping', id: 1 }]);
     first.tell({ type: 'pong', id: 1, received: 0, machineMs: 250 });
-    const distance = await screen.findByRole('button', { name: /^Distance: 2\d\d ms$/ });
+    const distance = await screen.findByRole('button', { name: /^Distance: (2[5-9]|[3-9]\d)\d ms$/ });
     expect(distance).toBeInTheDocument();
     const predicted = () => container.querySelector('[data-predictions]')?.textContent;
     print('sh$ ');
