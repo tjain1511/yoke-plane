@@ -215,7 +215,7 @@ describe('a desktop through the platform', () => {
     await setOrganization('access.desktopEnabled', false);
     expect(await until(() => watching.viewer.reason, 'the end')).toBe('disabled');
     const refused = await member.call('POST', accessPath(sessionId), { kind: 'desktop' });
-    expect(refused).toMatchObject({ status: 403, body: { error: { code: 'not_allowed_by_policy' } } });
+    expect(refused).toMatchObject({ status: 422, body: { error: { code: 'not_allowed_by_policy' } } });
   });
 
   it('is only watched by others, where that is allowed', async () => {

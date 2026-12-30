@@ -220,7 +220,7 @@ function ProviderForm<Input extends object>({
                     control={form.control}
                     name={`settings.${name}`}
                     render={({ field }) => (
-                      <Choices choices={choices} value={field.value ?? ''} onChange={field.onChange} />
+                      <Choices choices={choices} value={field.value} onChange={field.onChange} />
                     )}
                   />
                 ) : (

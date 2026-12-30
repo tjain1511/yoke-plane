@@ -63,9 +63,8 @@ export function DesktopKeyBar({
         defaultValue=" "
         onInput={(event) => {
           const { value } = event.currentTarget;
-          const change = event.nativeEvent as InputEvent;
           // A word that is being composed comes as a whole.
-          if (change.isComposing) return;
+          if (event.nativeEvent.isComposing) return;
           event.currentTarget.value = ' ';
           if (value === '') press('Backspace');
           else {

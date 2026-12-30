@@ -64,9 +64,13 @@ afterEach(() => {
 });
 
 function setUp({
-  kind = 'terminal' as 'terminal' | 'port' | 'desktop',
+  kind = 'terminal',
   flows = false,
-  check = (): Promise<Standing> => Promise.resolve({ end: null, inputIsActivity: true }),
+  check = () => Promise.resolve({ end: null, inputIsActivity: true }),
+}: {
+  kind?: 'terminal' | 'port' | 'desktop';
+  flows?: boolean;
+  check?: () => Promise<Standing>;
 } = {}) {
   const browser = new FakeSocket();
   const machine = new FakeSocket();

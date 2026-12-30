@@ -103,7 +103,7 @@ export default function DesktopScreen(props: DesktopScreenProps) {
     type: (text, held) => {
       withHeld(held, (rfb) => {
         // Without a code the server finds the key, whatever keyboard it has.
-        for (const character of text) rfb.sendKey(keysymOf(character), null as unknown as string);
+        for (const character of text) rfb.sendKey(keysymOf(character), null);
       });
     },
     paste,
