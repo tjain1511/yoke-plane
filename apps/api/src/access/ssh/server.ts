@@ -399,8 +399,9 @@ class Visit {
       () => {
         if (ended?.signal) channel.exit(ended.signal);
         else if (ended) channel.exit(ended.code ?? 255);
-        channel.end();
-        channel.close();
+        // Read here is not yet sent: a slow client leaves up to 2 MiB in each of the two. A channel closes by
+        // itself when its output is through, and `close` would drop the rest.
+        channel.stderr.end(() => channel.end());
       },
       // It failed, which was said above.
       () => undefined,
