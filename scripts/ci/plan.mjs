@@ -99,12 +99,13 @@ export function plan({ changes, tier = 'auto', branches = 1, workspaces, map }) 
   return { tier: 'affected', why, jobs: affectedJobs({ changes, product, workspaces, map, folderOf }) };
 }
 
+const STATIC_PARTS = {
+  lint: ['pnpm lint:apps', 'pnpm lint:rest'],
+  types: ['pnpm format:check', 'pnpm test:plan', 'pnpm typecheck'],
+};
 const all = (args = '') => ({ run: true, args, why: 'full set' });
 const fullJobs = () => ({
-  // As in the gate, but the types beside the lint: each uses little more than one CPU.
-  static: all(
-    'pnpm format:check && pnpm test:plan && { pnpm typecheck & types=$!; pnpm lint && wait "$types"; }',
-  ),
+  static: all([...STATIC_PARTS.lint, ...STATIC_PARTS.types].join(' && ')),
   unit: all('pnpm test'),
   integration: all('pnpm test:integration'),
   build: all('pnpm build'),
@@ -229,20 +230,72 @@ function reach(path, map) {
   return { demo: true, steps: true, e2e: true, gallery: true, hosted: true };
 }
 
-/** The checks that share a runner in GitHub Actions: short ones that need the same images. */
-export function runners({ jobs }) {
-  const groups = {
-    code: ['static', 'build'],
-    unit: ['unit'],
-    integration: ['integration'],
-    e2e: ['e2e'],
-    browser: ['browser'],
-    pages: ['demo', 'gallery'],
-    hosted: ['hosted'],
+/** What takes longest runs in parts, when all of it runs. A selection stays in one piece. */
+export const WALK_PARTS = [
+  'first-seconds chat',
+  'connectors secrets governance costs repositories automation earlier sign-in-error',
+];
+const DEMO_PARTS = 3;
+const INTEGRATION_PARTS = 2;
+
+/**
+ * The jobs of GitHub Actions: each has a runner, which does its work one after the other. Every runner builds
+ * its images again, so more parts than these gain little and take runners from other branches.
+ */
+export function runners({ tier, jobs }) {
+  const found = [];
+  const runner = (name, title, ...work) => {
+    const left = work.filter(({ check }) => jobs[check].run);
+    if (left.length > 0) found.push({ name, title, work: left });
   };
-  return Object.fromEntries(
-    Object.entries(groups).map(([name, checks]) => [name, checks.filter((check) => jobs[check].run)]),
+  const whole = (check) => ({ check, args: jobs[check].args });
+  const inParts = (check, title, parts) => {
+    parts.forEach((part, index) => {
+      const [name, label] =
+        parts.length === 1
+          ? [check, title]
+          : [`${check}-${index + 1}`, `${title} ${index + 1}/${parts.length}`];
+      runner(name, label, { check, ...part });
+    });
+  };
+  const numbered = (count) => Array.from({ length: count }, (_, index) => `${index + 1}/${count}`);
+
+  if (tier === 'full') {
+    // Lint uses one processor for each of its halves. The components are few, and wait for nobody here.
+    const together = (list) => ({ check: 'static', args: `scripts/ci/together.sh ${words(list)}` });
+    runner('lint', 'Lint', together(STATIC_PARTS.lint));
+    runner(
+      'code',
+      'Format, types, build, components',
+      together(STATIC_PARTS.types),
+      whole('build'),
+      whole('gallery'),
+    );
+  } else {
+    runner('code', 'Format, lint, types, build', whole('static'), whole('build'));
+    runner('gallery', 'Browser, components', whole('gallery'));
+  }
+  runner('unit', 'Unit and component tests', whole('unit'));
+  inParts(
+    'integration',
+    'Integration tests',
+    tier === 'full'
+      ? numbered(INTEGRATION_PARTS).map((part) => ({ args: `${jobs.integration.args} --shard=${part}` }))
+      : [whole('integration')],
   );
+  runner('e2e', 'End to end', whole('e2e'));
+  inParts(
+    'browser',
+    'Browser, real stack',
+    jobs.browser.args === '' ? WALK_PARTS.map((args) => ({ args })) : [whole('browser')],
+  );
+  inParts(
+    'demo',
+    'Browser, demo pages',
+    jobs.demo.args === '' ? numbered(DEMO_PARTS).map((part) => ({ args: '', part })) : [whole('demo')],
+  );
+  runner('hosted', 'Hosted stack', whole('hosted'));
+  return found;
 }
 
 export function summary({ tier, why, jobs }) {
@@ -292,10 +345,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`${name}=${run}`);
       console.log(`${name}_args=${args}`);
     }
-    for (const [name, checks] of Object.entries(runners(result))) {
-      console.log(`runner_${name}=${checks.join(' ')}`);
-    }
-    const args = Object.entries(result.jobs).map(([name, job]) => [name, job.args]);
-    console.log(`arguments=${JSON.stringify(Object.fromEntries(args))}`);
+    console.log(`runners=${JSON.stringify(runners(result))}`);
   }
 }

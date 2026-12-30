@@ -93,8 +93,11 @@ trap 'exit 143' TERM
 remove
 
 echo "== building and starting $project"
-compose build --quiet migrate
-if [ "$browser" = yes ] || [ "$harness" = yes ]; then compose --profile e2e build --quiet browser; fi
+if [ "$browser" = yes ] || [ "$harness" = yes ]; then
+  compose --profile e2e build --quiet migrate browser
+else
+  compose build --quiet migrate
+fi
 if [ "$harness" = yes ]; then compose build --quiet worker; fi
 compose up -d web worker gateway idp seed
 
