@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
+import { desktop } from './hosted-desktop.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
 /** For one turn, with a new machine and its installation before it. */
@@ -885,8 +886,11 @@ export async function steps(names, context) {
     session: () => id,
   };
   const agy = antigravity(context, tools);
+  const screen = desktop(context, tools);
   const known = {
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
+    'desktop-open': screen.open,
+    'desktop-cutoff': screen.cutoff,
     'antigravity-models': agy.models,
     'antigravity-images': agy.images,
     'antigravity-approval': agy.approval,

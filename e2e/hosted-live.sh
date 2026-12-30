@@ -27,6 +27,8 @@
 #                       it `risk` (one turn, a session that lives for a quarter of an hour) and `sign-in`
 #                       (Antigravity, as far as Google's address). See e2e/gallery/hosted-work.mjs. `theme`
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
+#                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
+#                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
@@ -57,6 +59,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
     sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \
