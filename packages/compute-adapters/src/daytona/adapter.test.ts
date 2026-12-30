@@ -417,6 +417,38 @@ describe('bootstrap', () => {
     await expect(adapter.bootstrap(context(), ref, boot)).rejects.toThrow(MachineNotFoundError);
   });
 
+  it('waits for a sandbox that ran a moment ago, and says what was missing', async () => {
+    const ref = await create();
+    daytona.onExec = () => ({ exitCode: 0, stdout: 'running\n' });
+    daytona.nextViews.push(
+      { status: 'booting' },
+      // One that the adapter does not know.
+      { status: 'warming' },
+      { toolbox_proxy_url: null },
+      { toolbox_proxy_url: null },
+    );
+    expect(await adapter.bootstrap(context(), ref, boot)).toEqual({
+      started: false,
+      timings: { ready: expect.any(Number) as unknown },
+      waitedFor: [
+        'Daytona says that it is booting',
+        'Daytona says that it is warming',
+        'Daytona does not name its toolbox address yet',
+      ],
+    });
+    expect(daytona.nextViews).toEqual([]);
+  });
+
+  it('gives up in time, so that the caller can try again, and says what is still missing', async () => {
+    const ref = await create();
+    adapter = open('test', { readyMs: 20 });
+    daytona.nextViews.push(...Array.from({ length: 1_000 }, () => ({ toolbox_proxy_url: null })));
+    const error = await failure(adapter.bootstrap(context(), ref, boot));
+    expect(error).toBeInstanceOf(ComputeTimeoutError);
+    expect(error.message).toContain('does not name its toolbox address');
+    expect(execs()).toEqual([]);
+  });
+
   it('sends valid shell scripts', async () => {
     const ref = await create();
     daytona.onExec = ({ env }) => ({ exitCode: 0, stdout: env['TOKEN'] ? 'started' : 'missing' });

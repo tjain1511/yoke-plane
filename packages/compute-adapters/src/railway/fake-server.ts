@@ -46,6 +46,8 @@ export class FakeRailway {
   pageSize = 100;
   /** Says that there are more pages, but not where the next one starts. */
   losesCursor = false;
+  /** The statuses that the next looks at a sandbox show instead of its own, one for each. */
+  readonly nextStatuses: string[] = [];
   /** Status that new sandboxes end up in. */
   startsAs = 'RUNNING';
   /** What Railway does not do: accept a name twice. */
@@ -179,7 +181,8 @@ export class FakeRailway {
         answer({ sandboxCreate: { id: made.id } });
       }
     } else if (operation === 'sandbox') {
-      answer({ sandbox: sandbox ? view(sandbox) : null });
+      const status = this.nextStatuses.shift();
+      answer({ sandbox: sandbox ? view({ ...sandbox, ...(status && { status }) }) : null });
     } else if (operation === 'sandboxDestroy') {
       if (sandbox && sandbox.status !== 'DESTROYED') {
         sandbox.status = 'DESTROYING';

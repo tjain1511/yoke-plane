@@ -410,6 +410,17 @@ describe('bootstrap', () => {
     expect((await adapter.bootstrap(context(), ref, boot)).started).toBe(true);
   });
 
+  it('waits for a sandbox that ran a moment ago, and says what was missing', async () => {
+    const ref = await create();
+    probed('running');
+    railway.nextStatuses.push('CREATING', 'CREATING');
+    expect(await adapter.bootstrap(context(), ref, boot)).toEqual({
+      started: false,
+      timings: { ready: expect.any(Number) as unknown },
+      waitedFor: ['Railway says that it is CREATING'],
+    });
+  });
+
   it('needs a running machine', async () => {
     const ref = await create();
     only().status = 'SLEEPING';
