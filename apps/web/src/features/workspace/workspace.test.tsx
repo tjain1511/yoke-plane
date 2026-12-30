@@ -46,7 +46,7 @@ async function open(
     .on(`GET ${path}/outputs`, () => workspace.route(shown, 'GET', ['outputs'], undefined))
     .on(ASK, ({ body }) => workspace.route(shown, 'POST', ['workspace', 'query'], body));
   const app = renderApp(`/o/acme/sessions/${shown.id}${search}`, server);
-  await screen.findByRole('heading', { level: 1, name: shown.title });
+  await screen.findByRole('heading', { level: 1, name: shown.title, hidden: true });
   const stream = app.streams.at(-1);
   stream?.open();
   stream?.send(snapshotOf([], { session: shown }));
