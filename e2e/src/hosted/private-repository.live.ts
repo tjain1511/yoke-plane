@@ -169,7 +169,7 @@ describe(`a private repository with ${harness} on ${kind}`, () => {
       return { status, body };
     };
     for (const [what, token] of [
-      ['a classic token', `ghp_${'x'.repeat(36)}`],
+      ['a classic token that GitHub does not know', `ghp_${'x'.repeat(36)}`],
       ['a fine-grained token that GitHub does not know', `github_pat_${'x'.repeat(82)}`],
     ] as const) {
       const { status, body } = await connect(token);

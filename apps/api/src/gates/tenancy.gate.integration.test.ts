@@ -85,6 +85,8 @@ const CASES: Record<string, Case> = {
   'POST /git/accounts': () => [{ body: { token: 'probe' } }],
   'POST /git/accounts/oauth/start': open,
   'DELETE /git/accounts/:gitAccountId': plain,
+  'POST /git/accounts/:gitAccountId/check': plain,
+  'POST /git/resolve': (them) => [{ body: { address: 'acme/web', accountId: them.gitAccountId } }],
   'GET /git/accounts/:gitAccountId/repositories': plain,
   'GET /git/accounts/:gitAccountId/branches': () => [{ query: 'repository=acme/web' }],
 

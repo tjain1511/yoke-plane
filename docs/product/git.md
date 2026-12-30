@@ -4,7 +4,7 @@ A session can start in a repository at GitHub or GitLab. It is cloned into the m
 
 | | GitHub | GitLab |
 | --- | --- | --- |
-| Connect | App of the organization, or a fine-grained token | Personal access token |
+| Connect | App of the organization, or an access token | Personal access token |
 | What a machine can sign in to | The one repository with the App; with a token, what the token reaches | **Every project that the token reaches** |
 | Your own server | GitHub Enterprise Server | GitLab Self-Managed |
 | What it opens | Pull request | Merge request |
@@ -18,9 +18,11 @@ Bitbucket is not supported.
 Open **Settings → Git accounts**.
 
 - **Connect GitHub** opens GitHub, where you authorize the App of your organization. You come back connected. The App reaches the repositories that it is installed on and that you can reach. If one is missing, use **Choose repositories for the App**; in an organization at GitHub, one of its owners may have to agree.
-- **Use an access token** works without an App, unless your administrator has turned it off. Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with a short life, choose the repositories, and give it "Contents: Read and write". To open pull requests from here also "Pull requests: Read and write", and "Commit statuses: Read-only" if you want to see how checks stand. Classic tokens are not accepted, because they reach everything.
+- **Use an access token** works without an App, unless your administrator has turned it off. Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with a short life, choose the repositories, and give it "Contents: Read and write" and "Pull requests: Read and write", and "Commit statuses: Read-only" if you want to see how checks stand. Without the second, the agent can push, but nobody can open a pull request from here. A classic token with the scope `repo` works too. It reaches every repository of yours, so prefer the other.
 
 For **GitLab** use an access token: make a [personal access token](https://gitlab.com/-/user_settings/personal_access_tokens) with the scopes `api` and `write_repository` and a short life. GitLab cannot limit it to a project, and a machine gets it as it is. If that is too much, use an account at GitLab that is only in the projects it needs.
+
+**Check** tries an account at its host, without changing anything there: whether it is still accepted, how much it reaches, and which permission is missing, by the name that it has at the host. A new token is checked at once. **Replace token** takes another one of the same person: sessions that work with the account go on with it. The page shows when a token ends, and warns a week before.
 
 Only your own sessions use your account. Administrators see that you are connected, but no token, and cannot use it. **Never enter your password here**; the product does not ask for it.
 

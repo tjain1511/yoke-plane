@@ -148,7 +148,7 @@ export function Progress({ label, value, className }: ProgressProps) {
       <RadixProgress.Indicator
         className={cn(
           'h-full rounded-full bg-primary transition-[width] duration-(--duration-slow)',
-          percent === null && 'w-1/3 animate-pulse',
+          percent === null && 'w-1/3 animate-skeleton',
         )}
         style={percent === null ? undefined : { width: `${String(percent)}%` }}
       />

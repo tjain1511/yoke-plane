@@ -1,6 +1,8 @@
 import {
+  CheckGitAccount,
   ConnectGitToken,
   type GitAccountAuth,
+  type GitAccountCheck,
   GitAccountListQuery,
   type GitAccountView,
   type GitAppView,
@@ -14,6 +16,8 @@ import {
   Id,
   isAtGitHost,
   PutGitApp,
+  ResolveGitAddress,
+  type ResolvedGitAddress,
   StartGitConnect,
 } from '@yoke/contracts';
 import {
@@ -47,6 +51,7 @@ import { SESSION_COOKIE, signedIn } from '../auth/authenticate.ts';
 import { gitConnectVerifier, type SessionKeys } from '../auth/keys.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { EndingGitGrant, GitAccounts } from '../git-accounts.ts';
+import { resolveAddress } from '../git-addresses.ts';
 import { answered, apiErrorOf } from '../git-errors.ts';
 import { gitHostOf, installationApp } from '../git-hosts.ts';
 import { needsReconnect, requireGitUse } from '../git-repositories.ts';
@@ -430,6 +435,55 @@ export function registerGitRoutes(
       requireGitUse(settings, account);
       return { ctx: call.ctx, account, settings };
     })();
+
+  /** Tries the account at its host now, also one that has to be connected again. */
+  app.post('/git/accounts/:gitAccountId/check', async (request, reply): Promise<GitAccountCheck> => {
+    const { repository } = parse(CheckGitAccount, request.body ?? {});
+    const { ctx, account, settings } = await runInTenant(deps, request, reply, usableAccount);
+    if (repository !== undefined) requireGitUse(settings, { ...account, fullName: repository });
+    const found = await answered(git.check(ctx, account, repository));
+    const [view] = await runInTenant(deps, request, reply, async (call) =>
+      viewsOf(call, [await ownAccount(call)]),
+    );
+    if (!view) throw notFound('git account');
+    return { account: view, ...found };
+  });
+
+  /** What somebody typed or pasted, as a repository that a session can have. */
+  app.post('/git/resolve', async (request, reply): Promise<ResolvedGitAddress> => {
+    const { address, host, accountId } = parse(ResolveGitAddress, request.body);
+    const { ctx, now, accounts, settings } = await runInTenant(deps, request, reply, async (call) => {
+      requirePermission(call, 'git_account.use');
+      const { trx, ctx: caller } = call;
+      return {
+        ctx: caller,
+        now: call.now,
+        accounts: await listGitAccounts(trx, caller, { userId: caller.userId }),
+        settings: await settingsOf(call),
+      };
+    });
+    if (accountId !== undefined && !accounts.some(({ id }) => id === accountId))
+      throw notFound('git account');
+    const enabled = settings['git.enabledHosts'].value;
+    const usable = accounts
+      .filter((account) => !needsReconnect(account, now) && !gitDenial(settings, account))
+      .sort((a, b) => Number(b.id === accountId) - Number(a.id === accountId));
+    return answered(
+      resolveAddress(git, ctx, {
+        address,
+        host,
+        // One that is not allowed is known too, so that it can be named.
+        hosts: [...GitHostKind.options].sort(
+          (a, b) => Number(enabled.includes(b)) - Number(enabled.includes(a)),
+        ),
+        accounts: usable,
+        publicAllowed: settings['git.allowPublicUrls'].value,
+        requireAllowed: (kind, fullName) => {
+          requireGitUse(settings, { host: kind, auth: 'app', fullName });
+        },
+      }),
+    );
+  });
 
   app.get('/git/accounts/:gitAccountId/repositories', async (request, reply) => {
     const query = parse(GitRepositoryQuery, request.query);
