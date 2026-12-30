@@ -28,7 +28,7 @@ export function SecretsSection({ org, session, access }: SecretsSectionProps) {
   if (!given) {
     if (!bindings.isError) return null;
     return (
-      <DetailsSection title="Secrets">
+      <DetailsSection title="Connections">
         <Alert variant="destructive" title="The secrets could not be loaded">
           {errorMessage(bindings.error)}
         </Alert>
@@ -43,7 +43,7 @@ export function SecretsSection({ org, session, access }: SecretsSectionProps) {
   // Most sessions have none, and then there is nothing to say about them.
   if (given.length === 0 && !cannotOffer && !(canChange && choices.length > 0)) return null;
   return (
-    <DetailsSection title="Secrets">
+    <DetailsSection title="Connections">
       {always.length > 0 && <Names label="Given to every session here" bindings={always} />}
       {cannotOffer && (
         <Alert variant="destructive" title="Other secrets could not be loaded">
@@ -103,7 +103,7 @@ function Choose({
     <div className="grid grid-cols-1 gap-2">
       <h3 className="text-xs text-muted-foreground">You can choose</h3>
       <SecretChoices
-        label="Optional secrets"
+        label="Optional connections"
         bindings={choices}
         selected={chosen}
         busy={put.isPending}

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createPublicKey, type JsonWebKey, randomUUID, verify } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -50,14 +50,14 @@ async function ask<T>(browser: TestBrowser, method: string, path: string, body?:
 
 /** A source and a binding that ends with the test. */
 async function bind(
-  { config, credential }: { config: object; credential: object },
+  { config, credential }: { config: object; credential?: object },
   delivery: object,
   extra: object = { mode: 'always' },
 ) {
   const source = await ask<SecretSourceView>(admin, 'POST', '/secret-sources', {
     name: `source-${randomUUID().slice(0, 8)}`,
     config,
-    credential,
+    ...(credential && { credential }),
   });
   const binding = await ask<SecretBindingView>(admin, 'POST', '/secret-bindings', {
     sourceId: source.id,
@@ -235,7 +235,7 @@ describe('values from secret sources', () => {
     const { status, error } = await ended(turnId);
     expect([status, error]).toEqual([
       'failed',
-      `The secret source "${source.name}" cannot be used: Vault did not answer: it cannot be reached.`,
+      `The connection "${source.name}" cannot be used: Vault did not answer: it cannot be reached.`,
     ]);
     // The runtime was never given the turn.
     expect(broken.client.logs.join('')).not.toContain(turnId);
@@ -244,7 +244,7 @@ describe('values from secret sources', () => {
 
     await ask(admin, 'PATCH', `/secret-sources/${source.id}`, { status: 'disabled' });
     expect(await run(broken.sessionId, 'hello')).toEqual([
-      `failed: The secret source "${source.name}" cannot be used: it is disabled.`,
+      `failed: The connection "${source.name}" cannot be used: it is disabled.`,
     ]);
   });
 
@@ -262,7 +262,7 @@ describe('values from secret sources', () => {
     );
     const { sessionId } = await running();
     expect(await run(sessionId, 'hello')).toEqual([
-      `failed: The secret source "${source.name}" cannot be used: it has no field "passwort".`,
+      `failed: The connection "${source.name}" cannot be used: it has no field "passwort".`,
     ]);
   });
 
@@ -291,12 +291,135 @@ describe('values from secret sources', () => {
     await sleep(3_500);
     await sleepAndWake(sessionId);
     expect(await run(sessionId, 'hello')).toEqual([
-      `failed: The secret source "${token.source.name}" cannot be used: Vault refused the secret.`,
+      `failed: The connection "${token.source.name}" cannot be used: Vault refused the secret.`,
     ]);
     await ask(admin, 'DELETE', `/secret-bindings/${token.binding.id}`);
     // The role logs in again each time.
     expect(await run(sessionId, '/fingerprint APP_ROLE')).toEqual([fingerprint(`${MARK}-vault-2`)]);
     expect((await resolutions(role.source.id)).every((entry) => entry === 'ok turn')).toBe(true);
+  });
+});
+
+describe('credentials that sources make for one turn', () => {
+  const leases = (sourceId: string) =>
+    api.db.owner
+      .selectFrom('secret_leases')
+      .innerJoin('secrets', 'secrets.id', 'secret_leases.secret_id')
+      .select(['outcome', 'secrets.revoked_at as forgotten'])
+      .where('source_id', '=', sourceId)
+      .execute();
+  const works = async (token: string | undefined) => {
+    const response = await fetch(`${vault?.address ?? ''}/v1/auth/token/lookup-self`, {
+      headers: { 'x-vault-token': token ?? '' },
+    });
+    return response.status === 200;
+  };
+  const vaultToken = async () => {
+    if (!vault) throw new Error('no Vault');
+    const policy = await vault.policy([`secret/data/${randomUUID()}`]);
+    const config = { kind: 'vault', address: vault.address, auth: 'approle', engine: 'none' };
+    return bind({ config, credential: await vault.appRole(policy, '10m') }, { type: 'vault_token' });
+  };
+
+  it.runIf(vault)('are ended with the turn', async () => {
+    const { source } = await vaultToken();
+    const { sessionId, client } = await runningRaw();
+    const turnId = await send(sessionId, 'hello');
+    const { VAULT_ADDR, VAULT_TOKEN } = (await client.next('turn.start')).secretEnv;
+    expect(VAULT_ADDR).toBe(vault?.address);
+    expect(await works(VAULT_TOKEN)).toBe(true);
+    expect(await leases(source.id)).toEqual([{ outcome: null, forgotten: null }]);
+
+    client.event(turnId, 1, { type: 'session.started', harnessSessionId: 'raw' });
+    client.event(turnId, 2, { type: 'turn.completed', ok: true, denied: [] });
+    await until(async () => (await leases(source.id))[0]?.outcome === 'revoked', 'the token to end');
+    expect(await works(VAULT_TOKEN)).toBe(false);
+    // What it took to end it is gone too.
+    expect((await leases(source.id))[0]?.forgotten).toBeInstanceOf(Date);
+    const written = JSON.stringify(await api.audit()) + api.logs.join('');
+    expect(written).toContain('secret_source.end');
+    expect(written).not.toContain(VAULT_TOKEN);
+  });
+
+  it.runIf(vault)('are ended at once when an admin turns the source off', async () => {
+    const { source } = await vaultToken();
+    const { sessionId, client } = await runningRaw();
+    await send(sessionId, 'hello');
+    const { VAULT_TOKEN } = (await client.next('turn.start')).secretEnv;
+    expect(await works(VAULT_TOKEN)).toBe(true);
+    await ask(admin, 'PATCH', `/secret-sources/${source.id}`, { status: 'disabled' });
+    await until(async () => !(await works(VAULT_TOKEN)), 'the token to end');
+  });
+
+  it('come from AWS without a stored key, for a role that trusts this installation', async () => {
+    const config = {
+      ...{ kind: 'aws_role', region: 'eu-west-1', roleArn: 'arn:aws:iam::111122223333:role/agents' },
+      auth: 'web_identity',
+    };
+    // What AWS does: it reads the keys from the public address, and compares what the policy names.
+    const claims: Record<string, unknown>[] = [];
+    sts.trust = async (token) => {
+      const base = `${api.url}/api/v1/identity`;
+      const metadata = (await (await fetch(`${base}/.well-known/openid-configuration`)).json()) as {
+        issuer: string;
+      };
+      const { keys } = (await (await fetch(`${base}/keys`)).json()) as { keys: JsonWebKey[] };
+      const [head = '', body = '', signature = ''] = token.split('.');
+      const key = createPublicKey({ key: keys[0] ?? {}, format: 'jwk' });
+      const payload = JSON.parse(Buffer.from(body, 'base64url').toString()) as Record<string, unknown>;
+      claims.push(payload);
+      const signed = Buffer.from(`${head}.${body}`);
+      return (
+        verify('sha256', signed, key, Buffer.from(signature, 'base64url')) &&
+        payload['iss'] === metadata.issuer
+      );
+    };
+    cleanups.push(() => (sts.trust = null));
+    const { source } = await bind({ config }, { type: 'aws_container' });
+    expect(source.credential).toBeNull();
+    expect(source.identity).toEqual({
+      issuer: 'http://127.0.0.1:5173/api/v1/identity',
+      subject: `organization:${api.acme.organizationId}:connection:${source.id}`,
+      audience: 'sts.amazonaws.com',
+      reachable: false,
+    });
+    const { sessionId, client } = await runningRaw();
+    await send(sessionId, 'hello');
+    expect((await client.next('turn.start')).credentials).toEqual({ aws: true, awsRegion: 'eu-west-1' });
+    expect(claims.at(-1)).toMatchObject({
+      sub: source.identity?.subject,
+      aud: 'sts.amazonaws.com',
+      'https://aws.amazon.com/tags': { principal_tags: { 'yoke:session': [sessionId] } },
+    });
+    const checked = await ask<SecretSourceView>(admin, 'POST', `/secret-sources/${source.id}/validate`);
+    expect(checked.validation.problem).toBeNull();
+    expect(checked.lastUsedAt).not.toBeNull();
+    const written = JSON.stringify(await api.audit()) + api.logs.join('');
+    expect(written).not.toContain(sts.requests.at(-1)?.['WebIdentityToken']);
+  });
+
+  it('end when the settings take their kind away, and are never longer than they allow', async () => {
+    const role = {
+      config: { kind: 'aws_role', region: 'eu-west-1', roleArn: 'arn:aws:iam::111122223333:role/agents' },
+      credential: { accessKeyId: 'AKIASYNTHETIC', secretAccessKey: `${MARK}-base` },
+    };
+    const { source } = await bind(role, { type: 'aws_container' });
+    const write = (...changes: object[]) =>
+      ask(admin, 'PUT', '/settings', { scope: 'organization', changes });
+    cleanups.push(() =>
+      write(
+        { key: 'connections.enabledKinds', clear: true },
+        { key: 'connections.maxCredentialSeconds', clear: true },
+      ),
+    );
+    await write({ key: 'connections.maxCredentialSeconds', value: 900 });
+    const { sessionId } = await running();
+    expect(await run(sessionId, 'hello')).toEqual(['Echo: hello']);
+    expect(sts.requests.at(-1)?.['DurationSeconds']).toBe('900');
+    await write({ key: 'connections.enabledKinds', value: ['vault'] });
+    expect(await run(sessionId, 'hello')).toEqual([
+      `failed: The connection "${source.name}" cannot be used: the settings do not allow connections of its kind.`,
+    ]);
   });
 });
 
@@ -333,7 +456,7 @@ describe('a program that asks during the turn', () => {
     const { sessionId, client, resumeToken } = await runningRaw();
     const turnId = await send(sessionId, 'hello');
     const start = await client.next('turn.start');
-    expect([start.secretEnv, start.credentials]).toEqual([{}, { aws: true }]);
+    expect([start.secretEnv, start.credentials]).toEqual([{}, { aws: true, awsRegion: 'eu-west-1' }]);
     expect(sts.requests.at(-1)?.['RoleSessionName']).toBe(`yoke-${sessionId}`);
 
     // Sent again after a lost connection, the same turn uses what was read a moment ago.
@@ -375,7 +498,7 @@ describe('a program that asks during the turn', () => {
     sts.refuseWith = null;
     expect(refused).toEqual({
       ok: false,
-      error: `The secret source "${source.name}" cannot be used: AWS does not allow these keys to assume the role, or the external ID is wrong.`,
+      error: `The connection "${source.name}" cannot be used: AWS does not allow these keys to assume the role, or the external ID is wrong.`,
     });
     // A turn that is over, or of somebody else, gets nothing.
     second.event(turnId, 2, { type: 'turn.completed', ok: true, denied: [] });

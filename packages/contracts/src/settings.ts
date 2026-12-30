@@ -5,6 +5,7 @@ import { GitHostKind, GitOwner, GitRef } from './git.ts';
 import { HarnessKind, Id, PageQuery, Timestamp, ToolEffect, UserRef } from './common.ts';
 import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
+import { ConnectionKind } from './secret-sources.ts';
 
 /** Where a value can be set, broadest first. The most specific one that is allowed to wins. */
 export const SettingScope = z.enum(['platform', 'organization', 'project', 'user', 'session']);
@@ -117,6 +118,11 @@ export const SETTING_VALUES = {
   'git.commitName': CommitName.nullable(),
   'git.commitEmail': CommitEmail.nullable(),
   'git.draftPullRequests': z.boolean(),
+  'connections.enabledKinds': z
+    .array(ConnectionKind)
+    .max(ConnectionKind.options.length)
+    .refine(unique, TWICE),
+  'connections.maxCredentialSeconds': z.number().int().min(900).max(43_200),
   'chat.images.enabled': z.boolean(),
   'chat.images.maxBytes': z.number().int().min(1024).max(MAX_IMAGE_BYTES),
   'chat.images.maxPerMessage': z.number().int().min(1).max(MAX_IMAGES_PER_MESSAGE),

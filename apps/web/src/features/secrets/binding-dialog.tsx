@@ -204,6 +204,29 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
           </RadioGroup>
         </Field>
       )}
+      {source?.config.kind === 'vault' && (
+        <Field label="How">
+          <RadioGroup
+            value={values.delivery}
+            onValueChange={(delivery) => {
+              change({ delivery: delivery as BindingValues['delivery'] });
+            }}
+          >
+            {source.config.engine !== 'none' && (
+              <RadioGroupItem
+                value="environment"
+                label="What it reads, as environment variables"
+                description="The session never gets to Vault itself."
+              />
+            )}
+            <RadioGroupItem
+              value="vault_token"
+              label="A token for Vault"
+              description="As VAULT_ADDR, VAULT_TOKEN and VAULT_NAMESPACE. It is revoked when the turn ends."
+            />
+          </RadioGroup>
+        </Field>
+      )}
       {kind !== undefined && values.delivery === 'environment' && (
         <Variables
           rows={values.rows}

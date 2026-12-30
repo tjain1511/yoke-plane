@@ -227,7 +227,7 @@ Messages are defined in `packages/contracts/runtime.ts`. Rules:
 
 ### Secrets for a turn
 
-Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values and their end, `check()` finds out whether that would work.
+Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values, their end and what can end them before that ([ADR 0042](decisions/0042-connections.md)), `check()` finds out whether that would work.
 
 ```mermaid
 sequenceDiagram

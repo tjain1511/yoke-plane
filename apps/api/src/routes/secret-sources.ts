@@ -2,6 +2,7 @@ import { AddressNotAllowedError, checkPublicUrl } from '@yoke/config';
 import {
   CreateSecretBinding,
   CreateSecretSource,
+  deliveredVariables,
   Id,
   PutSecretSourceConfiguration,
   PutSessionSecretBindings,
@@ -12,6 +13,7 @@ import {
   type SecretSourceList,
   type SecretSourceView,
   UpdateSecretSource,
+  usesIdentity,
 } from '@yoke/contracts';
 import {
   createSecretBinding,
@@ -29,7 +31,7 @@ import {
   updateSecretSource,
 } from '@yoke/db';
 import { bindingConflict } from '@yoke/domain';
-import { SecretUnavailableError } from '@yoke/secrets';
+import { identitySubject, SecretUnavailableError } from '@yoke/secrets';
 import { AWS_FIELDS } from '@yoke/secrets/sources';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -48,7 +50,11 @@ import {
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
 import { bindingView, chooseSecretBindings, sessionBindings } from '../secret-bindings.ts';
+import type { SecretLeases } from '../secret-leases.ts';
+import { unavailable } from '../session-secrets.ts';
+import { loadSettings } from '../settings.ts';
 import type { SourceReader } from '../source-reader.ts';
+import { identityIssuerUrl } from './identity.ts';
 
 const SourceParams = z.object({ sourceId: Id });
 const BindingParams = z.object({ bindingId: Id });
@@ -64,23 +70,33 @@ export function registerSecretSourceRoutes(
   tenant: TenantRoutes,
   deps: Deps,
   reader: SourceReader,
+  leases: SecretLeases,
 ): void {
   const { config, secrets } = deps;
+  const issuer = identityIssuerUrl(config);
+  const reachable = isPublicHttps(issuer);
 
   const viewOf = async (
     { trx, ctx }: TenantCall,
     source: SecretSourceRecord,
     bindings: readonly SecretBinding[],
   ): Promise<SecretSourceView> => {
-    const secret = await secrets.describe(trx, ctx, source.credentialSecretId);
+    const { credentialSecretId, config: settings } = source;
+    const secret = credentialSecretId === null ? null : await secrets.describe(trx, ctx, credentialSecretId);
+    const subject = identitySubject({ organizationId: ctx.organizationId, sourceId: source.id });
     return {
       id: source.id,
       name: source.name,
       projectId: source.projectId,
       status: source.disabledAt ? 'disabled' : 'active',
-      config: source.config,
+      config: settings,
       version: source.version,
       credential: secret ? credentialView(secret) : null,
+      identity:
+        settings.kind !== 'static' && usesIdentity(settings)
+          ? { issuer, subject, audience: settings.audience, reachable }
+          : null,
+      lastUsedAt: source.lastUsedAt?.toISOString() ?? null,
       validation: { checkedAt: source.checkedAt?.toISOString() ?? null, problem: source.problem },
       bindings: bindings.filter(({ sourceId }) => sourceId === source.id).length,
       createdAt: source.createdAt.toISOString(),
@@ -99,8 +115,31 @@ export function registerSecretSourceRoutes(
       throw new ApiError('validation_failed', 'this installation does not allow the address of this Vault');
     }
   };
-  const store = ({ trx, ctx }: TenantCall, name: string, credential: object): Promise<string> =>
-    secrets.put(trx, ctx, { kind: 'secret_source', name, value: JSON.stringify(credential) });
+  const store = async (
+    { trx, ctx }: TenantCall,
+    name: string,
+    credential: object | undefined,
+  ): Promise<string | null> =>
+    credential === undefined
+      ? null
+      : secrets.put(trx, ctx, { kind: 'secret_source', name, value: JSON.stringify(credential) });
+  /** What the settings turned off can neither be set up nor asked. */
+  const requireKind = async (
+    { trx, ctx }: TenantCall,
+    source: Parameters<typeof unavailable>[0],
+    projectId: string | null,
+  ) => {
+    const settings = await loadSettings(trx, ctx, config, projectId === null ? {} : { projectId });
+    const problem = unavailable(source, settings['connections.enabledKinds'].value);
+    if (problem !== null) throw new ApiError('conflict', `the connection cannot be used: ${problem}`);
+  };
+
+  /** Ends what the source gave out, once the change is stored. */
+  const wakeLater = ({ reply }: TenantCall): void => {
+    reply.raw.once('finish', () => {
+      leases.wake();
+    });
+  };
 
   app.get(
     '/secret-sources',
@@ -124,6 +163,7 @@ export function registerSecretSourceRoutes(
       const projectId = input.projectId ?? null;
       await requireProject(call, projectId);
       requireAddress(input.config);
+      await requireKind(call, { config: input.config, disabledAt: null }, projectId);
       await lockSecretSources(trx, ctx);
       const created = await createSecretSource(trx, ctx, {
         projectId,
@@ -164,6 +204,7 @@ export function registerSecretSourceRoutes(
       if (disabledAt !== undefined && (disabledAt === null) !== (source.disabledAt === null)) {
         await audit(call, disabledAt === null ? 'enable' : 'disable', id, {});
       }
+      if (disabledAt) wakeLater(call);
       return detailOf(call, id);
     }),
   );
@@ -183,7 +224,7 @@ export function registerSecretSourceRoutes(
       }
       const credentialSecretId = await store(call, source.name, input.credential);
       await replaceSecretSourceConfig(trx, ctx, { id: source.id, config: input.config, credentialSecretId });
-      await secrets.revoke(trx, ctx, source.credentialSecretId);
+      if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
       await audit(call, 'configure', source.id, { version: source.version + 1 });
       return detailOf(call, source.id);
     }),
@@ -194,7 +235,18 @@ export function registerSecretSourceRoutes(
     const { source, credential, use } = await runInTenant(deps, request, reply, async (call) => {
       requirePermission(call, 'secret_source.manage');
       const chosen = await sourceOf(call, sourceIdOf(call));
-      const { userId } = call.ctx;
+      await requireKind(call, { config: chosen.config, disabledAt: null }, chosen.projectId);
+      const { userId, organizationId } = call.ctx;
+      // There is no session, so the other side is shown the source in its place.
+      const { id: sourceId } = chosen;
+      const none = {
+        organizationId,
+        sourceId,
+        projectId: chosen.projectId ?? sourceId,
+        sessionId: sourceId,
+        userId,
+      };
+      if (chosen.credentialSecretId === null) return { source: chosen, credential: null, use: none };
       const context = { secretSourceId: chosen.id };
       const purpose = 'secret_source.validate';
       try {
@@ -203,11 +255,10 @@ export function registerSecretSourceRoutes(
           userId,
           context,
         });
-        // There is no session, so AWS shows the source in its place.
-        return { source: chosen, credential: value, use: { sessionId: chosen.id, userId } };
+        return { source: chosen, credential: value, use: none };
       } catch (error) {
         if (!(error instanceof SecretUnavailableError)) throw error;
-        return { source: chosen, credential: undefined, use: undefined };
+        return { source: chosen, credential: undefined, use: none };
       }
     });
     const problem =
@@ -232,8 +283,9 @@ export function registerSecretSourceRoutes(
       await lockSecretSources(trx, ctx);
       const source = await sourceOf(call, sourceIdOf(call));
       await removeSecretSource(trx, ctx, { id: source.id, now });
-      await secrets.revoke(trx, ctx, source.credentialSecretId);
+      if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
       await audit(call, 'remove', source.id, {});
+      wakeLater(call);
       call.reply.code(204);
     }),
   );
@@ -272,10 +324,10 @@ export function registerSecretSourceRoutes(
       for (const other of mode === 'always' ? others : []) {
         const both = bindingConflict(other, candidate);
         if (both === null) continue;
-        throw new ApiError('conflict', `the secret source "${other.source.name}" already sets ${both} here`);
+        throw new ApiError('conflict', `the connection "${other.source.name}" already sets ${both} here`);
       }
       const id = await createSecretBinding(trx, ctx, { sourceId, projectId, mode, delivery, now });
-      const variables = delivery.type === 'environment' ? Object.keys(delivery.variables) : [];
+      const variables = Object.keys(deliveredVariables(delivery));
       const detail = { bindingId: id, projectId, mode, delivery: delivery.type, variables };
       await audit(call, 'bind', sourceId, detail);
       call.reply.code(201);
@@ -320,6 +372,19 @@ export function registerSecretSourceRoutes(
   );
 }
 
+/** Whether a service outside can fetch the keys of the issuer. */
+function isPublicHttps(url: string): boolean {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:') return false;
+  try {
+    checkPublicUrl(parsed);
+    return true;
+  } catch (error) {
+    if (error instanceof AddressNotAllowedError) return false;
+    throw error;
+  }
+}
+
 const sourceIdOf = (call: TenantCall): string => parse(SourceParams, call.request.params).sourceId;
 
 async function sourceOf({ trx, ctx }: TenantCall, id: string): Promise<SecretSourceRecord> {
@@ -332,15 +397,23 @@ async function requireProject({ trx, ctx }: TenantCall, projectId: string | null
   if (projectId !== null && !(await getProject(trx, ctx, projectId))) throw notFound('project');
 }
 
-const nameTaken = () => new ApiError('conflict', 'a secret source with this name already exists here');
+const nameTaken = () => new ApiError('conflict', 'a connection with this name already exists here');
 
 /** What a Vault holds is known only when it is asked. */
-function requireFields({ kind }: SecretSourceConfig, delivery: SecretDelivery): void {
+function requireFields(config: SecretSourceConfig, delivery: SecretDelivery): void {
+  const { kind } = config;
   if (delivery.type === 'aws_container') {
     if (kind === 'aws_role') return;
     throw new ApiError('validation_failed', 'only an AWS role gives keys to AWS SDKs');
   }
-  if (kind === 'vault') return;
+  if (delivery.type === 'vault_token') {
+    if (kind === 'vault') return;
+    throw new ApiError('validation_failed', 'only a Vault gives a token of Vault');
+  }
+  if (kind === 'vault') {
+    if (config.engine !== 'none') return;
+    throw new ApiError('validation_failed', 'the source reads nothing; it gives a token of Vault only');
+  }
   const fields: readonly string[] = kind === 'static' ? ['value'] : AWS_FIELDS;
   const unknown = Object.values(delivery.variables).find((field) => !fields.includes(field));
   if (unknown === undefined) return;

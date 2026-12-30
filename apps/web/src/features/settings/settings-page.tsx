@@ -77,12 +77,12 @@ export function SettingsPage() {
           )}
           {access.useSecrets && (
             <AreaCard
-              title="Secrets"
-              description="Values that sessions get as environment variables, for example from Vault or AWS."
+              title="Connections"
+              description="What sessions can reach without anybody pasting a key, such as AWS or Vault."
               icon={LockKeyhole}
             >
               <Link to="/o/$orgSlug/settings/secrets" params={params}>
-                Open secrets
+                Open connections
               </Link>
             </AreaCard>
           )}

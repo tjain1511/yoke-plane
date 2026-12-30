@@ -65,9 +65,11 @@ erDiagram
 | `secrets` | Envelope-encrypted values | `organization_id`, `owner_user_id` nullable, `kind`, `ciphertext`, `key_id`, `nonce`, `version`, `rotated_at`. Never selected by ordinary repositories. |
 | `provider_profiles` | A connected compute provider | `organization_id`, `project_id` nullable, `kind`, `name`, `current_version`, `disabled_at` |
 | `provider_profile_versions` | Immutable configuration snapshot | `profile_id`, `version`, `config jsonb`, `credential_secret_id`, `validated_at`, `capabilities jsonb` |
-| `secret_sources` | Where secrets of sessions come from (M3) | `project_id` nullable, `kind` (`static|vault|aws_role`), `config jsonb` without secrets, `credential_secret_id`, `version`, `checked_at`, `problem`, `disabled_at`, `removed_at` |
+| `secret_sources` | Where secrets of sessions come from (M3) | `project_id` nullable, `kind` (`static|vault|aws_role`), `config jsonb` without secrets, `credential_secret_id` (null when it signs in with an identity token), `last_used_at`, `version`, `checked_at`, `problem`, `disabled_at`, `removed_at` |
 | `secret_bindings` | Which sessions get a source, as which variables. Never changed, only removed | `source_id`, `project_id` nullable, `mode` (`always|optional`), `delivery jsonb`, `removed_at` |
 | `session_secret_bindings` | The optional bindings that a session chose | `session_id`, `binding_id`, `chosen_by` |
+| `secret_leases` | What a source made for one turn and what can end it early (M18) | `source_id`, `session_id`, `turn_id`, `secret_id` (how to end it), `expires_at`, `attempts`, `next_attempt_at`, `ended_at`, `outcome` (`revoked|expired|failed`) |
+| `identity_keys` | Key pairs with which the installation signs identity tokens. No tenant | `public_jwk`, the private key sealed like a secret |
 | `harness_accounts` | A user's connected harness login or key | `organization_id`, `user_id`, `harness`, `mode` (`api_key|subscription`), `secret_id`, `status`, `rotation_cursor` |
 | `harness_sign_ins` | A sign-in at a vendor that waits for its person ([0032](decisions/0032-harness-sign-in.md)). Nothing of the login | `user_id`, `harness`, `account_id` or `label`, `expires_at` |
 | `harness_account_limits` | The newest limits of a subscription, from turns or from the vendor (M9). Older ones are in the events `turn.limits` | `account_id`, `plan`, `windows jsonb` with an `observedAt` each, `observed_at`, `hit jsonb`, `hit_at`, the turns that saw both (none: the vendor was asked), `asked_at`, `ask_failure` |

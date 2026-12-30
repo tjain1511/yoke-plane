@@ -63,7 +63,7 @@ describe('what sessions get', () => {
       ['PG', 'a'],
       ['PGUSER', 'b'],
     ]);
-    expect(rowOf(rows, 'the secret source "A" already sets PGUSER here')?.id).toBe(1);
+    expect(rowOf(rows, 'the connection "A" already sets PGUSER here')?.id).toBe(1);
     expect(rowOf(rows, 'something else')).toBeUndefined();
   });
 });
