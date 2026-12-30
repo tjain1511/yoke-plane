@@ -33,6 +33,8 @@
 #                       With HOSTED_CONNECTIONS=aws=<name>,vault=<name>, connections that the other side
 #                       trusts already: `conn-aws-role` (two turns), `conn-vault` (one), `conn-leak` (one),
 #                       and one turn to begin with
+#                       `files-view` (two turns), `history-view` and `outputs-view` (one between them) look
+#                       at a public repository, in this order: the last one ends the session
 #   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
 #   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev
 #
@@ -61,6 +63,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-workspace.mjs:/visual/hosted-workspace.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
     sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \
