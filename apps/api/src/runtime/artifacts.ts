@@ -91,7 +91,7 @@ export class ArtifactReceiver {
     const limit = settings['workspace.maxArtifactBytes'].value;
     if (offer.bytes > limit) return refuse('too_large', `a file may have at most ${String(limit)} bytes`);
     const before = await findArtifactAt(trx, this.#binding, { sessionId, path: offer.path });
-    if (before && before.artifact.sha256 === offer.sha256) {
+    if (before?.artifact.sha256 === offer.sha256) {
       const { title } = offer;
       if (!before.deleted) {
         const artifact =

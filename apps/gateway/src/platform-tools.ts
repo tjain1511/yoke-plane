@@ -70,7 +70,8 @@ export async function runPlatformTool(
 ): Promise<CallToolResult> {
   const parsed = Arguments.safeParse(args);
   if (!parsed.success) return toolError('Give the path of a file, and a title of at most 200 characters.');
-  const { path, title = (path.split('/').at(-1) ?? path).slice(0, 200) } = parsed.data;
+  const { path } = parsed.data;
+  const title = parsed.data.title ?? (path.split('/').at(-1) ?? path).slice(0, 200);
   const id = await withTenant(db, caller, async (trx) => {
     if (!(await runningTurn(trx, caller)) || !(await keepsArtifacts(trx, caller))) return undefined;
     const now = clock.now();
