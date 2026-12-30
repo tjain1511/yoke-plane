@@ -84,6 +84,10 @@ erDiagram
 | `messages` | Ordered history kept outside compute | `session_id`, `seq`, `role` (`user|assistant|system`), `body`, `turn_id`, unique (`session_id`,`seq`) |
 | `attachments` | Images of messages, without their bytes (M11) | `uploaded_by`, `session_id`, `message_id` and `position` (all null until it is sent), `name`, `media_type`, `bytes`, `width`, `height` |
 | `attachment_contents` | The bytes, behind `AttachmentStore` ([0028](decisions/0028-images-in-postgresql.md)) | `attachment_id`, `content bytea` (at most 10 MB) |
+| `skills` | A skill (M17). Personal with an owner, of a project, or else of the organization | `owner_user_id`, `project_id`, `name`, `on_by_default`, `current_version`, `disabled_at`, `removed_at` |
+| `skill_versions` | Its versions, which never change ([0041](decisions/0041-skills.md)) | `skill_id`, `version`, `description`, `when_to_use`, `origin`, `file_count`, `bytes`, `digest` |
+| `skill_contents` | Instructions and files of a version, behind `SkillStore` | `version_id`, `content bytea` |
+| `session_skills`, `turn_skills` | The skills a session has now, and the versions a turn was given | `session_id`, `skill_id`, `skill_name`; `turn_id`, `version_id` |
 | `turns` | One agent run | `session_id`, `generation`, `status`, `trigger` (`user|api|webhook`), `started_at`, `ended_at`, `error`, `usage jsonb`, `model`, `reasoning_effort`, `permission_mode` (what it was queued with), `reported_model`, `harness_account_id` and `account_mode` (whose login it ran with, and of which kind then), `waiting_since` (answered, and something still runs), `finish_delivered_at` |
 | `turn_model_usage` | What a turn used of one model (M9) | `session_id`, `turn_id`, `model` (null: not named), five token counts, `cost_micros` nullable, `cost_source` (`reported|computed|none`), `ended_at`, `partial` (the turn ended without a final report) |
 | `events` | Append-only stream per session | `session_id`, `seq` bigint, `turn_id`, `turn_seq`, `type`, `payload jsonb`, unique (`session_id`,`seq`), unique (`turn_id`,`turn_seq`) |

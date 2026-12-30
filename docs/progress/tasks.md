@@ -170,6 +170,14 @@ Hardening found during M1 (with M1-40)
 - M12-08 · review · The scripted harness does not exist outside of development: no list, setting or form of a hosted installation has it, and no session can be started with it, unless `YOKE_ENABLED_HARNESSES` names it. Old sessions stay readable (owner's request of 2026-12-30) — the full set was not run, by the owner's decision of 2026-12-30
 - M12-09 · review · Checks in GitHub Actions in two tiers: what a change affects, or the full set for changes to several areas; the policy is in `docs/development/testing.md` (owner's decision of 2026-12-30) — every branch is checked when it is pushed; the full set passed in every job
 
+## M17 Skills
+
+- M17-01 · review · Skills as records of the platform: scopes, versions, settings, audit, row-level security, API (decision 0041)
+- M17-02 · review · Import from an upload, a zip file or a folder of a git repository, pinned to a commit
+- M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model; not yet with a real model
+- M17-04 · review · Skills in the web app: settings pages, choice for a new session, section in the details, note in the chat
+- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps for the hosted installation are still to be written and run
+
 ## M4 onwards
 
 Broken down as each milestone nears. Epics are listed in [../product/roadmap.md](../product/roadmap.md).
