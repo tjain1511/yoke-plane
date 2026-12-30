@@ -30,9 +30,9 @@ const WELCOME = [...VERSION, 1, 1, 0, 0, 0, 0];
 const SERVER = [0, 4, 0, 2, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0, 0, 0, 0, 2, 105, 116];
 
 it.each([
-  ['at once', [WELCOME]],
-  ['in pieces', [WELCOME.slice(0, 5), WELCOME.slice(5, 13), WELCOME.slice(13)]],
-])('agrees with the client about everything when the machine speaks %s', async (_, pieces) => {
+  ['at once', [WELCOME], false],
+  ['in pieces', [WELCOME.slice(0, 5), WELCOME.slice(5, 13), WELCOME.slice(13)], true],
+])('agrees with the client about everything when the machine speaks %s', async (_, pieces, isOver) => {
   const sent: number[] = [];
   const channel = new DesktopChannel((bytes) => sent.push(...bytes));
   const onReady = vi.fn();
@@ -67,6 +67,9 @@ it.each([
   });
   expect(container.querySelectorAll('canvas')).toHaveLength(1);
   expect(container.querySelector('canvas')).toMatchObject({ width: 4, height: 2 });
+  const complaints = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  if (isOver) channel.close();
   unmount();
   expect(channel.readyState).toBe(3);
+  expect(complaints).not.toHaveBeenCalled();
 });

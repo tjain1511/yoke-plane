@@ -70,6 +70,10 @@ export default function DesktopScreen(props: DesktopScreenProps) {
       created.addEventListener('clipboard', ({ detail }) => {
         copied(detail.text);
       });
+      // It is over with its channel, and must not be told to end then.
+      created.addEventListener('disconnect', () => {
+        rfb = undefined;
+      });
       created.addEventListener('connect', () => {
         created.focus({ preventScroll: true });
         ready();
