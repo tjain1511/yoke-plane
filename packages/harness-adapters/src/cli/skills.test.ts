@@ -23,7 +23,8 @@ describe('skillMarkdown', () => {
   });
 
   it('cuts a description at what every harness takes', () => {
-    const [, line = ''] = /description: (.*)/.exec(skillMarkdown(skill('one', { whenToUse: 'x'.repeat(2_000) }))) ?? [];
+    const [, line = ''] =
+      /description: (.*)/.exec(skillMarkdown(skill('one', { whenToUse: 'x'.repeat(2_000) }))) ?? [];
     expect(JSON.parse(line)).toHaveLength(1024);
   });
 });
@@ -45,7 +46,9 @@ describe('the skills of a turn', () => {
   const call = (args: object) => ({ callId: 'c', server: 'synthetic', tool: 'read', args });
 
   it('are written for reading, replaced each time, and removed without touching others', async () => {
-    const files = [{ path: 'scripts/run.sh', executable: true, content: Buffer.from('run').toString('base64') }];
+    const files = [
+      { path: 'scripts/run.sh', executable: true, content: Buffer.from('run').toString('base64') },
+    ];
     await writeSkills(turn(skill('one', { files }), skill('two')), format);
     expect(await names()).toEqual(['one', 'two']);
     expect((await stat(join(root(), 'one/SKILL.md'))).mode & 0o777).toBe(0o444);
@@ -95,9 +98,9 @@ describe('the skills of a turn', () => {
     ]) {
       expect(await reads(...paths), JSON.stringify(paths)).toBe(false);
     }
-    expect(await new SkillReader(turn(), format).onlyReadsSkills(call({ paths: [path('one/SKILL.md')] }))).toBe(
-      false,
-    );
+    expect(
+      await new SkillReader(turn(), format).onlyReadsSkills(call({ paths: [path('one/SKILL.md')] })),
+    ).toBe(false);
   });
 });
 

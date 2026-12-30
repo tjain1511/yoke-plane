@@ -489,6 +489,7 @@ describe('the row below the composer', () => {
       'Repository: Add repository',
       'Compute provider: Local',
       'Connectors: No connectors',
+      'Skills: No skills',
       'Project: Website',
     ]);
     // Without room for all, the chips scroll, and nothing goes on to a second line.

@@ -198,13 +198,11 @@ export async function listSkills(
   ctx: TenantContext,
   { projectId }: { projectId?: string | undefined } = {},
 ): Promise<Skill[]> {
-  let query = currentSkills(trx, ctx).where(({ eb, or }) =>
-    or([eb('s.owner_user_id', 'is', null), eb('s.owner_user_id', '=', ctx.userId)]),
+  let query = currentSkills(trx, ctx).where((eb) =>
+    eb.or([eb('s.owner_user_id', 'is', null), eb('s.owner_user_id', '=', ctx.userId)]),
   );
   if (projectId !== undefined) {
-    query = query.where(({ eb, or }) =>
-      or([eb('s.project_id', 'is', null), eb('s.project_id', '=', projectId)]),
-    );
+    query = query.where((eb) => eb.or([eb('s.project_id', 'is', null), eb('s.project_id', '=', projectId)]));
   }
   return query.orderBy('s.name').orderBy('s.id').execute();
 }

@@ -4,10 +4,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type ApprovalDecision, HarnessEvent, type SkillPackage } from '@yoke/contracts';
+import { HarnessEvent, type SkillPackage } from '@yoke/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HarnessAdapter } from './adapter.ts';
 import {
+  type ApprovalDecision,
   createAntigravityHarness,
   createClaudeCodeHarness,
   createCodexHarness,

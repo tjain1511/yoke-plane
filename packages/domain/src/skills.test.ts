@@ -121,10 +121,11 @@ describe('skillProblem', () => {
   });
 
   it.each([
-    `-----BEGIN ${'PRIVATE'} KEY-----`,
-    `gh${'p'}_${'a1'.repeat(20)}`,
-    `AKIA${'A1'.repeat(8)}`,
-    `sk${'-'}ant-${'a1'.repeat(20)}`,
+    // In parts, so that nothing takes this file for one that has a credential.
+    ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' '),
+    ['gh', 'p_', 'a1'.repeat(20)].join(''),
+    ['AK', 'IA', 'A1'.repeat(8)].join(''),
+    ['sk', '-ant-', 'a1'.repeat(20)].join(''),
   ])('refuses a credential wherever it is', (secret) => {
     expect(skillProblem(content({ instructions: `Use ${secret}` }), MAX)).toMatch(/^The instructions/);
     expect(skillProblem(content({ description: `Use ${secret}` }), MAX)).toMatch(/^The description/);

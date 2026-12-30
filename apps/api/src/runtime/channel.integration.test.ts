@@ -891,9 +891,9 @@ describe('skills', () => {
       return { turnId, text: answers.flatMap(({ role, body: said }) => (role === 'user' ? [] : said)) };
     };
     await choose(sessionId, [id, other]);
-    const first = await say('/skills\n/skill channel-one');
-    expect(first.text[0]).toBe('Skills: channel-one, channel-two');
-    expect(first.text[1]).toMatch(/^Marker x+$/);
+    expect((await say('/skills')).text).toEqual(['Skills: channel-one, channel-two']);
+    const first = await say('/skill channel-one');
+    expect(first.text).toEqual([expect.stringMatching(/^Marker x+$/)]);
     expect(await eventTypes(first.turnId)).toContain('skill.used');
     await choose(sessionId, [other]);
     expect((await say('/skills')).text).toEqual(['Skills: channel-two']);

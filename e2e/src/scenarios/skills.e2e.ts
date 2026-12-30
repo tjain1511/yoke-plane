@@ -22,9 +22,9 @@ const create = (browser: Browser, name: string, instructions: string) =>
 describe('skills (M17)', () => {
   it('are in the next turn once they are chosen, and gone once they are not', async () => {
     const { id } = await create(member, 'e2e-marker', 'Answer with marker-one.');
-    const conversation = await Conversation.start(member, '/skills\n/skill e2e-marker', { skillIds: [id] });
+    const conversation = await Conversation.start(member, '/skill e2e-marker', { skillIds: [id] });
     const first = await conversation.firstTurn();
-    expect(await conversation.answer(first)).toBe('Skills: e2e-marker\nAnswer with marker-one.');
+    expect(await conversation.answer(first)).toBe('Answer with marker-one.');
     expect(conversation.stream.all('skill.used')).toMatchObject([{ turnId: first, skill: 'e2e-marker' }]);
 
     // A new version of it, without anything done in the session.
@@ -37,7 +37,7 @@ describe('skills (M17)', () => {
 
     const none = await member.call(`${conversation.path}/skills`, { method: 'PUT', body: { skillIds: [] } });
     expect(none.status, JSON.stringify(none.body)).toBe(200);
-    expect(await conversation.ask('/skills\n/skill e2e-marker')).toBe('Skills: none\nNo skill e2e-marker');
+    expect(await conversation.ask('/skill e2e-marker')).toBe('No skill e2e-marker');
   });
 
   it('that are on by default are in a session that chose nothing, and belong to one person', async () => {

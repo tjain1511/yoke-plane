@@ -8,7 +8,7 @@ A skill is a set of instructions with a name, such as how your team writes commi
 
 - **Write it.** A name, what it does, when to use it, and the instructions in Markdown. A template is a good start.
 - **Upload** a folder or a zip file with a `SKILL.md` in it. If there are several skills, choose which to add.
-- **From a repository** on GitHub or GitLab, by its address and, if you like, a folder and a branch. A private one is read with your [git account](git.md). You get a copy of one commit; **Refresh** takes the newest.
+- **From a repository** on GitHub or GitLab, by its address and, if you like, a folder and a branch. A private one is read with your [git account](git.md). You get a copy of one commit; **Read the repository again** takes the newest.
 
 Then choose who has it: only you, the people of a project, or everybody in the organization. Administrators add the shared ones. With **on by default**, new sessions have it without a choice.
 

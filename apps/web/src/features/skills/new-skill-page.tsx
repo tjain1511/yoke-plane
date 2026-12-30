@@ -427,7 +427,7 @@ function Uploaded({ placement, children }: SourceProps) {
           </Alert>
         )}
       </Section>
-      {read.data && !read.isPending && (
+      {read.data && (
         <Found
           key={read.submittedAt}
           found={read.data}
@@ -514,7 +514,7 @@ function FromRepository({ placement, children }: SourceProps) {
           </Alert>
         )}
       </Section>
-      {look.data && source && !look.isPending && (
+      {look.data && source && (
         <Found
           key={look.submittedAt}
           found={look.data}

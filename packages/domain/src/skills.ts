@@ -177,7 +177,8 @@ export function readSkill<File extends FolderFile>(
 ): FoundSkill {
   const markdown = decode(contentOf(entry.skillFile));
   const parsed = parseSkillMarkdown(markdown ?? '');
-  const name = parsed.name ?? skillNameFrom(entry.path.split('/').at(-1) || (folderName ?? ''));
+  const folder = entry.path === '' ? folderName : entry.path.split('/').at(-1);
+  const name = parsed.name ?? skillNameFrom(folder ?? '');
   const found = {
     path: entry.path,
     name,
@@ -186,7 +187,8 @@ export function readSkill<File extends FolderFile>(
   };
   const refuse = (problem: string): FoundSkill => ({ ...found, content: null, addable: false, problem });
   if (markdown === null) return refuse('Its SKILL.md is not text in UTF-8.');
-  if (entry.files.length > MAX_SKILL_FILES) return refuse(`It has more than ${MAX_SKILL_FILES} files.`);
+  if (entry.files.length > MAX_SKILL_FILES)
+    return refuse(`It has more than ${String(MAX_SKILL_FILES)} files.`);
   const prefix = entry.path === '' ? 0 : entry.path.length + 1;
   const content = SkillContent.safeParse({
     description: parsed.description,

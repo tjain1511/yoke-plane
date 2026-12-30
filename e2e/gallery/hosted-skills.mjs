@@ -12,12 +12,16 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
 
   /** Waits for the turn, and answers what it asks. */
   async function finished(what, answer) {
-    const turnId = await eventually('the turn to be there', 30_000, async () =>
-      (await messages()).findLast(({ role }) => role === 'user')?.turnId,
+    const turnId = await eventually(
+      'the turn to be there',
+      30_000,
+      async () => (await messages()).findLast(({ role }) => role === 'user')?.turnId,
     );
     let asked = 0;
     const turn = await eventually(`the end of the turn (${what})`, 420_000, async () => {
-      const allow = log(page).getByRole('button', { name: answer ?? 'Allow', exact: true }).first();
+      const allow = log(page)
+        .getByRole('button', { name: answer ?? 'Allow', exact: true })
+        .first();
       if (await allow.isVisible()) {
         assert.ok(answer, `${what}: nothing should ask`);
         asked += 1;
@@ -33,7 +37,9 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
       .map(({ body }) => body)
       .join('\n');
     const used = all.flatMap((event) => (event.type === 'skill.used' ? [event.skill] : []));
-    note(`${what}: ${turn.status}, asked ${asked}, skills ${used.join(' ')}: ${JSON.stringify(text.slice(0, 200))}`);
+    note(
+      `${what}: ${turn.status}, asked ${asked}, skills ${used.join(' ')}: ${JSON.stringify(text.slice(0, 200))}`,
+    );
     assert.equal(turn.status, 'completed');
     const requested = all.filter(({ type }) => type === 'tool.requested');
     return { text, used, asked, all, calls: requested.filter(({ connector }) => connector === 'yoke') };
