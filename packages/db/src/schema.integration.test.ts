@@ -233,6 +233,8 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     end_reason: 'text?',
     bytes_to_machine: 'int8',
     bytes_from_machine: 'int8',
+    view_only: 'bool',
+    clipboard: 'bool',
     label: 'text?',
     page_grant_id: 'uuid?',
   },

@@ -146,6 +146,7 @@ Write one directive per line. They run in order. Any other text, including an un
 | --- | --- |
 | plain text | Reply `Echo: <text>`, streamed as one `message.delta` per word |
 | `/tool <server> <tool> <json-args>` | `tool.requested`, then what the tool rules say (below). Arguments default to `{}` |
+| `/shell <command>` | Runs it where the turn works, as the tool `fake/shell`, which the tool rules decide about. Reply is what it printed, with `exit code <n>` when it failed |
 | `/slow <seconds>` | One `message.delta` every 100 ms for that long |
 | `/fail <message>` | `turn.failed` with that message; later lines do not run |
 | `/remember <key>=<value>` | Stores the fact in the harness's own session file on the machine. Reply `Remembered <key>` |
@@ -162,6 +163,7 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/agent <json>` | A subagent: `{"title", "do"?, "foreground"?, "fail"?}`. `do` is a list of what it does: a text it says, `{"wait": seconds}`, `{"server", "tool", "args"?, "seconds"?}`, `{"agent": …}` or `{"background": …}`. The harness answers again when it is done, unless it was in the `foreground` |
 | `/background <json>` | A command: `{"command", "title"?, "seconds"?, "exit"?}`. Prints a line every 250 ms |
 | `/limit` | The 5-hour limit is reached: `limits.reported` with 100%, then `turn.failed` with `limit` |
+| `/show <#rrggbb>` | Opens a window in that colour on the desktop of the machine, if one is on (ADR 0040) |
 | `/skills` | Reply `Skills: <names>`, or `Skills: none` |
 | `/skill <name>` | `skill.used`, and the reply is the instructions of that skill, or `No skill <name>` |
 | `/env <NAME>` | Reply `set` or `unset` for that name in the turn's `secretEnv`; never the value |

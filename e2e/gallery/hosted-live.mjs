@@ -343,7 +343,10 @@ async function chooseConnector(connector) {
 async function chooseRepository() {
   await button(page, /^Repository:/).click();
   const picker = page.getByRole('dialog', { name: 'Repository' });
-  await picker.getByLabel(/public repository/i).fill(`https://github.com/${REPOSITORY}`);
+  // Somebody with a git account searches in the same field.
+  await picker
+    .getByRole('textbox', { name: /^(Search|Address of a public repository)$/ })
+    .fill(`https://github.com/${REPOSITORY}`);
   await picker.getByRole('button', { name: new RegExp(REPOSITORY) }).click();
   await page.keyboard.press('Escape');
   await button(page, `Repository: ${REPOSITORY}`).waitFor();

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { BootstrapReport, RuntimeBootstrap } from './adapter.ts';
+import { desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
 import { ComputeNotAllowedError, ComputeTimeoutError } from './errors.ts';
 import {
   ANTIGRAVITY_DOWNLOADS,
@@ -164,6 +165,7 @@ install_antigravity() {
 
 const START = `${COMMON}
 ${INSTALL_ANTIGRAVITY}
+${PREPARE_DESKTOP}
 now() { date +%s%3N; }
 report() { echo "timing $1 $(($(now) - $2))"; }
 fail() { echo "$1" >&2; exit 1; }
@@ -237,6 +239,7 @@ id yoke >/dev/null 2>&1 || useradd --create-home --shell /bin/sh yoke
 home=$(getent passwd yoke | cut -d: -f6)
 workdir="$home/work"
 install -d -o yoke -g yoke -m 0750 "$workdir"
+prepare_desktop
 
 if alive; then
   # Its own session, so this also ends the harness processes it started.
@@ -249,10 +252,11 @@ log=/var/log/yoke-runtime.log
 (
   # Nothing of this shell's environment is meant for the runtime, except what is set below.
   url=$CONTROL_PLANE_URL token=$TOKEN version=$RUNTIME_VERSION path=$PATH
+  desktop_mode=$desktop desktop_dir=$DESKTOP_DIR
   for name in $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do unset "$name" 2>/dev/null || true; done
   export PATH="$path" HOME="$home" USER=yoke LOGNAME=yoke LANG=C.UTF-8 NODE_ENV=production
   export YOKE_CONTROL_PLANE_URL="$url" YOKE_RUNTIME_TOKEN="$token" YOKE_RUNTIME_VERSION="$version"
-  export YOKE_WORKDIR="$workdir"
+  export YOKE_WORKDIR="$workdir" YOKE_DESKTOP="$desktop_mode" YOKE_DESKTOP_DIR="$desktop_dir"
   cd "$workdir"
   # Some shells export these when they change the directory.
   unset PWD OLDPWD
@@ -293,6 +297,7 @@ const startScript = (bundle: RuntimeBundle, config: MachineSettings, boot: Runti
         kind === 'antigravity' ? [] : [`${HARNESS_PACKAGES[kind]}@${version}`],
       )
       .join(' '),
+    ...desktopEnv(config),
     ...antigravityEnv(config.harnesses.find(({ kind }) => kind === 'antigravity')?.version),
   },
 });

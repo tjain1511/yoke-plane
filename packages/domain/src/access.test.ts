@@ -8,6 +8,7 @@ import {
   type GrantFacts,
   isTerminalReply,
 } from './access.ts';
+import { desktopOffer } from './desktop.ts';
 import { coversPorts } from './ports.ts';
 import { resolveSettings, SETTINGS, type SettingLayer, validateChange } from './settings.ts';
 
@@ -90,6 +91,49 @@ describe('whether somebody may open access', () => {
     expect(page({ settings: ports })).toBe('port_not_allowed');
     expect(page({ settings: settings({ 'access.portForwardingEnabled': false }) })).toBe('disabled');
     expect(page({ access: { status: 'running', access: ['port'] } })).toBeNull();
+  });
+});
+
+describe('whether somebody may open a desktop', () => {
+  const machine = { id: 'machine', status: 'running' as const, access: ['desktop'] as const };
+  const desktop = (asked: Asked = {}) => request({ kind: 'desktop', access: undefined, ...asked });
+  const ask = (asked: Asked = {}) => accessRefusal({ ...desktop(asked), machine });
+
+  it('is for the owner, and needs a machine that has one', () => {
+    expect(ask()).toBeNull();
+    expect(ask({ viewOnly: true })).toBeNull();
+    expect(accessRefusal(desktop())).toBe('not_supported');
+    expect(ask({ settings: settings({ 'access.desktopEnabled': false }) })).toBe('disabled');
+  });
+
+  it('is for others only to watch, and only when a setting says so', () => {
+    const watching = settings({ 'access.desktopWatching': true });
+    expect(ask({ owner: false, viewOnly: true, role: 'admin' })).toBe('not_owner');
+    expect(ask({ owner: false, viewOnly: true, role: 'admin', settings: watching })).toBeNull();
+    expect(ask({ owner: false, role: 'admin', settings: watching })).toBe('not_owner');
+    expect(ask({ kind: 'terminal', owner: false, role: 'admin', settings: watching })).toBe('not_owner');
+  });
+
+  it('is offered as what the person may do with it', () => {
+    const offer = (asked: Asked = {}) => desktopOffer({ ...desktop(asked), machine });
+    expect(offer()).toEqual({ available: true, refusal: null, mayDrive: true, watchFirst: false });
+    const control = (value: string) => ({ settings: settings({ 'access.desktopControl': value }) });
+    expect(offer(control('watch_first'))).toMatchObject({ mayDrive: true, watchFirst: true });
+    expect(offer(control('watch_only'))).toMatchObject({ available: true, mayDrive: false });
+    expect(offer({ owner: false })).toMatchObject({ available: false, refusal: 'not_owner' });
+  });
+
+  it('ends one that was opened with the clipboard once that is off', () => {
+    const now = new Date(0);
+    const end = (clipboard: boolean) =>
+      accessEnd({
+        now,
+        grant: { expiresAt: new Date(1), endReason: null, machineId: 'machine', clipboard },
+        signedIn: true,
+        request: { ...desktop({ settings: settings({ 'access.desktopClipboard': false }) }), machine },
+      });
+    expect(end(true)).toBe('disabled');
+    expect(end(false)).toBeNull();
   });
 });
 

@@ -27,6 +27,8 @@
 #                       it `risk` (one turn, a session that lives for a quarter of an hour) and `sign-in`
 #                       (Antigravity, as far as Google's address). See e2e/gallery/hosted-work.mjs. `theme`
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
+#                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
+#                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
 #                       `skill` and `connector` (two turns each, the second with HOSTED_CONNECTOR_URL) are the
 #                       same for every harness, each in a session of its own, so run them one by one.
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
@@ -37,6 +39,9 @@
 #                       and one turn to begin with
 #                       `files-view` (two turns), `history-view` and `outputs-view` (one between them) look
 #                       at a public repository, in this order: the last one ends the session
+#                       With a git account of the person that is connected already: `repo-connect` (no
+#                       turn), `repo-cwd` (two turns in a public repository). Both only read at GitHub.
+#                       HOSTED_REPOSITORY names another public one
 #   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
 #   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev
 #
@@ -61,10 +66,13 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -e "HOSTED_PROFILE=${HOSTED_PROFILE:-features $provider $harness}" \
     -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
     -e "HOSTED_STEPS=${HOSTED_STEPS:-}" -e "HOSTED_CONNECTIONS=${HOSTED_CONNECTIONS:-}" \
+    -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-repositories.mjs:/visual/hosted-repositories.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-workspace.mjs:/visual/hosted-workspace.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \

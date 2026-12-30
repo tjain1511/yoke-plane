@@ -142,6 +142,7 @@ export async function turnRepository(
     author: commitAuthor(settings, account ? host.author({ ...account, id: account.hostUserId }) : null),
     workBranch: refOrNull(held.workBranch ?? null),
     baseBranch: refOrNull(held.baseBranch ?? null),
+    agentPullRequests: true,
   };
 }
 

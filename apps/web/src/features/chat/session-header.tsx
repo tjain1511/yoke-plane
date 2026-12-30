@@ -40,6 +40,7 @@ import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
 import { WorkspaceButton } from '../workspace/workspace-button.tsx';
+import { DesktopButton } from '../desktop/desktop-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
 import { MoveDialog } from './move-dialog.tsx';
 
@@ -61,6 +62,8 @@ export interface SessionHeaderProps {
   workspaceOpen: boolean;
   onWorkspaceOpenChange: (open: boolean) => void;
   workspaceToggle: RefObject<HTMLButtonElement | null>;
+  desktopOpen: boolean;
+  onDesktopOpenChange: (open: boolean) => void;
   detailsId: string;
   detailsOpen: boolean;
   onDetailsOpenChange: (open: boolean) => void;
@@ -72,6 +75,7 @@ export interface SessionHeaderProps {
 export function SessionHeader(props: SessionHeaderProps) {
   const { org, session, state, turnFailure, access, isBusy, terminalOpen, onTerminalOpenChange, onChanged } =
     props;
+  const { desktopOpen, onDesktopOpenChange } = props;
   const { detailsId, detailsOpen, onDetailsOpenChange, detailsToggle } = props;
   const { workspaceId, workspaceOpen, onWorkspaceOpenChange, workspaceToggle } = props;
   const { machine, status } = session;
@@ -163,6 +167,12 @@ export function SessionHeader(props: SessionHeaderProps) {
                 panelId={workspaceId}
                 open={workspaceOpen}
                 onOpenChange={onWorkspaceOpenChange}
+              />
+              <DesktopButton
+                org={org}
+                session={session}
+                open={desktopOpen}
+                onOpenChange={onDesktopOpenChange}
               />
               <IconButton
                 ref={detailsToggle}

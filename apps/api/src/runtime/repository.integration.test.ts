@@ -6,6 +6,7 @@ import type {
   CreatedApiToken,
   ErrorEnvelope,
   GitHostKind,
+  Message,
   RepositoryAction,
   RepositoryOperation,
   RepositoryOutcome,
@@ -268,6 +269,45 @@ it('shows what the agent committed and pushed itself', async () => {
   });
   expect((await open(sessionId)).status).toBe(200);
 });
+
+it.each<GitHostKind>(['github', 'gitlab'])(
+  'lets the agent push and open the %s request itself',
+  async (kind) => {
+    const { sessionId } = await start(kind);
+    const branch = `yoke/${sessionId.slice(-8)}-fix-the-login`;
+    const create =
+      kind === 'github' ? 'gh pr create -t Agent -b Done' : 'glab mr create -t Agent -d Done --yes';
+    const answers = async (command: string) => {
+      await run(sessionId, `/shell ${command}`);
+      const { body } = await member.get<{ items: Message[] }>(`${ORG}/sessions/${sessionId}/messages`);
+      return body.items.filter(({ role }) => role === 'assistant').at(-1)?.body ?? '';
+    };
+    expect(await answers('echo x > b.txt; git add .; git commit -qm "Add b"')).toBe('');
+    expect(await answers(create)).toContain(`push the branch ${branch} first`);
+    expect(await answers(`git push -q -u origin HEAD && ${create}`)).toMatch(
+      /Opened the draft .* #1: (Draft: )?Agent/,
+    );
+    expect(host.pullRequests(fullName)).toMatchObject([
+      {
+        // A draft at GitLab is one by its title.
+        title: kind === 'gitlab' ? 'Draft: Agent' : 'Agent',
+        ...{ body: 'Done', head: branch, base: 'main', author: 'ada' },
+      },
+    ]);
+    // The person sees the same one, and opening it again opens no second.
+    const { repository, changes } = await viewOf(sessionId);
+    expect(repository.pullRequest).toMatchObject({ number: 1, state: 'open', head: branch });
+    expect(changes).toMatchObject({ published: true, counts: { ahead: 1, unpushed: 0 } });
+    expect((await open(sessionId)).status).toBe(200);
+    expect(await answers(create)).toContain('is open already');
+    expect(host.pullRequests(fullName)).toHaveLength(1);
+    host.changePullRequest(fullName, 1, { state: 'merged' });
+    expect(await answers(kind === 'github' ? 'gh pr view' : 'glab mr view')).toContain('merged');
+
+    const audit = (await api.audit()).filter(({ action }) => action === 'repository.pull_request');
+    expect(audit.at(-1)).toMatchObject({ outcome: 'ok', detail: { by: 'agent', number: 1, created: true } });
+  },
+);
 
 it('refuses while the agent works, without a machine, and for everybody but the owner', async () => {
   const { sessionId, stop } = await start();

@@ -1,6 +1,6 @@
 # Development image, shared by every product service and the quality gate.
 # Dependencies live in the image. Compose mounts only src/ directories over it for hot reload.
-FROM docker.io/library/node:22.24.0-alpine3.25
+FROM docker.io/library/node:22.24.0-alpine3.25 AS dev
 ENV COREPACK_HOME=/opt/corepack \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     PATH=/workspace/node_modules/.bin:$PATH
@@ -29,3 +29,13 @@ RUN pnpm install --offline --frozen-lockfile --config.minimumReleaseAge=0
 # What the worker installs on real machines. Unlike the services, it follows source changes only
 # when the image is built again.
 RUN pnpm --filter @yoke/runtime build && mv apps/runtime/dist/main.js /opt/yoke/runtime/main.mjs && rm -r apps/runtime/dist
+
+# The worker of the local provider is also the machine of its sessions, so its image has what a desktop
+# needs (ADR 0040). There is no browser: Firefox has no build for this C library.
+FROM dev AS machine
+USER root
+RUN apk add --no-cache tigervnc jwm xterm font-dejavu
+USER node
+
+# The default of a build without a target.
+FROM dev

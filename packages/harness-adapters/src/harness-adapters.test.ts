@@ -94,6 +94,19 @@ describe('images', () => {
   });
 });
 
+describe('a command of the fake harness', () => {
+  it('runs where the turn works, when the rules allow it', async () => {
+    const toolRules: ToolRule[] = [{ server: 'fake', tool: 'shell', effect: 'allow' }];
+    const run = (input: string) => runTurn(input, { toolRules, toolPath: ['/first/bin'] });
+    expect(replies(await run('/shell echo hello > said.txt; ls'))).toEqual([
+      expect.stringContaining('said.txt'),
+    ]);
+    expect(replies(await run('/shell echo "$PATH"'))[0]).toMatch(/^\/first\/bin:/);
+    expect(replies(await run('/shell echo no >&2; exit 3'))).toEqual(['no\nexit code 3']);
+    expect(replies(await runTurn('/shell ls'))).toEqual(['fake/shell was not run: denied by policy']);
+  });
+});
+
 describe('cleanEnv', () => {
   it('keeps PATH, HOME and declared variables only', () => {
     const base = { PATH: '/bin', HOME: '/home/node', YOKE_RUNTIME_TOKEN: 'secret', EMPTY: undefined };

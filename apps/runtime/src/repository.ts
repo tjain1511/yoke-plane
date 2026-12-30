@@ -16,6 +16,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { git, GitError } from './git.ts';
 import { type GitAsk, GitCredentials, type GitCredentialsAnswer } from './git-credentials.ts';
+import { commandFor } from './pull-request-command.ts';
 import {
   commitAll,
   defaultBranchOf,
@@ -45,6 +46,8 @@ const Cloned = z.object({
   base: z.string().nullable().default(null),
   /** Identifies the report that the control plane has. Null: it has none. */
   report: z.string().nullable().default(null),
+  /** What the harness session was told about it last. */
+  told: z.string().nullable().default(null),
 });
 type Cloned = z.infer<typeof Cloned>;
 
@@ -145,6 +148,29 @@ export class SessionRepositoryClone {
       const why = refusal?.error ?? SENTENCES[problem];
       throw new CloneFailedError(`could not clone ${repository.fullName}: ${why}`);
     }
+  }
+
+  /** Reads the repository as it is now. Rejects when it is gone. */
+  changes(): Promise<RepositoryChanges> {
+    return reportChanges(this.directory, this.#cloned?.base ?? null, AbortSignal.timeout(REPORT_LIMIT_MS));
+  }
+
+  /**
+   * What the agent is told in front of a message: once in each session of the harness, and again when
+   * something about it changed. Undefined when it knows.
+   */
+  async noteFor(
+    repository: TurnRepository,
+    { harnessSessionId, input }: { harnessSessionId: string | null; input: string },
+  ): Promise<string | undefined> {
+    const cloned = this.#cloned;
+    if (!cloned) return undefined;
+    // A harness only takes its own commands at the start of a message. The next one is as good.
+    if (input.startsWith('/')) return undefined;
+    const note = repositoryNote(repository, { directory: this.directory, base: cloned.base });
+    if (harnessSessionId !== null && cloned.told === note) return undefined;
+    await this.#remember({ ...cloned, told: note });
+    return note;
   }
 
   /** What the turn did to the repository that the control plane does not know of yet. */
@@ -296,12 +322,32 @@ export class SessionRepositoryClone {
         ...position,
         base: first.commit === null ? null : base,
         report: null,
+        told: null,
       });
       return { ...position, base: first.commit === null ? null : base, missingRef };
     } finally {
       await rm(parent, { recursive: true, force: true });
     }
   }
+}
+
+/** Short, and without anything that depends on the harness. */
+function repositoryNote(
+  { fullName, host, authenticated, agentPullRequests }: TurnRepository,
+  { directory, base }: { directory: string; base: string | null },
+): string {
+  const { example, name } = commandFor(host);
+  const lines = [
+    `The repository ${fullName} is cloned at ${directory}, which is the working directory.`,
+    ...(base === null ? [] : [`Its base branch is ${base}. Commit on the branch that is checked out.`]),
+    authenticated
+      ? '`git push` signs in by itself, as the person of this session. No token or login is needed.'
+      : `It was cloned without a git account, so nothing can be pushed and no ${name} opened. If that is needed, say that the session has to be started with a connected git account.`,
+    ...(authenticated && agentPullRequests
+      ? [`When asked for a ${name}, push the branch and run \`${example}\`. The command is installed.`]
+      : []),
+  ];
+  return `[Environment of this session, not written by the person: ${lines.join(' ')}]`;
 }
 
 /** The name of the repository, unless something else has it here. */

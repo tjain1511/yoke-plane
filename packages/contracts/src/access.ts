@@ -5,8 +5,9 @@ import { Id, Timestamp, UserRef } from './common.ts';
  * Interactive access to the machine of a session, relayed by the platform (ADR 0018). `terminal`: a
  * shell in the workspace. `port`: one TCP connection to a port of the machine's own 127.0.0.1. `page`:
  * what answers HTTP on such a port, in tabs of the browser that asked, until it is closed (ADR 0024).
+ * `desktop`: the screen of the machine, as a VNC connection (ADR 0040).
  */
-export const AccessKind = z.enum(['terminal', 'port', 'page']);
+export const AccessKind = z.enum(['terminal', 'port', 'page', 'desktop']);
 export type AccessKind = z.infer<typeof AccessKind>;
 /** What a machine is asked for. To it, a page is connections to a port. */
 export const MachineAccessKind = AccessKind.exclude(['page']);
@@ -69,6 +70,8 @@ export type AccessRefusal = z.infer<typeof AccessRefusal>;
 export const OpenAccess = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('terminal') }),
   z.strictObject({ kind: z.literal('port'), port: AccessPort }),
+  /** `viewOnly`: to watch. The machine then takes neither keys nor the pointer, nor gives the clipboard. */
+  z.strictObject({ kind: z.literal('desktop'), viewOnly: z.boolean().default(false) }),
 ]);
 export type OpenAccess = z.infer<typeof OpenAccess>;
 
@@ -86,8 +89,12 @@ export const AccessGrant = z.object({
   /** The machine it is for. Another machine of the session needs another grant. */
   generation: z.number().int().positive(),
   kind: AccessKind,
-  /** Null for a terminal. */
+  /** Null for a terminal and a desktop. */
   port: AccessPort.nullable(),
+  /** A desktop that can only be watched. */
+  viewOnly: z.boolean(),
+  /** A desktop whose clipboard is that of the person, too. */
+  clipboard: z.boolean(),
   /** What the person called a page. */
   label: z.string().nullable(),
   userId: Id,
@@ -117,8 +124,16 @@ export type AccessOpened = z.infer<typeof AccessOpened>;
 /** Whether the caller could open this kind of access now. */
 export const AccessOffer = z.object({ available: z.boolean(), refusal: AccessRefusal.nullable() });
 export type AccessOffer = z.infer<typeof AccessOffer>;
+export const DesktopOffer = AccessOffer.extend({
+  /** Whether the caller may use keyboard and pointer. If not, `available` is about watching. */
+  mayDrive: z.boolean(),
+  /** Opens as something to watch, although the caller may drive. */
+  watchFirst: z.boolean(),
+});
+export type DesktopOffer = z.infer<typeof DesktopOffer>;
 export const AccessState = z.object({
   terminal: AccessOffer,
+  desktop: DesktopOffer,
   /** Says nothing about single ports. */
   port: AccessOffer,
   /** The same for pages. */
@@ -139,6 +154,21 @@ const ByteCount = z.number().int().nonnegative();
 export const TERMINAL_WINDOW_BYTES = 512 * 1024;
 /** Senders of `ack` need not do it for less than this. */
 export const TERMINAL_ACK_BYTES = TERMINAL_WINDOW_BYTES / 8;
+/** The same for a desktop, where one full screen can be larger than the window of a terminal. */
+export const DESKTOP_WINDOW_BYTES = 2 * 1024 * 1024;
+
+/** What a machine does before it can show its desktop. */
+export const DesktopStep = z.enum(['installing', 'starting']);
+export type DesktopStep = z.infer<typeof DesktopStep>;
+/** Why a machine has no desktop to show. */
+export const DesktopProblem = z.enum([
+  /** Neither the programs nor a way to install them, as on a system without `apt-get`. */
+  'unsupported_system',
+  'no_space',
+  'install_failed',
+  'start_failed',
+]);
+export type DesktopProblem = z.infer<typeof DesktopProblem>;
 
 /**
  * The query of an access stream. Everything but the ticket came later (ADR 0030): a browser without `flow`
@@ -173,6 +203,11 @@ export const AccessClientFrame = z.discriminatedUnion('type', [
   Ack,
   /** Asks how long the way is. */
   z.object({ type: z.literal('ping'), id: z.number().int().nonnegative() }),
+  /**
+   * Somebody used the desktop with their hands, also one who only watches. Said every few seconds at most.
+   * The platform does not read what goes to the machine, and a client asks for new pictures by itself.
+   */
+  z.object({ type: z.literal('active') }),
 ]);
 export type AccessClientFrame = z.infer<typeof AccessClientFrame>;
 
@@ -191,7 +226,14 @@ export const AccessServerFrame = z.discriminatedUnion('type', [
       })
       .optional(),
   }),
-  z.object({ type: z.literal('ended'), reason: AccessEndReason }),
+  /** Before `ready`, for a desktop that takes a while. */
+  z.object({ type: z.literal('preparing'), step: DesktopStep }),
+  z.object({
+    type: z.literal('ended'),
+    reason: AccessEndReason,
+    /** For a desktop with `refused_by_machine`. */
+    problem: DesktopProblem.optional(),
+  }),
   z.object({
     type: z.literal('pong'),
     id: z.number().int().nonnegative(),
@@ -207,12 +249,14 @@ export const AccessMachineCommand = z.discriminatedUnion('type', [Resize, Ack]);
 export type AccessMachineCommand = z.infer<typeof AccessMachineCommand>;
 /** Text frames from the machine. `opened` comes before any byte; `failed` instead of it. */
 export const AccessMachineFrame = z.discriminatedUnion('type', [
+  /** It is still at work on a desktop. As often as it likes before `opened`. */
+  z.object({ type: z.literal('preparing'), step: DesktopStep }),
   z.object({
     type: z.literal('opened'),
     /** It keeps to the `window` of `access.open`. Missing from older runtimes, which only stop when the network does. */
     flow: z.boolean().optional(),
   }),
-  z.object({ type: z.literal('failed') }),
+  z.object({ type: z.literal('failed'), problem: DesktopProblem.optional() }),
 ]);
 export type AccessMachineFrame = z.infer<typeof AccessMachineFrame>;
 

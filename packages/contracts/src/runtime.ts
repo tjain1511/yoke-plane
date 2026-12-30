@@ -7,6 +7,8 @@ import { HarnessEvent } from './events.ts';
 import {
   CommitAuthor,
   GitCloneProblem,
+  PullRequestAnswer,
+  PullRequestAsk,
   RepositoryAction,
   RepositoryEvent,
   RepositoryOutcome,
@@ -156,6 +158,14 @@ export const GitCredentialsResult = z.object({
 });
 export type GitCredentialsResult = z.infer<typeof GitCredentialsResult>;
 
+/** Answers one `pull_request.request`. */
+export const PullRequestResult = z.object({
+  type: z.literal('pull_request.result'),
+  requestId: Id,
+  result: PullRequestAnswer,
+});
+export type PullRequestResult = z.infer<typeof PullRequestResult>;
+
 /** The most of an image that travels in one frame. */
 export const IMAGE_CHUNK_BYTES = 512 * 1024;
 
@@ -191,8 +201,10 @@ export const AccessOpen = z.object({
   type: z.literal('access.open'),
   grantId: Id,
   kind: MachineAccessKind,
-  /** On the machine's own 127.0.0.1. Null for a terminal. */
+  /** On the machine's own 127.0.0.1. Null for a terminal and a desktop. */
   port: AccessPort.nullable(),
+  /** For a desktop. The machine holds to it, whatever the browser sends. Missing means the least. */
+  desktop: z.object({ viewOnly: z.boolean(), clipboard: z.boolean() }).optional(),
   /** The api instance that waits for the socket. Null: where the control channel goes. */
   url: z.string().nullable(),
   /** Works once. Never logged. */
@@ -200,7 +212,7 @@ export const AccessOpen = z.object({
   /** The runtime ends it by itself after that, should the control plane not. */
   maxSeconds: z.number().int().positive(),
   /**
-   * Bytes of a terminal's output that may wait for an `ack`. An older control plane sends none and never
+   * Bytes of output that may wait for an `ack`. An older control plane sends none and never
    * acknowledges anything, so without it there is no limit.
    */
   window: z.number().int().positive().optional(),
@@ -272,6 +284,7 @@ export const ControlFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
   CredentialsResult,
   GitCredentialsResult,
+  PullRequestResult,
   ImageResult,
   SkillResult,
   AccessOpen,
@@ -331,6 +344,16 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     path: z.string().max(1_000),
     /** The host refused the last one: do not give the same again. */
     fresh: z.boolean(),
+  }),
+  /**
+   * The agent of the running turn wants to open the pull request of its branch, or to know how it stands.
+   * Only sent when the turn came with `agentPullRequests`.
+   */
+  z.object({
+    type: z.literal('pull_request.request'),
+    requestId: Id,
+    turnId: Id,
+    ask: PullRequestAsk,
   }),
   /** Wants a part of an image of the turn it was given. Refused for any other image. */
   z.object({

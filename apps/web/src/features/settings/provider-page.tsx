@@ -208,7 +208,10 @@ function Version({
 function settingFacts({ kind }: ProviderProfileDetail, { config }: ProviderProfileVersionView): Fact[] {
   const { settings, harnesses } = toValues(kind, '', config);
   return [
-    ...PROVIDER_FORMS[kind].settings.map(({ name, label }) => ({ name: label, value: settings[name] ?? '' })),
+    ...PROVIDER_FORMS[kind].settings.map(({ name, label, choices }) => {
+      const value = settings[name] ?? '';
+      return { name: label, value: choices?.[value] ?? value };
+    }),
     ...INSTALLABLE.map((kind) => ({ name: `Installs ${HARNESS_NAMES[kind]}`, value: harnesses[kind] })),
   ].filter(({ value }) => value !== '');
 }

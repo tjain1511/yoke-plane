@@ -5,9 +5,11 @@ import {
   type CredentialsResult,
   type GitCredentialsResult,
   type ImageResult,
+  type PullRequestResult,
   type SkillResult,
   RUNTIME_PROTOCOL_VERSION,
   RuntimeFrame,
+  DESKTOP_WINDOW_BYTES,
   TERMINAL_WINDOW_BYTES,
 } from '@yoke/contracts';
 import {
@@ -46,12 +48,14 @@ import { answerGitCredentialsRequest } from './git-credentials.ts';
 import { answerImageRequest } from './images.ts';
 import { ingestHeartbeat, ingestTurnEvent } from './ingest.ts';
 import { markRuntimeConnected } from './machine-status.ts';
+import { answerPullRequestRequest } from './pull-requests.ts';
 import { answerSkillRequest } from './skills.ts';
 
 type Hello = Extract<RuntimeFrame, { type: 'hello' }>;
 type CredentialsRequest = Extract<RuntimeFrame, { type: 'credentials.request' }>;
 type GitCredentialsRequest = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 type RepositoryResult = Extract<RuntimeFrame, { type: 'repository.result' }>;
+type PullRequestRequest = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
 type ImageRequest = Extract<RuntimeFrame, { type: 'image.request' }>;
 type ArtifactFrame = Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>;
 type SkillRequest = Extract<RuntimeFrame, { type: 'skill.request' }>;
@@ -106,6 +110,7 @@ export class RuntimeConnection {
   #answering: Promise<void> = Promise.resolve();
   #gitRequests = 0;
   #answeringGit: Promise<void> = Promise.resolve();
+  #pullRequestAsked = false;
   #imageRequests = 0;
   /** Said in the hello. A runtime that cannot fetch images gets no turn that has any. */
   #takesImages = false;
@@ -199,6 +204,10 @@ export class RuntimeConnection {
         token,
         maxSeconds,
         ...(kind === 'terminal' && { window: TERMINAL_WINDOW_BYTES }),
+        ...(kind === 'desktop' && {
+          window: DESKTOP_WINDOW_BYTES,
+          desktop: { viewOnly: grant.viewOnly, clipboard: grant.clipboard },
+        }),
       });
     }
   }
@@ -379,6 +388,11 @@ export class RuntimeConnection {
       return;
     }
 
+    if (frame.data.type === 'pull_request.request') {
+      this.#answerPullRequest(this.#binding, frame.data);
+      return;
+    }
+
     if (frame.data.type === 'image.request') {
       this.#answerImage(this.#binding, frame.data);
       return;
@@ -482,6 +496,26 @@ export class RuntimeConnection {
         this.#gitRequests--;
       }
     });
+  }
+
+  /** Not awaited, because the host is slow. One at a time is enough for one agent. */
+  #answerPullRequest(binding: RuntimeBinding, { requestId, ...asked }: PullRequestRequest): void {
+    const reply = (result: PullRequestResult['result']) =>
+      this.#send({ type: 'pull_request.result', requestId, result });
+    if (this.#pullRequestAsked) {
+      void reply({ ok: false, error: 'the last request is not answered yet; try again in a moment' });
+      return;
+    }
+    this.#pullRequestAsked = true;
+    void answerPullRequestRequest(this.#deps, binding, asked)
+      .catch((error: unknown): PullRequestResult['result'] => {
+        this.#log.error({ err: error, turnId: asked.turnId }, 'could not answer about a pull request');
+        return { ok: false, error: 'the control plane could not do it' };
+      })
+      .then(reply)
+      .finally(() => {
+        this.#pullRequestAsked = false;
+      });
   }
 
   /** A runtime asks for one part at a time, so there is no line for them. */

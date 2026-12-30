@@ -6,10 +6,12 @@ import {
   type AccessRefusal,
   type AccessServerFrame,
   type AccessState,
+  OpenAccess,
   OpenPage,
   type Session,
 } from '@yoke/contracts';
 import type { AccessSocket } from '../services.tsx';
+import { DEMO_DESKTOPS } from './demo-desktop.ts';
 import { ME } from './demo-data.ts';
 
 const DEMO_PAGES = new Map<string, AccessGrant[]>();
@@ -43,6 +45,7 @@ export function accessRoute(
       terminal: offer,
       port: offer,
       page: offer,
+      desktop: { ...offer, mayDrive: refusal === null, watchFirst: false },
       allowedPorts: ['1-65535'],
       grants: refusal ? [] : pages,
     } satisfies AccessState);
@@ -60,6 +63,8 @@ export function accessRoute(
     generation: session.machine?.generation ?? 1,
     kind: 'terminal',
     port: null,
+    viewOnly: false,
+    clipboard: false,
     label: null,
     userId: ME.user.id,
     user: ME.user,
@@ -75,6 +80,13 @@ export function accessRoute(
     const page: AccessGrant = { ...grant, kind: 'page', port, label };
     DEMO_PAGES.set(session.id, [...pages, page]);
     return Response.json(page, { status: 201 });
+  }
+  const asked = OpenAccess.parse(body);
+  if (asked.kind === 'desktop') {
+    grant.kind = 'desktop';
+    grant.viewOnly = asked.viewOnly;
+    grant.clipboard = !asked.viewOnly;
+    DEMO_DESKTOPS.set(id, session.id);
   }
   return Response.json(
     {

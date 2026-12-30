@@ -9,6 +9,10 @@ export interface RunTurnOptions {
   stateDir?: string;
   /** Variables for the harness that are no secret. */
   env?: Readonly<Record<string, string>>;
+  /** Commands of the platform for the agent. */
+  toolPath?: readonly string[];
+  /** What the agent is told in front of the message. */
+  note?: string;
   /** The images of the message, in files. */
   images?: readonly TurnImage[];
   skills?: readonly SkillPackage[];
@@ -26,7 +30,8 @@ export interface RunTurnOptions {
  * because of the adapter.
  */
 export async function runTurn(options: RunTurnOptions): Promise<void> {
-  const { start, workdir, stateDir = workdir, env, images, skills = [], control, getAdapter } = options;
+  const { start, workdir, stateDir = workdir, env, toolPath, note, images } = options;
+  const { skills = [], control, getAdapter } = options;
   const { emit, interruptGraceMs, log } = options;
   let graceTimer: NodeJS.Timeout | undefined;
   const overdue = new Promise<never>((_, reject) => {
@@ -53,11 +58,12 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir, skills },
       ...(env && { env }),
+      ...(toolPath && { toolPath }),
     };
     await Promise.race([adapter.prepare(context), overdue]);
     control.signal.throwIfAborted();
     const turn = {
-      ...{ ...context, input, restore, ...(images && { images }) },
+      ...{ ...context, input, restore, ...(images && { images }), ...(note !== undefined && { note }) },
       ...(backgroundSeconds !== undefined && { backgroundMs: backgroundSeconds * 1_000 }),
     };
     events = adapter.run(turn, control)[Symbol.asyncIterator]();

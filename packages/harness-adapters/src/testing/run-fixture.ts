@@ -19,6 +19,7 @@ export interface CliRecord {
   pid: number;
   args: string[];
   cwd: string;
+  path: string;
   envNames: string[];
   files: Record<string, { mode: string; content: string }>;
   received: Record<string, unknown>[];

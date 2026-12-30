@@ -186,8 +186,15 @@ services:
 
   worker:
     <<: *product
+    # The same image with what a desktop needs, because this is where the machines of the local provider are.
+    build:
+      <<: *product-build
+      target: machine
+    image: localhost/yoke-plane-local-machine:${YOKE_IMAGE_TAG:-dev}
     working_dir: /workspace/apps/worker
-    # The local provider runs session runtimes as child processes, with their files in /tmp.
+    # The local provider runs session runtimes as child processes, with their files in /tmp. Agents run
+    # programs from there, as on a real machine.
+    tmpfs: ["/tmp:exec,mode=1777"]
     command: ["tsx", "watch", "--clear-screen=false", "src/main.ts"]
     environment:
       <<: [*product-env, *secrets-env]

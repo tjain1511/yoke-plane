@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { type AccessEndReason, TERMINAL_WINDOW_BYTES } from '@yoke/contracts';
+import { type AccessEndReason, DESKTOP_WINDOW_BYTES, TERMINAL_WINDOW_BYTES } from '@yoke/contracts';
 import type { StoredGrant } from '@yoke/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
@@ -64,9 +64,13 @@ afterEach(() => {
 });
 
 function setUp({
-  kind = 'terminal' as const,
+  kind = 'terminal',
   flows = false,
-  check = (): Promise<Standing> => Promise.resolve({ end: null, inputIsActivity: true }),
+  check = () => Promise.resolve({ end: null, inputIsActivity: true }),
+}: {
+  kind?: 'terminal' | 'port' | 'desktop';
+  flows?: boolean;
+  check?: () => Promise<Standing>;
 } = {}) {
   const browser = new FakeSocket();
   const machine = new FakeSocket();
@@ -337,5 +341,85 @@ describe('a terminal whose browser says what it drew', () => {
       { type: 'pong', id: 2, received: 0, machineMs: 80 },
     ]);
     expect(machine.frames).toEqual([]);
+  });
+});
+
+describe('AccessRelay of a desktop', () => {
+  it('waits as long as the machine is at work, and says what it does', async () => {
+    const { relay, browser, machine, ends } = setUp({ kind: 'desktop', flows: true });
+    relay.attachMachine(machine as unknown as WebSocket);
+    machine.receive('{"type":"preparing","step":"installing"}');
+    expect(browser.frames).toEqual([{ type: 'preparing', step: 'installing' }]);
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessConnectMs * 4);
+    expect(ends).toEqual([]);
+    // Nothing for the desktop is lost on a machine that does not listen yet.
+    browser.receive(Buffer.from('early'));
+    expect(machine.text).toBe('');
+    machine.receive('{"type":"failed","problem":"no_space"}');
+    expect(ends).toMatchObject([{ reason: 'refused_by_machine' }]);
+    expect(browser.frames.at(-1)).toEqual({
+      type: 'ended',
+      reason: 'refused_by_machine',
+      problem: 'no_space',
+    });
+  });
+
+  it('notices a browser that leaves meanwhile, and does not wait forever', async () => {
+    const first = setUp({ kind: 'desktop' });
+    first.relay.attachMachine(first.machine as unknown as WebSocket);
+    first.machine.receive('{"type":"preparing","step":"installing"}');
+    first.browser.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.ends).toMatchObject([{ reason: 'closed' }]);
+
+    const second = setUp({ kind: 'desktop' });
+    second.relay.attachMachine(second.machine as unknown as WebSocket);
+    second.machine.receive('{"type":"preparing","step":"installing"}');
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessPrepareMs);
+    expect(second.ends).toMatchObject([{ reason: 'machine_unreachable' }]);
+  });
+
+  it('has a larger window than a terminal', () => {
+    const { browser, machine, join } = setUp({ kind: 'desktop', flows: true });
+    join('{"type":"opened","flow":true}');
+    machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES * 2 + 1));
+    browser.drain();
+    expect(machine.isPaused).toBe(false);
+    machine.receive(Buffer.alloc(DESKTOP_WINDOW_BYTES * 2));
+    browser.drain();
+    expect(machine.isPaused).toBe(true);
+    browser.receive(JSON.stringify({ type: 'ack', bytes: DESKTOP_WINDOW_BYTES * 2 }));
+    expect(machine.isPaused).toBe(false);
+  });
+
+  it('is activity while it is open, and ends when nobody uses it', async () => {
+    const standing = { end: null, inputIsActivity: true, desktopIdleMs: 90_000 };
+    const { browser, machine, typed, ends, join } = setUp({
+      kind: 'desktop',
+      check: () => Promise.resolve(standing),
+    });
+    join();
+    for (let second = 0; second < 80; second += 10) {
+      await vi.advanceTimersByTimeAsync(10_000);
+      // A film on it is not a person.
+      machine.receive(Buffer.from('picture'));
+    }
+    expect(typed.length).toBeGreaterThanOrEqual(2);
+    expect(typed.length).toBeLessThanOrEqual(3);
+    browser.receive('{"type":"active"}');
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(ends).toMatchObject([{ reason: 'idle' }]);
+  });
+
+  it('is no activity where the platform says so', async () => {
+    const { typed, join } = setUp({
+      kind: 'desktop',
+      check: () => Promise.resolve({ end: null, inputIsActivity: false }),
+    });
+    join();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(typed).toEqual([]);
   });
 });

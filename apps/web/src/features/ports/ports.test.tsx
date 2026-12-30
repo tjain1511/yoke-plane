@@ -28,6 +28,8 @@ const grant = (changes: Partial<AccessGrant> = {}): AccessGrant => ({
   generation: 1,
   kind: 'page',
   port: 3000,
+  viewOnly: false,
+  clipboard: false,
   label: 'Preview',
   userId: ME.user.id,
   user: ME.user,
@@ -50,6 +52,7 @@ async function openPanel({
     terminal: { available: false, refusal: 'disabled' },
     port: { available: refusal === null, refusal },
     page: { available: refusal === null, refusal },
+    desktop: { available: false, refusal: 'disabled', mayDrive: false, watchFirst: false },
     allowedPorts,
     grants,
   };
@@ -191,10 +194,10 @@ describe('when no port can be opened', () => {
   });
 
   it('shows nothing to people who may not', async () => {
-    const { server } = await openPanel({ role: 'viewer' });
+    const { server } = await openPanel({ role: 'viewer', refusal: 'permission' });
     expect(screen.getByRole('complementary', { name: 'Session details' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Ports' })).not.toBeInTheDocument();
-    expect(server.callsTo(`GET ${path}/access`)).toHaveLength(0);
+    expect(server.callsTo(OPEN)).toHaveLength(0);
   });
 });
 

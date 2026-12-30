@@ -16,7 +16,14 @@ export const MAX_OPEN_GRANTS = 20;
 
 type AccessSettings = Pick<
   ResolvedSettings,
-  'access.terminalEnabled' | 'access.portForwardingEnabled' | 'access.allowedPorts' | 'access.adminsMayOpen'
+  | 'access.terminalEnabled'
+  | 'access.portForwardingEnabled'
+  | 'access.allowedPorts'
+  | 'access.adminsMayOpen'
+  | 'access.desktopEnabled'
+  | 'access.desktopControl'
+  | 'access.desktopClipboard'
+  | 'access.desktopWatching'
 >;
 
 export interface AccessRequest {
@@ -27,32 +34,44 @@ export interface AccessRequest {
   kind: AccessKind;
   /** Leave it out to ask about ports in general. */
   port?: number | null;
+  /** A desktop to watch only. */
+  viewOnly?: boolean;
 }
 
+/** What turns a kind of access on or off. */
+export const ACCESS_SWITCH = {
+  terminal: 'access.terminalEnabled',
+  port: 'access.portForwardingEnabled',
+  page: 'access.portForwardingEnabled',
+  desktop: 'access.desktopEnabled',
+} as const satisfies Record<AccessKind, keyof AccessSettings>;
+
+/** Whether they may do on the machine what its owner may. */
+const mayUse = ({ actor, session, settings }: AccessRequest): boolean =>
+  canAccessSession(actor, session, 'session.access') ||
+  (settings['access.adminsMayOpen'].value &&
+    can(actor.role, 'access.manage') &&
+    canAccessSession(actor, session, false));
+/** To watch a desktop takes no more than to read the session, where a setting says so. */
+const mayWatch = ({ actor, session, settings, kind, viewOnly }: AccessRequest): boolean =>
+  kind === 'desktop' &&
+  viewOnly === true &&
+  settings['access.desktopWatching'].value &&
+  canAccessSession(actor, session, false);
+
 /** Why somebody may not have this access now, or null. The lasting reasons come first. */
-export function accessRefusal({
-  actor,
-  session,
-  machine,
-  settings,
-  kind,
-  port = null,
-}: AccessRequest): AccessRefusal | null {
-  if (!allows(actor, 'session.access')) return 'permission';
-  if (
-    !canAccessSession(actor, session, 'session.access') &&
-    !(
-      settings['access.adminsMayOpen'].value &&
-      can(actor.role, 'access.manage') &&
-      canAccessSession(actor, session, false)
-    )
-  ) {
-    return 'not_owner';
+export function accessRefusal(request: AccessRequest): AccessRefusal | null {
+  const { actor, session, machine, settings, kind, port = null, viewOnly = false } = request;
+  if (!mayWatch(request)) {
+    if (!allows(actor, 'session.access')) return 'permission';
+    if (!mayUse(request)) return 'not_owner';
   }
-  const enabled = settings[kind === 'terminal' ? 'access.terminalEnabled' : 'access.portForwardingEnabled'];
-  if (!enabled.value) return 'disabled';
+  if (!settings[ACCESS_SWITCH[kind]].value) return 'disabled';
+  if (kind === 'desktop' && !viewOnly && settings['access.desktopControl'].value === 'watch_only') {
+    return 'disabled';
+  }
   if (
-    kind !== 'terminal' &&
+    (kind === 'port' || kind === 'page') &&
     port !== null &&
     !coversPorts(settings['access.allowedPorts'].value, String(port))
   ) {
@@ -66,7 +85,13 @@ export function accessRefusal({
 /** An open grant, and everything that it depends on, as it is now. */
 export interface GrantFacts {
   now: Date;
-  grant: { expiresAt: Date; endReason: AccessEndReason | null; machineId: string };
+  grant: {
+    expiresAt: Date;
+    endReason: AccessEndReason | null;
+    machineId: string;
+    /** It was opened with the clipboard of a desktop. */
+    clipboard?: boolean;
+  };
   /** The browser it was opened in is still signed in. */
   signedIn: boolean;
   /** Undefined when the user is no longer a member. */
@@ -103,6 +128,7 @@ export function accessEnd({ now, grant, signedIn, request }: GrantFacts): Access
     case 'not_supported':
       return 'machine_unreachable';
     case null:
+      if (grant.clipboard && !request.settings['access.desktopClipboard'].value) return 'disabled';
       return request.machine?.id === grant.machineId ? null : 'machine_stopped';
   }
 }

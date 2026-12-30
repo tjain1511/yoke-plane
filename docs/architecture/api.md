@@ -108,7 +108,7 @@ Routes that take a credential take no `Idempotency-Key`. API tokens cannot use a
 
 ### Open a terminal or a port
 
-`GET …/sessions/:id/access` says what the caller can open (`terminal`, `port` and `page`, each `{ available, refusal }`), the allowed ports, and the open grants. `POST` with `{ "kind": "terminal" }` or `{ "kind": "port", "port": 3000 }` answers 201 with `{ grant, ticket, ticketExpiresAt, streamPath }`.
+`GET …/sessions/:id/access` says what the caller can open (`terminal`, `port`, `page` and `desktop`, each with `{ available, refusal }`), the allowed ports, and the open grants. `POST` with `{ "kind": "terminal" }` or `{ "kind": "port", "port": 3000 }` answers 201 with `{ grant, ticket, ticketExpiresAt, streamPath }`.
 
 The browser then opens a WebSocket at `streamPath?ticket=…` within 30 seconds. Binary messages are data. Text messages are JSON:
 
@@ -125,6 +125,8 @@ The browser then opens a WebSocket at `streamPath?ticket=…` within 30 seconds.
 For a terminal, add `&flow=1` to the address to take part in its flow control ([ADR 0030](decisions/0030-typing-into-a-terminal-far-away.md)). The shell is then held up when 512 KiB of output are not acknowledged, so a client that asks for it has to send `ack`. When the connection breaks, open `streamPath?resume=<resumeKey>&from=<bytes of output received>` within 60 seconds, from the same sign-in: the next `ready` has a new key and says how much input arrived, and the output goes on where it stopped. A key that is wrong, late or used is refused with 403. Closing with 1000, 1001 or no code ends the shell. Without `flow=1` everything is as before, and a broken connection ends the grant.
 
 A port grant is one TCP connection to that port on `127.0.0.1` in the machine. `DELETE …/access/:grantId` ends a grant of any kind, by its user or an admin.
+
+**A desktop** ([ADR 0040](decisions/0040-desktop-of-a-machine.md)): `{ "kind": "desktop", "viewOnly": false }`. The stream is a VNC connection (RFB 3.8) without a password, for a client that says so with `flow=1` with a window of 2 MiB. Before `ready` come `{ "type": "preparing", "step": "installing" | "starting" }`, for up to seven minutes. An `ended` with `refused_by_machine` can have a `problem`: `unsupported_system`, `no_space`, `install_failed` or `start_failed`. The browser sends `{ "type": "active" }` every few seconds while somebody uses keyboard or pointer. With `viewOnly` the machine takes no input, whatever is sent. `desktop` in the answer of `GET …/access` also has `mayDrive` and `watchFirst`; the grant has `viewOnly` and `clipboard`. The settings are `access.desktopEnabled`, `access.desktopControl`, `access.desktopClipboard`, `access.desktopWatching`, `access.desktopIdleSeconds` and `access.desktopIsActivity`.
 
 **A port as a page** ([ADR 0024](decisions/0024-pages-of-ports.md)): `POST …/sessions/:id/pages` with `{ "port": 3000, "label": "Preview" }` (the label is optional, up to 60 characters) answers 201 with a grant of the kind `page`. It is open until it is ended, for as many connections as the page needs, and in the browser that opened it only (`openedHere`). `GET …/sessions/:id/pages/:grantId/open` is a link for a new tab: it redirects (303) to the page's own address with a ticket that works once, or shows in words that the page is not open here (410). The same port cannot be opened twice in one sign-in (409 `conflict`). An installation without `YOKE_PORTS_URL` has the refusal `not_configured`. When nothing listens on the port, the page itself says so (502).
 

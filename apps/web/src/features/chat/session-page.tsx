@@ -8,6 +8,7 @@ import { useSession, useSessionConnectors } from '../../api/queries.ts';
 import { sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
+import { DesktopPanel } from '../desktop/desktop-panel.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { useFreshWorkspace } from '../../api/workspace-queries.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
@@ -95,6 +96,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   // The conversation names them. Asked for while it loads, so that the names do not change on the screen.
   useSessionConnectors(slug, initial.id);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const addImages = useRef<((files: readonly File[]) => void) | null>(null);
   const [terminalStart, setTerminalStart] = useState<{ text: string } | null>(null);
   const { place, wide, go, setWide } = usePlace();
   const workspaceId = useId();
@@ -123,7 +126,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   );
   const terminal = useTerminalAccess(slug, session);
   const canWrite = access === 'write' && session.status === 'open';
-  /** From the file to where the conversation is, which it can cover. */
+  /** Back to where the conversation is, which the workspace can cover. */
   const toConversation = () => {
     if (wide) setWide(false);
   };
@@ -144,7 +147,19 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
           access={access}
           isBusy={isBusy}
           terminalOpen={terminalOpen}
-          onTerminalOpenChange={setTerminalOpen}
+          onTerminalOpenChange={(open) => {
+            setTerminalOpen(open);
+            // There is room for one of them.
+            if (open) setDesktopOpen(false);
+          }}
+          desktopOpen={desktopOpen}
+          onDesktopOpenChange={(open) => {
+            setDesktopOpen(open);
+            if (!open) return;
+            setTerminalOpen(false);
+            // It is beside the conversation, which the whole page of the workspace would hide.
+            toConversation();
+          }}
           workspaceId={workspaceId}
           workspaceOpen={place !== null}
           onWorkspaceOpenChange={(open) => {
@@ -161,8 +176,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
         />
         <div className="flex min-h-0 flex-1">
           <div className={cn('relative flex min-w-0 flex-1 flex-col', wide && place && 'lg:hidden')}>
-            {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
-            <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
+            {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
+            <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
               <LoseWorkWarning session={session} />
               {shown.session === null ? (
                 connection === 'closed' ? (
@@ -187,6 +202,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                   dispatch={dispatch}
                   connection={connection}
                   onReconnect={reconnect}
+                  addImages={addImages}
                 />
               )}
             </div>
@@ -199,6 +215,20 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                   setTerminalStart(null);
                   setTerminalOpen(false);
                 }}
+              />
+            )}
+            {desktopOpen && (
+              <DesktopPanel
+                org={slug}
+                session={session}
+                onClose={() => {
+                  setDesktopOpen(false);
+                }}
+                onPicture={
+                  access === 'write' && session.status !== 'archived'
+                    ? (picture) => addImages.current?.([picture])
+                    : null
+                }
               />
             )}
           </div>
@@ -225,6 +255,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                         toConversation();
                         const text = changeDirectory(directory);
                         setTerminalStart(text === null ? null : { text });
+                        setDesktopOpen(false);
                         setTerminalOpen(true);
                       }
                     : null
