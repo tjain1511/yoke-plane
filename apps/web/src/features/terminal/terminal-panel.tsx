@@ -418,7 +418,7 @@ function WaitingLine({ session: { machine } }: { session: Session }) {
       role="status"
       className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-gutter py-2 text-sm max-md:px-3"
     >
-      {coming && <Spinner label={null} />}
+      {coming && <BusyMark />}
       {coming
         ? machine.status === 'resuming'
           ? 'The machine is waking up. The terminal opens as soon as it runs.'
