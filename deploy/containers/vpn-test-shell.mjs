@@ -1,4 +1,5 @@
 // Runs what the integration tests send, as root. Only for containers of the gate, which publish no port.
+import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 
