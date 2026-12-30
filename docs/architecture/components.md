@@ -297,6 +297,31 @@ sequenceDiagram
 
 A session can have several repositories, cloned side by side ([ADR 0036](decisions/0036-several-repositories.md)). `git.repositoryAccess` decides what "allowed" means in the diagram: only a repository of the session (`selected`), or whatever the account of its owner reaches at its host (`account`). The api reads the setting at every request, so a change counts at once and for every machine.
 
+Repositories come and go while a session is open:
+
+```mermaid
+sequenceDiagram
+    participant W as Web
+    participant A as API
+    participant R as Runtime
+    W->>A: add a repository
+    A->>A: rules, row "pending", event repository.added
+    alt the machine runs
+        A->>R: repository request "clone"
+        R->>A: git asks for its credential, as above
+        R-->>A: outcome: cloned, or why not
+        A-->>W: event repository.status
+    else
+        A->>R: the next turn has it, and clones it first
+    end
+    Note over R: the next message tells the agent what changed
+    W->>A: remove it
+    A->>A: removed_at, event repository.removed: no credential from now on
+    A->>R: request "forget", with or without its files
+```
+
+A clone between turns has a lane of its own in the runtime, so a turn can go on; clones run one after the other. A runtime from before this did not say `repositories` in its `hello`: it is never asked, and clones with the next turn.
+
 When the host refuses a token that git was just given, git tells the helper, and the next request asks for a fresh one. That also renews what the person authorized, or finds out that it ended.
 
 The agent opens a pull request the same way ([ADR 0035](decisions/0035-commands-for-the-agent.md)). `gh`, or `glab`, in front of its PATH is a small program that only passes on its arguments:

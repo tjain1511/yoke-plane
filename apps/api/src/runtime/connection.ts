@@ -23,7 +23,6 @@ import {
   type RuntimeBinding,
   setTenant,
   takeAccessRequests,
-  takeRepositoryOperations,
   updateMachine,
   withTenant,
 } from '@yoke/db';
@@ -33,7 +32,7 @@ import { type RawData, WebSocket } from 'ws';
 import { z } from 'zod';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { GitAccounts } from '../git-accounts.ts';
-import { finishOperation, refreshPullRequest, secondsFor } from '../session-repository.ts';
+import { dueRequests, finishOperation, refreshPullRequest } from '../session-repository.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { answerCredentialsRequest } from './credentials.ts';
@@ -112,6 +111,7 @@ export class RuntimeConnection {
   #skillRequests = 0;
   /** Said in the hello. A runtime from before there were skills gets its turns without them. */
   #takesSkills = false;
+  #clonesBetweenTurns = false;
   #closeReason: string | undefined;
 
   constructor(socket: WebSocket, deps: RuntimeDeps, log: FastifyBaseLogger, hooks: ConnectionHooks) {
@@ -212,17 +212,8 @@ export class RuntimeConnection {
   }
 
   async #sendRepositoryRequests(binding: RuntimeBinding): Promise<void> {
-    const { db, clock } = this.#deps;
-    const due = await withTenant(db, binding, (trx) => takeRepositoryOperations(trx, binding, clock.now()));
-    for (const operation of due) {
-      const { id: requestId, repositoryId, action, author } = operation;
-      await this.#send({
-        type: 'repository.request',
-        requestId,
-        ...(repositoryId !== null && { repositoryId }),
-        ...{ action, author, maxSeconds: secondsFor(operation) },
-      });
-    }
+    const due = await dueRequests(this.#deps, binding, { clones: this.#clonesBetweenTurns });
+    for (const request of due) await this.#send(request);
   }
 
   async #repositoryAnswered(binding: RuntimeBinding, result: RepositoryResult): Promise<void> {
@@ -550,6 +541,7 @@ export class RuntimeConnection {
     this.#takesImages = hello.images ?? false;
     this.#hasActivities = hello.activities ?? false;
     this.#takesSkills = hello.skills ?? false;
+    this.#clonesBetweenTurns = hello.repositories ?? false;
     this.#order = order;
     this.#log = this.#log.child({
       organizationId: binding.organizationId,

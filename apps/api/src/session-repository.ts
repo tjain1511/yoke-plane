@@ -1,13 +1,21 @@
 import {
+  type CommitAuthor,
+  GitCloneProblem,
   type PullRequest,
   type PullRequestText,
   type RepositoryAction,
   type RepositoryChanges,
   type RepositoryOperation,
   type RepositoryOutcome,
+  type RepositoryEvent,
   type RepositoryProblem,
+  type RepositoryRemoval,
+  type RepositoryRequest,
+  type RepositoryTask,
+  type RemoveRepositoryQuery,
   type Session,
   SessionRepository,
+  type SessionRepositoryInput,
   type SessionRepositoryView,
   type StoredSessionEvent,
 } from '@yoke/contracts';
@@ -23,13 +31,16 @@ import {
   getSessionRepositories,
   type GitAccount,
   type HeldRepository,
+  insertSessionRepository,
   listOpenRepositoryOperations,
   listUnfinishedTurns,
   lockSession,
   releasePullRequest,
+  removeSessionRepository,
   requestRepositoryWork,
   type RuntimeBinding,
   setRepositoryChanges,
+  takeRepositoryOperations,
   type StoredRepositoryOperation,
   type TenantScope,
   touchSession,
@@ -45,7 +56,13 @@ import type { ApiDependencies } from './dependencies.ts';
 import type { GitAccounts } from './git-accounts.ts';
 import { answered } from './git-errors.ts';
 import { gitHostOf } from './git-hosts.ts';
-import { needsReconnect, requireGitUse } from './git-repositories.ts';
+import {
+  chooseAnotherRepository,
+  needsReconnect,
+  recordRepository,
+  requireGitUse,
+  turnRepository,
+} from './git-repositories.ts';
 import { ApiError, notFound } from './http/errors.ts';
 import type { Action, Caller } from './http/tenant.ts';
 import { loadSettings } from './settings.ts';
@@ -53,7 +70,15 @@ import { loadSettings } from './settings.ts';
 type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config'> & { git: GitAccounts };
 
 /** How long the machine has. Reading asks the host too, and hooks of a repository can run its tests. */
-const SECONDS: Record<RepositoryAction['kind'], number> = { refresh: 45, diff: 20, commit: 180, push: 180 };
+const SECONDS: Record<RepositoryTask['kind'], number> = {
+  refresh: 45,
+  diff: 20,
+  commit: 180,
+  push: 180,
+  // As long as a turn has for it.
+  clone: 20 * 60,
+  forget: 60,
+};
 /** For the way there and back. */
 const MARGIN_MS = 5_000;
 /** Actions of one session that wait at once. */
@@ -184,7 +209,13 @@ export async function askRepository(
   if (machine?.status !== 'running') {
     throw new ApiError('machine_not_running', 'the machine is not running; the next message starts it');
   }
-  if (held.status !== 'ready' || held.generation !== machine.generation) {
+  const isThere = held.status === 'ready' && held.generation === machine.generation;
+  const waiting = await listOpenRepositoryOperations(trx, ctx, { sessionId: session.id, now });
+  if (action.kind === 'clone') {
+    if (isThere) throw notReady('busy', 'the repository is on the machine already');
+    const isAsked = waiting.some((one) => one.action.kind === 'clone' && one.repositoryId === held.id);
+    if (isAsked) throw notReady('busy', 'the machine is cloning it already');
+  } else if (!isThere) {
     throw notReady('not_cloned', 'the repository is not on this machine yet; the next message clones it');
   }
   const settings = await settingsFor(trx, ctx, config, session);
@@ -196,9 +227,10 @@ export async function askRepository(
     // Before the machine finds out: it would get no credential.
     if (action.kind === 'push') await requireAccount(trx, ctx, settings, held, now);
   }
-  const waiting = await listOpenRepositoryOperations(trx, ctx, { sessionId: session.id, now });
   const isChanged = waiting.some(({ action: { kind } }) => kind === 'commit' || kind === 'push');
-  if ((changesIt && isChanged) || waiting.length >= MAX_WAITING) {
+  // A clone has a lane of its own on the machine, and there is at most one for each repository.
+  const others = waiting.filter(({ action: { kind } }) => kind !== 'clone');
+  if ((changesIt && isChanged) || (action.kind !== 'clone' && others.length >= MAX_WAITING)) {
     throw notReady('busy', 'the machine still works on the last request; try again in a moment');
   }
   let author = null;
@@ -207,23 +239,165 @@ export async function askRepository(
     const own = account ? gitHostOf(config, held.host).author({ ...account, id: account.hostUserId }) : null;
     author = commitAuthor(settings, own);
   }
+  const place = { session, repositoryId: held.id, machineId: machine.id };
+  return createTask({ trx, ctx, now }, place, action, author);
+}
+
+async function createTask(
+  { trx, ctx, now }: Pick<Action, 'trx' | 'ctx' | 'now'>,
+  { session, repositoryId, machineId }: { session: Session; repositoryId: string; machineId: string },
+  action: RepositoryTask,
+  author: CommitAuthor | null = null,
+): Promise<RepositoryOperation> {
   const operation = await createRepositoryOperation(trx, ctx, {
-    sessionId: session.id,
-    repositoryId: held.id,
-    machineId: machine.id,
-    via: ctx.via ?? null,
-    action,
-    author,
+    ...{ sessionId: session.id, repositoryId, machineId },
+    ...{ via: ctx.via ?? null, action, author },
     expiresAt: new Date(now.getTime() + SECONDS[action.kind] * 1000 + MARGIN_MS),
     now,
   });
   await touchSession(trx, ctx, session.id, now);
-  await requestRepositoryWork(trx, ctx, machine.id);
+  await requestRepositoryWork(trx, ctx, machineId);
   return viewOperation(operation, now);
 }
 
+// ---------------------------------------------------------------- Which repositories there are
+
+const nameOf = ({ host, fullName }: SessionRepository) => `${host}/${fullName}`;
+
+/**
+ * Gives a session from `writableSession` another repository. A running machine clones it at once, any other
+ * one before the next turn. The agent is told with the next message.
+ */
+export async function addRepository(
+  call: Action,
+  config: ApiConfig,
+  session: Session,
+  input: SessionRepositoryInput,
+): Promise<SessionRepository> {
+  const { trx, ctx, now } = call;
+  if (session.status !== 'open') throw new ApiError('session_closed', 'the session is archived');
+  const settings = await settingsFor(trx, ctx, config, session);
+  const all = (await getSessionRepositories(trx, ctx, [session.id])).get(session.id) ?? [];
+  const chosen = await chooseAnotherRepository(call, config, settings, all, input);
+  const repositoryId = await insertSessionRepository(trx, ctx, { session, repository: chosen, now });
+  const held = await repositoryOf(trx, ctx, { sessionId: session.id, repositoryId });
+  const repository = shown(held);
+  await appendEvent(trx, ctx, {
+    sessionId: session.id,
+    event: { v: 1, type: 'repository.added', repository },
+  });
+  const target = { type: 'session', id: session.id };
+  const detail = { repository: nameOf(held) };
+  await appendUserAction(trx, { ...ctx, action: 'repository.add', target, detail }, now);
+  const machine = await getCurrentMachine(trx, ctx, session.id);
+  if (machine?.status === 'running') {
+    await createTask(call, { session, repositoryId, machineId: machine.id }, { kind: 'clone' });
+  }
+  return repository;
+}
+
+/** Takes a repository out of a session from `writableSession`. From then on git gets no credential for it. */
+export async function removeRepository(
+  call: Action,
+  session: Session,
+  { repositoryId, files }: RemoveRepositoryQuery & { repositoryId: string },
+): Promise<RepositoryRemoval> {
+  const { trx, ctx, now } = call;
+  if (session.status !== 'open') throw new ApiError('session_closed', 'the session is archived');
+  const held = await repositoryOf(trx, ctx, { sessionId: session.id, repositoryId });
+  const machine = await getCurrentMachine(trx, ctx, session.id);
+  const deleteFiles = files === 'delete';
+  if (deleteFiles) {
+    if (machine?.status !== 'running') {
+      throw new ApiError('machine_not_running', 'files can only be deleted while the machine runs');
+    }
+    if ((await listUnfinishedTurns(trx, ctx, session.id)).length > 0) {
+      throw new ApiError('session_busy', 'the agent is working; wait until it is done, or stop it');
+    }
+  }
+  await removeSessionRepository(trx, ctx, held.id, now);
+  await appendEvent(trx, ctx, {
+    sessionId: session.id,
+    event: { v: 1, type: 'repository.removed', repository: shown(held), deleteFiles },
+  });
+  const target = { type: 'session', id: session.id };
+  const detail = { repository: nameOf(held), deleteFiles };
+  await appendUserAction(trx, { ...ctx, action: 'repository.remove', target, detail }, now);
+  if (machine?.status !== 'running') return { operation: null };
+  const place = { session, repositoryId, machineId: machine.id };
+  return { operation: await createTask(call, place, { kind: 'forget', deleteFiles }) };
+}
+
+// ---------------------------------------------------------------- What the machine gets and answers
+
 /** What the runtime is told. The margin is for the answer. */
 export const secondsFor = ({ action }: StoredRepositoryOperation): number => SECONDS[action.kind];
+
+/**
+ * What this machine has to be asked now. A clone counts as begun with that. A runtime of before it could
+ * clone between turns is asked for nothing of the kind: its next turn does it.
+ */
+export async function dueRequests(
+  { db, clock, config }: Pick<Deps, 'db' | 'clock' | 'config'>,
+  binding: RuntimeBinding,
+  { clones }: { clones: boolean },
+): Promise<RepositoryRequest[]> {
+  return withTenant(db, binding, async (trx) => {
+    const now = clock.now();
+    const { sessionId } = binding;
+    const operations = await takeRepositoryOperations(trx, binding, now);
+    const requests: RepositoryRequest[] = [];
+    for (const operation of operations) {
+      const { id: requestId, repositoryId, action, author } = operation;
+      const request: RepositoryRequest = {
+        type: 'repository.request',
+        requestId,
+        ...(repositoryId !== null && { repositoryId }),
+        ...{ action, author, maxSeconds: secondsFor(operation) },
+      };
+      if (action.kind !== 'clone' && action.kind !== 'forget') {
+        requests.push(request);
+        continue;
+      }
+      const giveUp = (error: string) =>
+        finishRepositoryOperation(trx, binding, {
+          operationId: requestId,
+          outcome: { ok: false, problem: 'not_cloned', error },
+          now,
+        });
+      if (!clones) {
+        await giveUp('this machine does it with the next message');
+        continue;
+      }
+      if (action.kind === 'forget') {
+        requests.push(request);
+        continue;
+      }
+      const session = await getSession(trx, binding, sessionId);
+      const held = await findRepository(trx, binding, { sessionId, repositoryId });
+      if (!session || !held) {
+        await giveUp('the repository was removed from the session');
+        continue;
+      }
+      const cloning = { type: 'repository.cloning', repositoryId: held.id } as const;
+      const event = await recordRepository(trx, binding, null, cloning, now);
+      if (event) await appendEvent(trx, binding, { sessionId, event });
+      const settings = await settingsFor(trx, binding, config, session);
+      const repository = await turnRepository(trx, binding, config, settings, held);
+      requests.push({ ...request, repository });
+    }
+    return requests;
+  });
+}
+
+/** What a finished clone means for the repository. Null: it is as it was. */
+function cloneEvent(outcome: RepositoryOutcome): RepositoryEvent | null {
+  if (outcome.ok) return outcome.clone ? { type: 'repository.cloned', ...outcome.clone } : null;
+  // Nothing was tried.
+  if (outcome.problem === 'not_cloned') return null;
+  const { data: problem = 'failed' } = GitCloneProblem.safeParse(outcome.problem);
+  return { type: 'repository.clone_failed', problem };
+}
 
 /**
  * Keeps what a machine answered, with everything that follows from it. Undefined for an answer that
@@ -243,7 +417,15 @@ export async function finishOperation(
     const add = (event: StoredSessionEvent) => appendEvent(trx, binding, { sessionId, event });
     const { action } = operation;
     const place = { sessionId, repositoryId: operation.repositoryId };
-    const { id: repositoryId } = await repositoryOf(trx, binding, place);
+    const found = await findRepository(trx, binding, place);
+    // Somebody took it out of the session meanwhile.
+    if (!found) return { operation, pullRequest: null };
+    const { id: repositoryId } = found;
+    if (action.kind === 'clone') {
+      const change = cloneEvent(outcome);
+      const event = change && (await recordRepository(trx, binding, null, { ...change, repositoryId }, now));
+      if (event) await add(event);
+    }
     if (outcome.ok && outcome.changes) {
       const { changes, commit, pushed } = outcome;
       const before = await getRepositoryChanges(trx, binding, repositoryId);

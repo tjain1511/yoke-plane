@@ -328,6 +328,24 @@ export const OPERATIONS: readonly Operation[] = [
     answer: null,
   },
   {
+    method: 'post',
+    path: `${SESSION}/repositories`,
+    summary: 'Add a repository to an open session. A running machine clones it at once',
+    scope: 'repository.change',
+    body: c.SessionRepositoryInput,
+    answer: c.SessionRepository,
+    status: 201,
+    idempotencyKey: 'required',
+  },
+  {
+    method: 'delete',
+    path: `${SESSION}/repositories/{repositoryId}`,
+    summary: 'Take a repository out of a session, and delete its files when asked to',
+    scope: 'repository.change',
+    query: c.RemoveRepositoryQuery,
+    answer: c.RepositoryRemoval,
+  },
+  {
     method: 'get',
     path: `${SESSION}/repository`,
     summary: 'What a session changed in a repository, and its pull request',
@@ -338,7 +356,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     method: 'post',
     path: `${SESSION}/repository/operations`,
-    summary: 'Ask the machine to look at the changes, show those of a file, commit or push',
+    summary: 'Ask the machine to look at the changes, show those of a file, commit, push, or clone again',
     scope: 'repository.change',
     body: c.RepositoryAction,
     query: c.SessionRepositoryQuery,

@@ -3,8 +3,12 @@ import type {
   GitHostKind,
   PullRequestText,
   PutGitApp,
+  RemoveRepositoryQuery,
   RepositoryAction,
+  RepositoryOperation,
   RepositoryOutcome,
+  ResolveGitAddress,
+  SessionRepositoryInput,
   SessionRepositoryView,
 } from '@yoke/contracts';
 import {
@@ -110,7 +114,28 @@ export function useCheckGitAccount(org: string, accountId: string) {
 /** The host answers these, so they are not asked for again at every look at the page. */
 const FRESH_MS = 60_000;
 
-export function useGitRepositories(org: string, accountId: string, query: string) {
+/** Finds one by whatever somebody pasted. */
+export function useResolvedGitAddress(
+  org: string,
+  body: ResolveGitAddress,
+  { enabled }: { enabled: boolean },
+) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: [...all(org), 'address', body],
+    queryFn: ({ signal }) => api.resolveGitAddress(org, body, signal),
+    enabled,
+    staleTime: FRESH_MS,
+    retry: false,
+  });
+}
+
+export function useGitRepositories(
+  org: string,
+  accountId: string,
+  query: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   const { api } = useServices();
   return useInfiniteQuery({
     queryKey: [...all(org), 'repositories', accountId, query],
@@ -119,6 +144,7 @@ export function useGitRepositories(org: string, accountId: string, query: string
     initialPageParam: undefined as string | undefined,
     getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
     placeholderData: keepPreviousData,
+    enabled,
     staleTime: FRESH_MS,
   });
 }
@@ -160,12 +186,21 @@ async function outcomeOf(
   place: RepositoryPlace,
   { action, idempotencyKey }: { action: RepositoryAction; idempotencyKey: string },
 ): Promise<RepositoryOutcome> {
-  let operation = await api.askRepository(org, place, action, idempotencyKey);
+  return settled(api, org, place.sessionId, await api.askRepository(org, place, action, idempotencyKey));
+}
+
+async function settled(
+  api: ApiClient,
+  org: string,
+  sessionId: string,
+  asked: RepositoryOperation,
+): Promise<RepositoryOutcome> {
+  let operation = asked;
   while (operation.outcome === null) {
     await new Promise((resolve) => {
       setTimeout(resolve, POLL_MS);
     });
-    operation = await api.repositoryOperation(org, place.sessionId, operation.id);
+    operation = await api.repositoryOperation(org, sessionId, operation.id);
   }
   return operation.outcome;
 }
@@ -180,6 +215,35 @@ export function useRepositoryAction(org: string, place: RepositoryPlace) {
     // Also after a failure: it may have happened all the same.
     onSettled: (_outcome, _error, { action }) =>
       action.kind === 'diff' ? undefined : queryClient.invalidateQueries({ queryKey: workOf(org, place) }),
+  });
+}
+
+/** After the repositories of a session changed. The events of the session say the same, a bit later. */
+function useReadSessionAgain(org: string) {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: queryKeys.sessions(org) });
+}
+
+export function useAddRepository(org: string, sessionId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (input: { repository: SessionRepositoryInput; idempotencyKey: string }) =>
+      api.addRepository(org, sessionId, input.repository, input.idempotencyKey),
+    onSuccess: useReadSessionAgain(org),
+  });
+}
+
+/** Waits for the machine only when files shall be deleted. Anything else counts at once. */
+export function useRemoveRepository(org: string, sessionId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: async (input: RemoveRepositoryQuery & { repositoryId: string }) => {
+      const { operation } = await api.removeRepository(org, sessionId, input);
+      if (!operation || input.files === 'keep') return;
+      const outcome = await settled(api, org, sessionId, operation);
+      if (!outcome.ok) throw new Error(`It was removed, but its files are still there: ${outcome.error}`);
+    },
+    onSettled: useReadSessionAgain(org),
   });
 }
 

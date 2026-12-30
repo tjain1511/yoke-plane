@@ -33,7 +33,7 @@ import type {
   PermissionMode,
   PullRequest,
   ReasoningEffort,
-  RepositoryAction,
+  RepositoryTask,
   RepositoryChanges,
   RepositoryOutcome,
   ResolvedSetting,
@@ -558,6 +558,7 @@ export interface Database {
     pull_request_asked_at: Date | null;
     position: Generated<number>;
     directory: string | null;
+    removed_at: Date | null;
   };
   repository_operations: {
     id: string;
@@ -567,7 +568,7 @@ export interface Database {
     session_vm_id: string;
     requested_by: string;
     via: Json<{ kind: 'api_token' | 'webhook'; id: string } | null>;
-    action: Json<RepositoryAction>;
+    action: Json<RepositoryTask>;
     author: Json<CommitAuthor | null>;
     created_at: Date;
     expires_at: Date;

@@ -192,6 +192,8 @@ export type Notice =
       seconds: number | null;
       missingRef: string | null;
     }
+  | { type: 'repository_added'; fullName: string }
+  | { type: 'repository_removed'; fullName: string; deleteFiles: boolean }
   | { type: 'committed'; subject: string; branch: string | null }
   | { type: 'pushed'; branch: string; commits: number }
   | { type: 'pull_request'; before: PullRequest['state'] | null; pullRequest: PullRequest }
@@ -483,6 +485,17 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       return withMachine(timeline, event.machine, seq);
     case 'repository.status':
       return withRepository(timeline, event, seq);
+    case 'repository.added':
+      return addNotice(withRepositoryOf(timeline, event.repository, seq), `added:${String(seq)}`, {
+        type: 'repository_added',
+        fullName: event.repository.fullName,
+      });
+    case 'repository.removed': {
+      const { repository, deleteFiles } = event;
+      const { fullName } = repository;
+      const next = { ...withoutRepository(timeline, repository), repositorySeq: seq };
+      return addNotice(next, `removed:${String(seq)}`, { type: 'repository_removed', fullName, deleteFiles });
+    }
     case 'repository.changes':
       return { ...timeline, repositorySeq: seq };
     case 'repository.committed': {
@@ -843,7 +856,8 @@ function withMachine(timeline: Timeline, machine: MachineView, seq: number): Tim
   // Late news about a machine that has already been replaced.
   if (before && machine.generation < before.generation) return timeline;
   const session = timeline.session && { ...timeline.session, machine };
-  const next = { ...timeline, session, machine };
+  const all = { ...timeline, session, machine };
+  const next = machine.status === 'running' ? all : stopClones(all, null);
   if (before?.generation === machine.generation && before.status === machine.status) return next;
 
   const phase = PHASES[machine.status];
@@ -904,6 +918,12 @@ function withRepositoryIn(session: Session, repository: SessionRepository): Sess
   return { ...session, repository: repositories[0] ?? null, repositories };
 }
 
+function withoutRepository(timeline: Timeline, { id }: SessionRepository): Timeline {
+  if (!timeline.session) return timeline;
+  const repositories = repositoriesOf(timeline.session).filter((one) => one.id !== id);
+  return { ...timeline, session: { ...timeline.session, repository: repositories[0] ?? null, repositories } };
+}
+
 function withRepository(timeline: Timeline, event: RepositoryStatus, seq: number): Timeline {
   const { change, repository, turnId, replaced, seconds, missingRef } = event;
   const next = withRepositoryOf(timeline, repository, seq);
@@ -918,14 +938,19 @@ function withRepository(timeline: Timeline, event: RepositoryStatus, seq: number
     seconds: seconds ?? null,
     missingRef: missingRef ?? null,
   };
-  return patchNotice(next, `${clonesOf(turnId)}${repository.fullName}`, notice);
+  const start = `${clonesOf(turnId)}${repository.fullName}`;
+  if (turnId !== null) return patchNotice(next, start, notice);
+  // Between turns it can be tried more than once. What comes after a start belongs to the last one.
+  const begun = next.items.findLast(({ key }) => key.startsWith(`${start}:`));
+  const isNew = change === 'cloning' || !begun;
+  return patchNotice(next, isNew ? `${start}:${String(seq)}` : begun.key, notice);
 }
 
-/** How the keys of what a turn cloned begin. */
-const clonesOf = (turnId: string) => `repository:${turnId}:`;
+/** How the keys of what a turn cloned begin. Null: between turns. */
+const clonesOf = (turnId: string | null) => `repository:${turnId ?? 'alone'}:`;
 
-/** A clone that never said how it ended was stopped together with its turn. */
-function stopClones(timeline: Timeline, turnId: string): Timeline {
+/** A clone that never said how it ended was stopped together with its turn, or with the machine. */
+function stopClones(timeline: Timeline, turnId: string | null): Timeline {
   let next = timeline;
   for (const { key, ...item } of timeline.items) {
     if (!key.startsWith(clonesOf(turnId)) || item.kind !== 'notice') continue;

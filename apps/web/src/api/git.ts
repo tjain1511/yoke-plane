@@ -16,6 +16,10 @@ import {
   type ResolveGitAddress,
   ResolvedGitAddress,
   SessionRepositoryView,
+  type RemoveRepositoryQuery,
+  RepositoryRemoval,
+  SessionRepository,
+  type SessionRepositoryInput,
 } from '@yoke/contracts';
 import { z } from 'zod';
 import type { Send } from './client.ts';
@@ -43,6 +47,8 @@ export function gitApi(send: Send) {
   const id = encodeURIComponent;
   const git = (org: string) => `/api/v1/orgs/${id(org)}/git`;
   const account = (org: string, accountId: string) => `${git(org)}/accounts/${id(accountId)}`;
+  const repositories = (org: string, sessionId: string) =>
+    `/api/v1/orgs/${id(org)}/sessions/${id(sessionId)}/repositories`;
   const work = (org: string, { sessionId, repositoryId }: RepositoryPlace, path = '') =>
     `/api/v1/orgs/${id(org)}/sessions/${id(sessionId)}/repository${path}` +
     (repositoryId === undefined ? '' : `?repositoryId=${id(repositoryId)}`);
@@ -93,6 +99,18 @@ export function gitApi(send: Send) {
       send('GET', `${account(org, accountId)}/branches?${search(find, { repository })}`, {
         schema: BranchPage,
         signal,
+      }),
+
+    /** Gives a session another repository. */
+    addRepository: (org: string, sessionId: string, body: SessionRepositoryInput, idempotencyKey: string) =>
+      send('POST', repositories(org, sessionId), { schema: SessionRepository, body, idempotencyKey }),
+    removeRepository: (
+      org: string,
+      sessionId: string,
+      { repositoryId, files }: RemoveRepositoryQuery & { repositoryId: string },
+    ) =>
+      send('DELETE', `${repositories(org, sessionId)}/${id(repositoryId)}?files=${files}`, {
+        schema: RepositoryRemoval,
       }),
 
     /** The changes of a session in its repository, and its pull request. */

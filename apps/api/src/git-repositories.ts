@@ -4,6 +4,7 @@ import {
   type GitHostKind,
   GitRef,
   isAtGitHost,
+  MAX_SESSION_REPOSITORIES,
   type RepositoryEvent,
   type Session,
   type SessionRepositoryInput,
@@ -67,10 +68,11 @@ export async function chooseRepository(
   settings: ResolvedSettings,
   { host: kind, url, fullName, accountId, ref }: SessionRepositoryInput,
   /** Where it is in the request, for the message. */
-  at = 'repository',
+  at = '',
 ): Promise<NewSessionRepository> {
   const host = gitHostOf(config, kind);
-  const invalid = (path: string, message: string) => invalidRequest(`${at}.${path}`, message);
+  const invalid = (path: string, message: string) =>
+    invalidRequest(at === '' ? path : `${at}.${path}`, message);
   const chosen = (name: string, account: GitAccount | null): NewSessionRepository => {
     requireGitUse(settings, { host: kind, auth: account?.auth ?? null, fullName: name });
     return {
@@ -149,7 +151,7 @@ export async function accountForOthers(
   return lastAccount(trx, tenant, settings, of);
 }
 
-const invalidRequest = (path: string, message: string) =>
+export const invalidRequest = (path: string, message: string) =>
   new ApiError('validation_failed', 'the request is not valid', { details: { fields: [{ path, message }] } });
 
 /** Checks all repositories that a new session wants. */
@@ -162,7 +164,8 @@ export async function chooseRepositories(
   if (repository && repositories) {
     throw invalidRequest('repositories', 'name the repositories with either `repository` or `repositories`');
   }
-  if (!repositories) return repository ? [await chooseRepository(call, config, settings, repository)] : [];
+  if (!repositories)
+    return repository ? [await chooseRepository(call, config, settings, repository, 'repository')] : [];
   const chosen: NewSessionRepository[] = [];
   for (const [index, wanted] of repositories.entries()) {
     const at = `repositories.${String(index)}`;
@@ -174,9 +177,56 @@ export async function chooseRepositories(
 }
 
 type Named = Pick<SessionRepository, 'host' | 'fullName'>;
-const isSame = (a: Named, b: Named) => isAtGitHost(a, b.host) && isSameRepository(a.fullName, b.fullName);
+export const isSame = (a: Named, b: Named) =>
+  isAtGitHost(a, b.host) && isSameRepository(a.fullName, b.fullName);
+
+/** Checks a repository that somebody adds to an open session. */
+export async function chooseAnotherRepository(
+  call: Action,
+  config: GitHostConfig,
+  settings: ResolvedSettings,
+  held: readonly HeldRepository[],
+  input: SessionRepositoryInput,
+): Promise<NewSessionRepository> {
+  if (held.length >= MAX_SESSION_REPOSITORIES) {
+    const most = String(MAX_SESSION_REPOSITORIES);
+    throw invalidRequest('', `a session has at most ${most} repositories`);
+  }
+  const chosen = await chooseRepository(call, config, settings, input);
+  if (held.some((one) => isSame(one, chosen))) {
+    throw invalidRequest(input.url === undefined ? 'fullName' : 'url', 'is in the session already');
+  }
+  return chosen;
+}
 
 const refOrNull = (ref: string | null) => GitRef.nullable().safeParse(ref).data ?? null;
+
+/** What the machine is told about one repository. */
+export async function turnRepository(
+  trx: Trx,
+  tenant: TenantScope,
+  config: GitHostConfig,
+  settings: ResolvedSettings,
+  one: HeldRepository,
+): Promise<TurnRepository> {
+  const host = gitHostOf(config, one.host);
+  const account = one.accountId === null ? undefined : await getGitAccount(trx, tenant, one.accountId);
+  const { ref, fallbackRef } = refToClone(one);
+  return {
+    id: one.id,
+    host: one.host,
+    fullName: one.fullName,
+    cloneUrl: host.cloneUrl(one.fullName),
+    // The branch comes from the machine, where anything can be a name.
+    ref: refOrNull(ref) ?? fallbackRef,
+    fallbackRef,
+    authenticated: one.usesAccount,
+    author: commitAuthor(settings, account ? host.author({ ...account, id: account.hostUserId }) : null),
+    workBranch: refOrNull(one.workBranch ?? null),
+    baseBranch: refOrNull(one.baseBranch ?? null),
+    agentPullRequests: true,
+  };
+}
 
 /** What the machine is told about the repositories of a session. The runtime clones those that it has not. */
 export async function turnRepositories(
@@ -189,25 +239,7 @@ export async function turnRepositories(
 ): Promise<Pick<TurnStart, 'repository' | 'repositories' | 'gitHosts'>> {
   const held = await repositoriesOf(trx, tenant, sessionId);
   const repositories: TurnRepository[] = [];
-  for (const one of held) {
-    const host = gitHostOf(config, one.host);
-    const account = one.accountId === null ? undefined : await getGitAccount(trx, tenant, one.accountId);
-    const { ref, fallbackRef } = refToClone(one);
-    repositories.push({
-      id: one.id,
-      host: one.host,
-      fullName: one.fullName,
-      cloneUrl: host.cloneUrl(one.fullName),
-      // The branch comes from the machine, where anything can be a name.
-      ref: refOrNull(ref) ?? fallbackRef,
-      fallbackRef,
-      authenticated: one.usesAccount,
-      author: commitAuthor(settings, account ? host.author({ ...account, id: account.hostUserId }) : null),
-      workBranch: refOrNull(one.workBranch ?? null),
-      baseBranch: refOrNull(one.baseBranch ?? null),
-      agentPullRequests: true,
-    });
-  }
+  for (const one of held) repositories.push(await turnRepository(trx, tenant, config, settings, one));
   const gitHosts: TurnGitHost[] = [];
   if (settings['git.repositoryAccess'].value === 'account') {
     for (const kind of settings['git.enabledHosts'].value) {
@@ -236,22 +268,25 @@ export async function settleRepositories(trx: Trx, tenant: TenantScope, sessionI
   }
 }
 
-/** Remembers what a machine says about a repository, and returns the event to show for it. */
+/**
+ * Remembers what a machine says about a repository, and returns the event to show for it. Undefined for one
+ * that somebody took out of the session meanwhile.
+ */
 export async function recordRepository(
   trx: Trx,
   binding: RuntimeBinding,
-  turnId: string,
+  /** Null: between turns. */
+  turnId: string | null,
   event: RepositoryEvent,
   now: Date,
-): Promise<StoredSessionEvent> {
+): Promise<StoredSessionEvent | undefined> {
   const { sessionId, generation } = binding;
   const load = async () => {
     const all = await repositoriesOf(trx, binding, sessionId);
-    const held = event.repositoryId === undefined ? all[0] : all.find(({ id }) => id === event.repositoryId);
-    if (!held) throw new Error('a machine spoke of a repository that its session does not have');
-    return held;
+    return event.repositoryId === undefined ? all[0] : all.find(({ id }) => id === event.repositoryId);
   };
   const before = await load();
+  if (!before) return undefined;
   const update = (change: Omit<Parameters<typeof updateSessionRepository>[3], 'now'>) =>
     updateSessionRepository(trx, binding, before.id, { ...change, now });
   switch (event.type) {

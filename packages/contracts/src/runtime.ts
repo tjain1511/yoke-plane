@@ -10,7 +10,7 @@ import {
   MAX_SESSION_REPOSITORIES,
   PullRequestAnswer,
   PullRequestAsk,
-  RepositoryAction,
+  RepositoryTask,
   RepositoryEvent,
   RepositoryOutcome,
   TurnGitHost,
@@ -220,7 +220,10 @@ export const RepositoryRequest = z.object({
   requestId: Id,
   /** Missing: the first. */
   repositoryId: Id.optional(),
-  action: RepositoryAction,
+  /** `clone` and `forget` only go to a runtime that said in its hello that it can. */
+  action: RepositoryTask,
+  /** For `clone`. */
+  repository: TurnRepository.optional(),
   /** For `commit`. */
   author: CommitAuthor.nullable(),
   /** The runtime gives up after that. */
@@ -290,6 +293,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     skills: z.boolean().optional(),
     /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
     activities: z.boolean().optional(),
+    /** It can clone a repository between turns, and forget one. Missing: the next turn does it. */
+    repositories: z.boolean().optional(),
   }),
   /** `seq` starts at 1 per turn and has no gaps; resent after reconnect from the last ack. */
   z.object({

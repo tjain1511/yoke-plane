@@ -83,6 +83,7 @@ export class Connection {
         images: true,
         activities: true,
         skills: true,
+        repositories: true,
       };
       socket.send(JSON.stringify(hello));
     });

@@ -43,7 +43,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Git hosts | `GET /orgs/:org/git/hosts`: what the caller can do with each host. `GET|PUT|DELETE /orgs/:org/git/apps/:host`: the App (admin; never answers the secret) | M10 |
 | Git accounts | `GET /orgs/:org/git/accounts?owner=me|all` (`all`: admin), `POST` `{ host, token }`, `DELETE …/:id`; `POST …/git/accounts/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only); `GET /oauth/git/callback` (public; the state is the authority); `POST …/git/accounts/:id/check` → `{ account, repository, missing, repositories }` tries it at its host | M10, M13 |
 | Repositories | `GET …/git/accounts/:id/repositories?query=…`, `GET …/git/accounts/:id/branches?repository=owner/name&query=…`, both with pages, for the caller's own accounts; `POST …/git/resolve` `{ address, host?, accountId? }` → `{ host, repository, accountId, ref }` for anything that somebody pastes | M10, M13 |
-| Work in a repository | `GET …/sessions/:id/repository`; `POST …/repository/operations` → 202, `GET …/repository/operations/:operationId`; `POST …/repository/pull-request`, `POST …/repository/pull-request/refresh` | M10 |
+| Work in a repository | `POST …/sessions/:id/repositories`, `DELETE …/repositories/:repositoryId?files=keep|delete`; `GET …/sessions/:id/repository`; `POST …/repository/operations` → 202, `GET …/repository/operations/:operationId`; `POST …/repository/pull-request`, `POST …/repository/pull-request/refresh` | M10, M13 |
 | Settings | `GET /orgs/:org/settings?scope=…`, `PUT …/settings/:key`, preview, history, `POST …/settings/rollback` | M5 |
 | Usage | `GET /orgs/:org/usage`, `GET /orgs/:org/sessions/:id/usage`, `GET /orgs/:org/harness-accounts/limits?owner=me|all`, `POST /orgs/:org/harness-accounts/:id/limits/refresh` | M5, M9 |
 | Audit | `GET /orgs/:org/audit` | M1 (read), grows per milestone |
@@ -167,7 +167,7 @@ Only `projectId` and `harness` are needed. What is left out is chosen like this:
 
 ### Work in a repository
 
-`repository` can be given when a session is created, by a person, a token or a webhook. It cannot be changed later.
+`repository`, or up to ten `repositories`, can be given when a session is created by a person or a token. A webhook has one. The owner can change them while the session is open.
 
 ```json
 { "repository": { "host": "github", "fullName": "acme/web", "accountId": "…", "ref": "main" } }
@@ -179,8 +179,10 @@ Only `projectId` and `harness` are needed. What is left out is chosen like this:
 - `Session.repository` has the `status` (`pending`, `cloning`, `ready`, `failed`), the `problem` (`GitCloneProblem`) and the `branch` and `commit` as of the last turn.
 - The clone is part of the first turn on a machine. The events `repository.status` say `cloning`, then `cloned` or `failed`, and `moved` when a turn left another branch or commit checked out. After `failed` comes `turn.failed`, and the next message tries again.
 - With an account, and if `git.branchPerSession` is on, the session works on `Session.repository.workBranch`, made from `baseBranch`.
+- `POST …/sessions/:id/repositories` takes one more, by the same rules, → 201 with it as `pending`. A running machine clones it at once, between turns; otherwise the next turn does. The event is `repository.added`, and `repository.status` with `turnId: null` follows. One that is there already is 400 `validation_failed`.
+- `DELETE …/sessions/:id/repositories/:repositoryId?files=keep|delete` → `{ operation }`. Git gets no credential for it from then on. `delete` needs an idle, running machine; the `operation` says when the files are gone. The event is `repository.removed`. Both need `repository.change`, and are in the audit log as `repository.add` and `repository.remove`.
 - `GET …/repository` answers the last report of the machine (`changes`, null when nothing changed yet), the pull request and suggested texts. Whoever can read the session can read it.
-- `POST …/repository/operations` takes a `RepositoryAction` (`refresh`, `diff`, `commit`, `push`) and needs `repository.change`. The operation has an `outcome` within seconds; `expiresAt` says when it counts as `timed_out`. Refusals before the machine is asked: 409 `session_busy`, `session_closed`, `machine_not_running` or `repository_not_ready` with `details.problem` (`RepositoryProblem`), 422 `git_account_required` or `not_allowed_by_policy`.
+- `POST …/repository/operations` takes a `RepositoryAction` (`refresh`, `diff`, `commit`, `push`, and `clone` for one that failed) and needs `repository.change`. The operation has an `outcome` within seconds; `expiresAt` says when it counts as `timed_out`. Refusals before the machine is asked: 409 `session_busy`, `session_closed`, `machine_not_running` or `repository_not_ready` with `details.problem` (`RepositoryProblem`), 422 `git_account_required` or `not_allowed_by_policy`.
 - `POST …/repository/pull-request` needs a pushed branch with commits that the base does not have. If one is open already, it is answered.
 - The events are `repository.changes` with the counts, and `repository.committed`, `repository.pushed` and `repository.pull_request` for what a person did or the host said. The audit log has `repository.commit`, `repository.push` and `repository.pull_request`.
 - Errors of the host are 422 `git_host_failed` with `details.reason` (`GitProblem`). The browser comes back from connecting to `/o/<org>/settings/git?connect=success`, or with `denied` or `failed` and a `reason`; to `/` when it is not known who came back.

@@ -774,3 +774,71 @@ it('goes on with what an earlier version of the runtime cloned', async () => {
   expect(kinds(await second.run('hello', web({ id: WEB })))).toEqual([]);
   expect(await second.plane.askRepository({ kind: 'refresh' }, null, WEB)).toMatchObject({ ok: true });
 });
+
+it('takes another repository and gives one up while the session goes on', async () => {
+  const token = host.addPersonalToken({ login: 'ada' });
+  const notes: (string | undefined)[] = [];
+  const fake = getHarnessAdapter('fake');
+  const { plane, workdir } = await start(
+    () => good(token),
+    undefined,
+    undefined,
+    () => ({ ...fake, run: (turn, control) => (notes.push(turn.note), fake.run(turn, control)) }),
+  );
+  let count = 0;
+  const run = async (
+    input: string,
+    repositories: TurnRepository[],
+    harnessSessionId: string | null = 'x',
+  ) => {
+    const id = turnId(++count);
+    const toolRules = [{ server: 'fake', tool: 'shell', effect: 'allow' } as const];
+    plane.startTurn(id, input, { harnessSessionId, repositories, toolRules });
+    return (await plane.turnEnd(id)).map(({ event }) => event);
+  };
+  const work = await realpath(workdir);
+  const [first, second] = [web({ id: WEB }), open()];
+  await run('hello', [first], null);
+
+  // Between turns, and one that the next turn does not know of yet.
+  expect(await plane.askRepository({ kind: 'clone' }, null, OPEN, second)).toMatchObject({
+    ok: true,
+    clone: { directory: 'open', branch: 'main', baseBranch: 'main', missingRef: null },
+  });
+  expect(await plane.askRepository({ kind: 'refresh' }, null, OPEN)).toMatchObject({ ok: true });
+  expect(kinds(await run('hello', [first]))).toEqual([]);
+  expect(notes[1]).toBeUndefined();
+  // Nothing is cloned twice, and the agent hears of it.
+  expect(kinds(await run('hello', [first, second]))).toEqual([]);
+  expect(notes[2]).toContain('repositories of this session changed');
+  expect(notes[2]).toContain(`acme/open at ${work}/open`);
+  expect(await plane.askRepository({ kind: 'clone' }, null, OPEN, second)).toMatchObject({
+    clone: { directory: 'open', seconds: 0 },
+  });
+
+  const gone = open({ id: turnId(9), cloneUrl: `${host.url}/acme/gone.git` });
+  expect(await plane.askRepository({ kind: 'clone' }, null, turnId(9), gone)).toMatchObject({
+    ...{ ok: false, problem: 'no_access' },
+  });
+
+  // Files stay, unless they shall go. The directory of the harness session is there in any case.
+  await plane.askRepository({ kind: 'forget', deleteFiles: false }, null, OPEN);
+  expect(await plane.askRepository({ kind: 'refresh' }, null, OPEN)).toMatchObject({ problem: 'not_cloned' });
+  expect(existsSync(join(workdir, 'open/README.md'))).toBe(true);
+  await plane.askRepository({ kind: 'forget', deleteFiles: true }, null, WEB);
+  await run('hello', []);
+  const last = await run('/shell pwd; ls -A', []);
+  expect(reply(last)[0]).toBe(`${work}/web`);
+  expect(notes[3]).toContain('It has none any more.');
+  expect(reply(await run('/shell pwd', [], null))[0]).toBe(work);
+});
+
+it('lets a turn wait for a clone that a person asked for, instead of cloning twice', async () => {
+  const token = host.addPersonalToken({ login: 'ada' });
+  const { plane, workdir } = await start(() => good(token));
+  const asked = plane.askRepository({ kind: 'clone' }, null, WEB, web({ id: WEB }));
+  plane.startTurn(turnId(1), 'hello', { repositories: [web({ id: WEB })] });
+  expect(kinds((await plane.turnEnd(turnId(1))).map(({ event }) => event))).toEqual([]);
+  expect(await asked).toMatchObject({ ok: true });
+  expect(existsSync(join(workdir, 'web-2'))).toBe(false);
+});

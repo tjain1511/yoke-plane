@@ -5,11 +5,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type CommitAuthor,
   type ControlFrame,
-  type RepositoryAction,
+  type RepositoryTask,
   type RepositoryOutcome,
   RUNTIME_PROTOCOL_VERSION,
   RuntimeFrame,
   type TurnStart,
+  type TurnRepository,
 } from '@yoke/contracts';
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -126,13 +127,15 @@ export class FakeControlPlane {
 
   /** Asks something of the repository and waits for the answer. */
   async askRepository(
-    action: RepositoryAction,
+    action: RepositoryTask,
     author: CommitAuthor | null = null,
     /** Left out: the first. */
     repositoryId?: string,
+    /** For `clone`. */
+    repository?: TurnRepository,
   ): Promise<RepositoryOutcome> {
     const requestId = randomUUID();
-    const which = repositoryId === undefined ? {} : { repositoryId };
+    const which = { ...(repositoryId !== undefined && { repositoryId }), ...(repository && { repository }) };
     this.send({ type: 'repository.request', requestId, action, author, maxSeconds: 30, ...which });
     const answers = () =>
       this.received.flatMap(({ frame }) =>
