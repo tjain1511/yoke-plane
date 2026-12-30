@@ -101,8 +101,9 @@ export function repositories(context, tools) {
         held.map(({ id }) => api('GET', `/sessions/${session()}/repository?repositoryId=${id}`)),
       );
       assert.deepEqual(
-        views.map(({ changes }) => changes.counts.files),
-        [0, 1],
+        // Null: nothing happened there since the clone.
+        views.map(({ changes }) => changes?.counts.files ?? null),
+        [null, 1],
       );
     });
 
