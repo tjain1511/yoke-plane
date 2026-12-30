@@ -304,7 +304,7 @@ describe('the words', () => {
 });
 
 describe('the channel', () => {
-  it('keeps what comes before the client is loaded, and copies what the client sends', () => {
+  it('keeps what comes before the client is loaded, and copies what the client sends', async () => {
     const sent: Uint8Array[] = [];
     const channel = new DesktopChannel((bytes) => sent.push(bytes));
     const drawn = vi.fn();
@@ -312,8 +312,12 @@ describe('the channel', () => {
     expect(drawn).not.toHaveBeenCalled();
     const heard: number[] = [];
     channel.onmessage = ({ data }) => heard.push(...new Uint8Array(data));
-    expect(heard).toEqual([1, 2]);
-    expect(drawn).toHaveBeenCalledOnce();
+    // The client is still in its constructor.
+    expect(heard).toEqual([]);
+    channel.receive(new Uint8Array([3]), drawn);
+    await Promise.resolve();
+    expect(heard).toEqual([1, 2, 3]);
+    expect(drawn).toHaveBeenCalledTimes(2);
     const buffer = new Uint8Array([7]);
     channel.send(buffer);
     buffer[0] = 8;

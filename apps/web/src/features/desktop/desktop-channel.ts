@@ -10,6 +10,7 @@ export class DesktopChannel {
   onclose: ((event: { code: number; reason: string; wasClean: boolean }) => void) | null = null;
   onerror: (() => void) | null = null;
   #listener: ((event: { data: ArrayBuffer }) => void) | null = null;
+  #isHeard = false;
   #early: [Uint8Array, () => void][] = [];
   readonly #send: (bytes: Uint8Array<ArrayBuffer>) => void;
 
@@ -20,13 +21,18 @@ export class DesktopChannel {
   get onmessage() {
     return this.#listener;
   }
+  /** The client sets this in the middle of its start, and understands nothing before the end of it. */
   set onmessage(listener: ((event: { data: ArrayBuffer }) => void) | null) {
     this.#listener = listener;
-    if (listener) for (const [data, drawn] of this.#early.splice(0)) this.receive(data, drawn);
+    queueMicrotask(() => {
+      if (!this.#listener) return;
+      this.#isHeard = true;
+      for (const [data, drawn] of this.#early.splice(0)) this.receive(data, drawn);
+    });
   }
 
   receive(data: Uint8Array, drawn: () => void): void {
-    if (!this.#listener) {
+    if (!this.#listener || !this.#isHeard) {
       this.#early.push([data, drawn]);
       return;
     }
