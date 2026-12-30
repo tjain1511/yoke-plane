@@ -331,7 +331,7 @@ export const WorkspaceOutcome = z.discriminatedUnion('ok', [
 export type WorkspaceOutcome = z.infer<typeof WorkspaceOutcome>;
 
 /** Answers one `artifact.offer` or `artifact.part`. */
-export const ArtifactReply = z.discriminatedUnion('ok', [
+export const ArtifactReply = z.union([
   /** Send the part from here on. */
   z.object({ ok: z.literal(true), next: Count, artifact: z.null() }),
   /** The control plane has all of it, perhaps since before. */
