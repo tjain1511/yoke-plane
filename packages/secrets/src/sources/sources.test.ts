@@ -148,7 +148,9 @@ describe('any source', () => {
 
   it('cannot reach a private address unless the operator allows it', async () => {
     const vault = { kind: 'vault', address: sts.url, auth: 'token', engine: 'kv2', path: 'a' };
-    const problem = await problemOf(open(vault, { token: 'synthetic' }, false).resolve(NONE));
+    const problem = await problemOf(
+      open(vault, { token: 'synthetic' }, false).resolve(new Set(['password'])),
+    );
     expect(problem).toBe('Vault did not answer: this installation does not allow its address');
     expect(sts.requests).toEqual([]);
   });

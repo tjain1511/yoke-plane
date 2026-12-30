@@ -1,4 +1,5 @@
 import {
+  ConnectionKind,
   type CostBudget,
   CreateInvitation,
   type EditableSettingScope,
@@ -231,6 +232,22 @@ const REGISTRY: Record<SettingKey, Described> = {
     'Personal connectors',
     'Whether members may add connectors of their own and use them in sessions.',
     { type: 'boolean', default: true, scopes: TO_ORGANIZATION, narrows: true, timing: 'next_action' },
+  ),
+  'connections.enabledKinds': described(
+    'Kinds of connections',
+    'What sessions may be connected to. Taken away, turns that need such a connection fail, and nothing new is given out for it.',
+    {
+      ...access,
+      type: 'list',
+      options: ConnectionKind.options,
+      default: ConnectionKind.options,
+      scopes: TO_PROJECT,
+    },
+  ),
+  'connections.maxCredentialSeconds': described(
+    'Longest life of temporary credentials',
+    'Keys of AWS and tokens of Vault that sessions get end after this at the latest. Keys that AWS gave out cannot be called back, so this is how long one works that was taken from a machine.',
+    { ...limit, unit: 'seconds', default: 3_600, scopes: TO_PROJECT, timing: 'next_action' },
   ),
   'git.enabledHosts': described(
     'Git hosts',
