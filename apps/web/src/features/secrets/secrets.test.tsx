@@ -78,6 +78,7 @@ describe('the overview', () => {
       expect.stringMatching(/^Old registry key.*Disabled/),
       expect.stringMatching(/^Staging accountAWS roleWorksEnabled/),
       expect.stringMatching(/^Office networkPrivate networkWorksEnabled.*vpn\.example\.test:51820/),
+      expect.stringMatching(/^Sandbox accountAWS Identity CenterWorksEnabled.*Sandbox \/ Developer/),
       expect.stringMatching(/^My package registryOnly yoursFixed valueWorksEnabledForYour sessions/),
     ]);
     // What everybody has to know who gives a value away.
@@ -290,6 +291,115 @@ describe('a private network', () => {
         delivery: { type: 'private_network', required: true },
       });
     });
+  });
+});
+
+describe('a sign-in to AWS', () => {
+  const portal = examples.find(({ config }) => config.kind === 'aws_sso');
+  if (portal?.config.kind !== 'aws_sso' || !portal.signIn) throw new Error('no example portal');
+  const { signIn, config } = portal;
+  const SIGN_IN = `${SOURCES}/${portal.id}/aws-sign-in`;
+  const { accountId, accountName, roleName, ...unchosen } = config;
+  const pending: SecretSourceView = {
+    ...portal,
+    config: unchosen,
+    signIn: {
+      ...signIn,
+      status: 'pending',
+      userCode: 'ABCD-EFGH',
+      verificationUri: 'https://device.example.test/?user_code=ABCD-EFGH',
+      codeExpiresAt: '2026-01-01T00:10:00.000Z',
+      pollSeconds: 1,
+      signedInAt: null,
+    },
+  };
+
+  it('starts with where the access portal is', async () => {
+    const { server, user, container } = open('/new', { role: 'member', sources: [] });
+    await heading('Add a connection');
+    await user.click(screen.getByRole('radio', { name: 'AWS Identity Center' }));
+    expect(await axeViolations(container)).toEqual([]);
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Sandbox');
+    await user.type(screen.getByRole('textbox', { name: 'AWS access portal' }), config.startUrl);
+    await user.type(screen.getByRole('textbox', { name: 'Region of the Identity Center' }), 'Ireland');
+    await user.type(screen.getByRole('textbox', { name: 'Region' }), 'eu-west-1');
+    await user.click(button('Add connection'));
+    const region = screen.getByRole('textbox', { name: 'Region of the Identity Center' });
+    expect(region).toHaveAccessibleDescription(/Must be a region such as eu-west-1/);
+    await user.clear(region);
+    await user.type(region, 'eu-west-1');
+    server.on(`POST ${SOURCES}`, () =>
+      apiError(409, 'conflict', 'a connection with this name already exists'),
+    );
+    await user.click(button('Add connection'));
+    await waitFor(() => {
+      expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toEqual({
+        name: 'Sandbox',
+        scope: 'personal',
+        config: unchosen,
+      });
+    });
+  });
+
+  it('shows the code of AWS, and notices when it was confirmed', async () => {
+    const { server, user, container } = open(`/${portal.id}`, {
+      sources: [{ ...portal, config: unchosen, signIn: null }],
+    });
+    await heading(/^Sandbox account/);
+    let checked = pending;
+    server
+      .on(`POST ${SIGN_IN}`, () => Response.json(pending, { status: 201 }))
+      .on(`POST ${SIGN_IN}/check`, () => Response.json(checked))
+      .on(`GET ${SOURCES}/${portal.id}/aws-accounts`, () => page([{ id: accountId, name: accountName }]));
+    await user.click(button('Sign in to AWS'));
+    expect(await screen.findByText('ABCD-EFGH')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Open AWS' });
+    expect(link).toHaveAttribute('href', pending.signIn?.verificationUri);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(await axeViolations(container)).toEqual([]);
+    checked = { ...pending, signIn };
+    expect(await screen.findByRole('combobox', { name: 'Account' }, { timeout: 4_000 })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Permission set' })).toBeDisabled();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('chooses an account and a permission set of the person', async () => {
+    const { server, user } = open(`/${portal.id}`);
+    const ACCOUNTS = `GET ${SOURCES}/${portal.id}/aws-accounts`;
+    const PUT = `PUT ${SOURCES}/${portal.id}/configuration`;
+    server
+      .on(ACCOUNTS, () => page([{ id: accountId, name: accountName }]))
+      .on(`${ACCOUNTS}/${String(accountId)}/roles`, () => page([{ name: roleName }, { name: 'ReadOnly' }]))
+      .on(PUT, () => Response.json({ ...portal, version: 2 }));
+    const choice = await screen.findByRole('combobox', { name: 'Permission set' });
+    await waitFor(() => {
+      expect(choice).toBeEnabled();
+    });
+    await user.click(choice);
+    await user.click(await screen.findByRole('option', { name: 'ReadOnly' }));
+    await user.click(button('Use this permission set'));
+    await waitFor(() => {
+      expect(server.callsTo(PUT)[0]?.body).toEqual({ config: { ...config, roleName: 'ReadOnly' } });
+    });
+  });
+
+  it('of somebody else is not to choose from, and an ended one says so', async () => {
+    const other = {
+      id: '01900000-0000-7000-8000-000000000999',
+      displayName: 'Grace',
+      email: 'grace@example.test',
+    };
+    const theirs = { ...portal, signIn: { ...signIn, user: other } };
+    const { server, user } = open(`/${portal.id}`, { sources: [theirs] });
+    expect(await screen.findByText(/^Only they can choose another account/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
+    const ended = { ...signIn, status: 'ended' as const, problem: 'AWS ended the sign-in' };
+    server.on(`DELETE ${SIGN_IN}`, () => Response.json({ ...portal, signIn: ended }));
+    await user.click(button('Sign out of AWS'));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }),
+    );
+    expect(await screen.findByText('Nobody is signed in any more')).toBeInTheDocument();
   });
 });
 

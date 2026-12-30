@@ -1,4 +1,5 @@
 import type {
+  AwsSignInView,
   CreateSecretBinding,
   CreateSecretSource,
   PutSecretSourceConfiguration,
@@ -19,6 +20,10 @@ const keys = {
   ofSession: (org: string, sessionId: string) =>
     [...queryKeys.session(org, sessionId), 'secret-bindings'] as const,
   peers: (org: string, id: string, version: number) => ['org', org, 'network-peers', id, version] as const,
+  awsSignIn: (org: string, id: string, startedAt: string) =>
+    ['org', org, 'aws-sign-in', id, startedAt] as const,
+  awsAccounts: (org: string, id: string, signedInAt: string | null) =>
+    ['org', org, 'aws-accounts', id, signedInAt] as const,
   networks: (org: string, sessionId: string) => [...queryKeys.session(org, sessionId), 'networks'] as const,
 };
 
@@ -146,6 +151,61 @@ export function useNetworkPeers(org: string, sourceId: string, version: number) 
   return useQuery({
     queryKey: keys.peers(org, sourceId, version),
     queryFn: ({ signal }) => api.networkPeers(org, sourceId, signal),
+  });
+}
+
+export function useStartAwsSignIn(org: string, sourceId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.startAwsSignIn(org, sourceId),
+    onSuccess: useStoreSource(org),
+  });
+}
+
+export function useEndAwsSignIn(org: string, sourceId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.endAwsSignIn(org, sourceId),
+    onSuccess: useStoreSource(org),
+  });
+}
+
+/** Asks whether the code was confirmed for as long as it is rendered. The answer is in the source. */
+export function useAwsSignInPoll(org: string, sourceId: string, signIn: AwsSignInView) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  const store = useStoreSource(org);
+  return useQuery({
+    // A new code is a new question.
+    queryKey: keys.awsSignIn(org, sourceId, signIn.codeExpiresAt ?? ''),
+    queryFn: async ({ signal }) => {
+      const source = await api.checkAwsSignIn(org, sourceId, signal);
+      if (source.signIn?.status === 'pending') queryClient.setQueryData(keys.source(org, sourceId), source);
+      else store(source);
+      return source.signIn;
+    },
+    refetchInterval: signIn.pollSeconds * 1000,
+    // The person is on the page of AWS meanwhile.
+    refetchIntervalInBackground: true,
+    gcTime: 0,
+  });
+}
+
+/** Of whoever signed in, as they were assigned to them when it is asked. */
+export function useAwsAccounts(org: string, sourceId: string, signedInAt: string | null) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: keys.awsAccounts(org, sourceId, signedInAt),
+    queryFn: ({ signal }) => api.awsAccounts(org, sourceId, signal),
+  });
+}
+
+export function useAwsRoles(org: string, sourceId: string, signedInAt: string | null, accountId: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: [...keys.awsAccounts(org, sourceId, signedInAt), accountId],
+    queryFn: ({ signal }) => api.awsRoles(org, sourceId, accountId, signal),
+    enabled: accountId !== '',
   });
 }
 

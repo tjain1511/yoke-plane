@@ -19,6 +19,7 @@ import {
   createHarnessSignIn,
   createRepositoryOperation,
   putGitApp,
+  createAwsSignIn,
   createSecretBinding,
   createSecretLease,
   createSecretSource,
@@ -364,6 +365,15 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       projectId: null,
       mode: 'optional',
       delivery: { type: 'environment', variables: { SYNTHETIC: 'value' } },
+      now,
+    });
+    await createAwsSignIn(trx, tenant, {
+      sourceId: source.value,
+      secretId,
+      userCode: 'SYNT-HETI',
+      verificationUri: 'https://device.example.test',
+      expiresAt,
+      pollSeconds: 5,
       now,
     });
     await createSecretLease(trx, tenant, {

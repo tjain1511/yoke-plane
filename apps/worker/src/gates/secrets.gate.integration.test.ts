@@ -31,6 +31,7 @@ import { testKey, testKeyring } from '@yoke/secrets/testing';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
 import { pngImage } from '@yoke/testing/images';
 import { findLeaks } from '@yoke/testing/leaks';
+import { type FakeAwsSso, startFakeAwsSso } from '@yoke/testing/aws-sso';
 import { type FakeSts, startFakeSts } from '@yoke/testing/sts';
 import { WebSocket } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -75,6 +76,8 @@ const issued: Record<string, string> = {};
 
 let gateway: TestGateway;
 let sts: FakeSts;
+let sso: FakeAwsSso;
+let portalSource = '';
 let marker: MarkerServer;
 let gitHost: GitHostFixture;
 let repositorySession = '';
@@ -128,6 +131,7 @@ beforeAll(async () => {
   daytona = await FakeDaytona.start();
   gitHost = await startGitHostFixture();
   sts = await startFakeSts();
+  sso = await startFakeAwsSso();
   gitHost.addPerson('ada');
   const files = { 'README.md': 'The web shop' };
   await gitHost.addRepository({ fullName: 'acme/web', private: true, files, writers: ['ada'] });
@@ -145,7 +149,7 @@ beforeAll(async () => {
   });
   gateway = await startTestGateway({
     kek: kek.old,
-    apiEnv: { YOKE_GITHUB_URL: gitHost.url, YOKE_STS_ENDPOINT: sts.url },
+    apiEnv: { YOKE_GITHUB_URL: gitHost.url, YOKE_STS_ENDPOINT: sts.url, YOKE_AWS_SSO_ENDPOINT: sso.url },
     computeAdapterFor: adapterFor,
   });
   const { api } = gateway;
@@ -198,6 +202,7 @@ afterAll(async () => {
   await daytona.close();
   await gitHost.close();
   await sts.close();
+  await sso.close();
   receiver.close();
   receiver.closeAllConnections();
   await rm(baseDir, { recursive: true, force: true });
@@ -266,6 +271,29 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       sourceId: trusted,
       mode: 'always',
       delivery: { type: 'aws_container' },
+    });
+    // One that a person signs in to at AWS.
+    const portal = {
+      ...{ kind: 'aws_sso', startUrl: 'https://example.awsapps.com/start' },
+      ...{ ssoRegion: 'eu-west-1', region: 'eu-west-1' },
+    };
+    ({ id: portalSource } = await ask<SecretSourceView>(admin, 'POST', '/secret-sources', {
+      name: 'Portal',
+      config: portal,
+    }));
+    const signIn = `/secret-sources/${portalSource}/aws-sign-in`;
+    await ask(admin, 'POST', signIn);
+    sso.decision = 'confirms';
+    api.clock.advance(2);
+    const confirmed = await ask<SecretSourceView>(admin, 'POST', `${signIn}/check`);
+    expect(confirmed.signIn?.status).toBe('signed_in');
+    await ask(admin, 'PUT', `/secret-sources/${portalSource}/configuration`, {
+      config: { ...portal, accountId: '111122223333', roleName: 'Deploy' },
+    });
+    await ask(admin, 'POST', '/secret-bindings', {
+      sourceId: portalSource,
+      mode: 'always',
+      delivery: { type: 'environment', variables: { PORTAL_KEY: 'AWS_SECRET_ACCESS_KEY' } },
     });
 
     // The provider's key is used by the api, to check the profile, and by the worker's reconciler.
@@ -340,6 +368,10 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     sts.issued.forEach((keys, index) => {
       issued[`AWS key ${String(index)}`] = keys.secretAccessKey;
       issued[`AWS session token ${String(index)}`] = keys.sessionToken;
+    });
+    expect(sso.requests.some((request) => request.startsWith('GET /federation/credentials'))).toBe(true);
+    sso.issued.forEach((value, index) => {
+      issued[`Identity Center ${String(index)}`] = value;
     });
     const assumed = sts.requests.find((request) => request['WebIdentityToken'] !== undefined);
     // The signature, which makes a token out of what everybody may know.
@@ -589,8 +621,12 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       if (url.startsWith('/oauth/')) continue;
       for (const [who, browser] of Object.entries(callers)) {
         const query = url.endsWith('/branches') ? '?repository=acme/web' : '';
-        // Only one of the sessions has a repository.
-        const ids = url.includes('/repository') ? { ...known, sessionId: repositorySession } : known;
+        // Only one of the sessions has a repository, and only one of the sources a login to AWS.
+        const ids = {
+          ...known,
+          ...(url.includes('/repository') && { sessionId: repositorySession }),
+          ...(url.includes('/aws-accounts') && { sourceId: portalSource, accountId: '111122223333' }),
+        };
         const response = await browser.fetch('GET', pathOf(url, ids) + query);
         const text = (await response.text()) + JSON.stringify([...response.headers]);
         if (who === 'owner' && url.startsWith('/api/v1/orgs/')) {

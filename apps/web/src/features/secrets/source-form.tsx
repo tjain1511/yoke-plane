@@ -328,6 +328,39 @@ export function SourceForm({
           </label>
         </>
       )}
+      {values.kind === 'aws_sso' && (
+        <>
+          <Field
+            label="AWS access portal"
+            required
+            hint="Where people of your organization open AWS, for example https://example.awsapps.com/start."
+            error={problems.startUrl}
+          >
+            <Input type="url" {...text('startUrl')} />
+          </Field>
+          <Field
+            label="Region of the Identity Center"
+            required
+            hint="As its settings in AWS say, for example eu-west-1."
+            error={problems.ssoRegion}
+          >
+            <Input {...text('ssoRegion')} />
+          </Field>
+          <Field
+            label="Region"
+            required
+            hint="Where AWS programs in sessions work. Often another one."
+            error={problems.region}
+          >
+            <Input {...text('region')} />
+          </Field>
+          {!exists && (
+            <p className="text-sm text-muted-foreground">
+              You sign in next, then choose the account and the permission set.
+            </p>
+          )}
+        </>
+      )}
       {values.kind === 'vpn_wireguard' && (
         <>
           <Field

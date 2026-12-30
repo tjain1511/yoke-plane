@@ -37,7 +37,8 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id` | M2 |
 | Connectors | `GET|POST /orgs/:org/connectors`, `POST …/:id/test`, grants, policies | M3 |
 | Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |
-| Secret sources | `GET|POST /orgs/:org/secret-sources`, `GET|PATCH|DELETE …/:id`, `PUT …/:id/configuration`, `POST …/:id/validate` (admin) | M3 |
+| Secret sources | `GET|POST /orgs/:org/secret-sources`, `GET|PATCH|DELETE …/:id`, `PUT …/:id/configuration`, `POST …/:id/validate` (admin; anybody for their own) | M3, M18 |
+| Sign-in to AWS | `POST …/secret-sources/:id/aws-sign-in` starts it, `POST …/aws-sign-in/check` asks whether it was confirmed, `DELETE …/aws-sign-in`; `GET …/aws-accounts`, `GET …/aws-accounts/:accountId/roles` (whoever signed in) | M18 |
 | Identity | `GET /identity/.well-known/openid-configuration`, `GET /identity/keys`: the public half of the key that signs identity tokens. No sign-in | M18 |
 | Secret bindings | `GET /orgs/:org/secret-bindings?projectId=…` (members), `POST` and `DELETE …/:id` (admin), `GET|PUT /orgs/:org/sessions/:id/secret-bindings` | M3 |
 | Git hosts | `GET /orgs/:org/git/hosts`: what the caller can do with each host. `GET|PUT|DELETE /orgs/:org/git/apps/:host`: the App (admin; never answers the secret) | M10 |
@@ -100,11 +101,16 @@ The web app calls `POST …/oauth/start` and opens `authorizationUrl` in the sam
 | `static` | nothing else | `{ value }` | `value` |
 | `vault` | `address`, `auth` (`token` or `approle`), `engine` (`kv2` or `dynamic`), `path`; optional `namespace`, `mount` (`secret`), `authMount` (`approle`), `caCertificate` (PEM) | `{ token }` or `{ roleId, secretId }` | what is stored there, such as `username` and `password` |
 | `aws_role` | `region`, `roleArn`; optional `externalId`, `sessionName` (`yoke-{sessionId}`), `durationSeconds` (3600) | `{ accessKeyId, secretAccessKey }` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` |
+| `aws_sso` | `startUrl`, `ssoRegion`, `region`; `accountId`, `accountName` and `roleName` once they are chosen | nothing: somebody signs in | as `aws_role` |
 | `vpn_wireguard` | `endpoint` (`<host>:<port>`), `serverPublicKey`, `routes` (private IPv4 ranges), `firstAddress`; optional `machines` (10, at most 64), `dnsServers`, `dnsDomains` | nothing, or `{ presharedKey }` | none: machines join it |
 
 `POST …/secret-bindings` with `{ sourceId, projectId?, mode, delivery }`. `delivery` is `{ "type": "environment", "variables": { "DB_PASSWORD": "password" } }`, or `{ "type": "aws_container" }` for a role whose keys AWS SDKs shall fetch themselves. `mode` is `always`, or `optional` for sessions that name the binding in `secretBindingIds` when they are created or in `PUT …/sessions/:id/secret-bindings` later. Changes count from the next turn.
 
 A `vpn_wireguard` source takes only the delivery `{ "type": "private_network", "required": false }`. `GET …/secret-sources/:id/peers` has the public key of each machine for the server. `GET …/sessions/:id/networks` says how joining went (`joining`, `connected` or `failed` with a `problem`), and `POST …/sessions/:id/networks/join` tries again. With `required` a turn waits for the network, and fails when the machine could not join.
+
+With `scope: "personal"` instead of a `projectId` the source belongs to the caller: `static`, `aws_role` and `aws_sso` only, and not when `connections.allowPersonal` is off. Its bindings count for their own sessions only.
+
+For `aws_sso`, `POST …/aws-sign-in` answers with the source, whose `signIn` has `userCode` and `verificationUri` for the caller alone. The app then calls `POST …/aws-sign-in/check` every `pollSeconds` until `status` is `signed_in` or `ended`, lists accounts and permission sets, and stores the choice with `PUT …/configuration`.
 
 Routes that take a credential take no `Idempotency-Key`. API tokens cannot use any of these routes.
 

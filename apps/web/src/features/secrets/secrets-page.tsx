@@ -24,7 +24,7 @@ import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
-import { EXPOSURE, SOURCE_NAMES, sourcePlace } from './secrets.ts';
+import { awaitsSignIn, EXPOSURE, SOURCE_NAMES, sourcePlace } from './secrets.ts';
 
 export function SecretsPage() {
   useDocumentTitle('Connections');
@@ -150,7 +150,12 @@ function Given({ sources }: { sources: SecretSourceView[] }) {
   );
 }
 
-function CheckBadge({ validation }: Pick<SecretSourceView, 'validation'>) {
+function CheckBadge({ source }: { source: SecretSourceView }) {
+  const { validation } = source;
+  const missing = awaitsSignIn(source);
+  if (missing !== null) {
+    return <Badge variant="warning">{missing === 'sign_in' ? 'Needs a sign-in' : 'Needs an account'}</Badge>;
+  }
   if (validation.checkedAt === null) return <Badge variant="outline">Not checked</Badge>;
   return validation.problem === null ? (
     <Badge variant="success">Works</Badge>
@@ -203,7 +208,7 @@ function SourceRow({ source }: { source: SecretSourceView }) {
             <span className="flex flex-wrap gap-2 sm:ml-auto">
               {scope === 'personal' && <Badge variant="secondary">Only yours</Badge>}
               <Badge variant="outline">{SOURCE_NAMES[config.kind]}</Badge>
-              <CheckBadge validation={validation} />
+              <CheckBadge source={source} />
               <EnabledBadge disabled={status === 'disabled'} />
             </span>
           </div>

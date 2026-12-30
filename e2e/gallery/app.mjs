@@ -1319,6 +1319,28 @@ const PAGES = [
     ready: (page) => page.getByText('[Peer]').first(),
   },
   {
+    name: 'connections-aws-sign-in',
+    milestone: 'm18',
+    path: `/o/acme/settings/secrets/${demoId('020', 8)}`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('combobox', { name: 'Permission set' }).waitFor();
+      const heading = page.getByRole('heading', { name: 'Sign-in to AWS' });
+      await heading.scrollIntoViewIfNeeded();
+      return heading;
+    },
+  },
+  {
+    name: 'connections-new-personal',
+    milestone: 'm18',
+    path: '/o/globex/settings/secrets/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'AWS Identity Center' }).click();
+      return page.getByRole('textbox', { name: 'AWS access portal' });
+    },
+  },
+  {
     name: 'secrets-give',
     milestone: 'm3',
     path: `/o/acme/settings/secrets/${demoId('020', 3)}`,

@@ -1,4 +1,5 @@
 import {
+  type AwsSignInView,
   CreateSecretBinding,
   CreateSecretSource,
   deliveredVariables,
@@ -13,7 +14,7 @@ import {
   UpdateSecretSource,
   usesIdentity,
 } from '@yoke/contracts';
-import { demoId, SESSION_IDS, timestamps } from './demo-data.ts';
+import { demoId, ME, SESSION_IDS, timestamps } from './demo-data.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -26,6 +27,7 @@ export const SOURCE_IDS = {
   cloud: demoId('020', 5),
   office: demoId('020', 6),
   own: demoId('020', 7),
+  portal: demoId('020', 8),
 } as const;
 export const BINDING_IDS = {
   deploy: demoId('021', 1),
@@ -56,6 +58,21 @@ const OFFICE: SecretSourceConfig = {
   dnsServers: ['10.20.0.2'],
   dnsDomains: ['corp.example'],
 };
+const PORTAL: SecretSourceConfig = {
+  kind: 'aws_sso',
+  startUrl: 'https://example.awsapps.com/start',
+  ssoRegion: 'eu-west-1',
+  region: 'eu-west-1',
+  accountId: '111122223333',
+  accountName: 'Sandbox',
+  roleName: 'Developer',
+};
+const ACCOUNTS: Record<string, { name: string; roles: string[] }> = {
+  '444455556666': { name: 'Production', roles: ['ReadOnly'] },
+  '111122223333': { name: 'Sandbox', roles: ['Developer', 'ReadOnly'] },
+};
+const signedOut = { userCode: null, verificationUri: null, codeExpiresAt: null, problem: null };
+
 /** Made up: no private key belongs to them. */
 const peersOf = (config: SecretSourceConfig) =>
   config.kind === 'vpn_wireguard'
@@ -91,6 +108,7 @@ export function secretSources(now: number): SecretSourceView[] {
     validation: { checkedAt: at(-50 * MINUTE), problem: null },
     bindings: 0,
     identity: null,
+    signIn: null,
     lastUsedAt: usedMs === null ? null : at(usedMs),
     createdAt: at(-16 * DAY),
     credential: {
@@ -168,6 +186,17 @@ export function secretSources(now: number): SecretSourceView[] {
     {
       ...source({ id: SOURCE_IDS.office, name: 'Office network', config: OFFICE }, '', -8 * MINUTE),
       credential: null,
+    },
+    {
+      ...source({ id: SOURCE_IDS.portal, name: 'Sandbox account', config: PORTAL }, '', -30 * MINUTE),
+      credential: null,
+      signIn: {
+        ...signedOut,
+        status: 'signed_in',
+        user: ME.user,
+        pollSeconds: 5,
+        signedInAt: at(-2 * DAY),
+      },
     },
     source(
       { id: SOURCE_IDS.own, name: 'My package registry', scope: 'personal', config: { kind: 'static' } },
@@ -276,8 +305,9 @@ export function createDemoSecrets(now: number) {
         status: 'active',
         config,
         version: 1,
-        credential: identity ? null : newCredential(1),
+        credential: identity || config.kind === 'aws_sso' ? null : newCredential(1),
         identity,
+        signIn: null,
         lastUsedAt: null,
         validation: { checkedAt: null, problem: null },
         bindings: 0,
@@ -296,10 +326,31 @@ export function createDemoSecrets(now: number) {
         ...source,
         config,
         version,
-        credential: identity ? null : newCredential(version),
+        credential: identity || config.kind === 'aws_sso' ? null : newCredential(version),
         identity,
         validation: { checkedAt: null, problem: null },
       });
+    }
+    if (action === 'aws-sign-in') {
+      if (method === 'DELETE') return save({ ...source, signIn: null });
+      // Confirmed a while after somebody began.
+      const began = source.signIn?.status === 'pending' ? source.signIn.codeExpiresAt : null;
+      const done = began !== null && Date.parse(began) - Date.now() < 10 * MINUTE - 8_000;
+      const signIn: AwsSignInView = done
+        ? {
+            ...signedOut,
+            status: 'signed_in',
+            user: ME.user,
+            pollSeconds: 2,
+            signedInAt: new Date().toISOString(),
+          }
+        : {
+            ...{ status: 'pending', user: ME.user, userCode: 'ABCD-EFGH', pollSeconds: 2 },
+            ...{ signedInAt: null, problem: null },
+            verificationUri: 'https://device.example.test/?user_code=ABCD-EFGH',
+            codeExpiresAt: began ?? new Date(Date.now() + 10 * MINUTE).toISOString(),
+          };
+      return save({ ...source, signIn });
     }
     if (action === 'validate') {
       const { problem } = source.validation;
@@ -363,6 +414,12 @@ export function createDemoSecrets(now: number) {
     }
     const source = sources.find((item) => item.id === id);
     if (!source) return refuse(404, 'not_found', 'secret source not found');
+    if (action === 'aws-accounts') {
+      if (path[3] === undefined) {
+        return page(Object.entries(ACCOUNTS).map(([accountId, { name }]) => ({ id: accountId, name })));
+      }
+      return page((ACCOUNTS[path[3]]?.roles ?? []).map((name) => ({ name })));
+    }
     if (action === 'peers') return page(peersOf(source.config));
     return method === 'GET' ? json(viewOf(source)) : changeSource(source, method, action, body);
   }

@@ -230,7 +230,7 @@ Messages are defined in `packages/contracts/runtime.ts`. Rules:
 
 A private network is a source without values: the worker joins it with `ComputeAdapter.joinNetworks` before the runtime starts, and again in the job `vm.networks` when something changes (`apps/worker/src/controller/networks.ts`, [ADR 0043](decisions/0043-private-networks.md)).
 
-Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values, their end and what can end them before that ([ADR 0042](decisions/0042-connections.md)), `check()` finds out whether that would work.
+Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values, their end and what can end them before that ([ADR 0042](decisions/0042-connections.md)), `check()` finds out whether that would work. The login of a connection to AWS IAM Identity Center is kept, renewed and ended by `apps/api/src/aws-sign-ins.ts`.
 
 ```mermaid
 sequenceDiagram

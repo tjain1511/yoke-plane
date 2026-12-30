@@ -1,5 +1,8 @@
 import { AddressNotAllowedError, checkPublicUrl } from '@yoke/config';
 import {
+  AwsAccountId,
+  type AwsAccountList,
+  type AwsRoleList,
   type ConnectionScope,
   CreateSecretBinding,
   CreateSecretSource,
@@ -21,9 +24,11 @@ import {
   createSecretBinding,
   createSecretSource,
   getProject,
+  listAwsSignIns,
   listNetworkPeers,
   listSecretBindings,
   listSecretSources,
+  listUserRefs,
   lockSecretSources,
   recordSecretSourceCheck,
   removeSecretBinding,
@@ -39,6 +44,7 @@ import { AWS_FIELDS, greetWireGuardServer, SourceError } from '@yoke/secrets/sou
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
+import { type AwsSignIns, awsSignInView, type SignOut } from '../aws-sign-ins.ts';
 import { credentialView } from '../credential-view.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { ApiError, notFound } from '../http/errors.ts';
@@ -66,6 +72,7 @@ import type { SourceReader } from '../source-reader.ts';
 import { identityIssuerUrl } from './identity.ts';
 
 const SourceParams = z.object({ sourceId: Id });
+const AccountParams = z.object({ accountId: AwsAccountId });
 const BindingParams = z.object({ bindingId: Id });
 
 type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets'>;
@@ -79,6 +86,7 @@ export function registerSecretSourceRoutes(
   tenant: TenantRoutes,
   deps: Deps,
   reader: SourceReader,
+  awsSignIns: AwsSignIns,
   leases: SecretLeases,
 ): void {
   const { config, secrets } = deps;
@@ -92,6 +100,9 @@ export function registerSecretSourceRoutes(
   ): Promise<SecretSourceView> => {
     const { credentialSecretId, config: settings } = source;
     const secret = credentialSecretId === null ? null : await secrets.describe(trx, ctx, credentialSecretId);
+    const [signIn] =
+      settings.kind === 'aws_sso' ? await listAwsSignIns(trx, ctx, { sourceId: source.id }) : [];
+    const users = signIn ? await listUserRefs(trx, ctx, [signIn.userId]) : undefined;
     const subject = identitySubject({ organizationId: ctx.organizationId, sourceId: source.id });
     return {
       id: source.id,
@@ -106,6 +117,7 @@ export function registerSecretSourceRoutes(
         (settings.kind === 'vault' || settings.kind === 'aws_role') && usesIdentity(settings)
           ? { issuer, subject, audience: settings.audience, reachable }
           : null,
+      signIn: signIn ? awsSignInView(signIn, users?.get(signIn.userId) ?? null, ctx.userId) : null,
       lastUsedAt: source.lastUsedAt?.toISOString() ?? null,
       validation: { checkedAt: source.checkedAt?.toISOString() ?? null, problem: source.problem },
       bindings: bindings.filter(({ sourceId }) => sourceId === source.id).length,
@@ -147,6 +159,7 @@ export function registerSecretSourceRoutes(
     }
     const problem = unavailable(source, settings);
     if (problem !== null) throw new ApiError('conflict', `the connection cannot be used: ${problem}`);
+    return settings;
   };
 
   /** Of a private network: one of its keys, to greet the server with. A free one, if there is any. */
@@ -168,6 +181,11 @@ export function registerSecretSourceRoutes(
       if (error instanceof SourceError) return error.message;
       throw error;
     }
+  };
+
+  /** Tells AWS that a login has ended, once that is stored. Nobody waits for the answer. */
+  const signOutLater = ({ reply }: TenantCall, signOut: SignOut | null): void => {
+    if (signOut) reply.raw.once('finish', () => void signOut().catch(ignore));
   };
 
   /** Ends what the source gave out, once the change is stored. */
@@ -263,6 +281,9 @@ export function registerSecretSourceRoutes(
       if (input.config.kind !== source.config.kind) {
         throw new ApiError('conflict', 'a source cannot become one of another kind; add another one');
       }
+      if (!(await loginStays(call, source, input.config))) {
+        signOutLater(call, await awsSignIns.forget(trx, ctx, source.id));
+      }
       const credentialSecretId = await store(call, source.name, input.credential);
       await replaceSecretSourceConfig(trx, ctx, { id: source.id, config: input.config, credentialSecretId });
       if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
@@ -275,55 +296,62 @@ export function registerSecretSourceRoutes(
 
   // No transaction stays open while the source answers, so this runs one before and one after.
   app.post('/secret-sources/:sourceId/validate', async (request, reply) => {
-    const { source, credential, use, peer } = await runInTenant(deps, request, reply, async (call) => {
-      const chosen = await managedSource(call);
-      await requireKind(call, { ...chosen, disabledAt: null }, chosen.projectId);
-      const { userId, organizationId } = call.ctx;
-      // There is no session, so the other side is shown the source in its place.
-      const { id: sourceId } = chosen;
-      const none = {
-        organizationId,
-        sourceId,
-        projectId: chosen.projectId ?? sourceId,
-        sessionId: sourceId,
-        userId,
-      };
-      const context = { secretSourceId: chosen.id };
-      const purpose = 'secret_source.validate';
-      const free = (await listNetworkPeers(call.trx, call.ctx, sourceId)).find(({ inUse }) => !inUse);
-      try {
-        const found = {
-          source: chosen,
-          use: none,
-          // One that a machine uses would lose its connection to this.
-          peer: free
-            ? {
-                privateKey: await secrets.resolve(call.trx, call.ctx, free.privateSecretId, {
-                  purpose,
-                  userId,
-                  context,
-                }),
-              }
-            : null,
-        };
-        if (chosen.credentialSecretId === null) return { ...found, credential: null };
-        const value = await secrets.resolve(call.trx, call.ctx, chosen.credentialSecretId, {
-          purpose,
+    const { source, credential, use, peer, maxSeconds } = await runInTenant(
+      deps,
+      request,
+      reply,
+      async (call) => {
+        const chosen = await managedSource(call);
+        const settings = await requireKind(call, { ...chosen, disabledAt: null }, chosen.projectId);
+        const maxSeconds = settings['connections.maxCredentialSeconds'].value;
+        const { userId, organizationId } = call.ctx;
+        // There is no session, so the other side is shown the source in its place.
+        const { id: sourceId } = chosen;
+        const none = {
+          organizationId,
+          sourceId,
+          projectId: chosen.projectId ?? sourceId,
+          sessionId: sourceId,
           userId,
-          context,
-        });
-        return { ...found, credential: value };
-      } catch (error) {
-        if (!(error instanceof SecretUnavailableError)) throw error;
-        return { source: chosen, credential: undefined, use: none, peer: null };
-      }
-    });
+        };
+        const context = { secretSourceId: chosen.id };
+        const purpose = 'secret_source.validate';
+        const free = (await listNetworkPeers(call.trx, call.ctx, sourceId)).find(({ inUse }) => !inUse);
+        try {
+          const found = {
+            source: chosen,
+            use: none,
+            maxSeconds,
+            // One that a machine uses would lose its connection to this.
+            peer: free
+              ? {
+                  privateKey: await secrets.resolve(call.trx, call.ctx, free.privateSecretId, {
+                    purpose,
+                    userId,
+                    context,
+                  }),
+                }
+              : null,
+          };
+          if (chosen.credentialSecretId === null) return { ...found, credential: null };
+          const value = await secrets.resolve(call.trx, call.ctx, chosen.credentialSecretId, {
+            purpose,
+            userId,
+            context,
+          });
+          return { ...found, credential: value };
+        } catch (error) {
+          if (!(error instanceof SecretUnavailableError)) throw error;
+          return { source: chosen, credential: undefined, use: none, peer: null, maxSeconds };
+        }
+      },
+    );
     const problem =
       credential === undefined
         ? 'its stored credential cannot be read'
         : source.config.kind === 'vpn_wireguard'
           ? await checkNetwork(source, credential, peer)
-          : await reader.check(source, credential, use);
+          : await reader.check(source, credential, use, maxSeconds);
     return runInTenant(deps, request, reply, async (call) => {
       requirePermission(call, managing(source));
       const { trx, ctx, now } = call;
@@ -343,12 +371,99 @@ export function registerSecretSourceRoutes(
       const source = await managedSource(call);
       await updateMachinesOf(trx, ctx, source.id, now);
       await setNetworkPeers(trx, ctx, secrets, { ...source, config: null }, now);
+      signOutLater(call, await awsSignIns.forget(trx, ctx, source.id));
       await removeSecretSource(trx, ctx, { id: source.id, now });
       if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
       await audit(call, 'remove', source.id, {});
       wakeLater(call);
       call.reply.code(204);
     }),
+  );
+
+  // ---------------------------------------------------------------- AWS IAM Identity Center
+
+  /** `sourceOf` for one that somebody signs in to. */
+  const portalSource = async (call: TenantCall) => {
+    const source = await managedSource(call);
+    if (source.config.kind !== 'aws_sso')
+      throw new ApiError('conflict', 'nobody signs in to this connection');
+    return { source, settings: source.config };
+  };
+  /** Of AWS, with its reason. */
+  const askAws = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } catch (error) {
+      if (error instanceof SourceError) throw new ApiError('conflict', error.message);
+      throw error;
+    }
+  };
+
+  // Gives the caller a code to confirm at AWS. Sessions get the rights of whoever confirms it.
+  app.post('/secret-sources/:sourceId/aws-sign-in', async (request, reply) => {
+    const settings = await runInTenant(deps, request, reply, async (call) => {
+      const found = await portalSource(call);
+      await requireKind(call, { ...found.source, disabledAt: null }, found.source.projectId);
+      return found.settings;
+    });
+    const code = await askAws(awsSignIns.begin(settings));
+    return runInTenant(deps, request, reply, async (call) => {
+      await lockSecretSources(call.trx, call.ctx);
+      const found = await portalSource(call);
+      if (portalOf(found.settings) !== portalOf(settings)) {
+        throw new ApiError('conflict', 'the connection was changed meanwhile; sign in again');
+      }
+      signOutLater(call, await awsSignIns.store(call.trx, call.ctx, found.source, code));
+      call.reply.code(201);
+      return detailOf(call, found.source.id);
+    });
+  });
+
+  // Whether the caller has confirmed it. Can be asked at any time: AWS is asked only as often as it allows.
+  app.post('/secret-sources/:sourceId/aws-sign-in/check', async (request, reply) => {
+    const { ctx, sourceId } = await runInTenant(deps, request, reply, async (call) => ({
+      ctx: call.ctx,
+      sourceId: (await portalSource(call)).source.id,
+    }));
+    const status = await awsSignIns.poll(ctx, sourceId);
+    return runInTenant(deps, request, reply, async (call) => {
+      const { source } = await portalSource(call);
+      if (status !== 'pending') await audit(call, 'sign_in', source.id, {}, status === 'ended');
+      return detailOf(call, source.id);
+    });
+  });
+
+  app.delete(
+    '/secret-sources/:sourceId/aws-sign-in',
+    tenant(async (call) => {
+      requireAnyManager(call);
+      await lockSecretSources(call.trx, call.ctx);
+      const { source } = await portalSource(call);
+      const [signIn] = await listAwsSignIns(call.trx, call.ctx, { sourceId: source.id });
+      signOutLater(call, await awsSignIns.forget(call.trx, call.ctx, source.id));
+      if (signIn) await audit(call, 'sign_out', source.id, {});
+      return detailOf(call, source.id);
+    }),
+  );
+
+  // What whoever signed in can use, to choose from.
+  app.get('/secret-sources/:sourceId/aws-accounts', async (request, reply): Promise<AwsAccountList> => {
+    const { ctx, id } = await runInTenant(deps, request, reply, async (call) => ({
+      ctx: call.ctx,
+      id: (await portalSource(call)).source.id,
+    }));
+    return { items: await askAws(awsSignIns.accounts(ctx, id)), nextCursor: null };
+  });
+  app.get(
+    '/secret-sources/:sourceId/aws-accounts/:accountId/roles',
+    async (request, reply): Promise<AwsRoleList> => {
+      const { ctx, id } = await runInTenant(deps, request, reply, async (call) => ({
+        ctx: call.ctx,
+        id: (await portalSource(call)).source.id,
+      }));
+      const { accountId } = parse(AccountParams, request.params);
+      return { items: await askAws(awsSignIns.roles(ctx, id, accountId)), nextCursor: null };
+    },
   );
 
   // What has to be entered at the server of a private network. Public keys only.
@@ -488,6 +603,11 @@ async function sourceOf({ trx, ctx }: TenantCall, id: string): Promise<SecretSou
   return source;
 }
 
+/** Where people sign in for it. The same text for the same portal. */
+const portalOf = (config: SecretSourceConfig): string | null =>
+  config.kind === 'aws_sso' ? `${config.ssoRegion} ${config.startUrl}` : null;
+const ignore = () => undefined;
+
 const scopeOf = ({ ownerUserId }: Pick<SecretSourceRecord, 'ownerUserId'>): ConnectionScope =>
   ownerUserId === null ? 'organization' : 'personal';
 /** What it takes to change a source. The personal ones of others are never found. */
@@ -504,6 +624,22 @@ async function managedSource(call: TenantCall, id = sourceIdOf(call)): Promise<S
   return source;
 }
 
+/**
+ * A login belongs to the portal where it was made. What it is used for is chosen by whoever signed in:
+ * nobody else can point it at another account of theirs.
+ */
+async function loginStays(
+  { trx, ctx }: TenantCall,
+  { id, config: before }: SecretSourceRecord,
+  after: SecretSourceConfig,
+): Promise<boolean> {
+  if (before.kind !== 'aws_sso' || after.kind !== 'aws_sso') return true;
+  if (portalOf(before) !== portalOf(after)) return false;
+  if (before.accountId === after.accountId && before.roleName === after.roleName) return true;
+  const [signIn] = await listAwsSignIns(trx, ctx, { sourceId: id });
+  return signIn?.userId === ctx.userId;
+}
+
 async function requireProject({ trx, ctx }: TenantCall, projectId: string | null): Promise<void> {
   if (projectId !== null && !(await getProject(trx, ctx, projectId))) throw notFound('project');
 }
@@ -514,8 +650,8 @@ const nameTaken = () => new ApiError('conflict', 'a connection with this name al
 function requireFields(config: SecretSourceConfig, delivery: SecretDelivery): void {
   const { kind } = config;
   if (delivery.type === 'aws_container') {
-    if (kind === 'aws_role') return;
-    throw new ApiError('validation_failed', 'only an AWS role gives keys to AWS SDKs');
+    if (kind === 'aws_role' || kind === 'aws_sso') return;
+    throw new ApiError('validation_failed', 'only a connection to AWS gives keys to AWS SDKs');
   }
   if (delivery.type === 'private_network') {
     if (kind === 'vpn_wireguard') return;

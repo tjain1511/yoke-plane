@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./aws-sso": "./src/aws-sso.ts",
     "./control-plane": "./src/control-plane.ts",
     "./faults": "./src/faults.ts",
     "./git-host": "./src/git-host.ts",

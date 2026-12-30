@@ -36,7 +36,7 @@ import {
   rowOf,
   type VariableRow,
 } from './binding-values.ts';
-import { deliveryText, fieldsOf, SOURCE_NAMES } from './secrets.ts';
+import { deliveryText, fieldsOf, givesAwsKeys, SOURCE_NAMES } from './secrets.ts';
 
 const EVERY_PROJECT = 'all';
 const NO_PROBLEMS: BindingProblems = { rows: {} };
@@ -198,7 +198,7 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
           />
         </RadioGroup>
       </Field>
-      {kind === 'aws_role' && (
+      {givesAwsKeys(kind) && (
         <Field label="How">
           <RadioGroup
             value={values.delivery}
@@ -209,7 +209,7 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
             <RadioGroupItem
               value="environment"
               label="As environment variables"
-              description="They stop working after the time set in the source, even in the middle of a turn."
+              description="They stop working after a while, even in the middle of a turn."
             />
             <RadioGroupItem
               value="aws_container"

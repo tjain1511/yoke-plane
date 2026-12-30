@@ -243,7 +243,7 @@ export async function readSecrets(
   const { awsSourceId } = effective;
   const aws = awsSourceId === null ? null : (found.get(awsSourceId)?.values ?? null);
   const awsConfig = awsSourceId === null ? undefined : sourceOf(awsSourceId)?.config;
-  const awsRegion = awsConfig?.kind === 'aws_role' ? awsConfig.region : null;
+  const awsRegion = awsConfig?.kind === 'aws_role' || awsConfig?.kind === 'aws_sso' ? awsConfig.region : null;
   return { key, ok: true, environment, aws, awsRegion, expiresAt };
 }
 
