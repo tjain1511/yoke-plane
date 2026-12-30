@@ -1,5 +1,5 @@
 import type { ProfileValidation, ProviderProfileDetail, ProviderProfileView } from '@yoke/contracts';
-import { Alert, Badge, type BadgeProps, Button, cn, RelativeTime, Spinner } from '@yoke/ui';
+import { Alert, Badge, type BadgeProps, Button, cn, LoadingLine, RelativeTime } from '@yoke/ui';
 import { Fragment, type ReactNode } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useValidateProviderProfile } from '../../api/queries.ts';
@@ -96,10 +96,7 @@ export function VersionCheck({
   return (
     <div className="grid gap-4">
       {validate.isPending ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner label={null} />
-          Asking {provider}. This can take a moment.
-        </p>
+        <LoadingLine>{`Asking ${provider}. This can take a moment.`}</LoadingLine>
       ) : state === 'invalid' ? (
         <Problems kind={profile.kind} problems={problems} />
       ) : (

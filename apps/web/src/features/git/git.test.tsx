@@ -93,10 +93,18 @@ describe('the page of git accounts', () => {
   it('takes a token, explains a refusal, and keeps it nowhere', async () => {
     const server = answers({ accounts: [], host: { appAvailable: false, installUrl: null } });
     let accepts = false;
+    const account = gitAccount(now, { auth: 'token', login: 'octo-token' });
+    server.on(`GET ${GIT}/accounts`, () => page(accepts ? [account] : []));
     server.on(`POST ${GIT}/accounts`, () =>
-      accepts
-        ? Response.json(gitAccount(now, { auth: 'token', login: 'octo-token' }), { status: 201 })
-        : refusal('git_host_failed', 'token_kind'),
+      accepts ? Response.json(account, { status: 201 }) : refusal('git_host_failed', 'token_kind'),
+    );
+    server.on(`POST ${GIT}/accounts/${account.id}/check`, () =>
+      Response.json({
+        account,
+        repository: 'acme/web',
+        missing: ['Pull requests: Read and write'],
+        repositories: { total: 1, private: 1, truncated: false },
+      }),
     );
     const { user, queryClient } = renderApp(PAGE, server);
     await user.click(await button('Use an access token of GitHub'));
@@ -116,8 +124,9 @@ describe('the page of git accounts', () => {
     });
     expect(server.callsTo(`POST ${GIT}/accounts`).at(-1)?.body).toEqual({ host: 'github', token: TOKEN });
     expect(kept(queryClient)).not.toContain(TOKEN);
-    // The list is read again.
-    expect(server.callsTo(`GET ${GIT}/accounts`).length).toBeGreaterThan(1);
+    // What it lacks is said at once, in the words of the host.
+    expect(await screen.findByText('The token lacks a permission')).toBeInTheDocument();
+    expect(screen.getByText(/“Pull requests: Read and write”\. It reaches 1 repository/)).toBeInTheDocument();
   });
 
   it('offers to connect again, and disconnects after a confirmation', async () => {
@@ -328,7 +337,7 @@ it('shows in a session where the agent works, and what happened to the clone', a
       snapshotOf([{ ...status, change: 'cloning', repository, replaced: false }], { session: shown }),
     );
   });
-  expect(await screen.findByText('Cloning acme/web…')).toBeInTheDocument();
+  expect(await screen.findByText('Cloning acme/web')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'acme/web' })).toHaveAttribute('href', repository.url);
   act(() => {
     stream.send({
@@ -342,5 +351,5 @@ it('shows in a session where the agent works, and what happened to the clone', a
     await screen.findByText(/^acme\/web could not be cloned\. It does not exist, or/),
   ).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Git accounts' })).toHaveAttribute('href', PAGE);
-  expect(screen.queryByText('Cloning acme/web…')).toBeNull();
+  expect(screen.queryByText('Cloning acme/web')).toBeNull();
 });

@@ -1,9 +1,12 @@
 import { createOutboundFetch, type OutboundFetch } from '@yoke/config/outbound';
+import type { GitProblem } from '@yoke/contracts';
 import type { z } from 'zod';
 import { GitHostError, toGitHostError } from './errors.ts';
+import type { GitHost } from './host.ts';
 
 /** A page of 100 repositories is about 700 KB. */
 const MAX_RESPONSE_BYTES = 5_000_000;
+const MAX_HOPS = 3;
 
 export interface RestRequest {
   method?: string;
@@ -15,9 +18,14 @@ export interface RestRequest {
 
 export interface Rest {
   outbound: OutboundFetch;
-  /** One call of the API. Every status that is not a success and not in `also` is a `GitHostError`. */
+  /**
+   * One call of the API. Follows a repository that has another name now, as git does. Every status that is
+   * not a success and not in `also` is a `GitHostError`.
+   */
   request: (path: string, authorization: string, options: RestRequest) => Promise<Response>;
   read: <Schema extends z.ZodType>(response: Response, schema: Schema) => Promise<z.output<Schema>>;
+  /** Asks for a repository as git does before it clones or pushes. See `GitHost.gitAccess`. */
+  gitAccess: GitHost['gitAccess'];
   /** Everything that goes wrong between this process and the host becomes a `GitHostError`. */
   guarded: <T>(work: () => Promise<T>) => Promise<T>;
 }
@@ -25,36 +33,93 @@ export interface Rest {
 /** The API of one host. Its messages name the host and never contain what it sent. */
 export function createRest({
   name,
+  webUrl,
   apiUrl,
   allowPrivate,
   deadlineMs,
   headers,
+  explain = () => undefined,
 }: {
   name: string;
+  /** Where git clones from. */
+  webUrl: string;
   apiUrl: string;
   allowPrivate: boolean;
   deadlineMs: number;
   headers: Record<string, string>;
+  /** Why the host refuses with status 403 or 404, if it says so in the headers. */
+  explain?: (response: Response) => GitHostError | undefined;
 }): Rest {
   const outbound = createOutboundFetch({
     allowPrivate,
     timeoutMs: Math.min(deadlineMs, 10_000),
     maxResponseBytes: MAX_RESPONSE_BYTES,
   });
+  // Every branch and tag of a large repository is in the answer. What counts is at its start.
+  const outboundGit = createOutboundFetch({
+    allowPrivate,
+    timeoutMs: Math.min(deadlineMs, 10_000),
+    maxResponseBytes: 256_000,
+    cut: true,
+  });
   return {
     outbound,
+    gitAccess: async (fullName, credential, wants) => {
+      const service = wants === 'write' ? 'git-receive-pack' : 'git-upload-pack';
+      const addressOf = (repository: string) => `${webUrl}/${repository}.git/info/refs?service=${service}`;
+      const headers: Record<string, string> = { 'user-agent': 'git/2.47.0' };
+      if (credential) {
+        const pair = `${credential.username}:${credential.password}`;
+        headers['authorization'] = `Basic ${Buffer.from(pair).toString('base64')}`;
+      }
+      let current = fullName;
+      let response = await outboundGit(addressOf(current), { headers });
+      for (let hops = 0; hops < MAX_HOPS && [301, 302, 307, 308].includes(response.status); hops++) {
+        // The sign-in is sent there too, so only to a repository of the same host.
+        const next = movedTo(addressOf(current), response, webUrl)?.slice(webUrl.length + 1);
+        const moved = /^([^?]+?)(?:\.git)?\/info\/refs(?:\?|$)/.exec(next ?? '')?.[1];
+        if (moved === undefined) break;
+        current = moved;
+        response = await outboundGit(addressOf(current), { headers });
+      }
+      const { status } = response;
+      if (status === 200) {
+        const text = await response.text();
+        const branch = /symref=HEAD:refs\/heads\/([^\s\0]+)/.exec(text)?.[1];
+        const branches = [...text.matchAll(/ refs\/heads\/([^\s\0]+)[\n\0]/g)].map(([, name = '']) => name);
+        return { fullName: current, defaultBranch: branch ?? null, branches };
+      }
+      if (status === 429) {
+        throw new GitHostError('rate_limited', `${name} asks to wait before the next request`);
+      }
+      if (status >= 500) {
+        throw new GitHostError('unreachable', `${name} answered with status ${String(status)}`);
+      }
+      // Hosts refuse with 401, 403 or 404, and do not say which reason it has.
+      return undefined;
+    },
     request: async (path, authorization, { method = 'GET', body, signal, also = [] }) => {
-      const response = await outbound(`${apiUrl}${path}`, {
-        method,
-        signal,
-        headers: {
-          ...headers,
-          authorization,
-          'user-agent': 'yoke',
-          ...(body !== undefined && { 'content-type': 'application/json' }),
-        },
-        ...(body !== undefined && { body: JSON.stringify(body) }),
-      });
+      let url = `${apiUrl}${path}`;
+      let response: Response;
+      for (let hops = 0; ; hops++) {
+        response = await outbound(url, {
+          method,
+          signal,
+          headers: {
+            ...headers,
+            authorization,
+            'user-agent': 'yoke',
+            ...(body !== undefined && { 'content-type': 'application/json' }),
+          },
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+        });
+        // 301 and 302 would make a GET of anything else.
+        const moved =
+          [307, 308].includes(response.status) || (method === 'GET' && [301, 302].includes(response.status));
+        const next = moved ? movedTo(url, response, apiUrl) : undefined;
+        if (next === undefined || hops === MAX_HOPS) break;
+        url = next;
+      }
       const { status } = response;
       if ((status >= 200 && status < 300) || also.includes(status)) return response;
       if (status === 401) throw new GitHostError('token_refused', `${name} does not accept the token`);
@@ -63,8 +128,9 @@ export function createRest({
       if (status === 429 || (status === 403 && limited)) {
         throw new GitHostError('rate_limited', `${name} asks to wait before the next request`);
       }
-      // A redirect is a repository that has another name now.
-      if ([301, 307, 403, 404, 451].includes(status)) {
+      if ([301, 302, 307, 308, 403, 404, 451].includes(status)) {
+        const why = explain(response);
+        if (why) throw why;
         throw new GitHostError('no_access', `${name} does not show this to the account`);
       }
       throw new GitHostError(
@@ -87,17 +153,27 @@ export function createRest({
   };
 }
 
+/** Where a redirect goes, if that is still the API: the token is sent there too. */
+function movedTo(from: string, response: Response, apiUrl: string): string | undefined {
+  const location = response.headers.get('location');
+  if (location === null || !URL.canParse(location, from)) return undefined;
+  const { href } = new URL(location, from);
+  return href.startsWith(`${apiUrl}/`) ? href : undefined;
+}
+
 export const bearer = (token: string): string => `Bearer ${token}`;
 
-/** Undefined instead of what the account may not see. */
+/** Undefined instead of what the account may not see, for whatever reason that is. */
 export async function ifVisible<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof GitHostError && error.problem === 'no_access') return undefined;
+    if (error instanceof GitHostError && HIDDEN.has(error.problem)) return undefined;
     throw error;
   }
 }
+
+const HIDDEN: ReadonlySet<GitProblem> = new Set(['no_access', 'permission_missing', 'sso_required']);
 
 /** The host said no to a pull request, which has reasons that people can do something about. */
 export const pullRequestRefused = (name: string, what: string): GitHostError =>
@@ -105,8 +181,10 @@ export const pullRequestRefused = (name: string, what: string): GitHostError =>
     'pull_request_refused',
     `${name} did not open the ${what}: maybe the branches do not differ, or the repository does not take one`,
   );
-export const pullRequestNotAllowed = (name: string, what: string): GitHostError =>
+/** The branch is at the host already, so the account reaches the repository. */
+export const pullRequestNotAllowed = (name: string, what: string, permission: string): GitHostError =>
   new GitHostError(
-    'no_access',
-    `${name} does not let the account open a ${what} here: maybe its token, or the App, lacks the permission for it`,
+    'permission_missing',
+    `${name} does not let the account open a ${what} here: its token needs the permission ${permission}`,
+    [permission],
   );

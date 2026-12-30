@@ -5,7 +5,7 @@ import {
   type ToolCallMessagePartProps,
   useAuiState,
 } from '@assistant-ui/react';
-import { Button, cn, CopyButton, InfoTip, Spinner } from '@yoke/ui';
+import { BusyMark, Button, cn, CopyButton, InfoTip, StatusText } from '@yoke/ui';
 import { CircleAlert } from 'lucide-react';
 import { sentence } from '../../lib/format.ts';
 import { SentImages, type SentImagesProps } from '../attachments/sent-images.tsx';
@@ -90,8 +90,8 @@ export function UserMessage() {
       <UserContent message={item} srcOf={imageUrl} failed={delivery === 'failed'} />
       {delivery === 'sending' && (
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner label={null} className="size-3" />
-          Sending
+          <BusyMark className="size-3" />
+          <StatusText>Sending</StatusText>
         </span>
       )}
       {delivery === 'failed' && (

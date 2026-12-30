@@ -10,7 +10,7 @@ The product is written "Yoke Plane" in text. The wordmark is one lower-case word
 | --- | --- |
 | `BrandLogo` | Symbol and wordmark: the sidebar and the header of pages outside of an organization |
 | `BrandMark` | The symbol. `variant="mono"` takes the colour of the text, for empty lists |
-| `BrandSpinner` | The app is loading, and nothing is known of the page yet. A page that is known shows its shapes instead (`Skeleton`). Buttons and lines of text keep the plain `Spinner` |
+| `BrandSpinner` | The app is loading, and nothing is known of the page yet. A page that is known shows its shapes instead (`Skeleton`). Buttons and lines of text have the plain `BusyMark` |
 | `BrandWorking` | Above the sign-in, where it goes on from the loading screen. `phase="starting"` lights the tiles in turn; no page uses it now |
 | `StatusGlyph` | Beside text that says what is happening in a session. For `working` it is the symbol with a light that goes up each stem in turn; `queued`, `tool` and the small computer that stands for a machine (`starting`, `awake`, `asleep`, `stopping`, `off`, `broken`, and with its agent `busy`, `asking`, `waiting`, `tending`) are pictures of their own, see [conventions.md](../development/conventions.md#ui). `StatusText` is the text, with a light that goes over it |
 

@@ -63,15 +63,40 @@ describe('addresses', () => {
     ['https://github.com/acme/web.git', 'acme/web'],
     ['https://github.com/acme/web/', 'acme/web'],
     ['https://github.com/acme/.github', 'acme/.github'],
-    ['https://github.com/acme/web/tree/main', undefined],
+    ['http://github.com/acme/web', 'acme/web'],
+    ['https://www.github.com/acme/web', 'acme/web'],
+    ['github.com/acme/web', 'acme/web'],
+    ['acme/web', 'acme/web'],
+    ['  acme/web.git ', 'acme/web'],
+    ['git@github.com:acme/web.git', 'acme/web'],
+    ['ssh://git@github.com/acme/web.git', 'acme/web'],
+    ['git clone git@github.com:acme/web.git', 'acme/web'],
+    ['gh repo clone acme/web', 'acme/web'],
+    ['https://github.com/acme/web/issues?q=is%3Aopen', 'acme/web'],
+    ['https://github.com/acme/web#readme', 'acme/web'],
+    ['git@gitlab.com:acme/web.git', undefined],
+    ['https://user:password@github.com/acme/web', undefined],
+    ['two words', undefined],
+    ['https://github.com/acme/web/more', undefined],
     ['https://github.com/acme', undefined],
     ['https://token@github.com/acme/web', undefined],
     ['https://github.com.evil.test/acme/web', undefined],
-    ['http://github.com/acme/web', undefined],
     ['https://github.com/acme/..', undefined],
     ['nonsense', undefined],
-  ])('%s is %s', (url, name) => {
-    expect(real.parseUrl(url)).toBe(name);
+  ])('%s is %s', (address, name) => {
+    expect(real.parseAddress(address)?.fullName).toBe(name);
+  });
+
+  it.each([
+    ['tree/main', { kind: 'path', path: 'main' }],
+    ['tree/feat/one', { kind: 'path', path: 'feat/one' }],
+    ['blob/feat/one/src/a%20b.ts#L3', { kind: 'path', path: 'feat/one/src/a b.ts' }],
+    [`commit/${'a'.repeat(40)}`, { kind: 'commit', commit: 'a'.repeat(40) }],
+    [`tree/${'a'.repeat(40)}/src`, { kind: 'commit', commit: 'a'.repeat(40) }],
+    ['pull/12/files', { kind: 'pull', number: 12 }],
+    ['settings', null],
+  ])('%s points into the repository', (rest, at) => {
+    expect(real.parseAddress(`https://github.com/acme/web/${rest}`)).toEqual({ fullName: 'acme/web', at });
   });
 
   it('knows its own', () => {
@@ -145,7 +170,8 @@ describe('repositories', () => {
   it('are those of a personal token otherwise', async () => {
     const token = fixture.addPersonalToken({ login: 'ada', repositories: ['acme/secret'] });
     expect(github.isPersonalToken(token)).toBe(true);
-    expect(github.isPersonalToken('ghp_synthetic')).toBe(false);
+    expect(github.isPersonalToken('ghp_synthetic')).toBe(true);
+    expect(github.isPersonalToken('glpat-synthetic')).toBe(false);
     const { items } = await github.listRepositories(token, 'token');
     expect(items.map(({ fullName }) => fullName)).toEqual(['acme/secret']);
   });
@@ -265,6 +291,75 @@ describe('pull requests', () => {
     expect(await open({ head: 'main' })).toBe('pull_request_refused');
     expect(await open({ head: 'missing', draft: false })).toBe('pull_request_refused');
     const reader = fixture.addPersonalToken({ login: 'ada', write: false });
-    expect(await open({ head: 'feat/two' }, reader)).toBe('no_access');
+    expect(await open({ head: 'feat/two' }, reader)).toBe('permission_missing');
+    // What a person met who could push: the host told which permission it was.
+    const pusher = fixture.addPersonalToken({ login: 'ada', pullRequests: false });
+    await expect(
+      github.openPullRequest(pusher, 'acme/web', { ...input, head: 'feat/two' }),
+    ).rejects.toMatchObject({ permissions: ['Pull requests: Read and write'] });
+  });
+});
+
+describe('trying a token', () => {
+  const missing = async (token: string) => (await github.check(token, 'token')).missing;
+  it('names what it lacks, without changing anything', async () => {
+    const only = { login: 'ada', repositories: ['acme/web'] };
+    expect(await github.check(fixture.addPersonalToken(only), 'token')).toEqual({
+      repository: 'acme/web',
+      missing: [],
+    });
+    expect(await missing(fixture.addPersonalToken({ ...only, pullRequests: false }))).toEqual([
+      'Pull requests: Read and write',
+    ]);
+    expect(await missing(fixture.addPersonalToken({ ...only, write: false, pullRequests: true }))).toEqual([
+      'Contents: Read and write',
+    ]);
+  });
+
+  it('knows the scopes of a classic one', async () => {
+    const lacks = async (scopes: string[]) =>
+      (await github.viewer(fixture.addClassicToken({ login: 'ada', scopes }))).missing;
+    expect(await lacks(['repo', 'workflow'])).toEqual([]);
+    expect(await lacks(['public_repo'])).toEqual(['repo (scope of a classic token)']);
+  });
+
+  it('reads the permissions of an App', async () => {
+    const { accessToken } = await connect();
+    expect(await github.check(accessToken, 'app')).toEqual({ repository: null, missing: [] });
+  });
+});
+
+describe('what git may do', () => {
+  it('is what git is told', async () => {
+    await fixture.addRepository({ fullName: 'acme/open', branches: ['feat/one'] });
+    expect(await github.gitAccess('acme/open', null, 'read')).toEqual({
+      fullName: 'acme/open',
+      defaultBranch: 'main',
+      branches: ['feat/one', 'main'],
+    });
+    expect(await github.gitAccess('acme/open', null, 'write')).toBeUndefined();
+    expect(await github.gitAccess('acme/secret', null, 'read')).toBeUndefined();
+    const as = (token: string) => github.credential(token, null);
+    const reader = as(fixture.addPersonalToken({ login: 'ada', write: false }));
+    expect(await github.gitAccess('acme/secret', reader, 'read')).toBeDefined();
+    expect(await github.gitAccess('acme/secret', reader, 'write')).toBeUndefined();
+    const writer = as(fixture.addPersonalToken({ login: 'ada' }));
+    expect(await github.gitAccess('acme/secret', writer, 'write')).toBeDefined();
+  });
+
+  it('follows a repository that has another name now, in the API too', async () => {
+    await fixture.addRepository({
+      fullName: 'acme/before',
+      private: true,
+      branches: ['b'],
+      writers: ['ada'],
+    });
+    fixture.renameRepository('acme/before', 'acme/after');
+    const token = fixture.addPersonalToken({ login: 'ada' });
+    const access = await github.gitAccess('acme/before', github.credential(token, null), 'read');
+    expect(access?.fullName).toBe('acme/after');
+    expect(await github.getRepository(token, 'acme/before')).toMatchObject({ fullName: 'acme/after' });
+    const input = { head: 'b', base: 'main', title: 'B', body: '', draft: false };
+    expect((await github.openPullRequest(token, 'acme/before', input)).created).toBe(true);
   });
 });

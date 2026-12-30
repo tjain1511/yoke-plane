@@ -1,5 +1,6 @@
 import type { GitRepository } from '@yoke/contracts';
 import { z } from 'zod';
+import { parseRepositoryAddress } from './address.ts';
 import { GitHostError } from './errors.ts';
 import type { GitHost, HostPullRequest } from './host.ts';
 import { bearer, createRest, ifVisible, pullRequestNotAllowed, pullRequestRefused } from './rest.ts';
@@ -20,7 +21,10 @@ const PAGE = 100;
 const MAX_PAGES = 20;
 
 const User = z.object({ id: z.number(), username: z.string(), name: z.string().nullish() });
-const TokenInfo = z.object({ expires_at: z.string().nullish() });
+const TokenInfo = z.object({
+  expires_at: z.string().nullish(),
+  scopes: z.array(z.string()).nullish(),
+});
 const Project = z.object({
   path_with_namespace: z.string(),
   visibility: z.string().nullish(),
@@ -28,7 +32,21 @@ const Project = z.object({
   default_branch: z.string().nullish(),
   description: z.string().nullish(),
   last_activity_at: z.string().nullish(),
+  archived: z.boolean().nullish(),
+  forked_from_project: z.unknown().optional(),
+  permissions: z
+    .object({
+      project_access: z.object({ access_level: z.number() }).nullish(),
+      group_access: z.object({ access_level: z.number() }).nullish(),
+    })
+    .nullish(),
 });
+/** What GitLab calls a developer, who may push. */
+const DEVELOPER = 30;
+/** With `api` a token may do everything that sessions need. */
+const API_SCOPE = 'api';
+const missingIn = (info: z.infer<typeof TokenInfo> | undefined): string[] =>
+  info?.scopes && !info.scopes.includes(API_SCOPE) ? [`${API_SCOPE} (scope)`] : [];
 const Branch = z.object({ name: z.string(), commit: z.object({ id: z.string() }) });
 const MergeRequest = z.object({
   iid: z.number().int().positive(),
@@ -71,6 +89,14 @@ const toRepository = (found: z.infer<typeof Project>): GitRepository => {
     defaultBranch: found.default_branch ?? 'main',
     description: found.description ?? null,
     pushedAt: Number.isNaN(at.getTime()) ? null : at.toISOString(),
+    archived: found.archived ?? false,
+    fork: Boolean(found.forked_from_project),
+    canPush: found.permissions
+      ? Math.max(
+          found.permissions.project_access?.access_level ?? 0,
+          found.permissions.group_access?.access_level ?? 0,
+        ) >= DEVELOPER
+      : null,
   };
 };
 
@@ -85,13 +111,12 @@ export function createGitLab({
 }: GitLabOptions = {}): GitHost {
   const webUrl = givenWebUrl.replace(/\/+$/, '');
   const apiUrl = (givenApiUrl ?? `${webUrl}/api/v4`).replace(/\/+$/, '');
-  const { protocol, host, hostname, pathname } = new URL(webUrl);
-  // Some self-managed ones are below a path.
-  const prefix = pathname === '/' ? '' : pathname;
+  const { protocol, host, hostname } = new URL(webUrl);
   const isPublic = webUrl === GITLAB_URL;
   const name = isPublic ? 'GitLab' : `GitLab (${host})`;
-  const { request, read, guarded } = createRest({
+  const { request, read, guarded, gitAccess } = createRest({
     name,
+    webUrl,
     apiUrl,
     // Another address than GitLab's own comes from whoever runs the installation, never from a tenant.
     allowPrivate: !isPublic || givenApiUrl !== undefined,
@@ -120,19 +145,16 @@ export function createGitLab({
     installUrl: () => webUrl,
 
     isRepositoryName,
-    parseUrl: (text) => {
-      if (!URL.canParse(text)) return undefined;
-      const url = new URL(text);
-      if (url.origin !== new URL(webUrl).origin || url.username !== '' || url.password !== '')
-        return undefined;
-      if (!url.pathname.startsWith(`${prefix}/`)) return undefined;
-      const fullName = url.pathname
-        .slice(prefix.length)
-        .replace(/^\/|\/$/g, '')
-        .replace(/\.git$/i, '');
-      // Pages of a project are below `/-/`, which no part of a name can be.
-      return isRepositoryName(fullName) ? fullName : undefined;
-    },
+    parseAddress: (text) =>
+      parseRepositoryAddress(text, {
+        webUrl,
+        isRepositoryName,
+        // Pages of a project are below `/-/`, which no part of a name can be.
+        split: (path) => {
+          const [fullName = '', rest = ''] = path.split(/\/-(?:\/|$)(.*)/s);
+          return { fullName, rest: rest === '' ? [] : rest.split('/') };
+        },
+      }),
     pageUrl: (fullName) => `${webUrl}/${fullName}`,
     cloneUrl: (fullName) => `${webUrl}/${fullName}.git`,
     isAt: (asked, at) => `${asked}:` === protocol && at.toLowerCase() === host,
@@ -166,8 +188,20 @@ export function createGitLab({
           login: user.username,
           displayName: user.name === '' ? null : (user.name ?? null),
           tokenExpiresAt: Number.isNaN(ends.getTime()) ? null : ends,
+          missing: missingIn(info),
         };
       }),
+    // A token here has scopes, and says so itself.
+    check: (token, _auth, fullName) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const info = await ifVisible(async () =>
+          read(await request('/personal_access_tokens/self', bearer(token), { signal }), TokenInfo),
+        );
+        if (fullName !== undefined) await request(projectPath(fullName), bearer(token), { signal });
+        return { repository: fullName ?? null, missing: missingIn(info) };
+      }),
+    gitAccess: (fullName, credential, wants) => guarded(() => gitAccess(fullName, credential, wants)),
     listRepositories: (token) =>
       guarded(async () => {
         const signal = AbortSignal.timeout(deadlineMs);
@@ -175,7 +209,6 @@ export function createGitLab({
         for (let page = 1; page <= MAX_PAGES; page++) {
           const query = new URLSearchParams({
             membership: 'true',
-            archived: 'false',
             order_by: 'last_activity_at',
             per_page: String(PAGE),
             page: String(page),
@@ -212,21 +245,20 @@ export function createGitLab({
       guarded(async () => {
         const signal = AbortSignal.timeout(deadlineMs);
         const path = `${projectPath(fullName)}/merge_requests`;
-        const response = await ifVisible(() =>
-          request(path, bearer(token), {
-            method: 'POST',
-            body: {
-              source_branch: head,
-              target_branch: base,
-              // How GitLab marks a draft.
-              title: draft ? `Draft: ${title}` : title,
-              description: body,
-            },
-            signal,
-            also: [400, 409, 422],
-          }),
-        );
-        if (!response) throw pullRequestNotAllowed(name, 'merge request');
+        const response = await request(path, bearer(token), {
+          method: 'POST',
+          body: {
+            source_branch: head,
+            target_branch: base,
+            // How GitLab marks a draft.
+            title: draft ? `Draft: ${title}` : title,
+            description: body,
+          },
+          signal,
+          also: [400, 403, 409, 422],
+        });
+        if (response.status === 403)
+          throw pullRequestNotAllowed(name, 'merge request', `${API_SCOPE} (scope)`);
         if (response.status === 409) {
           // One that is open already is what was wanted.
           const query = new URLSearchParams({ state: 'opened', source_branch: head, target_branch: base });

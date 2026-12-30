@@ -1,5 +1,5 @@
 import type { ConnectorSignInStatus, ConnectorView } from '@yoke/contracts';
-import { Alert, Badge, type BadgeProps, Spinner } from '@yoke/ui';
+import { Alert, Badge, type BadgeProps, LoadingLine } from '@yoke/ui';
 import type { Fact } from '../settings/provider-status.tsx';
 import { Fingerprint, LastUsed } from '../settings/provider-status.tsx';
 import { AUTH_NAMES, TRANSPORT_NAMES } from './connectors.ts';
@@ -71,8 +71,5 @@ export function DiscoveryProblem({ problem }: { problem: string }) {
 }
 
 export const Asking = ({ name }: { name: string }) => (
-  <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-    <Spinner label={null} />
-    Asking {name} for its tools. This can take a moment.
-  </p>
+  <LoadingLine>{`Asking ${name} for its tools. This can take a moment.`}</LoadingLine>
 );

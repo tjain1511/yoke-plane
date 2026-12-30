@@ -8,7 +8,7 @@ import {
   CardHeader,
   CardTitle,
   RelativeTime,
-  Spinner,
+  LoadingLine,
   toast,
 } from '@yoke/ui';
 import { ExternalLink } from 'lucide-react';
@@ -258,12 +258,7 @@ export function SignInStep({ connector, leave }: { connector: ConnectorDetail; l
         {!found &&
           ` First, ${host} is asked how that works. This product may register itself there. Nothing about you is sent.`}
       </p>
-      {start.isPending && (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner label={null} />
-          Asking {host}. This can take a moment.
-        </p>
-      )}
+      {start.isPending && <LoadingLine>{`Asking ${host}. This can take a moment.`}</LoadingLine>}
       {start.error !== null && <StartProblem error={start.error} />}
       {found && (
         <div className="grid grid-cols-1 gap-3 rounded-lg border border-border p-4">
