@@ -36,7 +36,7 @@ erDiagram
     provider_profiles ||--o{ session_vms : launches
     users ||--o{ harness_accounts : connects
     users ||--o{ git_accounts : connects
-    sessions ||--o| session_repositories : "works in"
+    sessions ||--o{ session_repositories : "works in"
     connectors ||--o{ connector_grants : "granted to"
     organizations ||--o{ settings_values : overrides
     organizations ||--o{ audit_log : records
@@ -108,7 +108,7 @@ erDiagram
 | `git_apps` | The App of an organization at a host. Without a row, the one of the installation | (`organization_id`,`host`), `slug`, `client_id`, `client_secret_id` |
 | `git_accounts` | One identity of a person at a host. Connecting it again brings the same row back | `user_id`, `host`, `host_user_id`, `login`, `auth` (`app|token`), `secret_id`, `expires_at`, `reconnect_required_at`, `revoked_at` |
 | `git_oauth_states` | A connection whose browser has not come back. Read once, by `claim_git_oauth_state` | `state_hash`, `user_id`, `host`, `client_id`, `expires_at` |
-| `session_repositories` | What a session works in, and where it is | `session_id`, `host`, `full_name`, `account_id`, `requested_ref`, `branch`, `commit_sha`, `status` (`pending|cloning|ready|failed`), `problem`, `generation`, `base_branch`, `work_branch`, `changes` (the last report), `pull_request` |
+| `session_repositories` | What a session works in, one row for each repository, and where it is | `id`, `session_id`, `position` (the first is where the agent starts), `directory`, `host`, `full_name`, `account_id`, `requested_ref`, `branch`, `commit_sha`, `status` (`pending|cloning|ready|failed`), `problem`, `generation`, `base_branch`, `work_branch`, `changes` (the last report), `pull_request` |
 | `repository_operations` | What somebody asked of the repository on a machine, and what came of it | `session_id`, `session_vm_id`, `requested_by`, `action`, `expires_at`, `sent_at`, `outcome` |
 
 `webhook_endpoints.repository` holds what the sessions of a webhook work in, as the API takes it.
