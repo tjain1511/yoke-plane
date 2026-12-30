@@ -60,6 +60,7 @@ import { registerUsageRoutes } from './routes/usage.ts';
 import { registerWebhookRoutes } from './routes/webhooks.ts';
 import { registerWorkspaceRoutes } from './routes/workspace.ts';
 import { RuntimeHub } from './runtime/hub.ts';
+import { AwsSignIns } from './aws-sign-ins.ts';
 import { SecretLeases } from './secret-leases.ts';
 import { refuseUpgrade } from './sockets.ts';
 import { SourceReader } from './source-reader.ts';
@@ -91,7 +92,8 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     keyring: keyringFrom(config),
     issuer: identityIssuerUrl(config),
   });
-  const sources = new SourceReader({ ...deps, identity });
+  const awsSignIns = new AwsSignIns(deps);
+  const sources = new SourceReader({ ...deps, identity, awsSignIns });
   const leases = new SecretLeases({ ...deps, sources }, app.log);
   const git = new GitAccounts(deps);
   const answers = new WorkspaceAnswers();
@@ -141,7 +143,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerConnectorOAuthRoutes(organization, deps, keys);
           registerGitRoutes(organization, tenant, deps, keys, git);
           registerSkillRoutes(organization, tenant, deps, git);
-          registerSecretSourceRoutes(organization, tenant, deps, sources, leases);
+          registerSecretSourceRoutes(organization, tenant, deps, sources, awsSignIns, leases);
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);
           registerWorkspaceRoutes(organization, tenant, { ...deps, answers });

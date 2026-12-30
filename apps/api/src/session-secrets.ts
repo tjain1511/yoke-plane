@@ -1,4 +1,4 @@
-import type { ConnectionKind, CredentialsKind } from '@yoke/contracts';
+import type { CredentialsKind } from '@yoke/contracts';
 import {
   appendAudit,
   createSecretLease,
@@ -99,7 +99,6 @@ export async function planSecrets(
   if (only !== 'environment' && effective.awsSourceId !== null) need(effective.awsSourceId, ...AWS_FIELDS);
   const chosen = new Map(bindings.map(({ source }) => [source.id, source]));
   const maxSeconds = settings['connections.maxCredentialSeconds'].value;
-  const enabled = settings['connections.enabledKinds'].value;
   const requests = [...needed].flatMap(([id, fields]) => {
     const source = chosen.get(id);
     return source ? { source, turnId, fields, maxSeconds } : [];
@@ -108,7 +107,8 @@ export async function planSecrets(
   const key = JSON.stringify([
     turnId,
     maxSeconds,
-    enabled,
+    settings['connections.enabledKinds'].value,
+    settings['connections.allowPersonal'].value,
     bindings.map(({ id }) => id),
     requests.map(({ source: { id, version, disabledAt } }) => [id, version, disabledAt !== null]),
   ]);
@@ -117,7 +117,7 @@ export async function planSecrets(
   const plan: SecretsPlan = { key, purpose, use, turnId, effective, sources: [] };
   if (read?.key === key) return plan;
   for (const request of requests) {
-    const problem = unavailable(request.source, enabled);
+    const problem = unavailable(request.source, settings);
     const known: SourceReading | undefined =
       problem === null ? sources.recent(request) : { ok: false, error: problem };
     plan.sources.push(
@@ -129,10 +129,14 @@ export async function planSecrets(
 
 /** Why the source gives nothing now, whatever it would answer, or null. */
 export function unavailable(
-  { config: { kind }, disabledAt }: Pick<SecretSourceRecord, 'config' | 'disabledAt'>,
-  enabled: readonly ConnectionKind[],
+  {
+    config: { kind },
+    disabledAt,
+    ownerUserId,
+  }: Pick<SecretSourceRecord, 'config' | 'disabledAt' | 'ownerUserId'>,
+  settings: ResolvedSettings,
 ): string | null {
-  return connectionProblem({ kind, disabled: disabledAt !== null }, enabled);
+  return connectionProblem({ kind, disabled: disabledAt !== null, personal: ownerUserId !== null }, settings);
 }
 
 async function openCredential(
@@ -239,7 +243,7 @@ export async function readSecrets(
   const { awsSourceId } = effective;
   const aws = awsSourceId === null ? null : (found.get(awsSourceId)?.values ?? null);
   const awsConfig = awsSourceId === null ? undefined : sourceOf(awsSourceId)?.config;
-  const awsRegion = awsConfig?.kind === 'aws_role' ? awsConfig.region : null;
+  const awsRegion = awsConfig?.kind === 'aws_role' || awsConfig?.kind === 'aws_sso' ? awsConfig.region : null;
   return { key, ok: true, environment, aws, awsRegion, expiresAt };
 }
 

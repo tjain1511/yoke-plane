@@ -1,4 +1,6 @@
 import {
+  AwsAccountList,
+  AwsRoleList,
   type CreateSecretBinding,
   type CreateSecretSource,
   MachineNetworkList,
@@ -42,6 +44,21 @@ export function secretsApi(send: Send) {
       send('POST', `${source(org, sourceId)}/validate`, { schema: SecretSourceView }),
     removeSecretSource: (org: string, sourceId: string) =>
       send('DELETE', source(org, sourceId), { schema: Ignored }),
+
+    /** Answers with a code that the person confirms at AWS. */
+    startAwsSignIn: (org: string, sourceId: string) =>
+      send('POST', `${source(org, sourceId)}/aws-sign-in`, { schema: SecretSourceView }),
+    checkAwsSignIn: (org: string, sourceId: string, signal?: AbortSignal) =>
+      send('POST', `${source(org, sourceId)}/aws-sign-in/check`, { schema: SecretSourceView, signal }),
+    endAwsSignIn: (org: string, sourceId: string) =>
+      send('DELETE', `${source(org, sourceId)}/aws-sign-in`, { schema: SecretSourceView }),
+    awsAccounts: (org: string, sourceId: string, signal?: AbortSignal) =>
+      send('GET', `${source(org, sourceId)}/aws-accounts`, { schema: AwsAccountList, signal }),
+    awsRoles: (org: string, sourceId: string, accountId: string, signal?: AbortSignal) =>
+      send('GET', `${source(org, sourceId)}/aws-accounts/${id(accountId)}/roles`, {
+        schema: AwsRoleList,
+        signal,
+      }),
 
     networkPeers: (org: string, sourceId: string, signal?: AbortSignal) =>
       send('GET', `${source(org, sourceId)}/peers`, { schema: NetworkPeerList, signal }),

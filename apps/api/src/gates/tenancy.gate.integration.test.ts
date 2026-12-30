@@ -172,6 +172,11 @@ const CASES: Record<string, Case> = {
   ],
   'POST /secret-sources/:sourceId/validate': plain,
   'GET /secret-sources/:sourceId/peers': plain,
+  'POST /secret-sources/:sourceId/aws-sign-in': plain,
+  'POST /secret-sources/:sourceId/aws-sign-in/check': plain,
+  'DELETE /secret-sources/:sourceId/aws-sign-in': plain,
+  'GET /secret-sources/:sourceId/aws-accounts': plain,
+  'GET /secret-sources/:sourceId/aws-accounts/:accountId/roles': plain,
   'DELETE /secret-sources/:sourceId': plain,
   'GET /secret-bindings': (them) => [
     { allowed: true },

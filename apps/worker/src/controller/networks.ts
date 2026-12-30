@@ -47,7 +47,6 @@ async function planNetworks(
 
   const { projectId, ownerUserId: userId } = session;
   const settings = resolveSettings(await listSettingLayers(trx, tenant, { projectId, userId }));
-  const enabled = settings['connections.enabledKinds'].value;
   const sources = new Map(bindings.map(({ source }) => [source.id, source]));
   const networks: PrivateNetwork[] = [];
   for (const sourceId of wanted.keys()) {
@@ -55,8 +54,12 @@ async function planNetworks(
     if (source?.config.kind !== 'vpn_wireguard') continue;
     const { routes } = source.config;
     const off = connectionProblem(
-      { kind: source.config.kind, disabled: source.disabledAt !== null },
-      enabled,
+      {
+        kind: source.config.kind,
+        disabled: source.disabledAt !== null,
+        personal: source.ownerUserId !== null,
+      },
+      settings,
     );
     const network =
       off ??

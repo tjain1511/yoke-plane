@@ -24,18 +24,21 @@ import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
-import { EXPOSURE, SOURCE_NAMES, sourcePlace } from './secrets.ts';
+import { awaitsSignIn, EXPOSURE, SOURCE_NAMES, sourcePlace } from './secrets.ts';
 
 export function SecretsPage() {
   useDocumentTitle('Connections');
   const { access } = useOrg();
   if (!access.useSecrets) return <NoPermission need="the member role to see what sessions get" />;
-  return access.manageSecrets ? <ManageSecrets /> : <MySecrets />;
+  return <Connections />;
 }
 
-function ManageSecrets() {
-  const { slug } = useOrg();
+/** Administrators see those of the organization too, members only their own. */
+function Connections() {
+  const { slug, access } = useOrg();
   const sources = useSecretSources(slug);
+  const bindings = useSecretBindings(slug);
+  const title = access.manageSecrets ? 'Connections' : 'Your connections';
   const add = (
     <Button asChild>
       <Link to="/o/$orgSlug/settings/secrets/new" params={{ orgSlug: slug }}>
@@ -53,12 +56,16 @@ function ManageSecrets() {
       />
       <Loaded query={sources} failure="The connections could not be loaded">
         {({ items }) =>
-          items.length === 0 ? (
+          items.length === 0 && bindings.data?.items.length === 0 ? (
             <EmptyState
               headingAs="h2"
               icon={LockKeyhole}
               title="No connection yet"
-              description="Add one, and agents can deploy, query a database or call an API without anybody pasting a key into the chat."
+              description={
+                access.manageSecrets
+                  ? 'Add one, and agents can deploy, query a database or call an API without anybody pasting a key into the chat.'
+                  : 'Add one of your own, and your sessions can use it without a key in the chat. Administrators can add some for everybody.'
+              }
               action={add}
             />
           ) : (
@@ -67,13 +74,21 @@ function ManageSecrets() {
               <Given sources={items} />
               <section aria-labelledby="sources" className="grid grid-cols-1 gap-4">
                 <h2 id="sources" className="text-base font-semibold">
-                  Connections
+                  {title}
                 </h2>
-                <ul aria-label="Connections" className="grid gap-4">
-                  {items.map((source) => (
-                    <SourceRow key={source.id} source={source} />
-                  ))}
-                </ul>
+                {items.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    {access.manageSecrets
+                      ? 'None yet.'
+                      : 'You have none of your own. Nobody else sees or gets what you add here.'}
+                  </p>
+                ) : (
+                  <ul aria-label={title} className="grid gap-4">
+                    {items.map((source) => (
+                      <SourceRow key={source.id} source={source} />
+                    ))}
+                  </ul>
+                )}
               </section>
             </div>
           )
@@ -84,7 +99,7 @@ function ManageSecrets() {
 }
 
 function Given({ sources }: { sources: SecretSourceView[] }) {
-  const { slug } = useOrg();
+  const { slug, access } = useOrg();
   const bindings = useSecretBindings(slug);
   const [adding, setAdding] = useState(false);
   return (
@@ -92,7 +107,9 @@ function Given({ sources }: { sources: SecretSourceView[] }) {
       <CardHeader>
         <CardTitle as="h2">What sessions get</CardTitle>
         <CardDescription>
-          If two set the same variable, the one that a session chose wins, then the one of its project.
+          {access.manageSecrets
+            ? 'If two set the same variable, the one that a session chose wins, then the one of its project. Personal ones only fill what is left.'
+            : 'You choose the optional ones when you start a session, or under “Connections” in its header. What administrators set wins over your own.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-4">
@@ -100,24 +117,26 @@ function Given({ sources }: { sources: SecretSourceView[] }) {
           {({ items }) =>
             items.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nothing yet. A source alone gives no session anything.
+                Nothing yet. A connection alone gives no session anything.
               </p>
             ) : (
-              <BindingList label="What sessions get" bindings={items} manage />
+              <BindingList label="What sessions get" bindings={items} />
             )
           }
         </Loaded>
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setAdding(true);
-            }}
-          >
-            Give sessions a secret
-          </Button>
-        </div>
+        {sources.length > 0 && (
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setAdding(true);
+              }}
+            >
+              Give sessions a secret
+            </Button>
+          </div>
+        )}
       </CardContent>
       {adding && (
         <BindingDialog
@@ -131,7 +150,12 @@ function Given({ sources }: { sources: SecretSourceView[] }) {
   );
 }
 
-function CheckBadge({ validation }: Pick<SecretSourceView, 'validation'>) {
+function CheckBadge({ source }: { source: SecretSourceView }) {
+  const { validation } = source;
+  const missing = awaitsSignIn(source);
+  if (missing !== null) {
+    return <Badge variant="warning">{missing === 'sign_in' ? 'Needs a sign-in' : 'Needs an account'}</Badge>;
+  }
   if (validation.checkedAt === null) return <Badge variant="outline">Not checked</Badge>;
   return validation.problem === null ? (
     <Badge variant="success">Works</Badge>
@@ -143,7 +167,7 @@ function CheckBadge({ validation }: Pick<SecretSourceView, 'validation'>) {
 function SourceRow({ source }: { source: SecretSourceView }) {
   const { slug } = useOrg();
   const projects = useProjects(slug);
-  const { id, name, config, projectId, status, validation, bindings } = source;
+  const { id, name, scope, config, projectId, status, validation, bindings } = source;
   const place = sourcePlace(source);
   const facts: Fact[] = [
     ...(place === null
@@ -152,9 +176,11 @@ function SourceRow({ source }: { source: SecretSourceView }) {
     {
       name: 'For',
       value:
-        projectId === null
-          ? 'Every project'
-          : (projects.data?.items.find((project) => project.id === projectId)?.name ?? '…'),
+        scope === 'personal'
+          ? 'Your sessions'
+          : projectId === null
+            ? 'Every project'
+            : (projects.data?.items.find((project) => project.id === projectId)?.name ?? '…'),
     },
     {
       name: 'Given to sessions',
@@ -180,8 +206,9 @@ function SourceRow({ source }: { source: SecretSourceView }) {
               </Link>
             </h3>
             <span className="flex flex-wrap gap-2 sm:ml-auto">
+              {scope === 'personal' && <Badge variant="secondary">Only yours</Badge>}
               <Badge variant="outline">{SOURCE_NAMES[config.kind]}</Badge>
-              <CheckBadge validation={validation} />
+              <CheckBadge source={source} />
               <EnabledBadge disabled={status === 'disabled'} />
             </span>
           </div>
@@ -189,47 +216,5 @@ function SourceRow({ source }: { source: SecretSourceView }) {
         </CardContent>
       </Card>
     </li>
-  );
-}
-
-/** For members: what their sessions get, without anything that they could change here. */
-function MySecrets() {
-  const { slug } = useOrg();
-  const bindings = useSecretBindings(slug);
-  return (
-    <>
-      <PageHeader
-        title="Connections"
-        description="What your sessions get as environment variables. Administrators decide about it."
-      />
-      <Loaded query={bindings} failure="What sessions get could not be loaded">
-        {({ items }) =>
-          items.length === 0 ? (
-            <EmptyState
-              headingAs="h2"
-              icon={LockKeyhole}
-              title="Sessions get no secrets yet"
-              description="An administrator can give them values such as deploy tokens or database passwords, so that nobody pastes them into the chat."
-            />
-          ) : (
-            <div className="grid grid-cols-1 gap-6">
-              <Alert title="Your sessions can read these values">{EXPOSURE}</Alert>
-              <Card>
-                <CardHeader>
-                  <CardTitle as="h2">What sessions get</CardTitle>
-                  <CardDescription>
-                    You choose the optional ones when you start a session, or under “Connections” in its
-                    header.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <BindingList label="What sessions get" bindings={items} manage={false} />
-                </CardContent>
-              </Card>
-            </div>
-          )
-        }
-      </Loaded>
-    </>
   );
 }

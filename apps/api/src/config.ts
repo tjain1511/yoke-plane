@@ -140,6 +140,8 @@ const ApiEnv = serviceEnv
     YOKE_ALLOW_PRIVATE_SECRET_SOURCES: z.stringbool().optional(),
     /** Instead of the public address of AWS STS, for example an endpoint inside a VPC. */
     YOKE_STS_ENDPOINT: httpUrl.optional(),
+    /** Instead of the public addresses of AWS IAM Identity Center, sign-in and portal. */
+    YOKE_AWS_SSO_ENDPOINT: httpUrl.optional(),
 
     /**
      * The GitHub App with which people connect their accounts, unless their organization entered its

@@ -217,6 +217,34 @@ describe('values from secret sources', () => {
     expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-project`)]);
   });
 
+  it('give a personal value only to sessions of its owner, until the settings end it', async () => {
+    const name = `source-${randomUUID().slice(0, 8)}`;
+    const source = await ask<SecretSourceView>(member, 'POST', '/secret-sources', {
+      name,
+      scope: 'personal',
+      ...fixed(`${MARK}-personal`),
+    });
+    cleanups.push(() => member.call('DELETE', `${ORG}/secret-sources/${source.id}`));
+    const delivery = environment({ APP_TOKEN: 'value' });
+    await ask(member, 'POST', '/secret-bindings', { sourceId: source.id, mode: 'always', delivery });
+    const { sessionId } = await running();
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-personal`)]);
+    // What administrators give comes first.
+    const { source: shared } = await bind(fixed(`${MARK}-organization`), delivery);
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-organization`)]);
+    await ask(admin, 'DELETE', `/secret-sources/${shared.id}`);
+    const allow = (change: object) =>
+      ask(admin, 'PUT', '/settings', {
+        scope: 'organization',
+        changes: [{ key: 'connections.allowPersonal', ...change }],
+      });
+    cleanups.push(() => allow({ clear: true }));
+    await allow({ value: false });
+    expect(await run(sessionId, 'hello')).toEqual([
+      `failed: The connection "${name}" cannot be used: the settings do not allow personal connections.`,
+    ]);
+  });
+
   it('fail the turn before the harness starts when their source has none, and only that session', async () => {
     const dead = {
       kind: 'vault',

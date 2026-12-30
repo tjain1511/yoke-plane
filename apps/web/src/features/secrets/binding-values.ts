@@ -7,7 +7,7 @@ import {
   SessionVariable,
 } from '@yoke/contracts';
 import { sentence } from '../../lib/format.ts';
-import { AWS_KEYS } from './secrets.ts';
+import { AWS_KEYS, givesAwsKeys } from './secrets.ts';
 
 /** One variable, and the field of the source that fills it. */
 export interface VariableRow {
@@ -28,7 +28,7 @@ export interface BindingValues {
 
 /** What is usual for a kind, so that most people only confirm it. */
 export function rowsFor(kind: SecretSourceKind): VariableRow[] {
-  if (kind === 'aws_role') return AWS_KEYS.map((name, id) => ({ id, variable: name, field: name }));
+  if (givesAwsKeys(kind)) return AWS_KEYS.map((name, id) => ({ id, variable: name, field: name }));
   return [{ id: 0, variable: '', field: kind === 'static' ? 'value' : '' }];
 }
 

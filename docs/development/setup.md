@@ -157,7 +157,9 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 
   The answer is `{ "values": { "DB_PASSWORD": "…" }, "expiresAt": "…" }`. More than 20 requests at once are answered with 429, then one more each second.
 
-`YOKE_ALLOW_PRIVATE_SECRET_SOURCES` on the api lets sources use `http://` and private addresses, which a Vault in your own network needs. It is on in development and off elsewhere. `YOKE_STS_ENDPOINT` replaces the public address of AWS STS, for example with an endpoint in your VPC.
+`YOKE_ALLOW_PRIVATE_SECRET_SOURCES` on the api lets sources use `http://` and private addresses, which a Vault in your own network needs. It is on in development and off elsewhere. `YOKE_STS_ENDPOINT` replaces the public address of AWS STS, for example with an endpoint in your VPC. `YOKE_AWS_SSO_ENDPOINT` does the same for AWS IAM Identity Center; tests point it at a stand-in.
+
+Members can add connections of their own in the same place, for their own sessions only: a fixed value, an AWS role or AWS Identity Center. The setting `connections.allowPersonal` turns that off.
 
 ### An AWS role without a stored key
 
@@ -195,6 +197,18 @@ Somebody who may change IAM in the AWS account does two things once. The page of
    ```
 
 Then press **Check** on the page of the connection. The condition on `sub` is what keeps every other organization of the installation out; do not leave it away.
+
+### AWS through the Identity Center
+
+For people who open AWS through an access portal. Sessions act in AWS **as the person who signs in**, so prefer an AWS role for a connection that a whole organization shares.
+
+1. **In AWS, once,** by an administrator of the Identity Center: make a permission set that can do no more than agents need, with a **session duration** of at most `connections.maxCredentialSeconds` (one hour by default), and assign it to the person for one account. Under **Settings** note the **AWS access portal URL** and the region of the Identity Center.
+2. **Add a connection** of the kind **AWS Identity Center** with that address, that region, and the region where AWS programs work.
+3. Press **Sign in to AWS** on its page, open the page of AWS, and allow the request only if it shows the same code.
+4. **Choose the account and the permission set,** then press **Check**. It asks for keys once, which nobody gets.
+5. **Give it to sessions,** best as "Fetched by AWS programs". In a session, `aws sts get-caller-identity` names the permission set and the person.
+
+The login is renewed by itself until the session in the access portal ends, which its administrator sets. Then turns fail with "somebody has to sign in again".
 
 ### A private network
 

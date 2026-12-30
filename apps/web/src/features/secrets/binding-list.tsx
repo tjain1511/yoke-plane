@@ -25,19 +25,22 @@ export function Delivered({ delivery }: Pick<SecretBindingView, 'delivery'>) {
   );
 }
 
-/** Which sessions get what. With `manage` it can be taken away. */
+function sessionsOf(mode: SecretBindingView['mode'], personal: boolean): string {
+  if (mode === 'always') return personal ? 'all your sessions' : 'all sessions';
+  return personal ? 'those of your sessions that choose it' : 'sessions that choose it';
+}
+
+/** Which sessions get what. Whoever may take it away can do it here. */
 export function BindingList({
   label,
   bindings,
-  manage,
   showSource = true,
 }: {
   label: string;
   bindings: SecretBindingView[];
-  manage: boolean;
   showSource?: boolean;
 }) {
-  const { slug } = useOrg();
+  const { slug, access } = useOrg();
   const projects = useProjects(slug);
   const [removing, setRemoving] = useState<SecretBindingView | null>(null);
   const nameOf = (projectId: string | null) =>
@@ -51,19 +54,21 @@ export function BindingList({
         {bindings.map((binding) => {
           const { id, source, projectId, mode, delivery } = binding;
           const problem = bindingProblem(binding);
+          const personal = source.scope === 'personal';
           return (
             <li key={id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
               <div className="grid min-w-0 flex-1 basis-64 gap-1.5">
                 <Delivered delivery={delivery} />
                 <span className="text-xs text-muted-foreground wrap-anywhere">
                   {showSource && `From ${source.name} (${SOURCE_NAMES[source.kind]}). `}
-                  {nameOf(projectId)}: {mode === 'always' ? 'all sessions' : 'sessions that choose it'}.
+                  {nameOf(projectId)}: {sessionsOf(mode, personal)}.
                 </span>
               </div>
               <span className="flex flex-wrap items-center gap-2">
                 {problem !== null && <Badge variant="warning">Source disabled</Badge>}
+                {personal && <Badge variant="secondary">Only yours</Badge>}
                 <Badge variant="outline">{mode === 'always' ? 'Always' : 'Optional'}</Badge>
-                {manage && (
+                {(personal || access.manageSecrets) && (
                   <Button
                     size="sm"
                     variant="ghost"

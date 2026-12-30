@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   'skill.manage_shared',
   /** Bindings that an admin offers for the caller's own sessions. */
   'secret_source.use',
+  /** The caller's own connections, and what the caller's own sessions get from them. */
+  'secret_source.manage_own',
   /** Where secrets of sessions come from, and which sessions get them. */
   'secret_source.manage',
   /** Sessions in repositories that the caller's git accounts reach, and lists of those. */
@@ -80,6 +82,7 @@ const MEMBER: readonly Permission[] = [
   'skill.use',
   'skill.manage_own',
   'secret_source.use',
+  'secret_source.manage_own',
   'git_account.use',
   'git_account.manage_own',
   'settings.write_own',

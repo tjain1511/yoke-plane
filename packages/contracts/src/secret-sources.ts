@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AwsAccountId, AwsSignInView } from './aws-sign-ins.ts';
 import { Id, Timestamp } from './common.ts';
 import { WireGuardConfig, WireGuardKey } from './private-networks.ts';
 import { CredentialView } from './providers.ts';
@@ -7,11 +8,20 @@ import { CredentialView } from './providers.ts';
  * What gives sessions access to something outside: a connection, as people see it (ADR 0042). It is set up
  * once and asked again for every turn, so a machine that slept gets new values.
  */
-export const SecretSourceKind = z.enum(['static', 'vault', 'aws_role', 'vpn_wireguard']);
+export const SecretSourceKind = z.enum(['static', 'vault', 'aws_role', 'aws_sso', 'vpn_wireguard']);
 export type SecretSourceKind = z.infer<typeof SecretSourceKind>;
 /** Those that an organization can turn off. A typed-in value is none: it is only stored here. */
 export const ConnectionKind = SecretSourceKind.exclude(['static']);
 export type ConnectionKind = z.infer<typeof ConnectionKind>;
+
+/** `organization`: administrators set it up for everybody. `personal`: one member's own, for their sessions. */
+export const ConnectionScope = z.enum(['organization', 'personal']);
+export type ConnectionScope = z.infer<typeof ConnectionScope>;
+/**
+ * What a member may set up alone. Those that lead to an address somebody enters are for administrators: the
+ * address is reached from where this installation runs.
+ */
+export const PERSONAL_KINDS: readonly SecretSourceKind[] = ['static', 'aws_role', 'aws_sso'];
 
 const line = (max: number) =>
   z
@@ -83,6 +93,10 @@ const VaultConfig = z
     error: 'needed to sign in with an identity token',
   });
 
+const AwsRegion = z
+  .string()
+  .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, { error: 'must be a region such as eu-west-1' });
+
 const SESSION_NAME_PARTS = /\{sessionId\}|\{userId\}/g;
 const isPolicy = (text: string): boolean => {
   try {
@@ -94,7 +108,7 @@ const isPolicy = (text: string): boolean => {
 };
 const AwsRoleConfig = z.strictObject({
   kind: z.literal('aws_role'),
-  region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, { error: 'must be a region such as eu-west-1' }),
+  region: AwsRegion,
   roleArn: z
     .string()
     .max(2_048)
@@ -130,6 +144,32 @@ const AwsRoleConfig = z.strictObject({
     .optional(),
 });
 
+/**
+ * AWS IAM Identity Center: a person signs in at AWS, and sessions get keys for one permission set of theirs.
+ * In AWS they are that person. The account and the permission set are chosen after the first sign-in.
+ */
+const AwsSsoConfig = z
+  .strictObject({
+    kind: z.literal('aws_sso'),
+    /** The AWS access portal. AWS gets it with the sign-in; nothing is requested from it here. */
+    startUrl: z
+      .url({ protocol: /^https$/, error: 'must be an https URL such as https://example.awsapps.com/start' })
+      .max(500),
+    /** Where the Identity Center is, which is often not where programs work. */
+    ssoRegion: AwsRegion,
+    region: AwsRegion,
+    accountId: AwsAccountId.optional(),
+    accountName: line(200).optional(),
+    roleName: z
+      .string()
+      .regex(/^[\w+=,.@-]{1,64}$/, { error: 'must be the name of a permission set' })
+      .optional(),
+  })
+  .refine(({ accountId, roleName }) => (accountId === undefined) === (roleName === undefined), {
+    path: ['roleName'],
+    error: 'choose the account and the permission set together',
+  });
+
 const StaticConfig = z.strictObject({ kind: z.literal('static') });
 
 /** What is known about a source besides its credential. */
@@ -137,6 +177,7 @@ export const SecretSourceConfig = z.discriminatedUnion('kind', [
   StaticConfig,
   VaultConfig,
   AwsRoleConfig,
+  AwsSsoConfig,
   WireGuardConfig,
 ]);
 export type SecretSourceConfig = z.infer<typeof SecretSourceConfig>;
@@ -161,7 +202,8 @@ export const credentialFits = (
   config: SecretSourceConfig,
   credential: SecretSourceCredential | undefined,
 ): boolean => {
-  if (usesIdentity(config)) return credential === undefined;
+  // Of an Identity Center, a person signs in instead.
+  if (usesIdentity(config) || config.kind === 'aws_sso') return credential === undefined;
   // The keys of machines are made here. A server may ask for one more, which it shares with all of them.
   if (config.kind === 'vpn_wireguard') return credential === undefined || 'presharedKey' in credential;
   if (credential === undefined) return false;
@@ -187,9 +229,19 @@ export type PutSecretSourceConfiguration = z.infer<typeof PutSecretSourceConfigu
 const SourceName = line(100);
 export const CreateSecretSource = Configuration.extend({
   name: SourceName,
-  /** Leave it out for one that every project of the organization can use. */
+  scope: ConnectionScope.default('organization'),
+  /** Leave it out for one that every project of the organization can use, and for a personal one. */
   projectId: Id.optional(),
-}).refine(fits, FITS);
+})
+  .refine(fits, FITS)
+  .refine(({ scope, projectId }) => scope !== 'personal' || projectId === undefined, {
+    path: ['projectId'],
+    error: 'a personal connection belongs to no project',
+  })
+  .refine(({ scope, config }) => scope !== 'personal' || PERSONAL_KINDS.includes(config.kind), {
+    path: ['config', 'kind'],
+    error: 'only administrators can add a connection of this kind',
+  });
 export type CreateSecretSource = z.infer<typeof CreateSecretSource>;
 
 export const UpdateSecretSource = z.strictObject({
@@ -213,6 +265,8 @@ export type SourceIdentity = z.infer<typeof SourceIdentity>;
 export const SecretSourceView = z.object({
   id: Id,
   name: z.string(),
+  /** `personal` only ever for the one who asks: nobody is shown somebody else's. */
+  scope: ConnectionScope,
   projectId: Id.nullable(),
   status: z.enum(['active', 'disabled']),
   config: SecretSourceConfig,
@@ -221,6 +275,8 @@ export const SecretSourceView = z.object({
   credential: CredentialView.nullable(),
   /** Null when it signs in with a stored credential. */
   identity: SourceIdentity.nullable(),
+  /** Only of `aws_sso`, once somebody has begun to sign in. */
+  signIn: AwsSignInView.nullable(),
   /** The last time that a turn read it. */
   lastUsedAt: Timestamp.nullable(),
   /** The last check of the current version. `checkedAt` is null when there was none. */
@@ -259,7 +315,7 @@ export const SecretDelivery = z.discriminatedUnion('type', [
       }),
   }),
   /**
-   * Only for `aws_role`: AWS SDKs and the AWS CLI fetch keys in the machine whenever they need them, so
+   * Only for `aws_role` and `aws_sso`: AWS SDKs and the AWS CLI fetch keys in the machine whenever they need them, so
    * they outlive the keys the turn began with.
    */
   z.strictObject({ type: z.literal('aws_container') }),
@@ -318,6 +374,7 @@ export const SecretBindingView = z.object({
     name: z.string(),
     kind: SecretSourceKind,
     status: z.enum(['active', 'disabled']),
+    scope: ConnectionScope,
   }),
   projectId: Id.nullable(),
   mode: SecretBindingMode,

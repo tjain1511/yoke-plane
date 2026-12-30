@@ -253,6 +253,11 @@ const REGISTRY: Record<SettingKey, Described> = {
     'Whether members may add connectors of their own and use them in sessions.',
     { type: 'boolean', default: true, scopes: TO_ORGANIZATION, narrows: true, timing: 'next_action' },
   ),
+  'connections.allowPersonal': described(
+    'Personal connections',
+    'Whether members may add connections of their own, which only their sessions get. Turned off, turns that need one fail.',
+    { ...access, scopes: TO_ORGANIZATION },
+  ),
   'connections.enabledKinds': described(
     'Kinds of connections',
     'What sessions may be connected to. Taken away, turns that need such a connection fail, and nothing new is given out for it.',
