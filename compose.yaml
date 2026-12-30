@@ -187,7 +187,9 @@ services:
   worker:
     <<: *product
     working_dir: /workspace/apps/worker
-    # The local provider runs session runtimes as child processes, with their files in /tmp.
+    # The local provider runs session runtimes as child processes, with their files in /tmp. Agents run
+    # programs from there, as on a real machine.
+    tmpfs: ["/tmp:exec,mode=1777"]
     command: ["tsx", "watch", "--clear-screen=false", "src/main.ts"]
     environment:
       <<: [*product-env, *secrets-env]
