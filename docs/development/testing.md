@@ -61,7 +61,7 @@ One command runs lint, typecheck, unit and integration tests and the build in a 
 
 ## Checks in GitHub Actions
 
-`.github/workflows/ci.yml` runs on every push to `develop`, on pull requests into it, and by hand (Actions, CI, "Run workflow"). `scripts/ci/plan.mjs` compares the change with its base and chooses one of two tiers. The summary of the run says which one, and why.
+`.github/workflows/ci.yml` runs on every push to any branch, on pull requests into `develop`, and by hand (Actions, CI, "Run workflow"). `scripts/ci/plan.mjs` chooses one of two tiers. The summary of the run says which one, and why. A branch is compared with where it left `develop`, so every push checks all of the branch; a new push ends the run of the one before. A push to `develop` is compared with what was there before it, and always runs to the end.
 
 | Tier | When | What runs |
 | --- | --- | --- |
@@ -70,12 +70,31 @@ One command runs lint, typecheck, unit and integration tests and the build in a 
 
 **The policy (owner, 2026-12-30).** A targeted change may be merged and deployed after the affected tier. A deploy alone is no reason for the full set. That is for a major feature, or a change to several areas at once. The accepted risk: a targeted change that breaks a part it does not reach by an import or by the map is found after the deploy, not before.
 
-- **To force the full set:** choose `full` when starting it by hand, or put the label `full-checks` on the pull request.
+- **Heavy tests run in CI only (owner, 2026-12-30).** On your computer run the format check, lint, type check and the test files that you wrote or changed. Do not run the gate, scenarios, browser passes or the hosted check there; push the branch instead.
+- **To force the full set:** write `[full-checks]` into the message of the last commit that you push, choose `full` when starting it by hand, or put the label `full-checks` on the pull request.
 - **Say which tier ran** when you report a change, and what was not run. An affected run does not verify the whole product.
-- **On your computer:** `scripts/check-affected.sh [base]` runs the affected static checks, tests and builds in containers, and names the heavier checks that it leaves to CI. For one check: `scripts/ci/run.sh <check> [arguments]`.
+- **On your computer:** `scripts/check-affected.sh [base]` runs the affected static checks, tests and builds in containers, for work without a connection. For one check: `scripts/ci/run.sh <check> [arguments]`.
 - **The map:** an import shows which unit and integration tests a change reaches. What imports do not show is in `scripts/ci/map.json`: which pages, steps of the walk-through and scenarios belong to a path. A path of the web app, a service or `e2e/` without an entry runs all of its kind. Add an entry with a new feature; `pnpm test:plan` fails when a feature of the web app has none, or when an entry names something that is gone.
-- **Results:** every job keeps its logs and pictures for 7 days as an artefact.
+- **Results:** see below. Every job keeps its logs and pictures for 7 days as an artefact.
 - **No secrets.** These checks are the offline path and must stay so. Actions of others are pinned to a commit.
+
+### Read the results without signing in
+
+The repository is public, so its API answers without a login, 60 times an hour for each address. Put the owner and the name of the repository into `REPO`.
+
+```sh
+REPO=<owner>/<repository>
+API=https://api.github.com/repos/$REPO
+# The runs of a branch, newest first: id, commit, status, conclusion
+curl -s "$API/actions/runs?branch=feat/example&per_page=5" |
+  jq -r '.workflow_runs[] | [.id, .head_sha[:8], .status, .conclusion] | @tsv'
+# The jobs of a run: id, name, conclusion
+curl -s "$API/actions/runs/<run id>/jobs?per_page=50" | jq -r '.jobs[] | [.id, .name, .status, .conclusion] | @tsv'
+# What a job says: tests, failures, the end of the log of a failed check, peak memory
+curl -s "$API/check-runs/<job id>/annotations" | jq -r '.[] | .title, .message'
+```
+
+Compare the commit with yours before you believe a result. Whole logs and artefacts need any GitHub login: `gh run view <run id> -R $REPO --log-failed` and `gh run download <run id> -R $REPO`. Everybody can read the logs, so nothing private may be printed.
 
 ### What only the full set finds
 
@@ -84,29 +103,14 @@ One command runs lint, typecheck, unit and integration tests and the build in a 
 - Things that are only true of all parts together: a secret in the log of a service that the change did not touch, or a machine left over by another scenario.
 - A test that was already wrong on `develop` and has nothing to do with the change.
 
-### Cost and limits
+### Machines and limits
 
-GitHub bills each job in whole minutes, and a private repository on the free plan has 2,000 a month. Measured on 2026-12-30 (the runs are gone with the repository they ran in):
-
-| Change | Jobs | Billed minutes |
-| --- | --- | --- |
-| Documents only | the plan | 1 |
-| `deploy/hosted` | code, hosted stack | 11 |
-| A harness adapter | code with unit and integration tests | 11 |
-| A component of `packages/ui` | code, pages | 15 |
-| **Full set** | code 6 to 10, tests 14 to 17, real stack 16 to 17, pages 13 to 17, hosted stack 6 to 7 | about 61, ready after 17 minutes |
-
-- Nine separate jobs, with the demo on the development server, needed 86.
-- 2,000 minutes are about 32 full sets, or 130 to 180 affected ones. Of the last 25 merges into `develop`, made within a day, 16 would have got the full set. At that pace the month's minutes last two or three days. Beyond them a minute costs USD 0.006, or nothing runs when there is no way to pay.
-- A public repository does not pay for the standard runners.
-- GitHub lists 2 processors, 8 GB of memory and 14 GB of disk for a private repository, and 4 processors, 16 GB and 14 GB for a public one. The checks run on the small one.
-- The containers of the scenarios need 1.7 GB at most, those of the walk-through's chat step 1.8 GB and those of the integration tests about 1.3 GB, measured on a computer with 6 processors, without the system and the engine. No log of a run says that memory ran out. `scripts/ci/memory.sh` adds the peak of every check to the summary of a run; it has not finished a run there yet. What is short is processors, not memory: the scenarios start two machines for each processor instead of eight at once, and a job runs its checks one after the other.
-- No layers are kept between jobs or runs. An image takes about 70 s: 22 s to download packages, 7 s to build the runtime, and 27 to 39 s to write layers, which a cache would not save.
-- Jobs that need the same images share a runner, because every runner builds them again (about 70 s).
-- The demo pass uses a built app (`deploy/compose/demo-built.yaml`) and leaves out phones in the dark theme: their layout is checked in the light one and their colours on the desktop. `visual-app` run by hand still does all of them.
+- A public repository pays nothing for the standard runners. GitHub lists 4 processors, 16 GB of memory and 14 GB of disk for them. Every job says what it had and the most memory that was in use. An account on the free plan has 20 jobs at a time, for all branches together; more of them wait.
+- Memory is not short; processors are. Vitest, the scenarios and the demo pass start as many workers as the runner has processors for.
+- No image layers are kept between jobs or runs. An image takes about 70 s: 22 s to download packages, 7 s to build the runtime, and 27 to 39 s to write layers.
+- The demo pass uses a built app (`deploy/compose/demo-built.yaml`), which opens pages faster than the development server.
 - Only amd64 is tested. The live tests never run here.
-- Not tried yet: a pull request, and the label. Both are written and have never run.
-- Daytona sandboxes were tried first as the place for these checks. They can run the containers, but only after changes to storage, network device and firewall inside the sandbox, so GitHub's runners were chosen.
+- Not tried yet: a pull request, the label, and starting it by hand.
 
 ## What "verified" means in the tracker
 
