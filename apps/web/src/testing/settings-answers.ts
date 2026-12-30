@@ -3,8 +3,10 @@ import type {
   HarnessAccountView,
   HarnessView,
   ProviderProfileDetail,
+  SkillDetail,
 } from '@yoke/contracts';
 import { connectorDetails, listConnectors } from '../demo/demo-connectors.ts';
+import { listSkills } from '../demo/demo-skills.ts';
 import {
   ACCOUNT_IDS,
   demoAccountLimits,
@@ -23,6 +25,7 @@ export const HARNESSES = `GET ${ORG}/harnesses`;
 export const MODELS = `GET ${ORG}/harness-models`;
 export const PROFILES = `GET ${ORG}/provider-profiles`;
 export const CONNECTORS = `GET ${ORG}/connectors`;
+export const SKILLS = `GET ${ORG}/skills`;
 export const ACCOUNTS = `GET ${ORG}/harness-accounts`;
 /** Asks for live limits of the account. */
 export const refreshOf = (accountId: string) => `POST ${ORG}/harness-accounts/${accountId}/limits/refresh`;
@@ -36,11 +39,14 @@ export function answerSettings(
     accounts = harnessAccounts(Date.now()),
     installed = harnesses(accounts),
     connectors = connectorDetails(Date.now()),
+    skills = [],
   }: {
     profiles?: ProviderProfileDetail[];
     accounts?: HarnessAccountView[];
     installed?: HarnessView[];
     connectors?: ConnectorDetail[];
+    /** None unless a test is about them. */
+    skills?: SkillDetail[];
   } = {},
 ): FakeServer {
   return server
@@ -49,6 +55,7 @@ export function answerSettings(
     .on(PROFILES, () => Response.json(listProfiles(profiles)))
     .on(ACCOUNTS, () => page(accounts))
     .on(CONNECTORS, () => Response.json(listConnectors(connectors)))
+    .on(SKILLS, () => Response.json(listSkills(skills)))
     .on(LIMITS, () => page(demoAccountLimits(Date.now(), 'me')))
     .on(refreshOf(ACCOUNT_IDS.own), () => {
       const [plan] = demoAccountLimits(Date.now(), 'me');

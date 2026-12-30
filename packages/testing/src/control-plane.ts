@@ -20,6 +20,7 @@ export type CredentialsRequestFrame = Extract<RuntimeFrame, { type: 'credentials
 
 export type GitCredentialsRequestFrame = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 
+export type SkillRequestFrame = Extract<RuntimeFrame, { type: 'skill.request' }>;
 export type ImageRequestFrame = Extract<RuntimeFrame, { type: 'image.request' }>;
 
 export interface FakeControlPlaneOptions {
@@ -33,6 +34,8 @@ export interface FakeControlPlaneOptions {
   onGitCredentials?: (frame: GitCredentialsRequestFrame, plane: FakeControlPlane) => void;
   /** Called when the machine wants a part of an image. No answer by default. */
   onImage?: (frame: ImageRequestFrame, plane: FakeControlPlane) => void;
+  /** The same for a part of a skill. */
+  onSkill?: (frame: SkillRequestFrame, plane: FakeControlPlane) => void;
 }
 
 const SESSION_ID = '0193f3a0-0000-7000-8000-00000000aaaa';
@@ -47,6 +50,7 @@ export class FakeControlPlane {
   readonly #onCredentials: FakeControlPlaneOptions['onCredentials'];
   readonly #onGitCredentials: FakeControlPlaneOptions['onGitCredentials'];
   readonly #onImage: FakeControlPlaneOptions['onImage'];
+  readonly #onSkill: FakeControlPlaneOptions['onSkill'];
   #socket: WebSocket | undefined;
   #connections = 0;
 
@@ -61,6 +65,7 @@ export class FakeControlPlane {
     this.#onCredentials = options.onCredentials;
     this.#onGitCredentials = options.onGitCredentials;
     this.#onImage = options.onImage;
+    this.#onSkill = options.onSkill;
     server.on('connection', (socket) => {
       this.#accept(socket);
     });
@@ -197,6 +202,8 @@ export class FakeControlPlane {
         this.#onGitCredentials?.(frame, this);
       } else if (frame.type === 'image.request') {
         this.#onImage?.(frame, this);
+      } else if (frame.type === 'skill.request') {
+        this.#onSkill?.(frame, this);
       }
     });
   }

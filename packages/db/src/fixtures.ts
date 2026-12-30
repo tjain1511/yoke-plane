@@ -25,6 +25,10 @@ import {
   createSession,
   createUpload,
   databaseAttachmentStore,
+  createSkill,
+  databaseSkillStore,
+  giveTurnSkills,
+  setSessionSkills,
   type Machine,
   type NewSession,
   createEventSubscription,
@@ -160,6 +164,14 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       ...{ name: 'a.png', mediaType: 'image/png', width: 1, height: 1, now },
       content: Buffer.from('not read again'),
     });
+    const skill = await createSkill(trx, tenant, databaseSkillStore, {
+      ...{ ownerUserId: null, projectId: null, name: 'synthetic', onByDefault: false, now },
+      content: { description: 'Synthetic', whenToUse: '', instructions: 'Do nothing.', files: [] },
+      origin: { kind: 'written' },
+    });
+    if (!skill.ok) throw new Error(skill.error);
+    await setSessionSkills(trx, tenant, { sessionId, skills: [skill.value], now });
+    await giveTurnSkills(trx, tenant, { sessionId, turnId, skills: [skill.value] });
     await mintRuntimeToken(trx, tenant, { machineId: machine.id, expiresAt });
     await pinSession(trx, tenant, { sessionId, now });
     await markSessionSeen(trx, tenant, { sessionId, now });

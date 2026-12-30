@@ -40,7 +40,7 @@ Harnesses run with an API key or with a person's own subscription. Storing subsc
 
 - [Architecture overview](docs/architecture/overview.md) and [decision records](docs/architecture/decisions/)
 - [Hosting it on one machine](docs/development/hosted.md)
-- [Provider onboarding](docs/Provider-Onboarding.md), [harness accounts](docs/product/harness-accounts.md), [git](docs/product/git.md), [API and webhooks](docs/product/api.md)
+- [Provider onboarding](docs/Provider-Onboarding.md), [harness accounts](docs/product/harness-accounts.md), [git](docs/product/git.md), [skills](docs/product/skills.md), [API and webhooks](docs/product/api.md)
 - [Original brief](docs/Managed-Agents-Architecture.md) and its [diagrams](docs/figjam/), which keep the working title Managed Agents
 - [Roadmap](docs/product/roadmap.md) and [tasks](docs/progress/tasks.md)
 - [AGENTS.md](AGENTS.md), the engineering contract for people and coding agents

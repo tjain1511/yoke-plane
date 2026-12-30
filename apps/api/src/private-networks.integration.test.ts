@@ -68,7 +68,12 @@ describe('a private network', () => {
     expect(next.map(({ address }) => address)).toEqual(['10.70.0.11', '10.70.0.12', '10.70.0.13']);
     expect(next[0]).toEqual(peers[1]);
     const stored = () =>
-      api.db.owner.selectFrom('secrets').select('id').where('name', 'like', `${source.name} %`).execute();
+      api.db.owner
+        .selectFrom('secrets')
+        .select('id')
+        .where('name', 'like', `${source.name} %`)
+        .where('revoked_at', 'is', null)
+        .execute();
     expect(await stored()).toHaveLength(3);
     await ask(admin, 'DELETE', `/secret-sources/${source.id}`);
     expect(await stored()).toHaveLength(0);

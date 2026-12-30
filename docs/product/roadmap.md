@@ -64,6 +64,12 @@ Sessions that work in people's own repositories: GitHub first, then working with
 
 **Done when:** a person connects a real GitHub account, a session on each provider clones a private repository and pushes to it, and nothing of the credential is left on the machine.
 
+## M17 · Skills
+
+Reusable instructions that work with every harness, as connectors do.
+
+**Done when:** a person adds a skill once, sessions with Claude Code, Codex and Antigravity use it, and it is gone from the next turn after it was switched off.
+
 ## Not planned
 
 Private networks for machines of Daytona and Railway, until it is known what their sandboxes allow; see [../progress/blockers.md](../progress/blockers.md). Machines of AWS EC2 have them (M18-04).

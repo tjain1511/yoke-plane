@@ -12,6 +12,7 @@ import { ChoicePicker } from './choice-picker.tsx';
 import { ConnectorsChoice } from './connectors-choice.tsx';
 import type { ChoiceName } from './refusals.ts';
 import { SecretsChoice } from './secrets-choice.tsx';
+import { SkillsChoice } from './skills-choice.tsx';
 import type { Choices } from './use-choices.ts';
 
 export interface ChoiceRowProps {
@@ -21,6 +22,9 @@ export interface ChoiceRowProps {
   onRepositoryChange: (repository: SessionRepositoryInput | null) => void;
   connectorIds: string[];
   onConnectorsChange: (connectorIds: string[]) => void;
+  /** Null: those that are on by default. */
+  skillIds: string[] | null;
+  onSkillsChange: (skillIds: string[]) => void;
   secretBindingIds: string[];
   onSecretsChange: (secretBindingIds: string[]) => void;
   /** The choice that was refused. */
@@ -39,6 +43,8 @@ export function ChoiceRow({
   onRepositoryChange,
   connectorIds,
   onConnectorsChange,
+  skillIds,
+  onSkillsChange,
   secretBindingIds,
   onSecretsChange,
   refused,
@@ -107,6 +113,13 @@ export function ChoiceRow({
           selected={connectorIds}
           onChange={onConnectorsChange}
           invalid={refused === 'connectors'}
+          className={chipClassName}
+        />
+        <SkillsChoice
+          projectId={project?.id}
+          selected={skillIds}
+          onChange={onSkillsChange}
+          invalid={refused === 'skills'}
           className={chipClassName}
         />
         <SecretsChoice
