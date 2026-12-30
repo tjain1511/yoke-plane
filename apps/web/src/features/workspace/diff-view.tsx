@@ -1,6 +1,6 @@
 import { Button, cn } from '@yoke/ui';
 import { useMemo, useState } from 'react';
-import { type DiffLine, type Hunk, parseDiff, sideBySide } from './diff.ts';
+import { type DiffLine, firstLines, type Hunk, parseDiff, sideBySide } from './diff.ts';
 import { Coloured, useHighlighted } from './highlight.tsx';
 import type { Token } from './highlighter.ts';
 
@@ -31,13 +31,7 @@ export function DiffView({ path, text, truncated = false, layout = 'unified', wr
   if (hunks.length === 0) {
     return <p className="p-4 text-sm text-muted-foreground">No line of it changed.</p>;
   }
-  let room = folded ? FOLD_FROM : Infinity;
-  const shown = hunks.flatMap((hunk) => {
-    if (room <= 0) return [];
-    const lines = hunk.lines.slice(0, room);
-    room -= hunk.lines.length;
-    return { ...hunk, lines };
-  });
+  const shown = folded ? firstLines(hunks, FOLD_FROM) : hunks;
   const Rows = layout === 'split' ? SplitRows : UnifiedRows;
   return (
     <>

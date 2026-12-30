@@ -80,3 +80,15 @@ export function sideBySide(lines: readonly DiffLine[]): Pair[] {
   flush();
   return pairs;
 }
+
+/** So many lines from the start, in the hunks they are in. */
+export function firstLines(hunks: readonly Hunk[], count: number): Hunk[] {
+  const shown: Hunk[] = [];
+  let room = count;
+  for (const hunk of hunks) {
+    if (room <= 0) break;
+    shown.push({ ...hunk, lines: hunk.lines.slice(0, room) });
+    room -= hunk.lines.length;
+  }
+  return shown;
+}

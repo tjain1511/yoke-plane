@@ -59,7 +59,7 @@ const PROBLEMS: Partial<Record<WorkspaceProblem, string>> = {
 
 export function problemOf(error: unknown): WorkspaceProblem | null {
   if (!(error instanceof ApiError) || error.code !== 'workspace_failed') return null;
-  return (error.details?.['problem'] as WorkspaceProblem | undefined) ?? null;
+  return (error.details['problem'] as WorkspaceProblem | undefined) ?? null;
 }
 
 export function workspaceError(error: unknown): string {

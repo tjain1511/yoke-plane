@@ -1,6 +1,6 @@
 import type { FileKind } from '@yoke/contracts';
 import { Skeleton } from '@yoke/ui';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useBlob } from '../../api/workspace-queries.ts';
 import { Markdown } from '../chat/markdown.tsx';
 import { CodeView } from './code-view.tsx';
@@ -76,18 +76,20 @@ function Picture({ path, url }: { path: string; url: string }) {
 /** The browser has a viewer for it. The type is set here, whatever the file claims to be. */
 function Pages({ path, url }: { path: string; url: string }) {
   const file = useBlob(url);
-  const [address, setAddress] = useState<string | null>(null);
   const { data } = file;
-  useEffect(() => {
-    if (!data) return;
-    const made = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
-    setAddress(made);
-    return () => {
-      URL.revokeObjectURL(made);
-    };
-  }, [data]);
+  const show = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (!frame || !data) return;
+      const address = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+      frame.src = address;
+      return () => {
+        URL.revokeObjectURL(address);
+      };
+    },
+    [data],
+  );
   if (file.isError) return <Failed title="The document could not be loaded" query={file} />;
-  if (!address) {
+  if (!data) {
     return (
       <div role="status" className="flex min-h-0 flex-1 p-4">
         <span className="sr-only">Loading the document</span>
@@ -95,5 +97,5 @@ function Pages({ path, url }: { path: string; url: string }) {
       </div>
     );
   }
-  return <iframe src={address} title={path} className="min-h-0 w-full flex-1 bg-muted" />;
+  return <iframe ref={show} title={path} className="min-h-0 w-full flex-1 bg-muted" />;
 }

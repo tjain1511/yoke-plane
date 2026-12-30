@@ -1,5 +1,6 @@
 import type { Session } from '@yoke/contracts';
 import {
+  BusyMark,
   cn,
   IconButton,
   Sheet,
@@ -198,7 +199,7 @@ function Views({
             if (!isReading) void refresh();
           }}
         >
-          <RefreshCw aria-hidden className={cn(isReading && 'animate-spin')} />
+          {isReading ? <BusyMark /> : <RefreshCw aria-hidden />}
         </IconButton>
         {actions}
       </div>

@@ -1,29 +1,14 @@
 import type { ComparedFile, GitMark } from '@yoke/contracts';
-import { Button, cn, ErrorState, Skeleton } from '@yoke/ui';
+import { Button, cn, ErrorState, LoadingRows as Rows, type LoadingRowsProps } from '@yoke/ui';
 import { MonitorOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useWorkspaceContext } from './workspace-context.ts';
 import { UNAVAILABLE, workspaceError } from './workspace-texts.ts';
 
-/** The shapes of a list. */
-export function LoadingRows({
-  label,
-  rows = 6,
-  className,
-}: {
-  label: string;
-  rows?: number;
-  className?: string;
-}) {
-  return (
-    <div role="status" className={cn('grid gap-3 p-4', className)}>
-      <span className="sr-only">{label}</span>
-      {Array.from({ length: rows }, (_, row) => (
-        <Skeleton key={row} className={cn('h-4', ['w-2/3', 'w-1/2', 'w-3/4'][row % 3])} />
-      ))}
-    </div>
-  );
-}
+/** The shapes of a list, with room around them. */
+export const LoadingRows = ({ rows = 6, className, ...props }: LoadingRowsProps) => (
+  <Rows rows={rows} className={cn('p-4', className)} {...props} />
+);
 
 export function Failed({
   title,

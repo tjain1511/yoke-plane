@@ -21,7 +21,7 @@ export function highlightLines(text: string, language: string): Token[][] {
         if (piece !== '') lines.at(-1)?.push({ text: piece, kind });
       }
     } else if (node.type === 'element') {
-      const [name] = (node.properties['className'] ?? []) as string[];
+      const [name] = node.properties.className ?? [];
       for (const child of node.children) visit(child, name?.replace(/^hljs-/, '') ?? kind);
     }
   };
