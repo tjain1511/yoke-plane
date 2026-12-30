@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { MAX_FILES, plan, readMap, readWorkspaces, runners } from './plan.mjs';
+
+const ROOT = join(import.meta.dirname, '../..');
+const workspaces = readWorkspaces();
+const map = readMap();
+const planFor = (paths, options = {}) =>
+  plan({ changes: paths.map((path) => ({ status: 'M', path })), workspaces, map, ...options });
+const running = ({ jobs }) =>
+  Object.entries(jobs)
+    .filter(([, { run }]) => run)
+    .map(([name]) => name);
+
+test('documents alone need no check', () => {
+  const result = planFor(['docs/development/testing.md', 'README.md', 'docs/development/screenshots/a.png']);
+  assert.equal(result.tier, 'affected');
+  assert.deepEqual(running(result), []);
+});
+
+test('what everything depends on needs the full set', () => {
+  for (const path of [
+    'packages/contracts/src/session.ts',
+    'packages/domain/src/turn.ts',
+    'packages/db/migrations/0001_x.sql',
+    'pnpm-lock.yaml',
+    'apps/api/package.json',
+    'apps/web/vite.config.ts',
+    'apps/web/tsconfig.json',
+    'compose.yaml',
+    'deploy/compose/hosted.yaml',
+    'deploy/containers/Containerfile.prod',
+    'e2e/gallery/Containerfile',
+    '.github/workflows/ci.yml',
+    'scripts/ci/map.json',
+  ]) {
+    const result = planFor([path]);
+    assert.equal(result.tier, 'full', path);
+    assert.equal(running(result).length, 9);
+  }
+});
+
+test('a test in the contracts is a targeted change', () => {
+  assert.equal(planFor(['packages/contracts/src/contracts.test.ts']).tier, 'affected');
+});
+
+test('a wide change needs the full set', () => {
+  const many = Array.from(
+    { length: MAX_FILES + 1 },
+    (_, index) => `apps/web/src/features/chat/file-${index}.ts`,
+  );
+  assert.equal(planFor(many).tier, 'full');
+  assert.equal(planFor(many.slice(1)).tier, 'affected');
+  const wide = ['apps/api', 'apps/worker', 'apps/gateway', 'packages/db'].map(
+    (folder) => `${folder}/src/a.ts`,
+  );
+  assert.equal(planFor(wide).tier, 'full');
+  assert.equal(planFor(wide.slice(1)).tier, 'affected');
+  assert.equal(planFor(['apps/web/src/main.tsx'], { branches: 2 }).tier, 'full');
+  assert.equal(planFor(['README.md'], { branches: 2 }).tier, 'affected');
+});
+
+test('either tier can be asked for', () => {
+  assert.equal(planFor(['README.md'], { tier: 'full' }).tier, 'full');
+  const result = planFor(['packages/contracts/src/session.ts'], { tier: 'affected' });
+  assert.equal(result.tier, 'affected');
+  assert.match(result.why.join(), /would be full/);
+  const uses = workspaces.filter(({ name }) => name !== '@yoke/config');
+  for (const { name } of uses) assert.ok(result.jobs.static.args.includes(name), name);
+});
+
+test('a component reaches the web app and its pages, and no service', () => {
+  const file = 'packages/ui/src/components/status-text.tsx';
+  const result = planFor([file]);
+  assert.deepEqual(running(result), ['static', 'unit', 'build', 'demo', 'gallery']);
+  assert.match(result.jobs.static.args, /--filter @yoke\/web .*typecheck/);
+  assert.match(result.jobs.static.args, /--filter @yoke\/ui /);
+  assert.equal(result.jobs.unit.args, `vitest related --run --passWithNoTests ${file}`);
+});
+
+test('a stylesheet and a file that is gone run all tests of their workspace', () => {
+  assert.match(
+    planFor(['packages/ui/src/styles/glyphs.css']).jobs.unit.args,
+    /vitest run \S+ packages\/ui\/src\/$/,
+  );
+  const gone = { status: 'D', path: 'apps/web/src/features/chat/old.ts' };
+  const { jobs } = plan({ changes: [gone], workspaces, map });
+  assert.match(jobs.unit.args, /^vitest run \S+ apps\/web\/src\//);
+  assert.doesNotMatch(jobs.static.args, /old\.ts/);
+});
+
+test('a page runs the pictures and steps of its feature only', () => {
+  const { jobs } = planFor(['apps/web/src/features/connectors/connector-page.tsx']);
+  assert.equal(jobs.demo.args, 'connector oauth');
+  assert.equal(jobs.browser.args, 'connectors');
+  assert.equal(jobs.integration.run, false);
+  const unknown = planFor(['apps/web/src/features/made-up/page.tsx']).jobs;
+  assert.deepEqual([unknown.demo.run, unknown.demo.args, unknown.browser.args], [true, '', '']);
+});
+
+test('the runtime reaches the api that imports it, and the tests that start it as a program', () => {
+  const { jobs } = planFor(['apps/runtime/src/terminal.ts']);
+  assert.match(jobs.static.args, /--filter @yoke\/api/);
+  assert.match(jobs.integration.args, /worker\.integration/);
+  assert.match(jobs.unit.args, /compute-adapters\/src\/local/);
+  assert.equal(jobs.e2e.args, 'terminal');
+});
+
+test('the scripts of the hosted stack run its check', () => {
+  assert.deepEqual(running(planFor(['deploy/hosted/install.sh'])), ['static', 'hosted']);
+});
+
+test('the name of a file cannot become a command', () => {
+  const { jobs } = planFor(["packages/ui/src/a'; touch b.ts"]);
+  assert.ok(jobs.unit.args.endsWith(` 'packages/ui/src/a'\\''; touch b.ts'`));
+});
+
+test('every check that runs has one runner', () => {
+  for (const paths of [['pnpm-lock.yaml'], ['packages/harness-adapters/src/fake/index.ts'], ['README.md']]) {
+    const result = planFor(paths);
+    assert.deepEqual(Object.values(runners(result)).flat().sort(), running(result).sort());
+  }
+});
+
+test('everything that the map names exists', () => {
+  const pages = readFileSync(join(ROOT, 'e2e/gallery/app.mjs'), 'utf8').matchAll(/\bname: '([\w-]+)'/g);
+  const pageNames = [...pages].map(([, name]) => name);
+  const walk = readFileSync(join(ROOT, 'e2e/gallery/walk-through.mjs'), 'utf8');
+  const scenarios = ['scenarios', 'governance'].flatMap((folder) =>
+    readdirSync(join(ROOT, 'e2e/src', folder)).map((file) => `${folder}/${file}`),
+  );
+  for (const [path, { demo = [], steps = [], e2e = [] }] of Object.entries(map.paths)) {
+    // The rest is not in the image.
+    if (/^(apps|packages|deploy|e2e)\//.test(path)) {
+      const folder = path.slice(0, path.lastIndexOf('/'));
+      const start = path.slice(folder.length + 1);
+      assert.ok(existsSync(join(ROOT, folder)), path);
+      assert.ok(
+        readdirSync(join(ROOT, folder)).some((name) => name.startsWith(start)),
+        path,
+      );
+    }
+    for (const part of demo === true ? [] : demo) {
+      assert.ok(
+        pageNames.some((name) => name.includes(part)),
+        `${path}: no page has ${part} in its name`,
+      );
+    }
+    for (const step of steps === true ? [] : steps) {
+      assert.match(walk, new RegExp(`^  '?${step}'?: `, 'm'), `${path}: ${step}`);
+    }
+    for (const part of e2e === true ? [] : e2e) {
+      assert.ok(
+        scenarios.some((file) => file.includes(part)),
+        `${path}: no scenario has ${part} in its name`,
+      );
+    }
+  }
+});
+
+test('every feature of the web app is in the map', () => {
+  for (const name of readdirSync(join(ROOT, 'apps/web/src/features'))) {
+    // Used by many, so everything runs.
+    if (name !== 'harnesses') assert.ok(`apps/web/src/features/${name}/` in map.paths, name);
+  }
+});
