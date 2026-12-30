@@ -1,19 +1,23 @@
-import type { ProviderProfileView } from '@yoke/contracts';
+import type { ProviderProfileView, RemovingProfile } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Button, Card, CardContent, EmptyState, PageHeader } from '@yoke/ui';
+import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader } from '@yoke/ui';
 import { Plus, Server } from 'lucide-react';
+import { useState } from 'react';
 import { useProviderProfiles } from '../../api/queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { capabilityFacts, PROVIDER_NAMES } from '../providers/providers.ts';
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { PROVIDER_FORMS } from './provider-form-values.ts';
+import { RemoveNowDialog } from './provider-change-dialogs.tsx';
+import { credentialWords, PROVIDER_FORMS } from './provider-form-values.ts';
 import { EnabledBadge, Facts, Fingerprint, LastUsed, Problems, ValidationBadge } from './provider-status.tsx';
 
 export function ProvidersPage() {
   useDocumentTitle('Compute providers');
   const { slug, access } = useOrg();
   const profiles = useProviderProfiles(slug);
+  // Here and not in its row, which goes before the dialog has said that it worked.
+  const [removeNow, setRemoveNow] = useState<RemovingProfile | null>(null);
   const add = access.manageProviders ? (
     <Button asChild>
       <Link to="/o/$orgSlug/settings/providers/new" params={{ orgSlug: slug }}>
@@ -30,8 +34,8 @@ export function ProvidersPage() {
         actions={add}
       />
       <Loaded query={profiles} failure="The compute providers could not be loaded">
-        {({ items }) =>
-          items.length === 0 ? (
+        {({ items, removing }) =>
+          items.length + removing.length === 0 ? (
             <EmptyState
               headingAs="h2"
               icon={Server}
@@ -48,10 +52,27 @@ export function ProvidersPage() {
               {items.map((profile) => (
                 <ProviderRow key={profile.id} profile={profile} />
               ))}
+              {removing.map((profile) => (
+                <RemovingRow
+                  key={profile.id}
+                  profile={profile}
+                  onRemoveNow={() => {
+                    setRemoveNow(profile);
+                  }}
+                />
+              ))}
             </ul>
           )
         }
       </Loaded>
+      {removeNow && (
+        <RemoveNowDialog
+          profile={removeNow}
+          onClose={() => {
+            setRemoveNow(null);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -100,6 +121,44 @@ function ProviderRow({ profile }: { profile: ProviderProfileView }) {
                 : []),
             ]}
           />
+        </CardContent>
+      </Card>
+    </li>
+  );
+}
+
+/** Deleted, but its credentials are needed until its provider is cleaned up. */
+function RemovingRow({ profile, onRemoveNow }: { profile: RemovingProfile; onRemoveNow: () => void }) {
+  const { access } = useOrg();
+  const { name, kind, error } = profile;
+  return (
+    <li>
+      <Card>
+        <CardContent className="grid gap-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 className="min-w-0 text-base font-semibold break-words">{name}</h2>
+            <span className="text-sm text-muted-foreground">{PROVIDER_NAMES[kind]}</span>
+            <Badge variant="outline" className="sm:ml-auto">
+              Removing…
+            </Badge>
+          </div>
+          {error !== null && (
+            <Alert variant="destructive" title="The cleanup could not finish and is tried again">
+              <span className="wrap-anywhere">{error}</span>
+            </Alert>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <p className="text-sm text-muted-foreground">
+              {kind === 'local'
+                ? 'Leftover machines are destroyed first.'
+                : `Keep this ${credentialWords(kind)} active at ${PROVIDER_NAMES[kind]} until removal finishes.`}
+            </p>
+            {access.manageProviders && (
+              <Button variant="outline" size="sm" aria-label={`Remove anyway: ${name}`} onClick={onRemoveNow}>
+                Remove anyway
+              </Button>
+            )}
+          </div>
         </CardContent>
       </Card>
     </li>

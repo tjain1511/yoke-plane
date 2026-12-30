@@ -219,6 +219,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 ## M19 · Harness versions and provider profiles
 
 - M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. Not verified: `latest` on a machine at Daytona, EC2 or Railway (M4-03)
+- M19-02 · review · Delete provider profiles: refused while a machine, turn, webhook or setting needs one, leftover machines destroyed before its credentials are revoked, and **Remove anyway** to skip that. Decision 0046 (owner's request of 2026-12-30) — checked with the integration tests of the database, the api and the worker that belong to it, and the settings pages in jsdom. Not verified: the full gate, `e2e/run.sh`, a browser, and any live provider
 
 ## M4 onwards
 

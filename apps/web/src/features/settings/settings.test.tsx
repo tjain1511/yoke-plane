@@ -3,11 +3,12 @@ import {
   LATEST_VERSION,
   type Me,
   type ProviderProfileDetail,
+  type RemovingProfile,
   type Role,
   SUPPORTED_HARNESS_VERSIONS,
 } from '@yoke/contracts';
 import type { QueryClient } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ME } from '../../demo/demo-data.ts';
@@ -16,6 +17,7 @@ import {
   demoAccountLimits,
   harnessAccounts,
   harnesses,
+  listProfiles,
   PROFILE_IDS,
   providerDetails,
 } from '../../demo/demo-settings.ts';
@@ -518,6 +520,176 @@ describe('compute providers', () => {
     );
     await user.click(within(dialog).getByRole('button', { name: 'Disable' }));
     expect(await screen.findByText('New sessions cannot use this provider')).toBeInTheDocument();
+  });
+
+  describe('that are deleted', () => {
+    const REMOVE = `DELETE ${API}/provider-profiles/${team.id}`;
+    const openTeam = async (profile: ProviderProfileDetail = team) => {
+      const view = open(`/providers/${team.id}`);
+      view.server.on(`${PROFILES}/${team.id}`, () => Response.json(profile));
+      await view.user.click(await screen.findByRole('button', { name: 'Delete' }));
+      return { ...view, dialog: await screen.findByRole('alertdialog', { name: 'Delete team-eu?' }) };
+    };
+    const removing = (profile: Partial<RemovingProfile> = {}): RemovingProfile => ({
+      id: team.id,
+      kind: team.kind,
+      name: team.name,
+      credentialsReplaced: false,
+      error: null,
+      requestedAt: new Date().toISOString(),
+      ...profile,
+    });
+    const listed = (...profiles: RemovingProfile[]) => Response.json(listProfiles([local], profiles));
+    const rowOf = async (name: string) => {
+      const row = (await screen.findByRole('heading', { level: 2, name })).closest('li');
+      if (!row) throw new Error('no row');
+      return row;
+    };
+
+    it.each([
+      ['admin', true],
+      ['member', false],
+      ['viewer', false],
+    ] as const)('can be deleted by a %s: %s', async (role, allowed) => {
+      const { server, router } = open('/providers', { role });
+      server.on(PROFILES, () => listed(removing())).on(`${PROFILES}/${team.id}`, () => Response.json(team));
+      expect(await rowOf('team-eu')).toHaveTextContent('Removing…');
+      expect(screen.queryByRole('button', { name: /^Remove anyway/ }) !== null).toBe(allowed);
+      await router.navigate({
+        to: '/o/$orgSlug/settings/providers/$profileId',
+        params: { orgSlug: 'acme', profileId: team.id },
+      });
+      await screen.findByRole('list', { name: 'Versions' });
+      expect(screen.queryByRole('button', { name: 'Delete' }) !== null).toBe(allowed);
+    });
+
+    it('say what is in the way, and lead back to the list once it is gone', async () => {
+      const { server, user, router, dialog } = await openTeam();
+      const message = 'the provider profile is still in use (1 machine not destroyed yet)';
+      server.on(REMOVE, () => apiError(409, 'conflict', message));
+      expect(dialog).not.toHaveTextContent('cannot be found');
+      expect(await axeViolations(dialog)).toEqual([]);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      expect(await within(dialog).findByText(message)).toBeInTheDocument();
+
+      server.on(PROFILES, () => listed()).on(REMOVE, () => Response.json({ state: 'removed' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe(`${SETTINGS}/providers`);
+      });
+      expect(await screen.findByText('team-eu was deleted')).toBeInTheDocument();
+      await rowOf('Local');
+      expect(screen.queryByRole('heading', { level: 2, name: 'team-eu' })).toBeNull();
+    });
+
+    it('stay in the list while their provider is cleaned up', async () => {
+      const { server, user, dialog } = await openTeam();
+      server.on(PROFILES, () => listed(removing())).on(REMOVE, () => Response.json({ state: 'removing' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByText('team-eu is being removed')).toBeInTheDocument();
+      expect(await rowOf('team-eu')).toHaveTextContent('Removing…');
+    });
+
+    it('warn that machines in an earlier account cannot be found', async () => {
+      const { dialog } = await openTeam({ ...team, credentialsReplaced: true });
+      expect(dialog).toHaveTextContent('machines in an earlier Daytona account cannot be found');
+      expect(await axeViolations(dialog)).toEqual([]);
+    });
+
+    it.each([
+      [
+        'daytona',
+        'Keep this API key active at Daytona until removal finishes.',
+        'Leftover machines should expire by themselves, which can take days. Check the console.',
+      ],
+      [
+        'railway',
+        'Keep this token active at Railway until removal finishes.',
+        'Leftover machines should expire by themselves, which can take days. Check the console.',
+      ],
+      [
+        'aws-ec2',
+        'Keep this access key active at AWS EC2 until removal finishes.',
+        'Stopped instances do not expire. Check the EC2 console and terminate them.',
+      ],
+      ['local', null, null],
+    ] as const)('explain what %s still needs, and what may remain', async (kind, keep, warning) => {
+      const error = 'the provider refused the credentials';
+      const { server, user, container } = open('/providers');
+      server.on(PROFILES, () => listed(removing({ kind, name: 'old', error })));
+      const row = await rowOf('old');
+      expect(row).toHaveTextContent(error);
+      if (keep) expect(row).toHaveTextContent(keep);
+      else expect(row).not.toHaveTextContent('Keep this');
+      expect(within(row).queryByRole('link')).toBeNull();
+      expect(await axeViolations(container)).toEqual([]);
+
+      await user.click(within(row).getByRole('button', { name: 'Remove anyway: old' }));
+      const dialog = await screen.findByRole('alertdialog', { name: 'Remove old anyway?' });
+      expect(dialog).toHaveTextContent('Machines may remain');
+      if (warning) expect(dialog).toHaveTextContent(warning);
+      else expect(dialog).not.toHaveTextContent(/expire|console/);
+      expect(await axeViolations(dialog)).toEqual([]);
+    });
+
+    it('are removed without the cleanup when somebody insists', async () => {
+      const removeNow = `POST ${API}/provider-profiles/${team.id}/remove-now`;
+      const { server, user } = open('/providers');
+      server
+        .on(PROFILES, () => listed(removing()))
+        .on(removeNow, () => apiError(500, 'internal', 'Not now.'));
+      await user.click(await screen.findByRole('button', { name: 'Remove anyway: team-eu' }));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Remove anyway' }));
+      expect(await within(dialog).findByText('Not now.')).toBeInTheDocument();
+      server.on(removeNow, () => {
+        server.on(PROFILES, () => listed());
+        return Response.json({ state: 'removed' });
+      });
+      await user.click(within(dialog).getByRole('button', { name: 'Remove anyway' }));
+      expect(await screen.findByText('team-eu was removed')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.queryByRole('heading', { level: 2, name: 'team-eu' })).toBeNull();
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('are simply gone when the cleanup was faster than the person', async () => {
+      const { server, user } = open('/providers');
+      server.on(PROFILES, () => listed(removing({ name: 'old' })));
+      await user.click(await screen.findByRole('button', { name: 'Remove anyway: old' }));
+      server
+        .on(PROFILES, () => listed())
+        .on(`POST ${API}/provider-profiles/${team.id}/remove-now`, () => apiError(404, 'not_found'));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Remove anyway' }));
+      expect(await screen.findByText('old was removed')).toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('are asked for every 10 seconds until none is left', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { server } = open('/providers');
+        server.on(PROFILES, () => listed(removing()));
+        await rowOf('team-eu');
+        const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+        const asked = () => server.callsTo(PROFILES).length;
+        const before = asked();
+        await wait(10_000);
+        expect(asked()).toBe(before + 1);
+        server.on(PROFILES, () => listed());
+        await wait(10_000);
+        await waitFor(() => {
+          expect(screen.queryByRole('heading', { level: 2, name: 'team-eu' })).toBeNull();
+        });
+        const last = asked();
+        await wait(30_000);
+        expect(asked()).toBe(last);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('explain an address that leads nowhere', async () => {
