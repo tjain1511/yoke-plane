@@ -133,14 +133,17 @@ export function registerAttachmentRoutes(
       // It never changes, but whether the reader may still see it is asked each time.
       const etag = `"${id}"`;
       reply.headers({ etag, 'cache-control': 'private, no-cache', ...INERT });
-      if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+      if (request.headers['if-none-match'] === etag) {
+        reply.code(304);
+        return;
+      }
       const content = await store.read(trx, ctx, id);
       if (!content) throw notFound('image');
       reply.headers({
         'content-type': image.mediaType,
         'content-disposition': `inline; ${fileName(image)}`,
       });
-      return reply.send(Buffer.from(content.buffer, content.byteOffset, content.byteLength));
+      return Buffer.from(content.buffer, content.byteOffset, content.byteLength);
     }),
   );
 }

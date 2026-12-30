@@ -120,7 +120,10 @@ export function registerWorkspaceRoutes(
       // Whether the reader may still see it is asked each time.
       const etag = `"${artifact.sha256}"`;
       reply.headers({ etag, 'cache-control': 'private, no-cache' });
-      if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+      if (request.headers['if-none-match'] === etag) {
+        reply.code(304);
+        return;
+      }
       const content = await store.read(trx, ctx, id);
       if (!content) throw notFound('artifact');
       if (download === '1') {
@@ -138,7 +141,7 @@ export function registerWorkspaceRoutes(
       }
       const { path, mediaType } = artifact;
       sendAs(reply, { name: nameOf(path), mediaType, download: download === '1' });
-      return reply.send(Buffer.from(content.buffer, content.byteOffset, content.byteLength));
+      return Buffer.from(content.buffer, content.byteOffset, content.byteLength);
     }),
   );
 
@@ -163,7 +166,7 @@ export function registerWorkspaceRoutes(
         },
         now,
       );
-      return reply.code(204).send();
+      reply.code(204);
     }),
   );
 }
