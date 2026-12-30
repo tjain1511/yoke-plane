@@ -210,7 +210,7 @@ With one enabled profile there is nothing to choose. With several, set **Default
 | `aws-ec2` | `region`; optional `instanceType` (`t3.small`), `imageId` (newest Ubuntu 26.04), `subnetId` (default VPC), `volumeGib` (16), `harnesses` | `accessKeyId`, `secretAccessKey`, optional `sessionToken` |
 | `railway` | `projectId`; optional `environment` (`production`) or `environmentId`, `region`, `image`, `cpu`, `memoryMib`, `harnesses` | `token` |
 
-`harnesses` lists CLIs to install on every new machine, as in `[{"kind": "codex", "version": "0.179.0"}]`.
+`harnesses` lists CLIs to install on every new machine, as in `[{"kind": "codex", "version": "0.179.0"}]`. The version `latest` takes the newest release when the machine is made, which is not tested with the platform; the worker's log line `runtime started` names what was installed. In the web app that is the switch **Always latest**, off by default; a new profile there starts with the supported versions (`SUPPORTED_HARNESS_VERSIONS` in `packages/contracts`), and a CLI whose field is empty is not installed.
 
 ```json
 {
