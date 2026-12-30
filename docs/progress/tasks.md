@@ -176,7 +176,7 @@ Hardening found during M1 (with M1-40)
 - M17-02 · review · Import from an upload, a zip file or a folder of a git repository, pinned to a commit
 - M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model; not yet with a real model
 - M17-04 · review · Skills in the web app: settings pages, choice for a new session, section in the details, note in the chat
-- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps for the hosted installation are still to be written and run
+- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps `skill` and `connector` for a hosted installation are written (`e2e/gallery/hosted-skills.mjs`) and have not run
 
 ## M4 onwards
 
