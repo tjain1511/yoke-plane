@@ -418,6 +418,37 @@ async function chat(browser, admin, member) {
 
   await farTerminal(member);
 
+  const sentFrames = [];
+  await member.routeWebSocket(/\/access\/[^/]+\/stream\?/, (near) => {
+    const far = near.connectToServer();
+    near.onMessage((data) => {
+      sentFrames.push(`> ${data}`);
+      far.send(data);
+    });
+    far.onMessage((data) => {
+      sentFrames.push(`< ${String(data).slice(0, 80)}`);
+      near.send(data);
+    });
+  });
+  let lostTimes = 0;
+  for (let round = 0; round < 25; round++) {
+    sentFrames.length = 0;
+    await button(member, 'Terminal').click();
+    await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
+    await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+    await member.keyboard.type('echo "abcdefghijklmnopqrstuvwxyz-$((40 + 2))"');
+    await member.keyboard.press('Enter');
+    try {
+      await printed.getByText('abcdefghijklmnopqrstuvwxyz-42', { exact: true }).waitFor({ timeout: 3000 });
+    } catch {
+      lostTimes++;
+      console.log(`DIAG round ${round} ${JSON.stringify(sentFrames.slice(0, 60))} SCREEN ${JSON.stringify(await printed.innerText())}`);
+    }
+    await member.keyboard.press('F6');
+    await button(member, 'Close the terminal').click();
+    await terminal.waitFor({ state: 'detached' });
+  }
+  console.log(`DIAG lost ${lostTimes} of 25`);
   await button(member, 'Terminal').click();
   await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
   await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
