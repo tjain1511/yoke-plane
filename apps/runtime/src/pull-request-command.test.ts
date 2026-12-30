@@ -88,4 +88,20 @@ describe('the commands for a pull request', () => {
     expect(await call(['glab', 'mr', 'list'])).toMatchObject({ stdout: '3\tCart\tyoke/cart\topen\n' });
     expect(await call(['gh', 'auth', 'status'])).toMatchObject({ code: 0, asked: [] });
   });
+
+  it('says that others of the repository are not among them', async () => {
+    const others = 'Others of acme/web are not listed here.\n';
+    const none = `This session has no pull request yet. ${others}`;
+    expect(await call(['gh', 'pr', 'list'])).toMatchObject({ stderr: others });
+    expect(await call(['gh', 'pr', 'list'], null)).toMatchObject({ code: 0, stdout: '', stderr: none });
+    expect(await call(['gh', 'pr', 'list', '--json', 'url'], null)).toMatchObject({ stderr: none });
+    for (const args of [[], ['1'], ['--json', 'url']]) {
+      expect(await call(['gh', 'pr', 'view', ...args], null)).toMatchObject({
+        ...{ code: 1, stdout: '' },
+        stderr: 'gh: this session has no pull request yet, and others of acme/web cannot be seen here\n',
+      });
+    }
+    // A script that reads one field of the one that it has gets nothing else.
+    expect(await call(['gh', 'pr', 'view', '--json', 'url'])).toMatchObject({ stderr: '' });
+  });
 });
