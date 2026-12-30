@@ -35,6 +35,8 @@ Runs the format check, lint, type check, unit tests, database integration tests 
 podman compose run --rm --build gate
 ```
 
+For a targeted change, `scripts/check-affected.sh` runs only the tests that it reaches. See [Checks in GitHub Actions](testing.md#checks-in-github-actions) for when that is enough.
+
 ## End-to-end walk-through
 
 ```sh

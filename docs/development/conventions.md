@@ -4,7 +4,7 @@
 
 - `develop` is the integration branch. `master` is not committed to.
 - One branch per task: `feat/<task-id>-<slug>`, `fix/…`, `refactor/…`, `docs/…`, `test/…`, `build/…`.
-- Merge into `develop` with `--no-ff` after the check gate passes, so each task is one visible merge. Delete the branch after merging.
+- Merge into `develop` with `--no-ff` after the checks that the change needs pass ([Checks in GitHub Actions](testing.md#checks-in-github-actions)), so each task is one visible merge. Delete the branch after merging.
 - Parallel agents work in separate git worktrees and never on the same branch.
 
 ## Commits
