@@ -1,6 +1,6 @@
 import type { Session, SessionConnectorView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Alert, Avatar, Skeleton } from '@yoke/ui';
+import { Alert, Avatar, LoadingRows } from '@yoke/ui';
 import { errorMessage } from '../../api/api-error.ts';
 import { useConnectors, usePutSessionConnectors, useSessionConnectors } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
@@ -39,13 +39,7 @@ export function ConnectorsSection({ org, session, access }: ConnectorsSectionPro
   );
 }
 
-const Loading = () => (
-  <div role="status" className="grid gap-2">
-    <span className="sr-only">Loading the connectors</span>
-    <Skeleton className="w-2/3" />
-    <Skeleton className="w-1/2" />
-  </div>
-);
+const Loading = () => <LoadingRows label="Loading the connectors" rows={2} />;
 
 function Granted({ granted }: { granted: SessionConnectorView[] }) {
   return (

@@ -21,7 +21,7 @@ import {
   Input,
   PageHeader,
   RelativeTime,
-  Spinner,
+  LoadingLine,
   toast,
 } from '@yoke/ui';
 import { LockKeyhole } from 'lucide-react';
@@ -286,10 +286,7 @@ function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () 
   return (
     <div className="grid grid-cols-1 gap-4">
       {check.isPending ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner label={null} />
-          Reading the source. This can take a moment.
-        </p>
+        <LoadingLine>Reading the source. This can take a moment.</LoadingLine>
       ) : (
         checkedAt !== null &&
         (problem === null ? (

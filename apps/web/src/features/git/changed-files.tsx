@@ -1,5 +1,5 @@
 import type { ChangedFile, FileDiff, RepositoryChanges } from '@yoke/contracts';
-import { Button, cn, Sheet, SheetContent, SheetDescription, SheetTitle, Spinner } from '@yoke/ui';
+import { Button, cn, LoadingLine, Sheet, SheetContent, SheetDescription, SheetTitle } from '@yoke/ui';
 import { useEffect, useState } from 'react';
 import { useRepositoryAction } from '../../api/git-queries.ts';
 import { OutcomeAlert } from './change-dialogs.tsx';
@@ -153,10 +153,7 @@ function DiffSheet({
               <OutcomeAlert title="The changes could not be shown" outcome={data} error={error} />
             </div>
           ) : (
-            <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-              <Spinner label={null} />
-              Asking the machine
-            </p>
+            <LoadingLine className="p-4">Asking the machine</LoadingLine>
           )}
         </div>
       </SheetContent>

@@ -28,6 +28,7 @@ const PARTS: Record<StatusGlyphState, string[]> = {
   queued: ['glyph-flip', 'glyph-sand-above', 'glyph-sand-below'],
   tool: ['glyph-twist', 'glyph-glint'],
   working: ['glyph-light-left', 'glyph-light-right', 'glyph-tile'],
+  cloning: ['glyph-fall-first', 'glyph-fall-second'],
 };
 const STATES = Object.keys(PARTS) as StatusGlyphState[];
 
@@ -118,7 +119,7 @@ describe('StatusGlyph', () => {
     expect(animations.length).toBeGreaterThan(5);
     for (const value of animations) {
       expect(value).toMatch(
-        /^glyph-[\w-]+ (?:var\(--loop-ambient\)|calc\(var\(--loop-ambient\) \* 2\)) (linear|var\(--easing-standard\)) infinite$/,
+        /^glyph-[\w-]+ (?:var\(--loop-ambient\)|calc\(var\(--loop-ambient\) [*/] 2\)) (linear|var\(--easing-standard\)) infinite$/,
       );
     }
     expect(css).not.toMatch(/will-change|filter/);

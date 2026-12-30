@@ -328,7 +328,7 @@ it('shows in a session where the agent works, and what happened to the clone', a
       snapshotOf([{ ...status, change: 'cloning', repository, replaced: false }], { session: shown }),
     );
   });
-  expect(await screen.findByText('Cloning acme/web…')).toBeInTheDocument();
+  expect(await screen.findByText('Cloning acme/web')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'acme/web' })).toHaveAttribute('href', repository.url);
   act(() => {
     stream.send({
@@ -342,5 +342,5 @@ it('shows in a session where the agent works, and what happened to the clone', a
     await screen.findByText(/^acme\/web could not be cloned\. It does not exist, or/),
   ).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Git accounts' })).toHaveAttribute('href', PAGE);
-  expect(screen.queryByText('Cloning acme/web…')).toBeNull();
+  expect(screen.queryByText('Cloning acme/web')).toBeNull();
 });
