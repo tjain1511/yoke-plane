@@ -10,6 +10,8 @@ import { workspaceSteps } from './hosted-workspace.mjs';
 import { remote } from './hosted-remote.mjs';
 import { desktop } from './hosted-desktop.mjs';
 import { repositories } from './hosted-repositories.mjs';
+import { profiles } from './hosted-profiles.mjs';
+import { sweep } from './hosted-sweep.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
 /** For one turn, with a new machine and its installation before it. */
@@ -901,7 +903,15 @@ export async function steps(names, context) {
   const workspace = workspaceSteps(context, tools);
   const screen = desktop(context, tools);
   const repository = repositories(context, tools);
+  const provider = profiles(context, tools);
+  const pages = sweep(context, tools, { openDesktop: screen.openPanel, ...repository });
   const known = {
+    'profile-make': provider.make,
+    'profile-latest': provider.latest,
+    'profile-delete': provider.remove,
+    'profile-drop': provider.drop,
+    sweep: pages.everything,
+    'gh-read': pages.ghRead,
     'repo-connect': repository.connect,
     'repo-cwd': repository.cwd,
     'repo-multi': repository.several,

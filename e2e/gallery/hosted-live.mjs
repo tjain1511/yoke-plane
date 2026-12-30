@@ -653,8 +653,10 @@ async function run() {
 
   const { items: profiles } = await api('GET', '/provider-profiles');
   const profile = profiles.find(({ name }) => name === HOSTED_PROFILE);
-  assert.ok(profile, `there is no profile ${HOSTED_PROFILE}`);
-  if (profile.disabled) {
+  // The steps for profiles make their own.
+  const makesOne = HOSTED_STEPS?.split(',').every((step) => step.startsWith('profile-'));
+  assert.ok(profile || makesOne, `there is no profile ${HOSTED_PROFILE}`);
+  if (profile?.disabled) {
     undo.push(['the profile', () => api('POST', `/provider-profiles/${profile.id}/disable`)]);
     await api('POST', `/provider-profiles/${profile.id}/enable`, {});
   }

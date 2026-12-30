@@ -169,6 +169,23 @@ describe('SSH with a name from the product', () => {
     expect(grants).not.toContain(opened.username);
   });
 
+  it.each(['stdout', 'stderr'] as const)('sends all of %s to a client that reads late', async (name) => {
+    const { client } = await loggedIn();
+    const command = `head -c 3000000 /dev/zero | tr "\\0" y${name === 'stderr' ? ' >&2' : ''}`;
+    // Nothing reads yet, so the window of the client is full when the command is over.
+    const channel = await new Promise<ClientChannel>((resolve, reject) => {
+      client.exec(command, (error, opened) => {
+        if (error) reject(error);
+        else
+          opened.once('exit', () => {
+            resolve(opened);
+          });
+      });
+    });
+    const { out, err } = await resultOf(channel);
+    expect((name === 'stdout' ? out : err).length).toBe(3_000_000);
+  });
+
   it('gives a terminal that knows its size, and keeps what was typed at once', async () => {
     const { client, directory } = await loggedIn();
     const shell = await new Promise<ClientChannel>((resolve, reject) => {

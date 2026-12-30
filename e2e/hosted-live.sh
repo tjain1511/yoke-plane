@@ -21,7 +21,7 @@
 #                       the sidebar, the details and changes of a session, the brand and a budget. Uses a
 #                       profile (HOSTED_PROFILE, default `features <provider> <harness>`) and an account
 #                       (HOSTED_ACCOUNT, its label) that are there, and passes on no credential but the
-#                       password. Needs the image of e2e/gallery. Pictures go to HOSTED_PICTURES
+#                       password, except to the steps `profile-…`. Needs the image of e2e/gallery. Pictures go to HOSTED_PICTURES
 #   HOSTED_STEPS=chat,terminal,activity  with `experience`: other steps instead, in this order, in one
 #                       session: `chat` (one turn), `terminal`, `limits`, `activity` (three turns), and without
 #                       it `risk` (one turn, a session that lives for a quarter of an hour) and `sign-in`
@@ -49,7 +49,14 @@
 #                       two public ones), `repo-scope` (one: git may not sign in for a repository that nobody
 #                       chose), `repo-picker` (no turn), `repo-add-later` (three: one more is added
 #                       and removed on the page). All of them only read at GitHub. HOSTED_REPOSITORY and
-#                       HOSTED_SECOND_REPOSITORY name other public ones
+#                       HOSTED_SECOND_REPOSITORY name other public ones. `sweep` (one), after `repo-cwd`:
+#                       much of the page of a session, once. `gh-read` (two sessions, one turn each): what
+#                       `gh` answers to somebody who may only read
+#                       `profile-make` makes HOSTED_PROFILE at Daytona on the settings pages, and
+#                       `profile-drop` deletes it. `profile-latest` (one turn) has a profile of its own with
+#                       the newest harness, and `profile-delete`, after it, tries to delete that and another.
+#                       A run has either these steps or others. Only these get DAYTONA_API_KEY and
+#                       DAYTONA_REGION of the file
 #   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
 #   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev
 #
@@ -68,14 +75,25 @@ value() { sed -n "s/^$1=//p" "$env_file"; }
 if [ "${HOSTED_CHECK:-}" = experience ]; then
   : "${HOSTED_ACCOUNT:?}" "${HOSTED_PICTURES:?}"
   mkdir -p "$HOSTED_PICTURES"
+  set --
+  case ${HOSTED_STEPS:-} in
+    profile-*)
+      [ "$provider" = daytona ] || { echo "the steps for profiles are for daytona" >&2; exit 2; }
+      for name in DAYTONA_API_KEY DAYTONA_REGION; do
+        export "$name=$(value "$name")"
+        set -- "$@" -e "$name"
+      done
+      ;;
+  esac
   # Chromium loses its first requests while the network of a new container settles.
-  podman run --rm -i --init -e "WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_USER=${YOKE_HOSTED_USER:-admin@example.test}" \
+  podman run --rm -i --init "$@" -e "WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_USER=${YOKE_HOSTED_USER:-admin@example.test}" \
     -e "HOSTED_ORG=${YOKE_HOSTED_ORG:-main}" -e "HOSTED_HARNESS=$harness" -e "HOSTED_ACCOUNT=$HOSTED_ACCOUNT" \
     -e "HOSTED_PROFILE=${HOSTED_PROFILE:-features $provider $harness}" \
     -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
     -e "HOSTED_STEPS=${HOSTED_STEPS:-}" -e "HOSTED_CONNECTIONS=${HOSTED_CONNECTIONS:-}" \
     -e "HOSTED_VAULT_FIELD=${HOSTED_VAULT_FIELD:-}" -e "HOSTED_VPN_PAGE=${HOSTED_VPN_PAGE:-}" \
     -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" \
+    -e "HOSTED_SECOND_REPOSITORY=${HOSTED_SECOND_REPOSITORY:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-remote.mjs:/visual/hosted-remote.mjs:ro" \
@@ -83,6 +101,8 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-repositories.mjs:/visual/hosted-repositories.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-profiles.mjs:/visual/hosted-profiles.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-sweep.mjs:/visual/hosted-sweep.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-workspace.mjs:/visual/hosted-workspace.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \

@@ -126,7 +126,7 @@ export async function runPullRequestCommand(
     }
     if (second === 'create' || second === 'new') return await create(call, dialect, rest, target, ask);
     if (['view', 'list', 'ls', 'status', 'checks'].includes(second)) {
-      return await view(command, dialect, second, rest, ask);
+      return await view(command, dialect, second, rest, target, ask);
     }
     return { other: true, hint };
   } catch (error) {
@@ -219,6 +219,7 @@ async function view(
   { name }: Dialect,
   verb: string,
   args: string[],
+  { fullName }: CommandTarget,
   ask: (ask: PullRequestAsk) => Promise<PullRequestAnswer>,
 ): Promise<CommandResult> {
   // What else is asked for, such as a filter of a list, changes nothing: there is one at most.
@@ -235,14 +236,18 @@ async function view(
       `only #${String(pullRequest.number)}, the ${name} of this session, can be seen here`,
     );
   }
+  if (!pullRequest && !isList) {
+    return failed(command, `this session has no ${name} yet, and others of ${fullName} cannot be seen here`);
+  }
+  // The repository may have many. An agent must not take an empty list for all of them.
+  const note = isList
+    ? `${pullRequest ? '' : `This session has no ${name} yet. `}Others of ${fullName} are not listed here.\n`
+    : '';
   const { json, jq } = values;
   if (json === undefined || typeof json !== 'string') {
-    if (!pullRequest) {
-      return isList ? done('', `There is no ${name} yet.\n`) : failed(command, `there is no ${name} yet`);
-    }
-    return done(isList ? row(pullRequest) : describe(pullRequest));
+    if (!pullRequest) return done('', note);
+    return done(isList ? row(pullRequest) : describe(pullRequest), note);
   }
-  if (!pullRequest && !isList) return failed(command, `there is no ${name} yet`);
   const all = pullRequest ? fieldsOf(pullRequest) : {};
   const names = json.split(',').map((field) => field.trim());
   const unknown = names.filter((field) => pullRequest && !Object.hasOwn(all, field));
@@ -255,9 +260,9 @@ async function view(
   if (typeof jq === 'string') {
     const field = (isList ? /^\.\[(?:0?)\]\.(\w+)$/ : /^\.(\w+)$/).exec(jq)?.[1];
     if (field === undefined) throw new UsageError('--jq only takes the name of a field here, such as .url');
-    return done(pullRequest ? `${String(chosen[field])}\n` : '');
+    return done(pullRequest ? `${String(chosen[field])}\n` : '', note);
   }
-  return done(`${JSON.stringify(isList ? (pullRequest ? [chosen] : []) : chosen)}\n`);
+  return done(`${JSON.stringify(isList ? (pullRequest ? [chosen] : []) : chosen)}\n`, note);
 }
 
 const stateOf = ({ state, draft }: PullRequest): string => (draft && state === 'open' ? 'draft' : state);

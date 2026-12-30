@@ -568,7 +568,7 @@ it('lets the agent commit, push and open a pull request with commands that it kn
   expect(await shell('pwd; command -v gh')).toBe(
     `${await realpath(join(workdir, 'web'))}\n${join(workdir, '.yoke/git/bin/gh')}`,
   );
-  expect(await shell('gh pr view')).toMatch(/there is no pull request yet\nexit code 1/);
+  expect(await shell('gh pr view')).toMatch(/this session has no pull request yet.*\nexit code 1/);
   const work = 'echo x > agent.txt && git add . && git commit -qm "Add a file" && git push -q -u origin HEAD';
   expect(await shell(`${work} && gh pr create --title "Add a file" --body "It's new"`)).toBe(
     `${host.url}/acme/web/pull/7\nOpened the draft pull request #7: Add a file`,
