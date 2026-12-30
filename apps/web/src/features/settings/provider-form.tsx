@@ -1,8 +1,19 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ComputeKind, CreateProviderProfile, ProviderProfileDetail } from '@yoke/contracts';
-import { Alert, Button, Field, Input, SecretInput } from '@yoke/ui';
+import {
+  Alert,
+  Button,
+  Field,
+  Input,
+  SecretInput,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
 import { useAddProviderProfileVersion, useCreateProviderProfile } from '../../api/queries.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
@@ -196,7 +207,7 @@ function ProviderForm<Input extends object>({
         <fieldset className="grid gap-5">
           <legend className="mb-4 text-sm font-semibold">Machines</legend>
           <div className="grid items-start gap-5 sm:grid-cols-2">
-            {settings.map(({ name, label, hint, numeric, required }) => (
+            {settings.map(({ name, label, hint, numeric, required, choices }) => (
               <Field
                 key={name}
                 label={label}
@@ -204,11 +215,21 @@ function ProviderForm<Input extends object>({
                 required={required}
                 error={errors.settings?.[name]?.message}
               >
-                <Input
-                  {...form.register(`settings.${name}`)}
-                  autoComplete="off"
-                  {...(numeric && { inputMode: 'decimal' })}
-                />
+                {choices ? (
+                  <Controller
+                    control={form.control}
+                    name={`settings.${name}`}
+                    render={({ field }) => (
+                      <Choices choices={choices} value={field.value ?? ''} onChange={field.onChange} />
+                    )}
+                  />
+                ) : (
+                  <Input
+                    {...form.register(`settings.${name}`)}
+                    autoComplete="off"
+                    {...(numeric && { inputMode: 'decimal' })}
+                  />
+                )}
               </Field>
             ))}
           </div>
@@ -247,5 +268,37 @@ function ProviderForm<Input extends object>({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Nothing chosen is the first one, and stays out of the profile. */
+function Choices({
+  choices,
+  value,
+  onChange,
+}: {
+  choices: Record<string, string>;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [usual = ''] = Object.keys(choices);
+  return (
+    <Select
+      value={value === '' ? usual : value}
+      onValueChange={(next) => {
+        onChange(next === usual ? '' : next);
+      }}
+    >
+      <SelectTrigger>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {Object.entries(choices).map(([name, label]) => (
+          <SelectItem key={name} value={name}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

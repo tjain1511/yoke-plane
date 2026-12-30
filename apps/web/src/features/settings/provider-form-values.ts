@@ -5,6 +5,7 @@ import {
   DaytonaProviderConfig,
   DaytonaProviderCredentials,
   LocalProviderConfig,
+  type MachineDesktop,
   RailwayProviderConfig,
   RailwayProviderCredentials,
 } from '@yoke/contracts';
@@ -18,6 +19,8 @@ interface FieldText {
   hint?: string;
   /** Shown when the contract refuses the value, or when a required one is missing. */
   problem: string;
+  /** For a setting with fixed values: what each is called. The first one is what nobody has to choose. */
+  choices?: Record<string, string>;
 }
 export interface FormField extends FieldText {
   name: string;
@@ -61,6 +64,17 @@ const formOf = <Config extends z.ZodObject, Credentials extends z.ZodObject>(
   installsHarnesses: 'harnesses' in config.shape,
 });
 
+const DESKTOP: FieldText = {
+  label: 'Desktop',
+  hint: 'The screen of a machine, opened in the browser. Installing it takes about a minute.',
+  problem: 'Choose when machines get it.',
+  choices: {
+    on_demand: 'When somebody opens it',
+    always: 'With every machine',
+    off: 'Never',
+  } satisfies Record<MachineDesktop, string>,
+};
+
 const ABOVE_ZERO = 'Enter a number above 0.';
 const WHOLE = 'Enter a whole number above 0.';
 
@@ -82,6 +96,7 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
       cpu: { label: 'CPU cores', hint: 'Leave it empty for the default.', problem: ABOVE_ZERO },
       memoryMib: { label: 'Memory (MiB)', hint: 'For example 2048.', problem: WHOLE },
       diskMib: { label: 'Disk (MiB)', hint: 'For example 10240.', problem: WHOLE },
+      desktop: DESKTOP,
     },
     DaytonaProviderCredentials,
     { apiKey: { label: 'API key', problem: 'Enter the API key.' } },
@@ -115,6 +130,7 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
         hint: 'Leave it empty for 16.',
         problem: 'Enter a whole number from 8 to 1000.',
       },
+      desktop: DESKTOP,
     },
     AwsEc2ProviderCredentials,
     {
@@ -162,6 +178,7 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
         hint: 'Leave it empty for the default of the plan.',
         problem: WHOLE,
       },
+      desktop: DESKTOP,
     },
     RailwayProviderCredentials,
     { token: { label: 'Workspace token', problem: 'Enter the workspace token.' } },

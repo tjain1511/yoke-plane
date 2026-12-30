@@ -39,6 +39,9 @@ const OPTION_NAMES: Record<string, string> = {
   ...MODE_NAMES,
   github: 'GitHub',
   gitlab: 'GitLab',
+  drive: 'Use it',
+  watch_first: 'Watch first',
+  watch_only: 'Only watch',
 };
 export const optionName = (setting: AboutIds, option: string, names: Names) =>
   namesFor(setting, names).get(option) ??

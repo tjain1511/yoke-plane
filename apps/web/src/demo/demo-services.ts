@@ -1,6 +1,7 @@
 import { createApiClient } from '../api/client.ts';
 import { currentPath, type Services } from '../services.tsx';
 import { createDemoBackend } from './demo-backend.ts';
+import { openDemoDesktop } from './demo-desktop.ts';
 import { openDemoTerminal } from './demo-terminal.ts';
 
 const SIGNED_OUT_KEY = 'yoke-demo-signed-out';
@@ -26,7 +27,7 @@ export function createDemoServices(): Services {
     }),
     imageUrl: backend.imageUrl,
     openEventStream: backend.openEventStream,
-    openAccessSocket: openDemoTerminal,
+    openAccessSocket: (path) => openDemoDesktop(path) ?? openDemoTerminal(path),
     signIn,
     leaveTo: backend.leaveTo,
     demo: true,
