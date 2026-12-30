@@ -36,10 +36,10 @@ export class FakeAccessSocket extends EventTarget {
   print(text: string) {
     this.#receive(new TextEncoder().encode(text).buffer);
   }
-  drop() {
+  drop(code = 1006) {
     act(() => {
       this.readyState = 3;
-      this.dispatchEvent(new Event('close'));
+      this.dispatchEvent(new CloseEvent('close', { code }));
     });
   }
   #receive(data: string | ArrayBuffer) {

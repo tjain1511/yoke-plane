@@ -1,4 +1,5 @@
 import {
+  AddSshKey,
   AccessClientFrame,
   type AccessEndReason,
   type AccessGrant,
@@ -6,13 +7,53 @@ import {
   type AccessRefusal,
   type AccessServerFrame,
   type AccessState,
+  ChangePage,
   OpenPage,
   type Session,
+  type SshKey,
+  type SshOpened,
+  type SshServer,
 } from '@yoke/contracts';
 import type { AccessSocket } from '../services.tsx';
 import { ME } from './demo-data.ts';
 
 const DEMO_PAGES = new Map<string, AccessGrant[]>();
+const DEMO_SSH: SshServer = {
+  host: 'yoke.example.test',
+  port: 2222,
+  hostKey: { type: 'ssh-ed25519', fingerprint: 'SHA256:pZ0madeUpForTheDemoAndOfNoUseAnywhere0000000' },
+};
+let demoKeys: SshKey[] = [
+  {
+    id: '00000000-0000-4000-8000-0000000000b1',
+    name: 'laptop',
+    type: 'ssh-ed25519',
+    fingerprint: 'SHA256:Q1madeUpForTheDemoAndOfNoUseAnywhere00000000',
+    createdAt: new Date(Date.now() - 12 * 86_400_000).toISOString(),
+    lastUsedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+  },
+];
+
+/** The SSH keys of the person. */
+export function sshKeyRoute(method: string, id: string | undefined, body: unknown): Response {
+  if (method === 'GET') return Response.json({ items: demoKeys });
+  if (method === 'DELETE') {
+    demoKeys = demoKeys.filter((key) => key.id !== id);
+    return new Response(null, { status: 204 });
+  }
+  const { publicKey, name } = AddSshKey.parse(body);
+  const [type = '', , comment] = publicKey.split(' ');
+  const key: SshKey = {
+    id: crypto.randomUUID(),
+    name: name ?? comment ?? type,
+    type,
+    fingerprint: `SHA256:${btoa(publicKey).replace(/\W/g, '').slice(0, 43)}`,
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+  };
+  demoKeys = [...demoKeys, key];
+  return Response.json(key, { status: 201 });
+}
 
 /** Answers what the terminal and the ports ask, as the API does for the owner of a session. */
 export function accessRoute(
@@ -43,9 +84,20 @@ export function accessRoute(
       terminal: offer,
       port: offer,
       page: offer,
+      ssh: offer,
       allowedPorts: ['1-65535'],
+      publicPages: true,
+      listening: refusal ? [] : [{ port: 5173, process: 'node' }],
+      sshServer: DEMO_SSH,
       grants: refusal ? [] : pages,
     } satisfies AccessState);
+  }
+  if (method === 'PATCH') {
+    const changed = pages.map((page) =>
+      page.id === grantId ? { ...page, public: ChangePage.parse(body).public } : page,
+    );
+    DEMO_PAGES.set(session.id, changed);
+    return Response.json(changed.find(({ id }) => id === grantId));
   }
   if (refusal) {
     const error = { code: 'machine_not_running', message: 'the machine of the session is not running' };
@@ -69,10 +121,31 @@ export function accessRoute(
     endedAt: null,
     endReason: null,
     openedHere: true,
+    address: null,
+    public: false,
   };
+  if (resource === 'ssh') {
+    const login: AccessGrant = { ...grant, kind: 'ssh' };
+    DEMO_PAGES.set(session.id, [...pages, login]);
+    return Response.json(
+      {
+        grant: login,
+        server: DEMO_SSH,
+        username: 'y-demo234567demo234567demo234567de',
+        directory: '/home/yoke/work',
+      } satisfies SshOpened,
+      { status: 201 },
+    );
+  }
   if (resource === 'pages') {
     const { port, label = null } = OpenPage.parse(body);
-    const page: AccessGrant = { ...grant, kind: 'page', port, label };
+    const page: AccessGrant = {
+      ...grant,
+      kind: 'page',
+      port,
+      label,
+      address: `https://${String(port)}-demo234567demo23.ports.example.test/`,
+    };
     DEMO_PAGES.set(session.id, [...pages, page]);
     return Response.json(page, { status: 201 });
   }
@@ -116,7 +189,7 @@ class DemoTerminal extends EventTarget {
   #line = '';
   #received = 0;
 
-  constructor(comesBack: boolean) {
+  constructor({ comesBack, replays }: { comesBack: boolean; replays: boolean }) {
     super();
     setTimeout(
       () => {
@@ -124,7 +197,11 @@ class DemoTerminal extends EventTarget {
           type: 'ready',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
           // Everything that was typed before the break arrived.
-          flow: { resumeKey: crypto.randomUUID(), received: comesBack ? Number.MAX_SAFE_INTEGER : 0 },
+          flow: {
+            resumeKey: crypto.randomUUID(),
+            received: comesBack ? Number.MAX_SAFE_INTEGER : 0,
+            ...(replays && { from: 0 }),
+          },
         });
         this.#print(comesBack ? `\r\n${PROMPT}` : PROMPT);
         if (!comesBack) for (const command of ['git status', 'ls']) this.#type(`${command}\r`);
@@ -197,4 +274,7 @@ class DemoTerminal extends EventTarget {
   }
 }
 
-export const openDemoTerminal = (path: string): AccessSocket => new DemoTerminal(path.includes('resume='));
+export function openDemoTerminal(path: string): AccessSocket {
+  const replays = path.includes('replay=');
+  return new DemoTerminal({ comesBack: path.includes('resume=') && !replays, replays });
+}

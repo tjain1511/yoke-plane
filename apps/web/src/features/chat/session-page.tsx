@@ -5,10 +5,14 @@ import { MessageCircleQuestionMark } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import { useSession, useSessionConnectors } from '../../api/queries.ts';
-import { sessionAccess } from '../../lib/access.ts';
+import { accessOf, sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { useOrg } from '../shell/org-context.ts';
+import { MachineContext, type SshTarget } from '../connect/machine-context.ts';
+import { SshDialog } from '../connect/ssh-dialog.tsx';
+import { usePages } from '../ports/use-pages.ts';
+import { useTerminals } from '../terminal/kept-terminals.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
 import { StopActivityContext } from './activity-stop.tsx';
 import { ConversationSkeleton, HeaderSkeleton } from './chat-skeleton.tsx';
@@ -84,8 +88,17 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   const access = sessionAccess(organization.role, me.user.id, session);
   // The conversation names them. Asked for while it loads, so that the names do not change on the screen.
   useSessionConnectors(slug, initial.id);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const terminals = useTerminals(initial.id);
+  const terminalOpen = terminals.open;
   const details = useDetailsState(me.user.id);
+  const mayReach = accessOf(organization.role).openAccess;
+  // Here and not in the details, so that a port that ended while they were hidden is still reported.
+  const ports = usePages(slug, session, {
+    enabled: mayReach,
+    watched: details.open,
+    portsSeq: timeline.portsSeq,
+  });
+  const [sshTarget, setSshTarget] = useState<SshTarget | null>(null);
   const detailsId = useId();
   const detailsToggle = useRef<HTMLButtonElement>(null);
   useDocumentTitle(session.title);
@@ -107,6 +120,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
       : null;
 
   return (
+    <MachineContext value={mayReach ? { ports, connect: setSshTarget } : null}>
     <StopActivityContext value={stopActivity}>
       <SessionHeader
         org={slug}
@@ -116,7 +130,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
         access={access}
         isBusy={isBusy}
         terminalOpen={terminalOpen}
-        onTerminalOpenChange={setTerminalOpen}
+        onTerminalOpenChange={terminals.show}
         detailsId={detailsId}
         detailsOpen={details.open}
         onDetailsOpenChange={details.setOpen}
@@ -157,13 +171,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
             )}
           </div>
           {terminalOpen && (
-            <TerminalPanel
-              org={slug}
-              session={session}
-              onClose={() => {
-                setTerminalOpen(false);
-              }}
-            />
+            <TerminalPanel org={slug} session={session} terminals={terminals} />
           )}
         </div>
         <SessionDetails
@@ -179,7 +187,18 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
           toggle={detailsToggle}
         />
       </div>
+      {sshTarget && (
+        <SshDialog
+          org={slug}
+          sessionId={session.id}
+          target={sshTarget}
+          onClose={() => {
+            setSshTarget(null);
+          }}
+        />
+      )}
     </StopActivityContext>
+    </MachineContext>
   );
 }
 

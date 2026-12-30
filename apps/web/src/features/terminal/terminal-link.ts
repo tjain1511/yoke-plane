@@ -8,7 +8,7 @@ import {
 import { errorMessage } from '../../api/api-error.ts';
 import { withQuery } from '../../api/client.ts';
 import type { AccessSocket } from '../../services.tsx';
-import { END_TEXTS, type EndText, LOST } from './end-texts.ts';
+import { ELSEWHERE, END_TEXTS, type EndText, LOST } from './end-texts.ts';
 
 export type TerminalState =
   | { status: 'connecting' }
@@ -31,10 +31,21 @@ export interface TerminalLinkOptions {
   endReason: (grantId: string) => Promise<AccessEndReason | null>;
   /** Ends a grant whose socket is gone. */
   abandon: (grantId: string) => void;
+  /** Goes on with a terminal that this browser had before the page was loaded again. */
+  resume?: KeptTerminal | undefined;
+  /** What `resume` needs later. Null when there is nothing to go on with any more. */
+  onKept?: (kept: KeptTerminal | null) => void;
   /** `drawn` has to be called once this is on the screen, for the shell to go on. */
   onOutput: (data: Uint8Array, drawn: () => void) => void;
   onState: (state: TerminalState) => void;
   onLatency: (latency: Latency) => void;
+}
+
+/** A terminal that outlives its page. The key works once, and only in the same sign-in. */
+export interface KeptTerminal {
+  grantId: string;
+  path: string;
+  resumeKey: string;
 }
 
 const OPEN = 1;
@@ -43,11 +54,13 @@ const PIECE_BYTES = 64 * 1024;
 const PING_MS = 4_000;
 /** Without an answer for that long the connection is dead, although nobody said so. */
 const SILENCE_MS = 8_000;
-/** The api keeps the shell for 60 seconds. */
+/** The api keeps the shell for longer. */
 const COME_BACK_MS = 55_000;
 const RETRY_MS = { first: 250, longest: 4_000 };
 /** Not a goodbye: the api waits for a new connection. */
 const DEAD = 4000;
+/** The api says it to the connection in whose place another one came. */
+const TAKEN_OVER = 4001;
 /** What may be typed ahead while there is no connection. */
 const TYPED_AHEAD_BYTES = 4 * 1024;
 
@@ -73,6 +86,8 @@ export class TerminalLink {
   #unconfirmed: Uint8Array<ArrayBuffer>[] = [];
   #confirmed = 0;
   #typedAhead = 0;
+  /** The page has nothing of what was there before. */
+  #replay = false;
   #ping: { id: number; at: number } | undefined;
   #pings = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -85,6 +100,16 @@ export class TerminalLink {
   }
 
   start(): void {
+    const { resume } = this.#options;
+    if (resume) {
+      this.#grant = { id: resume.grantId, path: resume.path };
+      this.#lostAt = performance.now();
+      this.#replay = true;
+      this.#resumeKey = resume.resumeKey;
+      window.addEventListener('online', this.#online);
+      this.#attemptResume();
+      return;
+    }
     this.#options.open().then(
       ({ grant, ticket, streamPath }) => {
         // Nobody uses this ticket, so it ends by itself.
@@ -100,16 +125,18 @@ export class TerminalLink {
   }
 
   type(text: string): void {
-    if (this.#over || !this.#joined) return;
+    if (this.#over) return;
     const bytes = encoder.encode(text);
-    if (this.#lostAt !== undefined) {
+    // Before the shell is there as well: a person starts to type as soon as they see a cursor.
+    const away = !this.#joined || this.#lostAt !== undefined;
+    if (away) {
       this.#typedAhead += bytes.length;
       if (this.#typedAhead > TYPED_AHEAD_BYTES) return;
     }
     for (let from = 0; from < bytes.length; from += PIECE_BYTES) {
       const piece = bytes.subarray(from, from + PIECE_BYTES);
-      if (this.#resumeKey !== undefined) this.#unconfirmed.push(piece);
-      if (this.#lostAt === undefined) this.#socket?.send(piece);
+      if (away || this.#resumeKey !== undefined) this.#unconfirmed.push(piece);
+      if (!away) this.#socket?.send(piece);
     }
   }
 
@@ -122,19 +149,28 @@ export class TerminalLink {
   close(): void {
     // Without a connection the api would keep the shell for a while.
     if (this.#lostAt !== undefined && this.#grant && !this.#over) this.#options.abandon(this.#grant.id);
+    if (!this.#over) this.#options.onKept?.(null);
     this.#finish();
   }
 
-  #finish(): void {
+  /** The page goes away, and the shell goes on for some minutes. */
+  detach(): void {
+    if (this.#over) return;
+    if (this.#resumeKey === undefined) this.close();
+    else this.#finish(DEAD);
+  }
+
+  #finish(code?: number): void {
     this.#over = true;
     clearInterval(this.#timer);
     clearTimeout(this.#retry);
     window.removeEventListener('online', this.#online);
-    this.#socket?.close();
+    this.#socket?.close(code);
   }
 
   #end(text: EndText): void {
     if (this.#over) return;
+    this.#options.onKept?.(null);
     this.#finish();
     this.#options.onState({ status: 'ended', ...text });
   }
@@ -157,8 +193,10 @@ export class TerminalLink {
       if (typeof data === 'string') this.#hear(data);
       else this.#receive(new Uint8Array(data));
     });
-    socket.addEventListener('close', () => {
-      if (isCurrent()) this.#lost();
+    socket.addEventListener('close', (event) => {
+      if (!isCurrent()) return;
+      if ((event as CloseEvent).code === TAKEN_OVER) this.#end(ELSEWHERE);
+      else this.#lost();
     });
   }
 
@@ -177,14 +215,27 @@ export class TerminalLink {
     if (frame?.type === 'ended') this.#end(END_TEXTS[frame.reason]);
     else if (frame?.type === 'pong') this.#measure(frame);
     else if (frame?.type === 'ready') {
+      const first = !this.#joined;
       this.#joined = true;
       this.#lostAt = undefined;
       this.#attempts = 0;
       this.#typedAhead = 0;
       this.#resumeKey = frame.flow?.resumeKey;
       if (this.#size) this.#tell({ type: 'resize', ...this.#size });
-      if (frame.flow) {
-        this.#confirm(frame.flow.received);
+      if (!frame.flow) {
+        for (const piece of this.#unconfirmed.splice(0)) this.#socket?.send(piece);
+      } else {
+        const { from, received, resumeKey } = frame.flow;
+        if (this.#grant) {
+          this.#options.onKept?.({ grantId: this.#grant.id, path: this.#grant.path, resumeKey });
+        }
+        if (from !== undefined) {
+          this.#replay = false;
+          this.#received = this.#drawn = this.#acknowledged = from;
+        }
+        // What an earlier page sent is not among what this one keeps.
+        if (first) this.#confirmed = received;
+        this.#confirm(received);
         for (const piece of this.#unconfirmed) this.#socket?.send(piece);
         clearInterval(this.#timer);
         this.#timer = setInterval(() => {
@@ -290,7 +341,10 @@ export class TerminalLink {
 
   #attemptResume(): void {
     if (this.#resumeKey === undefined) return;
-    this.#connect({ resume: this.#resumeKey, from: String(this.#received) });
+    this.#connect({
+      resume: this.#resumeKey,
+      ...(this.#replay ? { replay: '1' } : { from: String(this.#received) }),
+    });
     // A connection that is never made does not say so for a long time.
     const socket = this.#socket;
     clearTimeout(this.#retry);

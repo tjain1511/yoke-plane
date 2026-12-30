@@ -5,10 +5,11 @@ import {
   type AccessState,
   type Role,
   type Session,
+  type SshOpened,
 } from '@yoke/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
@@ -20,6 +21,7 @@ const [example] = sessions(now);
 if (!example) throw new Error('no example session');
 const session: Session = { ...example, title: 'Fix the test', machine: machine(now) };
 const path = `/api/v1/orgs/acme/sessions/${session.id}`;
+const ADDRESS = 'https://3000-abcdefghijklmnop.ports.example.test/';
 const OPEN = `POST ${path}/pages`;
 
 const grant = (changes: Partial<AccessGrant> = {}): AccessGrant => ({
@@ -37,6 +39,8 @@ const grant = (changes: Partial<AccessGrant> = {}): AccessGrant => ({
   endedAt: null,
   endReason: null,
   openedHere: true,
+  address: ADDRESS,
+  public: false,
   ...changes,
 });
 
@@ -45,13 +49,19 @@ async function openPanel({
   role = 'member',
   allowedPorts = ['1-65535'],
   grants = [],
-}: { refusal?: AccessRefusal | null; role?: Role; allowedPorts?: string[]; grants?: AccessGrant[] } = {}) {
+  ...others
+}: { refusal?: AccessRefusal | null; role?: Role } & Partial<AccessState> = {}) {
   let state: AccessState = {
     terminal: { available: false, refusal: 'disabled' },
     port: { available: refusal === null, refusal },
     page: { available: refusal === null, refusal },
+    ssh: { available: false, refusal: 'not_configured' },
     allowedPorts,
+    publicPages: true,
+    listening: [],
+    sshServer: null,
     grants,
+    ...others,
   };
   setWindowWidth(1440);
   const server = new FakeServer({
@@ -92,14 +102,14 @@ describe('opening a port', () => {
     await user.type(within(panel).getByRole('textbox', { name: /^Label/ }), ' Preview {Enter}');
     const link = await within(panel).findByRole('link', { name: /^Preview \(port 3000\)/ });
     expect(server.callsTo(OPEN)[0]?.body).toEqual({ port: 3000, label: 'Preview' });
-    // The link holds no secret: the ticket is made when it is followed.
-    expect(link).toHaveAttribute('href', `${path}/pages/${grant().id}/open`);
+    // The link holds no secret: whoever follows it signs in first.
+    expect(link).toHaveAttribute('href', ADDRESS);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(within(panel).getByText(new RegExp(`Opened by ${ME.user.displayName}`))).toBeInTheDocument();
     expect(within(panel).getByRole('textbox', { name: /^Port/ })).toHaveValue('');
     await user.click(within(panel).getByRole('button', { name: 'Copy the address of Preview (port 3000)' }));
-    expect(await navigator.clipboard.readText()).toBe(`${location.origin}${path}/pages/${grant().id}/open`);
+    expect(await navigator.clipboard.readText()).toBe(ADDRESS);
     expect(await axeViolations(container)).toEqual([]);
   });
 
@@ -172,12 +182,169 @@ describe('open ports', () => {
     expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
   }, 10_000);
 
-  it('of another browser are listed without a link', async () => {
-    const { show } = await openPanel({ grants: [grant({ openedHere: false })] });
+  it('from before pages had addresses are listed without a link', async () => {
+    const { show } = await openPanel({ grants: [grant({ address: null })] });
     const panel = await show();
-    expect(await within(panel).findByText(/in another browser/)).toBeInTheDocument();
+    expect(await within(panel).findByText(/^Opened by/)).toBeInTheDocument();
     expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /^Copy/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('ports that the machine reports', () => {
+  const listening = [
+    { port: 5173, process: 'node' },
+    { port: 9000, process: null },
+  ];
+  /** The new tab of the browser. */
+  const tabs = () => {
+    const replace = vi.fn();
+    const open = vi.spyOn(window, 'open').mockReturnValue({
+      location: { replace },
+      close: vi.fn(),
+    } as unknown as Window);
+    return { open, replace };
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('are listed when they may be opened, and open with one click', async () => {
+    const { user, server, has, show } = await openPanel({ listening, allowedPorts: ['5000-5999'] });
+    const panel = await show();
+    const { open, replace } = tabs();
+    const opened = grant({ port: 5173, label: null });
+    server.on(OPEN, () => {
+      has([opened]);
+      return Response.json(opened, { status: 201 });
+    });
+    const button = await within(panel).findByRole('button', { name: 'Open port 5173' });
+    expect(within(panel).queryByText('Port 9000')).not.toBeInTheDocument();
+    await user.click(button);
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(ADDRESS);
+    });
+    // Before the answer came, or the browser would block it.
+    expect(open).toHaveBeenCalledWith('about:blank', '_blank');
+    expect(server.callsTo(OPEN)[0]?.body).toEqual({ port: 5173 });
+    expect(await within(panel).findByRole('link', { name: /^Port 5173/ })).toBeInTheDocument();
+    expect(within(panel).getByText(/node listens there/)).toBeInTheDocument();
+  });
+
+  it('are announced in the conversation, with a button for as long as something listens', async () => {
+    const { user, streams, server } = await openPanel({ listening: listening.slice(0, 1) });
+    const { open } = tabs();
+    const opened = listening.map((one) => ({ ...one, process: 'node' }));
+    streams.at(-1)?.send({ v: 1, type: 'ports.changed', listening: opened, opened });
+    const log = await screen.findByText('node listens on port 5173.');
+    expect(screen.getByText('node listens on port 9000.')).toBeInTheDocument();
+    server.on(OPEN, () => apiError(409, 'machine_not_running', 'the machine is not running'));
+    const [inConversation, ...others] = await screen.findAllByRole('button', { name: 'Open port 5173' });
+    expect(others).toHaveLength(1);
+    expect(log.closest('p')).toContainElement(inConversation ?? null);
+    expect(screen.queryByRole('button', { name: 'Open port 9000' })).not.toBeInTheDocument();
+    if (inConversation) await user.click(inConversation);
+    expect(open).toHaveBeenCalled();
+    expect(await screen.findByText('Port 5173 could not be opened')).toBeInTheDocument();
+  });
+});
+
+describe('sharing a port', () => {
+  const choose = async (user: Awaited<ReturnType<typeof openPanel>>['user'], name: RegExp) => {
+    await user.click(await screen.findByRole('button', { name: 'More for Preview (port 3000)' }));
+    await user.click(await screen.findByRole('menuitem', { name }));
+  };
+
+  it('with everybody needs a second click, and can be taken back', async () => {
+    const { user, server, has, show } = await openPanel({ grants: [grant()] });
+    const panel = await show();
+    expect(await within(panel).findByText(/^Private:/)).toBeInTheDocument();
+    const change = `PATCH ${path}/pages/${grant().id}`;
+    server.on(change, () => {
+      const isPublic = server.callsTo(change).length === 1;
+      has([grant({ public: isPublic })]);
+      return Response.json(grant({ public: isPublic }));
+    });
+    await choose(user, /^Make it public/);
+    expect(server.callsTo(change)).toHaveLength(0);
+    await user.click(await screen.findByRole('button', { name: 'Make it public' }));
+    expect(await within(panel).findByText(/^Public:/)).toBeInTheDocument();
+    await choose(user, /^Make it private/);
+    expect(await within(panel).findByText(/^Private:/)).toBeInTheDocument();
+    expect(server.callsTo(change).map(({ body }) => body)).toEqual([{ public: true }, { public: false }]);
+  });
+
+  it('is not offered where a setting forbids it', async () => {
+    const { user, show } = await openPanel({ grants: [grant()], publicPages: false });
+    await show();
+    await user.click(await screen.findByRole('button', { name: 'More for Preview (port 3000)' }));
+    expect(await screen.findByRole('menuitem', { name: /QR code/ })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /public/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /on your computer/ })).not.toBeInTheDocument();
+  });
+
+  it('with a phone shows a code to scan', async () => {
+    const { user, baseElement } = await openPanel({ grants: [grant()] });
+    await choose(user, /QR code/);
+    expect(await screen.findByRole('img', { name: `QR code of ${ADDRESS}` })).toBeInTheDocument();
+    expect(await axeViolations(baseElement)).toEqual([]);
+  });
+});
+
+describe('programs of the person', () => {
+  const server = {
+    host: 'ssh.example.test',
+    port: 2222,
+    hostKey: { type: 'ssh-ed25519', fingerprint: 'SHA256:abc' },
+  };
+  const ssh = { ssh: { available: true, refusal: null }, sshServer: server };
+  const SSH = `POST ${path}/ssh`;
+  const opened: SshOpened = {
+    grant: grant({ kind: 'ssh', port: null, address: null }),
+    server,
+    username: 'y-secret',
+    directory: '/work/app',
+  };
+
+  it('get in with a command, and the editor starts by itself', async () => {
+    const app = await openPanel(ssh);
+    app.server.on(SSH, () => Response.json(opened, { status: 201 }));
+    const buttons = await screen.findAllByRole('button', { name: 'Open in editor' });
+    // In the header and in the details.
+    expect(buttons).toHaveLength(2);
+    if (buttons[0]) await app.user.click(buttons[0]);
+    expect(await screen.findByText('ssh -p 2222 y-secret@ssh.example.test')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open VS Code again' })).toHaveAttribute(
+      'href',
+      'vscode://vscode-remote/ssh-remote+y-secret@ssh.example.test:2222/work/app?windowId=_blank',
+    );
+    expect(screen.getByText('SHA256:abc')).toBeInTheDocument();
+    expect(app.server.callsTo(SSH)).toHaveLength(1);
+    expect(await axeViolations(app.baseElement)).toEqual([]);
+  });
+
+  it('get a port of the machine on the computer of the person', async () => {
+    const app = await openPanel({ ...ssh, grants: [grant()] });
+    app.server.on(SSH, () => Response.json(opened, { status: 201 }));
+    await app.user.click(await screen.findByRole('button', { name: 'More for Preview (port 3000)' }));
+    await app.user.click(await screen.findByRole('menuitem', { name: /on your computer/ }));
+    expect(
+      await screen.findByText('ssh -N -L 3000:localhost:3000 -p 2222 y-secret@ssh.example.test'),
+    ).toBeInTheDocument();
+  });
+
+  it('are listed while they may come in, and can be shut out', async () => {
+    const app = await openPanel({ ...ssh, grants: [opened.grant] });
+    const remove = `DELETE ${path}/access/${opened.grant.id}`;
+    app.server.on(remove, () => {
+      app.has([]);
+      return Response.json(opened.grant);
+    });
+    await app.user.click(await screen.findByRole('button', { name: 'End SSH' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: 'Open for SSH' })).not.toBeInTheDocument();
+    });
+    expect(app.server.callsTo(remove)).toHaveLength(1);
   });
 });
 

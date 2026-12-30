@@ -90,6 +90,12 @@ const status = (change: Partial<MachineView>): StoredSessionEvent => ({
   machine: machine(0, change),
 });
 
+const portOpened: StoredSessionEvent = {
+  v: 1,
+  type: 'ports.changed',
+  listening: [{ port: 5173, process: 'node' }],
+  opened: [{ port: 5173, process: 'node' }],
+};
 const modelChanged: StoredSessionEvent = {
   v: 1,
   type: 'session.model_changed',
@@ -244,6 +250,7 @@ it('has a rule for every event type of the contract', () => {
     moved,
     repositoryStatus('cloning'),
     ...WORK,
+    portOpened,
     { v: 1, type: 'session.updated', session: { ...session, title: 'Renamed' } },
   ];
   let timeline = EMPTY_TIMELINE;
@@ -615,6 +622,9 @@ describe('live and after a reload', () => {
     { v: 1, type: 'approval.resolved', turnId: TURN, approval: answered('allowed', 'a', 50) },
     { v: 1, type: 'tool.completed', turnId: TURN, callId: 'a', ok: true, text: 'done' },
     { v: 1, type: 'connector.denied', turnId: TURN, connector: 'github', tool: 'push', reason: 'policy' },
+    portOpened,
+    // It went away again, which is no news.
+    { v: 1, type: 'ports.changed', listening: [], opened: [] },
     delta('Then '),
     // Someone writes the next message while the answer streams.
     user(2, 'And then?', OTHER_TURN),
@@ -762,7 +772,9 @@ describe('live and after a reload', () => {
       { type: 'send_failed', key: 'lost', error: 'offline' },
       send('new', 'Still going'),
     );
-    const after = opened(snapshotAt(20), 20, before);
+    // The message that was written while the answer streamed is the last one.
+    const cut = RECORDED.findIndex((event) => event.type === 'message.created' && event.message.seq === 2) + 1;
+    const after = opened(snapshotAt(cut), cut, before);
     const users = after.items.flatMap((item) => (item.kind === 'user' ? [[item.key, item.delivery]] : []));
     expect(users).toEqual([
       ['answered', 'sent'],

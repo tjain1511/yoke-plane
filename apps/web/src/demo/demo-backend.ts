@@ -32,7 +32,7 @@ import { createDemoImages } from './demo-images.ts';
 import { createDemoRepositories } from './demo-repository.ts';
 import { createDemoSecrets } from './demo-secrets.ts';
 import { createDemoSettings } from './demo-settings.ts';
-import { accessRoute } from './demo-terminal.ts';
+import { accessRoute, sshKeyRoute } from './demo-terminal.ts';
 
 /**
  * A small stand-in for the API that lives in the browser: enough to click through every page and to
@@ -457,7 +457,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     }
     if (resource === 'usage') return json(data.sessionUsage(target.session.harness));
     if (resource === 'connectors') return connectors.sessionRoute(target.session.id, method, body);
-    if (resource === 'access' || resource === 'pages') {
+    if (resource === 'access' || resource === 'pages' || resource === 'ssh') {
       return accessRoute(target.session, method, { resource, ...(itemId && { id: itemId }), body });
     }
     if (resource === 'repository') {
@@ -544,6 +544,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     if (!isSignedIn()) return failure(401, 'unauthenticated', 'Sign in first.');
     const [area, org = '', resource, itemId, ...rest] = url.pathname.replace('/api/v1/', '').split('/');
     if (area === 'me' && org === 'tokens') return automation.personalRoute(method, resource, body);
+    if (area === 'me' && org === 'ssh-keys') return sshKeyRoute(method, resource, body);
     if (area === 'me') {
       if (method === 'POST') {
         me.activeOrganizationSlug = (body as { organizationSlug: string }).organizationSlug;

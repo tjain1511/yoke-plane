@@ -177,6 +177,11 @@ const gitRoute = createRoute({
   validateSearch: GitConnectSearch,
   component: lazyRouteComponent(() => import('./features/git/git-page.tsx'), 'GitPage'),
 });
+const sshKeysRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/ssh-keys',
+  component: lazyRouteComponent(() => import('./features/connect/ssh-keys-page.tsx'), 'SshKeysPage'),
+});
 const rulesRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: '/rules',
@@ -308,6 +313,7 @@ const routeTree = rootRoute.addChildren([
       newSecretSourceRoute,
       secretSourceRoute,
       gitRoute,
+      sshKeysRoute,
       rulesRoute,
       usageRoute,
       membersRoute,
