@@ -51,7 +51,8 @@ export function fileTypeOf(path: string, head: Uint8Array): FileType {
 }
 
 const startsWith = (bytes: Uint8Array, text: string): boolean =>
-  bytes.length >= text.length && [...text].every((letter, index) => bytes[index] === letter.charCodeAt(0));
+  bytes.length >= text.length &&
+  Array.from(text).every((letter, index) => bytes[index] === letter.charCodeAt(0));
 
 /** A JPEG can have its size behind more than the head has of it. */
 const imageBySignature = (bytes: Uint8Array) =>
