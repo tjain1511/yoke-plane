@@ -46,6 +46,21 @@ export class Redactor {
     return this.#deep(value) as T;
   }
 
+  /** The longest value, in bytes. Around a part of a file, that much more is needed to find all of them. */
+  get longest(): number {
+    return Math.max(0, ...[...this.#values.values()].flat().map((value) => Buffer.byteLength(value)));
+  }
+
+  /** Overwrites the values in a file, whatever kind of file it is. Its length stays the same. */
+  bytes(content: Buffer): void {
+    for (const value of [...this.#values.values()].flat()) {
+      const secret = Buffer.from(value);
+      for (let at = content.indexOf(secret); at !== -1; at = content.indexOf(secret, at + secret.length)) {
+        content.fill('*', at, at + secret.length);
+      }
+    }
+  }
+
   #deep(value: unknown): unknown {
     if (typeof value === 'string') return this.text(value);
     if (Array.isArray(value)) return value.map((item) => this.#deep(item));

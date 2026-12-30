@@ -214,6 +214,9 @@ importers:
       '@yoke/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@yoke/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@yoke/harness-adapters':
         specifier: workspace:*
         version: link:../../packages/harness-adapters

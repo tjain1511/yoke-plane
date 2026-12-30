@@ -22,6 +22,8 @@ export type GitCredentialsRequestFrame = Extract<RuntimeFrame, { type: 'git.cred
 
 export type ImageRequestFrame = Extract<RuntimeFrame, { type: 'image.request' }>;
 
+export type ArtifactFrame = Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>;
+
 export interface FakeControlPlaneOptions {
   /** Any free one by default. */
   port?: number;
@@ -33,6 +35,8 @@ export interface FakeControlPlaneOptions {
   onGitCredentials?: (frame: GitCredentialsRequestFrame, plane: FakeControlPlane) => void;
   /** Called when the machine wants a part of an image. No answer by default. */
   onImage?: (frame: ImageRequestFrame, plane: FakeControlPlane) => void;
+  /** Called when the machine hands over a file, or a part of one. No answer by default. */
+  onArtifact?: (frame: ArtifactFrame, plane: FakeControlPlane) => void;
 }
 
 const SESSION_ID = '0193f3a0-0000-7000-8000-00000000aaaa';
@@ -47,6 +51,7 @@ export class FakeControlPlane {
   readonly #onCredentials: FakeControlPlaneOptions['onCredentials'];
   readonly #onGitCredentials: FakeControlPlaneOptions['onGitCredentials'];
   readonly #onImage: FakeControlPlaneOptions['onImage'];
+  readonly #onArtifact: FakeControlPlaneOptions['onArtifact'];
   #socket: WebSocket | undefined;
   #connections = 0;
 
@@ -61,6 +66,7 @@ export class FakeControlPlane {
     this.#onCredentials = options.onCredentials;
     this.#onGitCredentials = options.onGitCredentials;
     this.#onImage = options.onImage;
+    this.#onArtifact = options.onArtifact;
     server.on('connection', (socket) => {
       this.#accept(socket);
     });
@@ -197,6 +203,8 @@ export class FakeControlPlane {
         this.#onGitCredentials?.(frame, this);
       } else if (frame.type === 'image.request') {
         this.#onImage?.(frame, this);
+      } else if (frame.type === 'artifact.offer' || frame.type === 'artifact.part') {
+        this.#onArtifact?.(frame, this);
       }
     });
   }

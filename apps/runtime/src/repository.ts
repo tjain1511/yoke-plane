@@ -91,6 +91,11 @@ export class SessionRepositoryClone {
     return this.#cloned ? join(this.#workdir, this.#cloned.directory) : this.#workdir;
   }
 
+  /** The branch that the work in a directory is compared with. Undefined: it is not this repository. */
+  baseOf(directory: string): string | null | undefined {
+    return this.#cloned && directory.endsWith(`/${this.#cloned.directory}`) ? this.#cloned.base : undefined;
+  }
+
   /** Goes on with what an earlier runtime process cloned, so that git works before the next turn. */
   async resume(): Promise<void> {
     try {

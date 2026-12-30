@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
+  ArtifactReply,
   Attachment,
   MachineAccessKind,
   ControlFrame,
@@ -13,6 +14,7 @@ import type {
   TurnEvent,
   TurnRepository,
   TurnStart,
+  WorkspaceRequest,
 } from '@yoke/contracts';
 import {
   createTurnControl,
@@ -23,6 +25,7 @@ import {
 } from '@yoke/harness-adapters';
 import type { Logger } from 'pino';
 import { AccessTunnels } from './access.ts';
+import { type ArtifactChannel, OUTPUTS_DIRECTORY, OUTPUTS_VARIABLE } from './artifacts.ts';
 import { Connection } from './connection.ts';
 import { type CredentialsAnswer, openCredentialEndpoint } from './credential-endpoint.ts';
 import { watchForFreeze } from './freeze-watch.ts';
@@ -32,6 +35,7 @@ import type { Redactor } from './redactor.ts';
 import { CloneFailedError, SessionRepositoryClone } from './repository.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
 import { runTurn, type RunTurnOptions } from './turn-runner.ts';
+import { Workspace } from './workspace.ts';
 
 export interface RuntimeOptions {
   controlPlaneUrl: string;
@@ -76,6 +80,10 @@ const CREDENTIALS_TIMEOUT_MS = 20_000;
 const GIT_CREDENTIALS_TIMEOUT_MS = 45_000;
 /** For one part of an image. */
 const IMAGE_TIMEOUT_MS = 15_000;
+/** For one part of an artifact, on the way up. */
+const ARTIFACT_TIMEOUT_MS = 20_000;
+/** For what a turn left behind. The turn is over for the person only after that. */
+const AFTER_TURN_LIMIT_MS = 45_000;
 
 /** The gateway's address carries a token in its query. */
 const queryValues = (url: string | null): string[] =>
@@ -98,11 +106,16 @@ export class Runtime {
   readonly #gitAsking = new Map<string, (answer: GitCredentialsAnswer) => void>();
   /** Parts of images that are on their way. Null: ask again. */
   readonly #imageAsking = new Map<string, (answer: ImageAnswer) => void>();
+  /** Files on their way to the control plane. Null: offer it again. */
+  readonly #artifactAsking = new Map<string, (answer: ArtifactReply | null) => void>();
   readonly #repository: SessionRepositoryClone;
+  readonly #workspace: Workspace;
   /** Ends with the last thing that somebody asked of the repository. A turn waits for it. */
   #repositoryWork: Promise<void> = Promise.resolve();
   /** Answers about it that could not be sent, until the next connection. */
   readonly #unsentResults: string[] = [];
+  /** The last report about the workspace, and whether the control plane has it. */
+  #report: { text: string; sent: boolean } | undefined;
   /** Its secrets stay known until the next turn, because files can have them. */
   #lastTurnId: string | undefined;
   #heartbeat: NodeJS.Timeout | undefined;
@@ -123,6 +136,14 @@ export class Runtime {
       workdir: options.workdir,
       ask: (ask) => this.#askForGitCredentials(ask),
       log: options.log,
+    });
+    this.#workspace = new Workspace({
+      workdir: options.workdir,
+      redactor: options.redactor,
+      log: options.log,
+      directory: () => this.#repository.directory,
+      baseOf: (directory) => this.#repository.baseOf(directory),
+      openArtifact: () => this.#openArtifact(),
     });
     this.#tunnels = new AccessTunnels({
       controlPlaneUrl: options.controlPlaneUrl,
@@ -145,8 +166,10 @@ export class Runtime {
         // The previous connection may have lost anything that was not acknowledged.
         for (const turn of this.#turns.values()) turn.sentSeq = turn.spool.ackedSeq;
         for (const resolve of this.#imageAsking.values()) resolve(null);
+        for (const resolve of this.#artifactAsking.values()) resolve(null);
         this.#sendHeartbeat();
         for (const result of this.#unsentResults.splice(0)) void this.#connection.send(result);
+        this.#sendReport();
         void this.#pump();
       },
       onFrame: (frame) => {
@@ -255,6 +278,12 @@ export class Runtime {
       case 'repository.request':
         this.#workOnRepository(frame);
         break;
+      case 'workspace.request':
+        void this.#answerAboutWorkspace(frame);
+        break;
+      case 'artifact.reply':
+        this.#artifactAsking.get(frame.requestId)?.(frame.reply);
+        break;
       case 'shutdown':
         void this.stop(`shutdown: ${frame.reason}`);
         break;
@@ -294,21 +323,27 @@ export class Runtime {
     this.#lastTurnId = turnId;
     redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
     log.info('turn started');
+    const env = { [OUTPUTS_VARIABLE]: join(workdir, OUTPUTS_DIRECTORY) };
     void this.#runWithImages({
       start,
       workdir,
+      ...(start.workspace?.maxArtifactBytes && { env }),
       control,
       getAdapter,
       interruptGraceMs: interruptGraceMs ?? 10_000,
       log,
-      emit: (event) => {
+      emit: async (event) => {
+        // The control plane takes nothing for a turn after its closing event.
+        if (start.workspace && (event.type === 'turn.completed' || event.type === 'turn.failed')) {
+          await this.#reportWorkspace(turnId, start.workspace.maxArtifactBytes);
+        }
         this.#emit(turn, event);
         // Backpressure: the harness is not read again until the control plane catches up.
-        return turn.spool.full
-          ? new Promise((resolve) => {
-              turn.onRoom = resolve;
-            })
-          : Promise.resolve();
+        if (turn.spool.full) {
+          await new Promise<void>((resolve) => {
+            turn.onRoom = resolve;
+          });
+        }
       },
     })
       .catch((error: unknown) => {
@@ -440,6 +475,51 @@ export class Runtime {
     this.#repositoryWork = this.#repositoryWork.then(answer).catch((error: unknown) => {
       this.#options.log.error({ err: error, action: action.kind }, 'could not answer about the repository');
     });
+  }
+
+  async #answerAboutWorkspace({ requestId, task, maxSeconds }: WorkspaceRequest): Promise<void> {
+    if (this.#stopping) return;
+    await this.#resumed;
+    const outcome = await this.#workspace.answer({ task, maxSeconds });
+    const frame: RuntimeFrame = { type: 'workspace.result', requestId, outcome };
+    // Whoever asked waits for seconds only, so an answer without a connection is dropped.
+    await this.#connection.send(JSON.stringify(frame));
+  }
+
+  async #reportWorkspace(turnId: string, maxArtifactBytes: number | null): Promise<void> {
+    if (this.#stopping) return;
+    const overview = await this.#workspace.afterTurn(turnId, maxArtifactBytes, AFTER_TURN_LIMIT_MS);
+    if (!overview) return;
+    const frame: RuntimeFrame = { type: 'workspace.report', overview };
+    const text = JSON.stringify(frame);
+    if (this.#report?.text !== text) this.#report = { text, sent: false };
+    this.#sendReport();
+  }
+
+  #sendReport(): void {
+    if (!this.#report || this.#report.sent || !this.#connection.ready) return;
+    this.#report.sent = true;
+    void this.#connection.send(this.#report.text);
+  }
+
+  #openArtifact(): ArtifactChannel {
+    const requestId = randomUUID();
+    const ask = async (frame: RuntimeFrame): Promise<ArtifactReply | null> => {
+      if (!this.#connection.ready) return null;
+      let timer: NodeJS.Timeout | undefined;
+      const reply = await new Promise<ArtifactReply | null>((resolve) => {
+        this.#artifactAsking.set(requestId, resolve);
+        timer = setTimeout(resolve, ARTIFACT_TIMEOUT_MS, null);
+        void this.#connection.send(JSON.stringify(frame));
+      });
+      clearTimeout(timer);
+      return reply;
+    };
+    return {
+      offer: (offer) => ask({ type: 'artifact.offer', requestId, ...offer }),
+      part: (part) => ask({ type: 'artifact.part', requestId, ...part }),
+      close: () => this.#artifactAsking.delete(requestId),
+    };
   }
 
   async #prepareRepository(repository: TurnRepository, { emit, control }: SessionTurn): Promise<undefined> {

@@ -7,6 +7,8 @@ export interface RunTurnOptions {
   workdir: string;
   /** Where the harness keeps what is its own, when that is not `workdir`. */
   stateDir?: string;
+  /** Variables for the harness that are no secret. */
+  env?: Readonly<Record<string, string>>;
   /** The images of the message, in files. */
   images?: readonly TurnImage[];
   control: TurnControl;
@@ -23,7 +25,7 @@ export interface RunTurnOptions {
  * because of the adapter.
  */
 export async function runTurn(options: RunTurnOptions): Promise<void> {
-  const { start, workdir, stateDir = workdir, images, control, getAdapter } = options;
+  const { start, workdir, stateDir = workdir, env, images, control, getAdapter } = options;
   const { emit, interruptGraceMs, log } = options;
   let graceTimer: NodeJS.Timeout | undefined;
   const overdue = new Promise<never>((_, reject) => {
@@ -49,6 +51,7 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     const context = {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir },
+      ...(env && { env }),
     };
     await Promise.race([adapter.prepare(context), overdue]);
     control.signal.throwIfAborted();
