@@ -16,6 +16,7 @@ import {
   MachineNotFoundError,
   MachineNotRunningError,
 } from '../errors.ts';
+import { type Look, whenReady, withWait } from '../ready.ts';
 import { installRuntime, type MachineShell, runtimeBundleLoader, sha256 } from '../bootstrap.ts';
 import { DaytonaClient } from './client.ts';
 import { DaytonaConfig } from './config.ts';
@@ -43,6 +44,11 @@ export interface DaytonaTiming {
   pollMs: number;
   /** How long to wait for a machine to reach a state before the caller has to try again. */
   transitionMs: number;
+  /**
+   * How long a machine that was seen running may lack what a bootstrap needs. The controller repeats the
+   * bootstrap a few times, and all of that has to fit into the time for a boot.
+   */
+  readyMs: number;
   /** How long a new machine may be missing from the label search. */
   searchLagMs: number;
   limitsCacheMs: number;
@@ -53,6 +59,7 @@ const TIMING: DaytonaTiming = {
   retryDelayMs: 500,
   pollMs: 1_000,
   transitionMs: 120_000,
+  readyMs: 30_000,
   searchLagMs: 20_000,
   limitsCacheMs: 600_000,
 };
@@ -305,6 +312,18 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
     await until(client, id, 'deleted', (sandbox) => (sandbox ? undefined : true));
   };
 
+  /** The address for commands and files. A sandbox may be running for a moment before it has one. */
+  const findToolbox = async (client: DaytonaClient, ref: MachineRef): Promise<Look<string>> => {
+    const sandbox = await find(client, ref.providerId);
+    if (!sandbox) throw new MachineNotFoundError(ref);
+    const { id, status, toolbox_proxy_url: url } = sandbox;
+    const state = observedState(status);
+    if (state === 'paused' || state === 'stopped') throw new MachineNotRunningError(ref, status);
+    if (status !== 'running') return { missing: `Daytona says that it is ${status}` };
+    if (!url) return { missing: 'Daytona does not name its toolbox address yet' };
+    return { ready: `${url.replace(/\/$/, '')}/${encodeURIComponent(id)}` };
+  };
+
   const shellOf = (client: DaytonaClient, toolbox: string): MachineShell => ({
     async run({ command, env }, timeoutMs) {
       const { json } = await client.call(
@@ -457,11 +476,9 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
 
     async bootstrap(ctx, ref, boot) {
       const { client, config } = open(ctx);
-      const sandbox = await find(client, ref.providerId);
-      if (!sandbox) throw new MachineNotFoundError(ref);
-      if (sandbox.status !== 'running' || !sandbox.toolbox_proxy_url) throw new MachineNotRunningError(ref);
-      const toolbox = `${sandbox.toolbox_proxy_url.replace(/\/$/, '')}/${encodeURIComponent(sandbox.id)}`;
-      return installRuntime(shellOf(client, toolbox), await loadBundle(), config, boot);
+      const bundle = await loadBundle();
+      const toolbox = await whenReady(ref, () => findToolbox(client, ref), timing);
+      return withWait(await installRuntime(shellOf(client, toolbox.value), bundle, config, boot), toolbox);
     },
   };
 }

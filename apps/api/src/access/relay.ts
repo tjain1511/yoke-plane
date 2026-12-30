@@ -25,6 +25,8 @@ const LOW_WATER = 256 * 1024;
 const MAX_MISSED_PROBES = 6;
 /** How long a side may take to answer a close before its connection is dropped. */
 const CLOSE_GRACE_MS = 1_000;
+/** How long a browser waits to hear of the end while that is written down. Nothing passes meanwhile. */
+const RECORD_LIMIT_MS = 3_000;
 
 /**
  * How a browser closes a connection that it no longer wants. With other codes the connection broke, or its
@@ -73,7 +75,7 @@ export interface RelayOptions {
   /** Somebody typed, or had the desktop open, last at this time. */
   onActivity: (at: Date) => Promise<void>;
   onConnected: () => Promise<void>;
-  /** Both sides are cut. Called once. */
+  /** Nothing passes any more. Called once, to write it down before the browser hears of it. */
   onEnded: (reason: AccessEndReason, bytes: { toMachine: number; fromMachine: number }) => Promise<void>;
 }
 
@@ -314,24 +316,49 @@ export class AccessRelay {
     if (!this.#checking) void this.#check();
   }
 
-  /** Cuts both sides now. The first reason counts. */
+  /**
+   * Cuts both sides now. The first reason counts. The browser hears of it when it is in the audit log, so
+   * that whoever saw a terminal end finds the entry.
+   */
   end(reason: AccessEndReason): void {
     if (this.#reason !== undefined) return;
     this.#reason = reason;
     for (const timer of this.#timers) clearTimeout(timer);
     clearTimeout(this.#connectLimit);
     clearTimeout(this.#flow?.givesUp);
-    const { log, onEnded } = this.#options;
-    this.#tell({ type: 'ended', reason, ...(this.#problem && { problem: this.#problem }) });
-    // What the shell said last still reaches the browser. After a cut, a long queue is dropped.
-    if (this.#browser) hangUp(this.#browser, { flush: reason === 'closed' });
+    const { grant, log, onEnded } = this.#options;
     if (this.#machine) hangUp(this.#machine, { flush: false });
     const bytes = { toMachine: this.#toMachine, fromMachine: this.#fromMachine };
-    onEnded(reason, bytes)
-      .catch((error: unknown) => {
-        log.error({ err: error }, 'could not record the end of an access grant');
-      })
-      .finally(this.#resolveEnded);
+    const recorded = onEnded(reason, bytes).catch((error: unknown) => {
+      log.error({ err: error }, 'could not record the end of an access grant');
+    });
+    // One connection of a page or of SSH has no entry to wait for, and a long queue would still be sent.
+    const hasToWait =
+      grant.parentGrantId === null &&
+      (reason === 'closed' || (this.#browser?.bufferedAmount ?? 0) <= LOW_WATER);
+    if (hasToWait) {
+      const limit = setTimeout(() => {
+        this.#dismiss(reason);
+      }, RECORD_LIMIT_MS);
+      void recorded.then(() => {
+        clearTimeout(limit);
+        this.#dismiss(reason);
+        this.#resolveEnded();
+      });
+    } else {
+      this.#dismiss(reason);
+      void recorded.then(this.#resolveEnded);
+    }
+  }
+
+  /** Says goodbye to the browser, once. */
+  #dismiss(reason: AccessEndReason): void {
+    const browser = this.#browser;
+    if (!browser) return;
+    this.#tell({ type: 'ended', reason, ...(this.#problem && { problem: this.#problem }) });
+    this.#browser = undefined;
+    // What the shell said last still reaches it. After a cut, a long queue is dropped.
+    hangUp(browser, { flush: reason === 'closed' });
   }
 
   #tell(frame: AccessServerFrame): void {
@@ -487,6 +514,8 @@ export class AccessRelay {
     while (this.#checkDue && this.#isOpen()) {
       this.#checkDue = false;
       try {
+        // What arrives while it looks may be judged only by a later look: the settings may have changed.
+        const typedBefore = this.#typedAt;
         const { end, inputIsActivity, desktopIdleMs = Infinity } = await check();
         this.#verifiedAt = performance.now();
         this.#desktopIdleMs = desktopIdleMs;
@@ -494,9 +523,9 @@ export class AccessRelay {
           this.end(end);
           break;
         }
-        const typedAt = this.#isDesktop ? this.#openNow() : this.#typedAt;
-        this.#typedAt = undefined;
-        if (typedAt && inputIsActivity) await onActivity(typedAt);
+        const activeAt = this.#isDesktop ? this.#openNow() : typedBefore;
+        if (this.#typedAt === typedBefore) this.#typedAt = undefined;
+        if (activeAt && inputIsActivity) await onActivity(activeAt);
       } catch (error) {
         // The next one tries again, until too much time has passed.
         log.warn({ err: error }, 'could not check an access grant');

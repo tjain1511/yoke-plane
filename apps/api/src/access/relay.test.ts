@@ -68,11 +68,16 @@ function setUp({
   flows = false,
   idleTimeoutMs = 60_000,
   check = () => Promise.resolve({ end: null, inputIsActivity: true }),
+  parentGrantId = null,
+  record = () => Promise.resolve(),
 }: {
   kind?: 'terminal' | 'port' | 'desktop';
   flows?: boolean;
   idleTimeoutMs?: number;
   check?: () => Promise<Standing>;
+  parentGrantId?: string | null;
+  /** Writes the end into the audit log. */
+  record?: () => Promise<void>;
 } = {}) {
   const browser = new FakeSocket();
   const machine = new FakeSocket();
@@ -81,7 +86,10 @@ function setUp({
   const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
   const relay = new AccessRelay({
     tenant: { organizationId: 'org' },
-    grant: { id: 'grant', kind, ...HOLDER, expiresAt: new Date(START.getTime() + 3_600_000) } as StoredGrant,
+    grant: {
+      ...{ id: 'grant', kind, ...HOLDER, parentGrantId },
+      expiresAt: new Date(START.getTime() + 3_600_000),
+    } as StoredGrant,
     dependsOn: new Set(['grant']),
     browser,
     flows,
@@ -97,7 +105,7 @@ function setUp({
     onConnected: () => Promise.resolve(),
     onEnded: (reason, bytes) => {
       ends.push({ reason, bytes });
-      return Promise.resolve();
+      return record();
     },
   });
   const join = (opened = '{"type":"opened"}') => {
@@ -116,7 +124,7 @@ describe('AccessRelay', () => {
     expect(browser.frames).toEqual([{ type: 'ended', reason: 'machine_unreachable' }]);
   });
 
-  it('passes nothing after its end and counts what it passed before', () => {
+  it('passes nothing after its end and counts what it passed before', async () => {
     const { relay, browser, machine, ends, join } = setUp();
     join();
     expect(browser.isPaused).toBe(false);
@@ -126,10 +134,43 @@ describe('AccessRelay', () => {
     browser.receive(Buffer.from('rm'));
     machine.receive(Buffer.from('more'));
     relay.end('expired');
+    await relay.ended;
     expect(machine.text).toBe('ls');
     expect(browser.text).toBe('file');
     expect([browser.readyState, machine.readyState]).toEqual([3, 3]);
     expect(ends).toEqual([{ reason: 'ended_by_admin', bytes: { toMachine: 2, fromMachine: 4 } }]);
+  });
+
+  it('tells the browser of its end when that is written down', async () => {
+    let written: () => void = () => undefined;
+    const record = () => new Promise<void>((resolve) => (written = resolve));
+    const { relay, browser, machine, join } = setUp({ record });
+    join();
+    relay.end('ended_by_admin');
+    // The machine is cut, and nothing passes.
+    expect(machine.readyState).toBe(3);
+    browser.receive(Buffer.from('rm'));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(machine.text).toBe('');
+    expect(browser.readyState).toBe(1);
+    expect(browser.frames.at(-1)).toMatchObject({ type: 'ready' });
+    written();
+    await relay.ended;
+    expect(browser.frames.at(-1)).toEqual({ type: 'ended', reason: 'ended_by_admin' });
+    expect(browser.readyState).toBe(3);
+  });
+
+  it('does not wait for that forever, nor for one connection of many', async () => {
+    const record = () => new Promise<void>(() => undefined);
+    const slow = setUp({ record });
+    slow.join();
+    slow.relay.end('expired');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(slow.browser.frames.at(-1)).toEqual({ type: 'ended', reason: 'expired' });
+    const page = setUp({ kind: 'port', parentGrantId: 'page', record });
+    page.join();
+    page.relay.end('closed');
+    expect(page.browser.readyState).toBe(3);
   });
 
   it('stops reading one side while the other does not keep up', () => {
@@ -198,6 +239,38 @@ describe('AccessRelay', () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
     expect(typed).toEqual([at]);
     expect(machine.frames).toEqual([{ type: 'resize', cols: 80, rows: 24 }]);
+  });
+
+  it('judges what was typed by the settings of a check that began after it', async () => {
+    const answers: ((standing: Standing) => void)[] = [];
+    const { relay, browser, typed, join } = setUp({
+      check: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    join();
+    // This check has read the settings already. Then they change, and somebody types.
+    relay.recheck();
+    browser.receive(Buffer.from('x'));
+    answers[0]?.({ end: null, inputIsActivity: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typed).toEqual([]);
+    answers[1]?.({ end: null, inputIsActivity: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typed).toEqual([]);
+  });
+
+  it('forgets nothing that was typed when a check fails', async () => {
+    let works = false;
+    const { browser, typed, join } = setUp({
+      check: () =>
+        works ? Promise.resolve({ end: null, inputIsActivity: true }) : Promise.reject(new Error('away')),
+    });
+    join();
+    const at = new Date();
+    browser.receive(Buffer.from('l'));
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
+    works = true;
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs);
+    expect(typed).toEqual([at]);
   });
 });
 
@@ -358,6 +431,7 @@ describe('AccessRelay of a desktop', () => {
     browser.receive(Buffer.from('early'));
     expect(machine.text).toBe('');
     machine.receive('{"type":"failed","problem":"no_space"}');
+    await relay.ended;
     expect(ends).toMatchObject([{ reason: 'refused_by_machine' }]);
     expect(browser.frames.at(-1)).toEqual({
       type: 'ended',

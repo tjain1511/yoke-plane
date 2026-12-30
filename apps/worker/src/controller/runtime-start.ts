@@ -64,7 +64,13 @@ export async function startRuntime(
       return;
     } catch (error) {
       // Repeating with the same token changes nothing if the first call did take effect.
-      if (error instanceof ComputeTimeoutError && attempt < BOOTSTRAP_TRIES) continue;
+      if (error instanceof ComputeTimeoutError && attempt < BOOTSTRAP_TRIES) {
+        deps.log.warn(
+          { err: error, machineKey: ref.machineKey, attempt },
+          'the runtime did not start yet; trying again on the same machine',
+        );
+        continue;
+      }
       deps.log.error({ err: error, machineKey: ref.machineKey }, 'could not start the runtime');
       break;
     }

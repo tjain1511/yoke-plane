@@ -12,6 +12,7 @@ import type {
   WorkspaceAnswer,
 } from '@yoke/contracts';
 import { FILE_CHUNK_BYTES } from '@yoke/contracts';
+import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestApi, type TestApi, type TestBrowser, until } from '../testing/api.ts';
 import { bootMachine, moveMachine, notifyMachine, RawRuntime, startRuntime } from '../testing/runtime.ts';
@@ -207,6 +208,33 @@ describe('outputs', () => {
     expect((await outputs(session)).artifacts).toEqual([]);
     await turn('/write outputs/a.txt second');
     expect((await outputs(session)).artifacts).toMatchObject([{ id: first?.id, path: 'outputs/a.txt' }]);
+  });
+
+  it('says that one is deleted only when that is certain', async () => {
+    const { session, turn } = await start();
+    await turn('/write outputs/a.txt first');
+    const [first] = (await outputs(session)).artifacts;
+    const path = at(session, `artifacts/${first?.id ?? ''}`);
+    // The commit takes a while, and the first one fails.
+    await sql`create sequence commits`.execute(api.db.owner);
+    await sql`grant usage on sequence commits to public`.execute(api.db.owner);
+    await sql`
+      create function slow_commit() returns trigger language plpgsql as $$ begin
+        perform pg_sleep(0.3);
+        if nextval('commits') = 1 then raise exception 'the commit failed'; end if;
+        return null;
+      end $$`.execute(api.db.owner);
+    await sql`
+      create constraint trigger slow_commit after update on artifacts
+      deferrable initially deferred for each row execute function slow_commit()`.execute(api.db.owner);
+    cleanups.push(async () => {
+      await sql`drop function slow_commit cascade`.execute(api.db.owner);
+      await sql`drop sequence commits`.execute(api.db.owner);
+    });
+    expect((await member.call('DELETE', path)).status).toBe(500);
+    expect((await member.fetch('GET', path)).status).toBe(200);
+    expect((await member.call('DELETE', path)).status).toBe(204);
+    expect((await member.fetch('GET', path)).status).toBe(404);
   });
 
   it('keeps nothing when that is turned off', async () => {

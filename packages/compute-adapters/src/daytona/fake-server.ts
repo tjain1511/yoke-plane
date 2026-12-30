@@ -51,6 +51,8 @@ export class FakeDaytona {
   searchLagMs = 0;
   pageSize = 200;
   limitsStatus = 200;
+  /** What the next looks at a sandbox show instead of how it is, one for each. */
+  readonly nextViews: Record<string, unknown>[] = [];
   /** Status that new sandboxes end up in. */
   startsAs = 'running';
   toolboxUrl: string;
@@ -222,7 +224,7 @@ export class FakeDaytona {
         answer(200, {});
       } else refuse(404, 'NOT_FOUND', 'no such tool');
     } else if (action === 'GET ') {
-      answer(200, this.#view(sandbox));
+      answer(200, { ...this.#view(sandbox), ...this.nextViews.shift() });
     } else if (action === 'DELETE ') {
       if (sandbox.status !== 'deleted') this.#become(sandbox, 'deleting', 'deleted');
       answer(202, { id, status: 'deleting' });

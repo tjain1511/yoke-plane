@@ -28,8 +28,9 @@ export class MachineNotFoundError extends Error {
 /** The machine exists but has no live runtime process to act on. */
 export class MachineNotRunningError extends Error {
   override readonly name = 'MachineNotRunningError';
-  constructor(ref: { machineKey: string }) {
-    super(`machine ${ref.machineKey} is not running`);
+  /** `state`: what the provider calls the state that it is in. */
+  constructor(ref: { machineKey: string }, state?: string) {
+    super(`machine ${ref.machineKey} is not running${state === undefined ? '' : `: it is ${state}`}`);
   }
 }
 
