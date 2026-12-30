@@ -91,6 +91,7 @@ interface ComputeCapabilities {
   maxLifetimeSeconds: number | null;         // provider ceiling, e.g. Daytona 86400 per timeout
   egressPolicy: boolean;                     // can block or allow-list outbound traffic
   nestedContainers: boolean;
+  privateNetworks: boolean;
   desktop: boolean;
   idempotency: 'key' | 'unique-name' | 'none';
   maxCpu: number; maxMemoryMib: number;
@@ -226,6 +227,8 @@ Messages are defined in `packages/contracts/runtime.ts`. Rules:
 - **Tokens.** Every `welcome` carries a fresh `resumeToken` that the runtime presents on its next reconnect, so a dropped socket never needs a new bootstrap. The token of the `hello`, bootstrap or resume, stays valid until that successor is presented or it expires, because a `welcome` can get lost. Presenting a token revokes the machine's older ones and any other successor of the same token, so of two parties that hold successors only the first to come back keeps access. A refused handshake gets a `rejected` frame (`bad_token`, `unsupported_protocol`, `machine_gone`) and the runtime stops instead of retrying.
 
 ### Secrets for a turn
+
+A private network is a source without values: the worker joins it with `ComputeAdapter.joinNetworks` before the runtime starts, and again in the job `vm.networks` when something changes (`apps/worker/src/controller/networks.ts`, [ADR 0043](decisions/0043-private-networks.md)).
 
 Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values, their end and what can end them before that ([ADR 0042](decisions/0042-connections.md)), `check()` finds out whether that would work.
 

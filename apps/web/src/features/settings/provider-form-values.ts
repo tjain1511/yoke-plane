@@ -4,14 +4,16 @@ import {
   type ComputeKind,
   DaytonaProviderConfig,
   DaytonaProviderCredentials,
+  LATEST_VERSION,
   LocalProviderConfig,
   type MachineDesktop,
   RailwayProviderConfig,
   RailwayProviderCredentials,
+  SUPPORTED_HARNESS_VERSIONS,
 } from '@yoke/contracts';
 import { z } from 'zod';
 
-type Installable = NonNullable<DaytonaProviderConfig['harnesses']>[number]['kind'];
+export type Installable = NonNullable<DaytonaProviderConfig['harnesses']>[number]['kind'];
 export const INSTALLABLE = DaytonaProviderConfig.shape.harnesses.unwrap().element.shape.kind.options;
 
 interface FieldText {
@@ -191,8 +193,14 @@ export interface ProviderFormValues {
   name: string;
   credentials: Record<string, string>;
   settings: Record<string, string>;
+  /** Exact versions. An empty one installs nothing. */
   harnesses: Record<Installable, string>;
+  /** Installs the newest release, whatever `harnesses` says. */
+  latest: Record<Installable, boolean>;
 }
+
+const eachInstallable = <Value>(valueOf: (harness: Installable) => Value) =>
+  Object.fromEntries(INSTALLABLE.map((harness) => [harness, valueOf(harness)])) as Record<Installable, Value>;
 
 const Texts = z.record(z.string(), z.string());
 const CREDENTIAL_LIMIT = 10_000;
@@ -204,9 +212,8 @@ export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion
       name: z.string().trim().min(1, 'Enter a name.').max(120, 'The name can have at most 120 characters.'),
       credentials: Texts,
       settings: Texts,
-      harnesses: z.object(
-        Object.fromEntries(INSTALLABLE.map((name) => [name, z.string()])) as Record<Installable, z.ZodString>,
-      ),
+      harnesses: z.object(eachInstallable(() => z.string())),
+      latest: z.object(eachInstallable(() => z.boolean())),
     })
     .superRefine((values, ctx) => {
       const { credentials, settings, config: schema } = PROVIDER_FORMS[kind];
@@ -224,32 +231,39 @@ export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion
       for (const { path } of schema.safeParse(config).error?.issues ?? []) {
         const [name, index] = path;
         if (name === 'harnesses') {
-          const installed = INSTALLABLE.filter((harness) => values.harnesses[harness].trim() !== '');
-          const harness = installed[Number(index)];
+          const harness = toInstalled(values)[Number(index)]?.kind;
           if (harness) problem(['harnesses', harness], 'Enter an exact version, for example 1.2.3.');
         } else {
           const field = settings.find((item) => item.name === name);
           if (field) problem(['settings', field.name], field.problem);
         }
       }
+      // The contract takes it, but only the switch says what it means.
+      for (const harness of INSTALLABLE) {
+        const typed = !values.latest[harness] && values.harnesses[harness].trim() === LATEST_VERSION;
+        if (typed) problem(['harnesses', harness], 'Turn on Always latest instead.');
+      }
     });
 
 const filled = (texts: Record<string, string>, { name }: FormField): string => (texts[name] ?? '').trim();
 
+const toInstalled = ({ harnesses, latest }: Pick<ProviderFormValues, 'harnesses' | 'latest'>) =>
+  INSTALLABLE.flatMap((kind) => {
+    const version = latest[kind] ? LATEST_VERSION : harnesses[kind].trim();
+    return version === '' ? [] : [{ kind, version }];
+  });
+
 /** Leaves out what is empty, so that the adapter's defaults apply. */
 export function toConfig(
   kind: ComputeKind,
-  { settings, harnesses }: Pick<ProviderFormValues, 'settings' | 'harnesses'>,
+  { settings, ...choices }: Pick<ProviderFormValues, 'settings' | 'harnesses' | 'latest'>,
 ): Record<string, unknown> {
   const form = PROVIDER_FORMS[kind];
   const chosen = form.settings.flatMap((field) => {
     const text = filled(settings, field);
     return text === '' ? [] : [[field.name, field.numeric ? Number(text) : text] as const];
   });
-  const installed = INSTALLABLE.flatMap((harness) => {
-    const version = harnesses[harness].trim();
-    return version === '' ? [] : [{ kind: harness, version }];
-  });
+  const installed = toInstalled(choices);
   return {
     ...Object.fromEntries(chosen),
     ...(form.installsHarnesses && installed.length > 0 && { harnesses: installed }),
@@ -277,17 +291,26 @@ export function toValues(
 ): ProviderFormValues {
   const { settings, credentials } = PROVIDER_FORMS[kind];
   const installed = Installed.parse(config['harnesses']);
+  const versionOf = (harness: Installable) => installed.find(({ kind }) => kind === harness)?.version ?? '';
   const shown = (value: unknown) =>
     typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   return {
     name,
     credentials: Object.fromEntries(credentials.map((field) => [field.name, ''])),
     settings: Object.fromEntries(settings.map((field) => [field.name, shown(config[field.name])])),
-    harnesses: Object.fromEntries(
-      INSTALLABLE.map((harness) => [harness, installed.find((item) => item.kind === harness)?.version ?? '']),
-    ) as Record<Installable, string>,
+    harnesses: eachInstallable((harness) => {
+      const version = versionOf(harness);
+      return version === LATEST_VERSION ? '' : version;
+    }),
+    latest: eachInstallable((harness) => versionOf(harness) === LATEST_VERSION),
   };
 }
+
+/** A new profile starts with the versions that were tried with the platform. */
+export const newProviderValues = (kind: ComputeKind): ProviderFormValues => ({
+  ...toValues(kind, '', {}),
+  harnesses: { ...SUPPORTED_HARNESS_VERSIONS },
+});
 
 /** The field that a path of the API's answer belongs to. */
 export function fieldOf(

@@ -21,6 +21,8 @@ export interface BindingValues {
   projectId: string;
   mode: SecretBindingMode;
   delivery: SecretDelivery['type'];
+  /** Only for a private network. */
+  required: boolean;
   rows: VariableRow[];
 }
 
@@ -36,7 +38,12 @@ export const newBinding = (source: SecretSourceView | undefined): BindingValues 
   mode: 'always',
   // Such a Vault gives nothing else.
   delivery:
-    source?.config.kind === 'vault' && source.config.engine === 'none' ? 'vault_token' : 'environment',
+    source?.config.kind === 'vpn_wireguard'
+      ? 'private_network'
+      : source?.config.kind === 'vault' && source.config.engine === 'none'
+        ? 'vault_token'
+        : 'environment',
+  required: false,
   rows: rowsFor(source?.config.kind ?? 'static'),
 });
 
@@ -53,7 +60,14 @@ export type CheckedBinding =
   { ok: true; input: CreateSecretBinding } | { ok: false; problems: BindingProblems };
 
 /** Checks everything that the page can know, a name that the platform uses itself included. */
-export function checkBinding({ sourceId, projectId, mode, delivery, rows }: BindingValues): CheckedBinding {
+export function checkBinding({
+  sourceId,
+  projectId,
+  mode,
+  delivery,
+  required,
+  rows,
+}: BindingValues): CheckedBinding {
   const problems: BindingProblems = { rows: {} };
   if (sourceId === '') problems.sourceId = 'Choose a source.';
   const seen = new Set<string>();
@@ -79,7 +93,7 @@ export function checkBinding({ sourceId, projectId, mode, delivery, rows }: Bind
       mode,
       delivery:
         delivery !== 'environment'
-          ? { type: delivery }
+          ? { type: delivery, ...(delivery === 'private_network' && { required }) }
           : {
               type: delivery,
               variables: Object.fromEntries(

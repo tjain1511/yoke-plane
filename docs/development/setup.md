@@ -145,7 +145,8 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 
 - **Without a stored credential.** Choose **Trust this installation**. The page of the connection then shows what to run or paste at AWS or Vault. They fetch the public keys from `<YOKE_PUBLIC_URL>/api/v1/identity`, so that address must be public and https (Vault can also be in the same network).
 - **AWS programs** in the machine find the region and the keys by themselves when the connection is given as "Fetched by AWS programs", also as the profile `yoke`: `aws --profile yoke s3 ls`.
-- **A token for Vault** is given as `VAULT_ADDR`, `VAULT_TOKEN` and `VAULT_NAMESPACE`, and revoked when the turn ends. With AppRole or the identity of the installation the login has to be as short as the setting `connections.maxCredentialSeconds` allows (one hour by default), or be allowed to create tokens.
+- **A Vault with a certificate of your own authority:** paste the certificate of that authority into **CA certificate**. Then only it counts, and sessions that get a token find it in `VAULT_CACERT_BYTES`.
+- **A token for Vault** is given as `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` and `VAULT_CACERT_BYTES`, and revoked when the turn ends. With AppRole or the identity of the installation the login has to be as short as the setting `connections.maxCredentialSeconds` allows (one hour by default), or be allowed to create tokens.
 - **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns fail until you enter another one. Every turn that reads a dynamic path makes new credentials, which are revoked after it. A token that you entered needs `update` on `sys/leases/revoke` for that.
 - **AWS.** Make an IAM user that can do nothing but `sts:AssumeRole` on this role. `durationSeconds` must not be more than the role allows. With `aws_container` AWS SDKs and the AWS CLI get new keys during long turns. Keys that are bound as variables end while the turn runs.
 - **In the machine** a program can read the current values during a turn:
@@ -158,7 +159,55 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 
 `YOKE_ALLOW_PRIVATE_SECRET_SOURCES` on the api lets sources use `http://` and private addresses, which a Vault in your own network needs. It is on in development and off elsewhere. `YOKE_STS_ENDPOINT` replaces the public address of AWS STS, for example with an endpoint in your VPC.
 
-The gate starts a real Vault for its integration tests. To run those tests in another way, set `TEST_VAULT_ADDR` and `TEST_VAULT_TOKEN`; without them they are skipped.
+### An AWS role without a stored key
+
+Somebody who may change IAM in the AWS account does two things once. The page of the connection shows both with everything filled in, to copy.
+
+1. **Add the identity provider,** once for each AWS account:
+
+   ```sh
+   aws iam create-open-id-connect-provider --url '<YOKE_PUBLIC_URL>/api/v1/identity' --client-id-list 'sts.amazonaws.com'
+   ```
+
+2. **Paste the trust policy** into the role: in the console under **IAM → Roles → the role → Trust relationships → Edit trust policy**, or save it as `trust.json` and run
+
+   ```sh
+   aws iam update-assume-role-policy --role-name '<role>' --policy-document file://trust.json
+   ```
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": { "Federated": "arn:aws:iam::<account>:oidc-provider/<host>/api/v1/identity" },
+         "Action": ["sts:AssumeRoleWithWebIdentity", "sts:TagSession"],
+         "Condition": {
+           "StringEquals": {
+             "<host>/api/v1/identity:aud": "sts.amazonaws.com",
+             "<host>/api/v1/identity:sub": "organization:<id>:connection:<id>"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+Then press **Check** on the page of the connection. The condition on `sub` is what keeps every other organization of the installation out; do not leave it away.
+
+### A private network
+
+Machines of sessions can join a WireGuard server ([decision 0043](../architecture/decisions/0043-private-networks.md)). For now only those of AWS EC2.
+
+1. Add a connection of the kind **Private network**: the public address and UDP port of the server, its public key (`wg show wg0 public-key`), the private ranges that machines may reach, and the first of the addresses that they get.
+2. Copy the block of `[Peer]` entries from the page of the connection into the configuration of the server, and reload it: `wg syncconf wg0 <(wg-quick strip wg0)`. The server has to forward the ranges, and its firewall has to let UDP through to the port.
+3. Press **Check**. It says whether the server answers a machine's key. Whether the ranges are reached shows only from a machine.
+4. **Give it to sessions**, for all of them or for those that choose it. With **Do not run turns without it** a turn fails with the reason when the machine could not join.
+
+The details of a session show the state under **Private networks**, and **Try again** when it failed.
+
+The gate starts a real Vault for its integration tests, and two containers that join each other over WireGuard (`vpn-server`, `vpn-machine`; they need a kernel with WireGuard, which every current Linux has). Without `TEST_VPN_SERVER` and `TEST_VPN_MACHINE` those tests are skipped. To run those tests in another way, set `TEST_VAULT_ADDR` and `TEST_VAULT_TOKEN`; without them they are skipped.
 
 ## Real harnesses
 
@@ -210,7 +259,7 @@ With one enabled profile there is nothing to choose. With several, set **Default
 | `aws-ec2` | `region`; optional `instanceType` (`t3.small`), `imageId` (newest Ubuntu 26.04), `subnetId` (default VPC), `volumeGib` (16), `harnesses` | `accessKeyId`, `secretAccessKey`, optional `sessionToken` |
 | `railway` | `projectId`; optional `environment` (`production`) or `environmentId`, `region`, `image`, `cpu`, `memoryMib`, `harnesses` | `token` |
 
-`harnesses` lists CLIs to install on every new machine, as in `[{"kind": "codex", "version": "0.179.0"}]`.
+`harnesses` lists CLIs to install on every new machine, as in `[{"kind": "codex", "version": "0.179.0"}]`. The version `latest` takes the newest release when the machine is made, which is not tested with the platform; the worker's log line `runtime started` names what was installed. In the web app that is the switch **Always latest**, off by default; a new profile there starts with the supported versions (`SUPPORTED_HARNESS_VERSIONS` in `packages/contracts`), and a CLI whose field is empty is not installed.
 
 ```json
 {

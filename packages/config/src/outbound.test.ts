@@ -1,5 +1,7 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOutboundFetch, OutboundError } from './outbound.ts';
@@ -73,4 +75,64 @@ describe('requests to addresses that others chose', () => {
     }
     expect(seen).toHaveLength(before);
   });
+});
+
+/** One value of a certificate: its tag, its length, its content. */
+function der(tag: number, ...content: Uint8Array[]): Buffer {
+  const body = Buffer.concat(content);
+  const { length } = body;
+  const size = length < 128 ? [length] : [0x82, length >> 8, length & 255];
+  return Buffer.concat([Buffer.from([tag, ...size]), body]);
+}
+const hex = (value: string) => Buffer.from(value, 'hex');
+/** A certificate for 127.0.0.1 that nobody but itself vouches for. */
+function selfSigned(): { cert: string; key: string } {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const algorithm = der(0x30, hex('06082a8648ce3d040302'));
+  const name = der(0x30, der(0x31, der(0x30, hex('0603550403'), der(0x0c, Buffer.from('test')))));
+  const extension = (id: string, value: Buffer) => der(0x30, hex(`0603551d${id}`), der(0x04, value));
+  const content = der(
+    0x30,
+    der(0xa0, hex('020102')),
+    hex('020101'),
+    algorithm,
+    name,
+    der(0x30, der(0x17, Buffer.from('200101000000Z')), der(0x17, Buffer.from('490101000000Z'))),
+    name,
+    publicKey.export({ format: 'der', type: 'spki' }),
+    der(
+      0xa3,
+      der(
+        0x30,
+        extension('11', der(0x30, der(0x87, Buffer.from([127, 0, 0, 1])))),
+        extension('13', der(0x30, hex('0101ff'))),
+      ),
+    ),
+  );
+  const signature = der(0x03, hex('00'), sign('sha256', content, privateKey));
+  const bytes = der(0x30, content, algorithm, signature).toString('base64');
+  return {
+    cert: `-----BEGIN CERTIFICATE-----\n${bytes.replaceAll(/.{64}/g, '$&\n')}\n-----END CERTIFICATE-----\n`,
+    key: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+  };
+}
+
+it('trusts the authority that it is given, and only for that request', async () => {
+  const own = selfSigned();
+  const secure = createSecureServer(own, (_, response) => response.end('fine')).listen(0, '127.0.0.1');
+  await once(secure, 'listening');
+  try {
+    const url = `https://127.0.0.1:${String((secure.address() as AddressInfo).port)}/`;
+    const fetch = createOutboundFetch({ ...limits, timeoutMs: 4_000 });
+    expect(await reasonOf(fetch(url))).toBe('not_trusted');
+    expect(await (await fetch(url, { ca: own.cert })).text()).toBe('fine');
+    expect(await reasonOf(fetch(url, { ca: selfSigned().cert }))).toBe('not_trusted');
+    expect(await reasonOf(fetch(url))).toBe('not_trusted');
+    // It does not open private addresses.
+    const guarded = createOutboundFetch({ ...limits, allowPrivate: false });
+    expect(await reasonOf(guarded(url, { ca: own.cert }))).toBe('address_not_allowed');
+  } finally {
+    secure.closeAllConnections();
+    secure.close();
+  }
 });

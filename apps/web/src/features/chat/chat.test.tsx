@@ -1,6 +1,7 @@
 import type {
   Activity,
   Approval,
+  MachineNetworkView,
   MachineView,
   Me,
   Message,
@@ -110,12 +111,14 @@ async function openChat({
   server = new FakeServer(),
   connectors = [granted],
   secrets = [],
+  networks = [],
   ...snapshot
 }: Parameters<typeof snapshotWith>[0] & {
   role?: Role;
   server?: FakeServer;
   connectors?: SessionConnectorView[];
   secrets?: SessionSecretBindingList['items'];
+  networks?: MachineNetworkView[];
 } = {}) {
   const me: Me = {
     ...ME,
@@ -130,6 +133,7 @@ async function openChat({
     .on(CONNECTORS, () => Response.json(listConnectors(catalogue)))
     .on(MODELS, () => page(harnessModels()))
     .on(`GET ${path}/secret-bindings`, () => page(secrets))
+    .on(`GET ${path}/networks`, () => page(networks))
     .on(BINDINGS, () => page(secretBindings(now)))
     .on('GET /api/v1/orgs/acme/sessions', () => page([listed(shown)]));
   const app = renderApp(`/o/acme/sessions/${session.id}`, server);
@@ -641,6 +645,49 @@ describe('a tool of a connector', () => {
       queryClient.resetQueries({ queryKey: ['org', 'acme', 'session', session.id, 'connectors'] }),
     );
     expect(await screen.findByText('The database is resting.')).toBeInTheDocument();
+  });
+});
+
+describe('the private networks of a machine', () => {
+  const office: MachineNetworkView = {
+    sourceId: uuid(70),
+    name: 'Office network',
+    state: 'connected',
+    problem: null,
+    required: false,
+    address: '10.70.0.10',
+    routes: ['10.20.0.0/16'],
+    changedAt: new Date(now).toISOString(),
+  };
+
+  it('are shown with their routes', async () => {
+    wide();
+    await openChat({ networks: [office] });
+    const panel = await section('Private networks');
+    expect(panel).toHaveTextContent('Office networkConnectedRoutes 10.20.0.0/16, as 10.70.0.10');
+    expect(within(panel).queryByRole('button')).toBeNull();
+  });
+
+  it('say why the machine is not in one, and can be tried again', async () => {
+    wide();
+    const failed = {
+      ...office,
+      state: 'failed' as const,
+      problem: 'its server did not answer',
+      address: null,
+    };
+    const { server, user } = await openChat({
+      networks: [failed, { ...failed, sourceId: TURN, required: true }],
+    });
+    const panel = await section('Private networks');
+    expect(panel).toHaveTextContent('Its server did not answer. The session goes on without it.');
+    expect(panel).toHaveTextContent('Turns do not start without it.');
+    const JOIN = `POST ${path}/networks/join`;
+    server.on(JOIN, () => page([{ ...office, state: 'joining' }]));
+    await user.click(within(panel).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(server.callsTo(JOIN)).toHaveLength(1);
+    });
   });
 });
 

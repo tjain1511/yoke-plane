@@ -915,6 +915,7 @@ export async function steps(names, context) {
     'antigravity-stop': agy.stop,
     'conn-aws-role': connected.awsRole,
     'conn-vault': connected.vault,
+    'conn-vpn': connected.vpn,
     'conn-leak': connected.leak,
     'files-view': workspace.files,
     'history-view': workspace.history,

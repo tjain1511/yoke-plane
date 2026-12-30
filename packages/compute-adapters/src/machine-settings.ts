@@ -1,3 +1,4 @@
+import { HarnessVersion } from '@yoke/contracts';
 import { z } from 'zod';
 
 const Version = z.string().regex(/^\d+\.\d+\.\d+(?:-[\w.]+)?$/, 'must be an exact version');
@@ -50,7 +51,7 @@ export const MACHINE_SETTINGS = {
     }),
   /** Installed on every new machine, which adds to its start time. An image can have them already. */
   harnesses: z
-    .array(z.strictObject({ kind: z.enum(['claude-code', 'codex', 'antigravity']), version: Version }))
+    .array(z.strictObject({ kind: z.enum(['claude-code', 'codex', 'antigravity']), version: HarnessVersion }))
     .default([]),
   /**
    * The desktop (ADR 0040). `on_demand`: installed and started when somebody opens it for the first time.

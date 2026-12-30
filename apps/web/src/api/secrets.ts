@@ -1,6 +1,8 @@
 import {
   type CreateSecretBinding,
   type CreateSecretSource,
+  MachineNetworkList,
+  NetworkPeerList,
   type PutSecretSourceConfiguration,
   SecretBindingList,
   SecretBindingView,
@@ -40,6 +42,16 @@ export function secretsApi(send: Send) {
       send('POST', `${source(org, sourceId)}/validate`, { schema: SecretSourceView }),
     removeSecretSource: (org: string, sourceId: string) =>
       send('DELETE', source(org, sourceId), { schema: Ignored }),
+
+    networkPeers: (org: string, sourceId: string, signal?: AbortSignal) =>
+      send('GET', `${source(org, sourceId)}/peers`, { schema: NetworkPeerList, signal }),
+    sessionNetworks: (org: string, sessionId: string, signal?: AbortSignal) =>
+      send('GET', `${orgPath(org)}/sessions/${id(sessionId)}/networks`, {
+        schema: MachineNetworkList,
+        signal,
+      }),
+    joinSessionNetworks: (org: string, sessionId: string) =>
+      send('POST', `${orgPath(org)}/sessions/${id(sessionId)}/networks/join`, { schema: MachineNetworkList }),
 
     /** With a project: those that count for its sessions. */
     secretBindings: (org: string, projectId: string | undefined, signal?: AbortSignal) => {

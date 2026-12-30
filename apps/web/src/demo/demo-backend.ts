@@ -482,6 +482,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     if (resource === 'workspace' || resource === 'outputs' || resource === 'artifacts') {
       return workspace.route(target.session, method, rest, body);
     }
+    if (resource === 'networks') return secrets.networksRoute(target.session);
     if (resource === 'secret-bindings') return secrets.sessionRoute(target.session, method, body);
     if (resource === 'messages') {
       const message = PostMessage.parse(body);

@@ -25,13 +25,25 @@ describe('what users may set in the API', () => {
     expect(DaytonaConfig.safeParse(DaytonaProviderConfig.parse({})).success).toBe(true);
   });
 
+  it('may ask for the latest harness', () => {
+    const config = { harnesses: [{ kind: 'codex', version: 'latest' }] };
+    expect(DaytonaProviderConfig.parse(config)).toEqual(config);
+    expect(DaytonaConfig.parse(config)).toMatchObject(config);
+  });
+
+  it('may not ask for the latest Node.js', () => {
+    const { node } = DaytonaConfig.parse({});
+    expect(DaytonaConfig.safeParse({ node }).success).toBe(true);
+    expect(DaytonaConfig.safeParse({ node: { ...node, version: 'latest' } }).success).toBe(false);
+  });
+
   it.each([
     { cpu: 0 },
     { memoryMib: 0.5 },
     { diskMib: -1 },
     { region: '' },
     { image: '' },
-    { harnesses: [{ kind: 'codex', version: 'latest' }] },
+    { harnesses: [{ kind: 'codex', version: 'newest' }] },
     { harnesses: [{ kind: 'fake', version: '1.0.0' }] },
     { unknown: true },
   ])('is refused where the adapter refuses it: %o', (config) => {

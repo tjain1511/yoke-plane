@@ -46,6 +46,7 @@ import { useOrg } from '../shell/org-context.ts';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
 import { IdentitySetup } from './identity-setup.tsx';
+import { NetworkSetup } from './network-setup.tsx';
 import { SOURCE_NAMES } from './secrets.ts';
 import { SourceForm } from './source-form.tsx';
 import { sourceValues } from './source-values.ts';
@@ -91,6 +92,7 @@ function Source({ source }: { source: SecretSourceView }) {
   const [replacing, setReplacing] = useState(false);
   const [open, setOpen] = useState<'rename' | 'disable' | 'delete' | null>(null);
   const { name, status } = source;
+  const isNetwork = source.config.kind === 'vpn_wireguard';
   const close = () => {
     update.reset();
     setOpen(null);
@@ -165,7 +167,9 @@ function Source({ source }: { source: SecretSourceView }) {
           <Alert variant="warning" title="This connection is disabled">
             {source.bindings === 0
               ? 'No session gets anything from it.'
-              : 'Turns of sessions that need it fail before the agent starts.'}
+              : isNetwork
+                ? 'Machines have left it. Turns of sessions that need it fail before the agent starts.'
+                : 'Turns of sessions that need it fail before the agent starts.'}
           </Alert>
         )}
         {replacing ? (
@@ -184,6 +188,7 @@ function Source({ source }: { source: SecretSourceView }) {
               }}
             />
             <IdentitySetup source={source} />
+            {source.config.kind === 'vpn_wireguard' && <NetworkSetup source={source} />}
             <GivenTo source={source} />
           </>
         )}
@@ -200,8 +205,9 @@ function Source({ source }: { source: SecretSourceView }) {
             update.mutate({ status: 'disabled' }, { onSuccess: close });
           }}
         >
-          The next turn of every session that gets something from it fails until you enable it again. To let
-          them go on without it, remove what it gives them instead.
+          {isNetwork
+            ? 'Every machine leaves it now. Turns that need it fail until you enable it again.'
+            : 'The next turn of every session that gets something from it fails until you enable it again. To let them go on without it, remove what it gives them instead.'}
         </ConfirmDialog>
       )}
       {open === 'delete' && <DeleteDialog source={source} onClose={close} />}
@@ -212,6 +218,33 @@ function Source({ source }: { source: SecretSourceView }) {
 function settingFacts({ config }: SecretSourceView): Fact[] {
   const code = (text: string) => <code className="font-mono text-xs wrap-anywhere">{text}</code>;
   if (config.kind === 'static') return [];
+  if (config.kind === 'vpn_wireguard') {
+    return [
+      { name: 'Server', value: code(config.endpoint) },
+      { name: 'Public key', value: code(config.serverPublicKey) },
+      { name: 'Routes', value: code(config.routes.join(', ')) },
+      {
+        name: 'Machines',
+        value: (
+          <>
+            {String(config.machines)}, from {code(config.firstAddress)}
+          </>
+        ),
+      },
+      ...(config.dnsServers.length === 0
+        ? []
+        : [
+            {
+              name: 'Names',
+              value: (
+                <>
+                  {code(config.dnsDomains.join(', '))} from {code(config.dnsServers.join(', '))}
+                </>
+              ),
+            },
+          ]),
+    ];
+  }
   if (config.kind === 'vault') {
     return [
       { name: 'Address', value: code(config.address) },
@@ -256,15 +289,16 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
   const { slug } = useOrg();
   const projects = useProjects(slug);
   const { config, projectId, credential, identity } = source;
+  const title = config.kind === 'vpn_wireguard' ? 'Where machines join' : 'Where the values come from';
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h2">Where the values come from</CardTitle>
+        <CardTitle as="h2">{title}</CardTitle>
         <CardDescription>{SOURCE_NAMES[config.kind]}</CardDescription>
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-5">
         <Facts
-          label="Where the values come from"
+          label={title}
           facts={[
             ...settingFacts(source),
             {
@@ -278,7 +312,12 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
             {
               // Of the record that is stored, so for a fixed value it is not the hash of the value.
               name: 'Stored credential',
-              value: identity ? 'None is needed' : <Fingerprint credential={credential} />,
+              value:
+                identity || (config.kind === 'vpn_wireguard' && !credential) ? (
+                  'None is needed'
+                ) : (
+                  <Fingerprint credential={credential} />
+                ),
             },
             { name: 'Last used', value: <LastUsed at={source.lastUsedAt} /> },
           ]}
@@ -295,15 +334,20 @@ function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () 
   const check = useCheckSecretSource(slug, source.id);
   const { checkedAt, problem } = source.validation;
   const isStatic = source.config.kind === 'static';
+  const isNetwork = source.config.kind === 'vpn_wireguard';
   return (
     <div className="grid grid-cols-1 gap-4">
       {check.isPending ? (
-        <LoadingLine>Reading the source. This can take a moment.</LoadingLine>
+        <LoadingLine>
+          {`${isNetwork ? 'Asking the server' : 'Reading the source'}. This can take a moment.`}
+        </LoadingLine>
       ) : (
         checkedAt !== null &&
         (problem === null ? (
           <Alert variant="success" title="The connection works">
-            It was read once, as a turn would do it. The values were dropped.
+            {isNetwork
+              ? 'The server answered to the key of a machine. Whether the routes lead further shows only from a machine.'
+              : 'It was read once, as a turn would do it. The values were dropped.'}
           </Alert>
         ) : (
           <Alert variant="destructive" title="The connection cannot be used">
@@ -346,17 +390,20 @@ function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () 
 function Replace({ source, onClose }: { source: SecretSourceView; onClose: () => void }) {
   const { slug } = useOrg();
   const configure = useConfigureSecretSource(slug, source.id);
+  const isNetwork = source.config.kind === 'vpn_wireguard';
   const isStatic = source.config.kind === 'static';
   return (
     <Card className="max-w-2xl">
       <CardHeader>
         <CardTitle as="h2">{isStatic ? 'Replace the value' : 'Replace the settings'}</CardTitle>
         <CardDescription>
-          {isStatic
-            ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
-            : source.identity
-              ? 'Turns that start from now on use the new settings.'
-              : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
+          {isNetwork
+            ? 'Machines that are awake join again with the new settings. Addresses that stay keep their keys. Enter a preshared key again, if there is one.'
+            : isStatic
+              ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
+              : source.identity
+                ? 'Turns that start from now on use the new settings.'
+                : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -390,6 +437,7 @@ function GivenTo({ source }: { source: SecretSourceView }) {
   const { slug } = useOrg();
   const bindings = useSecretBindings(slug);
   const [adding, setAdding] = useState(false);
+  const isNetwork = source.config.kind === 'vpn_wireguard';
   return (
     <Card>
       <CardHeader>
@@ -401,7 +449,9 @@ function GivenTo({ source }: { source: SecretSourceView }) {
             const own = items.filter((binding) => binding.source.id === source.id);
             return own.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nothing yet. Say which sessions get it, and under which name.
+                {isNetwork
+                  ? 'Nothing yet. Say which sessions join it.'
+                  : 'Nothing yet. Say which sessions get it, and under which name.'}
               </p>
             ) : (
               <BindingList label="What sessions get from it" bindings={own} manage showSource={false} />

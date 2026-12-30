@@ -25,6 +25,8 @@ export const JOB_PAYLOADS = {
   }),
   /** For machines that live longer than the provider's own timer can be set to at once. */
   'vm.rearm_backstop': z.object({ machineId: z.uuid() }),
+  /** Also enqueued by the api. The key ends in something new: one that runs may have read the old state. */
+  'vm.networks': z.object({ machineId: z.uuid() }),
   'vm.pause': z.object({ machineId: z.uuid() }),
   /** `reason` is `user_ended`, `user_removed` or `moved` from the api, or a `DestroyReason`. */
   'vm.destroy': z.object({ machineId: z.uuid(), reason: z.string() }),
