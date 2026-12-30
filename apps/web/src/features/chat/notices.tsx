@@ -20,6 +20,7 @@ import {
   GitPullRequest,
   Info,
   type LucideIcon,
+  PackageCheck,
   Pause,
   Play,
   Power,
@@ -30,7 +31,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { describeEnd } from '../../lib/end-reasons.ts';
-import { formatDateTime, sentence } from '../../lib/format.ts';
+import { formatBytes, formatDateTime, sentence } from '../../lib/format.ts';
 import { CloneAgain } from '../git/repositories-section.tsx';
 import {
   checkedOut,
@@ -46,6 +47,7 @@ import { providerTitle } from '../providers/providers.ts';
 import { failedSource } from '../secrets/secrets.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { limitName } from '../usage/limits.ts';
+import { useOpenWorkspace } from '../workspace/open-workspace.ts';
 import { useMachine } from '../connect/machine-context.ts';
 import { isAllowed } from '../ports/port-texts.ts';
 import { useChat } from './chat-context.ts';
@@ -137,11 +139,38 @@ export function NoticeView({ notice }: { notice: Notice }) {
       );
     case 'pull_request':
       return <PullRequestNotice {...notice} />;
+    case 'artifact':
+      return <ArtifactNotice artifact={notice.artifact} />;
     case 'ports_opened':
       return <PortsNotice {...notice} />;
     case 'system':
       return <Line icon={Info}>{notice.text}</Line>;
   }
+}
+
+function ArtifactNotice({
+  artifact: { id, title, bytes },
+}: Pick<Extract<Notice, { type: 'artifact' }>, 'artifact'>) {
+  const open = useOpenWorkspace();
+  return (
+    <Line icon={PackageCheck}>
+      Kept{' '}
+      {open ? (
+        <button
+          type="button"
+          className="touch-target relative rounded-sm underline underline-offset-4 wrap-anywhere hover:text-foreground"
+          onClick={() => {
+            open({ view: 'outputs', artifact: id });
+          }}
+        >
+          {title}
+        </button>
+      ) : (
+        title
+      )}{' '}
+      ({formatBytes(bytes)}).
+    </Line>
+  );
 }
 
 const BUDGETS: Record<BudgetScope, string> = {

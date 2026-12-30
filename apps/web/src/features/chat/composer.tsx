@@ -7,7 +7,7 @@ import { AttachButton, ImageStrip } from '../attachments/composer-images.tsx';
 import type { ComposerImages } from '../attachments/use-composer-images.ts';
 import { commandKeys } from '../shell/shortcuts.ts';
 import { completeDirective, type Directive, matchingDirectives } from './directives.ts';
-import { readDraft, writeDraft } from './drafts.ts';
+import { onDraftChanged, readDraft, writeDraft } from './drafts.ts';
 import { MarkdownInput } from './editor/markdown-input.tsx';
 import { isInFence } from './editor/tokens.ts';
 import { COMPOSER_INPUT_ID } from './focus.ts';
@@ -185,6 +185,13 @@ function useDraft(draftKey: string, text: string) {
   useEffect(() => {
     writeDraft(draftKey, text);
   }, [draftKey, text]);
+  useEffect(
+    () =>
+      onDraftChanged(draftKey, (changed) => {
+        composer.setText(changed);
+      }),
+    [composer, draftKey],
+  );
 }
 
 /** A list above the input. Arrow keys choose, Tab inserts, Escape closes; Enter always sends. */

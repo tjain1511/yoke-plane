@@ -14,6 +14,25 @@ export function writeDraft(key: string, text: string) {
   else drafts.set(key, text);
 }
 
+/** The composers on the screen. The text in one is its own, so it has to add to it itself. */
+const composers = new Map<string, (text: string) => void>();
+
+/** Adds words at the end of what is being written, or of what is kept until its composer is there. */
+export function addToDraft(key: string, words: string) {
+  const before = readDraft(key);
+  const text = `${before}${before === '' || /\s$/.test(before) ? '' : ' '}${words} `;
+  const setText = composers.get(key);
+  if (setText) setText(text);
+  else writeDraft(key, text);
+}
+
+export function onDraftChanged(key: string, setText: (text: string) => void): () => void {
+  composers.set(key, setText);
+  return () => {
+    if (composers.get(key) === setText) composers.delete(key);
+  };
+}
+
 export function clearDrafts() {
   drafts.clear();
   clearImages();

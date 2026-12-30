@@ -19,6 +19,15 @@ import {
 } from './git.ts';
 import { ModelChoice } from './models.ts';
 import { PermissionMode } from './modes.ts';
+import {
+  Artifact,
+  ArtifactReply,
+  ArtifactTitle,
+  WorkspaceOutcome,
+  WorkspaceOverview,
+  WorkspacePath,
+  WorkspaceTask,
+} from './workspace.ts';
 import { MAX_SESSION_SKILLS, TurnSkill } from './skills.ts';
 
 /**
@@ -105,6 +114,11 @@ export const TurnStart = z.object({
    * limit.
    */
   backgroundSeconds: z.number().int().nonnegative().optional(),
+  /**
+   * The control plane takes `workspace.report` after the turn, and files up to this size as artifacts. Null:
+   * it keeps none. Only sent to a runtime with `workspace` in its hello.
+   */
+  workspace: z.object({ maxArtifactBytes: z.number().int().positive().nullable() }).optional(),
   /** The request that asked for the turn. The runtime only writes it in its log. */
   requestId: Id.optional(),
 });
@@ -232,6 +246,19 @@ export const RepositoryRequest = z.object({
 });
 export type RepositoryRequest = z.infer<typeof RepositoryRequest>;
 
+/**
+ * A question about the workspace, or a file to keep. Sent at most once, only to a runtime with `workspace`
+ * in its hello, and answered with one `workspace.result`. Questions are also answered while a turn runs.
+ */
+export const WorkspaceRequest = z.object({
+  type: z.literal('workspace.request'),
+  requestId: Id,
+  task: WorkspaceTask,
+  /** The runtime gives up after that. */
+  maxSeconds: z.number().int().positive(),
+});
+export type WorkspaceRequest = z.infer<typeof WorkspaceRequest>;
+
 /** Control plane -> runtime. */
 export const ControlFrame = z.discriminatedUnion('type', [
   z.object({
@@ -274,6 +301,8 @@ export const ControlFrame = z.discriminatedUnion('type', [
   SkillResult,
   AccessOpen,
   RepositoryRequest,
+  WorkspaceRequest,
+  z.object({ type: z.literal('artifact.reply'), requestId: Id, reply: ArtifactReply }),
   z.object({ type: z.literal('shutdown'), reason: z.string() }),
 ]);
 export type ControlFrame = z.infer<typeof ControlFrame>;
@@ -296,6 +325,11 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     activities: z.boolean().optional(),
     /** It can clone a repository between turns, and forget one. Missing: the next turn does it. */
     repositories: z.boolean().optional(),
+    /**
+     * It answers questions about its files and keeps artifacts, as `WORKSPACE_VERSION` says. Missing: a
+     * runtime from before there were any.
+     */
+    workspace: z.number().int().positive().optional(),
   }),
   /** `seq` starts at 1 per turn and has no gaps; resent after reconnect from the last ack. */
   z.object({
@@ -358,6 +392,28 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
   /** How far the clone is that a `repository.request` asked for. In a turn it is an event of the turn. */
   z.object({ type: z.literal('repository.progress'), repositoryId: Id, ...CloneProgress.shape }),
   z.object({ type: z.literal('repository.result'), requestId: Id, outcome: RepositoryOutcome }),
+  z.object({ type: z.literal('workspace.result'), requestId: Id, outcome: WorkspaceOutcome }),
+  /** The repositories after a turn, when something is not as in the last report. */
+  z.object({ type: z.literal('workspace.report'), overview: WorkspaceOverview }),
+  /**
+   * A file to keep. The control plane says from where on it wants the bytes, and answers each part the same
+   * way until it has all of them. One file at a time.
+   */
+  z.object({
+    type: z.literal('artifact.offer'),
+    requestId: Id,
+    turnId: Id.nullable(),
+    path: WorkspacePath,
+    title: ArtifactTitle.nullable(),
+    bytes: z.number().int().nonnegative(),
+    sha256: Artifact.shape.sha256,
+  }),
+  z.object({
+    type: z.literal('artifact.part'),
+    requestId: Id,
+    offset: z.number().int().nonnegative(),
+    data: z.base64(),
+  }),
   /** What is true of the machine now. Sent after each connection, and when it changes. */
   z.object({
     type: z.literal('machine.report'),

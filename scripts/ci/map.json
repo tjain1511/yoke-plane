@@ -41,6 +41,11 @@
     "apps/web/src/features/skills/": { "demo": ["skill"], "steps": ["chat"] },
     "apps/web/src/features/terminal/": { "demo": ["terminal"], "steps": ["chat"] },
     "apps/web/src/features/usage/": { "demo": ["usage", "limits", "details"], "steps": ["costs"] },
+    "apps/web/src/features/workspace/": {
+      "demo": ["workspace", "chat-changes", "chat-details"],
+      "steps": ["chat", "repositories"]
+    },
+    "apps/web/src/api/workspace": { "demo": ["workspace"], "steps": ["chat"] },
     "apps/web/src/api/automation": { "demo": ["token", "pool", "webhook", "event"], "steps": ["automation"] },
     "apps/web/src/api/git": {
       "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"],
@@ -66,6 +71,7 @@
     "apps/web/src/demo/demo-models.ts": { "demo": ["model", "new-session"] },
     "apps/web/src/demo/demo-repository.ts": { "demo": ["changes", "pull-request"] },
     "apps/web/src/demo/demo-secrets.ts": { "demo": ["secrets"] },
+    "apps/web/src/demo/demo-workspace.ts": { "demo": ["workspace"] },
     "apps/web/src/demo/demo-terminal.ts": { "demo": ["terminal", "ports", "ssh"] },
     "apps/web/src/demo/demo-skills.ts": { "demo": ["skill"] },
 
@@ -120,8 +126,11 @@
     "apps/api/src/routes/tokens": { "e2e": ["automation"] },
     "apps/api/src/routes/usage": { "e2e": ["governance/"] },
     "apps/api/src/routes/webhooks": { "e2e": ["automation"] },
+    "apps/api/src/routes/workspace": { "e2e": ["workspace"] },
     "apps/gateway/": { "e2e": ["connectors", "approvals"] },
     "apps/runtime/src/terminal.ts": { "e2e": ["terminal"] },
+    "apps/runtime/src/artifacts.ts": { "e2e": ["workspace"] },
+    "apps/runtime/src/workspace": { "e2e": ["workspace"] },
     "apps/runtime/src/access.ts": { "e2e": ["terminal", "ports"] },
     "apps/runtime/src/listening-ports": { "e2e": ["ports"] },
     "apps/runtime/src/process": { "e2e": ["ports"] },

@@ -200,6 +200,11 @@ export class SessionRepositories {
     return clones.length > 0 || told !== null || (home !== null && home !== '');
   }
 
+  /** The branch that the work in a directory is compared with. Undefined: it is none of the session's. */
+  baseOf(directory: string): string | null | undefined {
+    return this.#state.clones.find((one) => directory.endsWith(`/${one.directory}`))?.base;
+  }
+
   /** Goes on with what an earlier runtime process cloned, so that git works before the next turn. */
   async resume(): Promise<void> {
     try {

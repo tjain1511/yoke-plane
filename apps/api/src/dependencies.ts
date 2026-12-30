@@ -1,5 +1,5 @@
 import type { ComputeAdapter } from '@yoke/compute-adapters';
-import type { AttachmentStore, Db, SkillStore } from '@yoke/db';
+import type { ArtifactStore, AttachmentStore, Db, SkillStore } from '@yoke/db';
 import type { Clock } from '@yoke/domain';
 import type { VendorFetch } from '@yoke/harness-adapters';
 import type { SecretStore } from '@yoke/secrets';
@@ -60,6 +60,8 @@ export interface ApiDependencies {
   secrets: SecretStore;
   /** Where the bytes of images are. */
   attachments: AttachmentStore;
+  /** Where the bytes of artifacts are. */
+  artifacts: ArtifactStore;
   /** Where the content of skills is. */
   skills: SkillStore;
   /** Only to check provider profiles; machines belong to the worker. Throws for an unknown kind. */

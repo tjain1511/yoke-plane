@@ -128,21 +128,15 @@ export class RawRuntime {
     return runtime;
   }
 
-  /** Opens a connection and says hello. */
+  /** Opens a connection and says hello. `abilities`: what it says beyond the least. */
   static async connect(
     api: TestApi,
     token: string,
-    offers: { skills?: true; repositories?: true } = {},
+    abilities: Partial<Extract<RuntimeFrame, { type: 'hello' }>> = {},
   ): Promise<RawRuntime> {
     const runtime = await RawRuntime.open(api);
-    runtime.send({
-      type: 'hello',
-      protocol: 1,
-      token,
-      runtimeVersion: 'raw',
-      harnesses: ['fake'],
-      ...offers,
-    });
+    const hello = { type: 'hello', protocol: 1, token, runtimeVersion: 'raw', harnesses: ['fake'] } as const;
+    runtime.send({ ...hello, ...abilities } as RuntimeFrame);
     return runtime;
   }
 

@@ -15,6 +15,7 @@ import { authenticate, type Caller, inLogs } from './access.ts';
 import { callTool } from './calls.ts';
 import { listCallerTools } from './catalogue.ts';
 import type { Gateway } from './dependencies.ts';
+import { isPlatformTool, platformTools, runPlatformTool } from './platform-tools.ts';
 
 interface RunningCall {
   turnId: string;
@@ -82,6 +83,8 @@ export class McpEndpoint {
   async #exchange(caller: Caller, token: string, exchange: HttpExchange): Promise<void> {
     const { request, response, body } = exchange;
     const { log } = this.#gateway;
+    // The caller left while the token was looked up. No event would ever say that it is over.
+    if (response.destroyed) return;
     const server = this.#createServer(caller, response);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: !isToolCall(body) });
     transport.onerror = (error) => {
@@ -119,9 +122,12 @@ export class McpEndpoint {
       { capabilities: { tools: { listChanged: true } } },
     );
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: (await listCallerTools(gateway, caller)).map(
-        ({ name, tool }) => ({ ...tool.definition, name }) as Tool,
-      ),
+      tools: [
+        ...(await listCallerTools(gateway, caller)).map(
+          ({ name, tool }) => ({ ...tool.definition, name }) as Tool,
+        ),
+        ...(await platformTools(gateway, caller)),
+      ],
     }));
     server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
       this.#cancel(caller.turnId, params.requestId);
@@ -144,7 +150,9 @@ export class McpEndpoint {
       this.#calls.add(call);
       try {
         const signal = AbortSignal.any([abort.signal, this.#stopping.signal]);
-        return await callTool(gateway, caller, { name: params.name, args: params.arguments }, signal);
+        const asked = { name: params.name, args: params.arguments };
+        if (isPlatformTool(asked.name)) return await runPlatformTool(gateway, caller, asked, signal);
+        return await callTool(gateway, caller, asked, signal);
       } catch (error) {
         gateway.log.error({ err: error, ...inLogs(caller) }, 'tool call failed unexpectedly');
         throw new Error('the gateway could not run the tool call', { cause: error });
@@ -173,7 +181,10 @@ export class McpEndpoint {
     const gateway = this.#gateway;
     const current = async () =>
       hashToken(
-        JSON.stringify((await listCallerTools(gateway, caller)).map(({ name, tool }) => [name, tool.hash])),
+        JSON.stringify([
+          ...(await listCallerTools(gateway, caller)).map(({ name, tool }) => [name, tool.hash]),
+          ...(await platformTools(gateway, caller)).map(({ name }) => name),
+        ]),
       );
     let known = await current();
     const run = async () => {

@@ -83,6 +83,8 @@ export const ErrorCode = z.enum([
   'too_many_images',
   /** The harness, or this model of it, cannot take images. */
   'images_not_supported',
+  /** The machine could not answer about its files. `details.problem` is a `WorkspaceProblem`. */
+  'workspace_failed',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 

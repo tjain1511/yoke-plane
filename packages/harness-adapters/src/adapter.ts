@@ -52,6 +52,8 @@ export interface TurnContext
    * they would be in the way.
    */
   stateDir?: string;
+  /** Variables for the harness and its tools that are no secret. Those of `secretEnv` win. */
+  env?: Readonly<Record<string, string>>;
   /** Directories with commands of the platform. They go in front of the PATH of all that the agent runs. */
   toolPath?: readonly string[];
   /** All skills of the turn. Those of an earlier turn that are missing here must be gone from the machine. */

@@ -29,6 +29,7 @@ import {
 } from './features/settings/settings-search.ts';
 import { OrgLayout } from './features/shell/org-layout.tsx';
 import { PageSkeleton } from './features/shell/page-skeleton.tsx';
+import { WorkspaceSearch } from './features/workspace/workspace-search.ts';
 import { SignInSearch } from './lib/connector-sign-in.ts';
 import { GitConnectSearch } from './lib/git-connect.ts';
 
@@ -83,6 +84,7 @@ const sessionsRoute = createRoute({
 const sessionRoute = createRoute({
   getParentRoute: () => orgRoute,
   path: '/sessions/$sessionId',
+  validateSearch: WorkspaceSearch,
   component: lazyRouteComponent(() => import('./features/chat/session-page.tsx'), 'SessionPage'),
 });
 const newChatRoute = createRoute({

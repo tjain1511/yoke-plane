@@ -17,7 +17,10 @@ export interface ToolCall {
 }
 
 /** An error the agent can read and act on, as opposed to a failed request. */
-const toolError = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });
+export const toolError = (text: string): CallToolResult => ({
+  content: [{ type: 'text', text }],
+  isError: true,
+});
 
 const turnOver = (): Ended => ({
   result: toolError('The turn has ended, so the tool was not run.'),

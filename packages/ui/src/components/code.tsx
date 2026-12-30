@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Copy, TriangleAlert } from 'lucide-react';
+import { Check, ChevronRight, Copy, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cn } from '../lib/cn.ts';
 import { IconButton } from './button.tsx';
@@ -9,11 +9,13 @@ export interface CopyButtonProps {
   label?: string;
   /** Also shows for a moment above the button, in words, how it went. */
   says?: boolean;
+  /** Where two of them are side by side, one needs another picture. */
+  icon?: LucideIcon;
   className?: string;
 }
 
 type CopyState = 'idle' | 'copied' | 'failed';
-const COPY_ICONS = { idle: Copy, copied: Check, failed: TriangleAlert };
+const COPY_ICONS = { copied: Check, failed: TriangleAlert };
 const COPY_MESSAGES: Record<CopyState, string> = { idle: '', copied: 'Copied', failed: 'Copying failed' };
 const RESET_MS = 2000;
 
@@ -27,9 +29,9 @@ async function copy(value: string): Promise<CopyState> {
   }
 }
 
-export function CopyButton({ value, label = 'Copy', says = false, className }: CopyButtonProps) {
+export function CopyButton({ value, label = 'Copy', says = false, icon = Copy, className }: CopyButtonProps) {
   const [state, setState] = useState<CopyState>('idle');
-  const Icon = COPY_ICONS[state];
+  const Icon = state === 'idle' ? icon : COPY_ICONS[state];
 
   useEffect(() => {
     if (state === 'idle') return;

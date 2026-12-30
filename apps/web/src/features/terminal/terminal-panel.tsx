@@ -34,6 +34,9 @@ interface TerminalPanelProps {
   org: string;
   session: Session;
   terminals: OpenTerminals;
+  /** Typed in the terminal in front as soon as it has a shell. */
+  start?: { text: string } | null;
+  onStarted?: () => void;
 }
 
 interface Report {
@@ -42,7 +45,7 @@ interface Report {
 }
 
 /** Shells on the machine of the session, under the conversation. On a phone they take the place of it. */
-export function TerminalPanel({ org, session, terminals }: TerminalPanelProps) {
+export function TerminalPanel({ org, session, terminals, start = null, onStarted }: TerminalPanelProps) {
   const { tabs, active } = terminals;
   const [height, setHeight] = useState(HEIGHT.usual);
   const screens = useRef(new Map<number, ScreenHandle>());
@@ -160,6 +163,8 @@ export function TerminalPanel({ org, session, terminals }: TerminalPanelProps) {
             session={session}
             tab={tab}
             isActive={tab.number === active}
+            start={tab.number === active ? start : null}
+            onStarted={onStarted}
             preferences={preferences}
             isClosed={() => closed.current.has(tab.number)}
             onKept={(kept) => {
@@ -233,6 +238,10 @@ function TabStrip({ tabs, active, tabId, onSelect, onClose }: TabStripProps) {
                 'h-7 shrink-0 rounded-md px-2 text-xs whitespace-nowrap transition-colors focus-visible:-outline-offset-2 pointer-coarse:min-h-10',
                 selected ? 'bg-secondary font-medium' : 'text-muted-foreground hover:bg-accent',
               )}
+              // With the mouse, somebody wants to type in the terminal, which gets the focus then.
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
               onClick={() => {
                 onSelect(number);
               }}
@@ -266,6 +275,8 @@ interface TerminalViewProps {
   session: Session;
   tab: TerminalTab;
   isActive: boolean;
+  start: { text: string } | null;
+  onStarted: (() => void) | undefined;
   preferences: TerminalPreferences;
   isClosed: () => boolean;
   onKept: (kept: KeptTerminal | null) => void;
@@ -278,7 +289,7 @@ interface TerminalViewProps {
 
 /** One shell. Behind the others it goes on, at the same size. */
 function TerminalView(props: TerminalViewProps) {
-  const { id, labelledBy, org, session, tab, isActive, preferences } = props;
+  const { id, labelledBy, org, session, tab, isActive, start, onStarted, preferences } = props;
   const { isClosed, onKept, onScreen, onReport, onLeave, onSearch, onMatches } = props;
   const queryClient = useQueryClient();
   const place = useRef<HTMLDivElement>(null);
@@ -314,6 +325,14 @@ function TerminalView(props: TerminalViewProps) {
   useEffect(() => {
     screen.current?.stall(state.status !== 'connected');
   }, [state.status]);
+  const typed = useRef<{ text: string } | null>(null);
+  useEffect(() => {
+    if (state.status !== 'connected' || !start || typed.current === start) return;
+    typed.current = start;
+    type(start.text);
+    screen.current?.focus();
+    onStarted?.();
+  }, [start, state.status, type, onStarted]);
   const wasActive = useRef(isActive);
   useEffect(() => {
     // Somebody who goes through the tabs with the keyboard stays there.

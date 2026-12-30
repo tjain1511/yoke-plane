@@ -44,6 +44,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Git accounts | `GET /orgs/:org/git/accounts?owner=me|all` (`all`: admin), `POST` `{ host, token }`, `DELETE …/:id`; `POST …/git/accounts/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only); `GET /oauth/git/callback` (public; the state is the authority); `POST …/git/accounts/:id/check` → `{ account, repository, missing, repositories }` tries it at its host | M10, M13 |
 | Repositories | `GET …/git/accounts/:id/repositories?query=…`, `GET …/git/accounts/:id/branches?repository=owner/name&query=…`, both with pages, for the caller's own accounts; `POST …/git/resolve` `{ address, host?, accountId? }` → `{ host, repository, accountId, ref }` for anything that somebody pastes | M10, M13 |
 | Work in a repository | `POST …/sessions/:id/repositories`, `DELETE …/repositories/:repositoryId?files=keep|delete`; `GET …/sessions/:id/repository`; `POST …/repository/operations` → 202, `GET …/repository/operations/:operationId`; `POST …/repository/pull-request`, `POST …/repository/pull-request/refresh` | M10, M13 |
+| Files and outputs | `POST …/sessions/:id/workspace/query`, `GET …/workspace/file?path=…`, `GET …/sessions/:id/outputs`, `GET\|DELETE …/artifacts/:artifactId`; see [below](#look-at-files-commits-and-outputs) | M14 |
 | Settings | `GET /orgs/:org/settings?scope=…`, `PUT …/settings/:key`, preview, history, `POST …/settings/rollback` | M5 |
 | Usage | `GET /orgs/:org/usage`, `GET /orgs/:org/sessions/:id/usage`, `GET /orgs/:org/harness-accounts/limits?owner=me|all`, `POST /orgs/:org/harness-accounts/:id/limits/refresh` | M5, M9 |
 | Audit | `GET /orgs/:org/audit` | M1 (read), grows per milestone |
@@ -198,6 +199,23 @@ Only `projectId` and `harness` are needed. What is left out is chosen like this:
 - `POST …/repository/pull-request` needs a pushed branch with commits that the base does not have. If one is open already, it is answered.
 - The events are `repository.changes` with the counts, and `repository.committed`, `repository.pushed` and `repository.pull_request` for what a person did or the host said. The audit log has `repository.commit`, `repository.push` and `repository.pull_request`.
 - Errors of the host are 422 `git_host_failed` with `details.reason` (`GitProblem`). The browser comes back from connecting to `/o/<org>/settings/git?connect=success`, or with `denied` or `failed` and a `reason`; to `/` when it is not known who came back.
+
+### Look at files, commits and outputs
+
+`POST …/workspace/query` asks the machine one question and waits for the answer. It changes nothing.
+
+```json
+{ "kind": "list", "path": "web/src" }
+{ "kind": "diff", "repository": "web", "range": { "kind": "base_to_files" }, "path": "src/index.ts" }
+```
+
+- The questions are `overview` (repositories, branches, commits that were not pushed), `list`, `search`, `file`, `log`, `commit`, `compare` and `diff`: `WorkspaceQuery` in `packages/contracts/src/workspace.ts`. Paths start at the workspace, and a repository is named by its path, so a session can have several.
+- Every answer is bounded: 500 entries of a folder, 200 files found, 100 commits, 1000 changed files, 512 KiB of a file or a diff. A cut answer says so, or how to ask for the next page.
+- `GET …/workspace/file` streams a file, also of a commit, up to `workspace.maxDownloadBytes`. `download=1` saves it and is in the audit log. Only images and PDF are shown by the browser; everything else is a download.
+- Both need `workspace.read`, which only the owner of a session has. No API token has it.
+- Refusals: 409 `machine_not_running`, 422 `not_allowed_by_policy` (`workspace.filesEnabled`), and 422 `workspace_failed` with `details.problem` (`WorkspaceProblem`), such as `not_found`, `not_allowed`, `too_large`, `busy` or `timed_out`.
+- `GET …/outputs` answers from the database, also after the end of the session: the last overview, the artifacts and the images of the conversation. Whoever can read the session can read it. The event `artifact.saved` says that there is a new one.
+- `DELETE …/artifacts/:id` is for the owner of the session. The same file is not kept again afterwards.
 
 ### Choose the model and the permission mode
 

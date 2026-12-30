@@ -54,6 +54,7 @@ import { gitApi } from './git.ts';
 import { governanceCalls } from './governance.ts';
 import { automationApi } from './automation.ts';
 import { secretsApi } from './secrets.ts';
+import { workspaceApi } from './workspace.ts';
 import { skillsApi } from './skills.ts';
 import { readableEvents } from './stored-events.ts';
 
@@ -419,5 +420,6 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     ...secretsApi(authenticated),
     ...skillsApi(authenticated),
     ...gitApi(authenticated),
+    ...workspaceApi(authenticated),
   };
 }

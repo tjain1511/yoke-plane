@@ -339,8 +339,8 @@ async function chooseConnector(connector) {
   await button(page, 'Connectors: 1 connector').waitFor();
 }
 
-async function newChat(connector, profile, drawn) {
-  await chooseAll(profile);
+/** A small public one, which is only read. */
+async function chooseRepository() {
   await button(page, /^Repository:/).click();
   const picker = page.getByRole('dialog', { name: 'Add a repository' });
   const search = picker.getByRole('combobox', { name: 'Search repositories' });
@@ -348,6 +348,11 @@ async function newChat(connector, profile, drawn) {
   await picker.getByRole('option', { name: new RegExp(REPOSITORY) }).click();
   await button(picker, 'Add').click();
   await button(page, `Repository: ${REPOSITORY}`).waitFor();
+}
+
+async function newChat(connector, profile, drawn) {
+  await chooseAll(profile);
+  await chooseRepository();
   if (connector) await chooseConnector(connector);
 
   await page.getByLabel('Images to attach').setInputFiles(drawn.file);
@@ -682,6 +687,7 @@ async function run() {
         drawing,
         uploaded,
         connector,
+        chooseRepository,
       },
       kind: HOSTED_HARNESS,
       account: HOSTED_ACCOUNT,

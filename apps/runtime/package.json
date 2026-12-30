@@ -10,6 +10,7 @@
   "dependencies": {
     "@yoke/config": "workspace:*",
     "@yoke/contracts": "workspace:*",
+    "@yoke/domain": "workspace:*",
     "@yoke/harness-adapters": "workspace:*",
     "pino": "catalog:",
     "ws": "catalog:",

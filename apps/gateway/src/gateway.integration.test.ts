@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { type Approval, ConnectorDetail, type PermissionMode } from '@yoke/contracts';
+import { type Approval, type Artifact, ConnectorDetail, type PermissionMode } from '@yoke/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type TestBrowser, until } from '../../api/src/testing/api.ts';
 import { bootMachine, moveMachine, startRuntime } from '../../api/src/testing/runtime.ts';
@@ -857,6 +859,25 @@ it('settles open calls when it shuts down', async () => {
   await other.api.close();
 });
 
+it('does not wait for clients that left before they were let in', async () => {
+  const other = await startTestGateway();
+  const boss = await other.api.browser('admin@example.test');
+  const running = await other.startTurn(boss, [], 'plan', { workspace: 1 });
+  const { port, host, pathname, search } = new URL(gatewayUrlOf(running));
+  for (let wait = 0; wait < 20; wait += 1) {
+    const socket = connect(Number(port), '127.0.0.1');
+    await once(socket, 'connect');
+    socket.write(`GET ${pathname}${search} HTTP/1.1\r\nHost: ${host}\r\nAccept: text/event-stream\r\n\r\n`);
+    await sleep(wait / 4);
+    socket.destroy();
+  }
+  const started = performance.now();
+  await other.app.close();
+  expect(performance.now() - started).toBeLessThan(3_000);
+  running.runtime.drop();
+  await other.api.close();
+});
+
 // Runs last, over everything the tests above did.
 it('never logs, stores in the clear or returns a credential or a gateway token', async () => {
   const { api, logs } = gateway;
@@ -883,4 +904,51 @@ it('never logs, stores in the clear or returns a credential or a gateway token',
     expect(JSON.stringify(body)).not.toContain(MARK);
     expect(body.items.length).toBeGreaterThan(5);
   }
+});
+
+describe('the tool for artifacts', () => {
+  const start = async () => {
+    const running = await gateway.startTurn(member, [], 'plan', { workspace: 1 });
+    cleanups.push(() => {
+      running.runtime.drop();
+    });
+    const client = await openClient(running);
+    cleanups.push(() => client.close());
+    return { ...running, client };
+  };
+
+  it('asks the machine to keep a file, without any connector', async () => {
+    const { client, runtime, start: turnStart } = await start();
+    expect(turnStart.workspace?.maxArtifactBytes).toBeGreaterThan(0);
+    expect(await toolNames(client)).toEqual(['register_artifact']);
+    const answer = call(client, 'register_artifact', { path: 'chart.svg', title: 'The chart' });
+    const { requestId, task, maxSeconds } = await runtime.next('workspace.request');
+    expect(task).toEqual({
+      ...{ kind: 'keep', path: 'chart.svg', title: 'The chart', turnId: turnStart.turnId },
+    });
+    expect(maxSeconds).toBeGreaterThan(60);
+    const now = '2026-01-02T03:04:05.000Z';
+    const artifact: Artifact = {
+      ...{ id: randomUUID(), title: 'The chart', path: 'web/chart.svg', bytes: 6, sha256: 'a'.repeat(64) },
+      ...{ fileKind: 'text', mediaType: 'image/svg+xml', createdAt: now, updatedAt: now },
+    };
+    const outcome = { ok: true, answer: { kind: 'keep', artifact } } as const;
+    runtime.send({ type: 'workspace.result', requestId, outcome });
+    expect(await answer).toBe('Kept as “The chart” (web/chart.svg, 6 bytes).');
+
+    const refused = call(client, 'register_artifact', { path: '/etc/passwd' });
+    const second = await runtime.next('workspace.request', 2);
+    expect(second.task).toMatchObject({ title: 'passwd' });
+    const no = { ok: false, problem: 'not_allowed', error: 'this file cannot be kept' } as const;
+    runtime.send({ type: 'workspace.result', requestId: second.requestId, outcome: no });
+    expect(await refused).toBe('ERROR The file was not kept: this file cannot be kept.');
+    expect(await call(client, 'register_artifact', {})).toMatch(/^ERROR Give the path/);
+  });
+
+  it('is not there when a runtime is too old for it', async () => {
+    const { id } = await connector();
+    const { client } = await turn(member, [id]);
+    expect(await toolNames(client)).not.toContain('register_artifact');
+    expect(await call(client, 'register_artifact', { path: 'a' })).toMatch(/^ERROR Artifacts are not kept/);
+  });
 });

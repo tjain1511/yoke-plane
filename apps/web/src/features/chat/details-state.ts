@@ -35,9 +35,12 @@ export interface DetailsState {
   setOpen: (open: boolean) => void;
 }
 
-/** The column is remembered for the person. The sheet covers the conversation, so it always starts closed. */
-export function useDetailsState(userId: string): DetailsState {
-  const wide = useMediaQuery(WIDE);
+/**
+ * The column is remembered for the person. The sheet covers the conversation, so it always starts closed.
+ * `taken`: something else has the room beside the conversation.
+ */
+export function useDetailsState(userId: string, { taken }: { taken: boolean }): DetailsState {
+  const wide = useMediaQuery(WIDE) && !taken;
   const [column, setColumn] = useState(() => readShown(userId));
   const [sheet, setSheet] = useState(false);
   // Otherwise it would be back when the window gets narrow again.

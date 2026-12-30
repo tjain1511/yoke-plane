@@ -40,6 +40,7 @@ export class RuntimeHub {
     const connection = this.#byMachine.get(machineId);
     if (about === 'access') connection?.openAccess();
     else if (about === 'repository') connection?.workOnRepository();
+    else if (about === 'workspace') connection?.askWorkspace();
     else connection?.dispatch({ awake: true });
   }
 
@@ -55,6 +56,7 @@ export class RuntimeHub {
     for (const connection of this.#byMachine.values()) {
       connection.openAccess();
       connection.workOnRepository();
+      connection.askWorkspace();
       connection.dispatch();
     }
   }

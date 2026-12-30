@@ -282,6 +282,24 @@ const CASES: Record<string, Case> = {
   ],
   'POST /sessions/:sessionId/repository/pull-request': () => [{ body: { title: 'Probe', body: '' } }],
   'POST /sessions/:sessionId/repository/pull-request/refresh': plain,
+  'POST /sessions/:sessionId/workspace/query': () => [
+    { body: { kind: 'overview' } },
+    { body: { kind: 'file', path: 'README.md' } },
+  ],
+  'GET /sessions/:sessionId/workspace/file': () => [
+    { query: 'path=README.md' },
+    { query: 'path=README.md&download=1' },
+  ],
+  'GET /sessions/:sessionId/outputs': plain,
+  'GET /sessions/:sessionId/artifacts/:artifactId': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+    { params: { sessionId: us.sessionId }, query: 'download=1' },
+  ],
+  'DELETE /sessions/:sessionId/artifacts/:artifactId': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+  ],
   'PUT /sessions/:sessionId/pin': plain,
   'DELETE /sessions/:sessionId/pin': plain,
   'PUT /sessions/:sessionId/seen': plain,

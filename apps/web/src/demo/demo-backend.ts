@@ -24,6 +24,7 @@ import {
   SessionRepositoryQuery,
   UpdateSession,
 } from '@yoke/contracts';
+import type { WorkspaceUrls } from '../api/workspace.ts';
 import type { EventStream } from '../services.tsx';
 import { ACTIVITY_SESSION_IDS, activitiesOf, activityScenes } from './demo-activities.ts';
 import { createDemoAutomation } from './demo-automation.ts';
@@ -37,6 +38,7 @@ import { createDemoRepositories } from './demo-repository.ts';
 import { createDemoSecrets } from './demo-secrets.ts';
 import { createDemoSettings } from './demo-settings.ts';
 import { accessRoute, sshKeyRoute } from './demo-terminal.ts';
+import { createDemoWorkspace } from './demo-workspace.ts';
 
 /**
  * A small stand-in for the API that lives in the browser: enough to click through every page and to
@@ -83,6 +85,7 @@ export interface DemoBackend {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   openEventStream: (url: string) => EventStream;
   imageUrl: (org: string, sessionId: string, attachmentId: string) => string;
+  workspaceUrls: WorkspaceUrls;
   /** Stands in for another system: comes straight back from it, and nothing is loaded anew. */
   leaveTo: (address: string) => void;
 }
@@ -100,6 +103,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const governance = createDemoGovernance(now, me);
   const projects: Record<string, Project[]> = { acme: data.projects(now), globex: data.projects(now) };
   const repositories = createDemoRepositories(now);
+  const workspace = createDemoWorkspace(now);
   const conversations = new Map<string, Conversation>();
   const pinned = new Set<string>([data.SESSION_IDS.expiring]);
   const unread = new Set<string>([data.SESSION_IDS.failed]);
@@ -525,6 +529,9 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);
     }
+    if (resource === 'workspace' || resource === 'outputs' || resource === 'artifacts') {
+      return workspace.route(target.session, method, rest, body);
+    }
     if (resource === 'networks') return secrets.networksRoute(target.session);
     if (resource === 'secret-bindings') return secrets.sessionRoute(target.session, method, body);
     if (resource === 'messages') {
@@ -654,6 +661,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
       return route(init.method ?? 'GET', address, body);
     },
+    workspaceUrls: workspace.urls,
     imageUrl: (_org, _sessionId, attachmentId) => images.urlOf(attachmentId),
     leaveTo: (address) => {
       if (!git.finishConnect(address)) connectors.finishSignIn(address);

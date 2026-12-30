@@ -362,6 +362,31 @@ sequenceDiagram
 
 The api answers only while the turn is the one that this machine works on, and only for images of its message. A request that a lost connection swallowed is repeated. If an image cannot be had, the turn fails and says so.
 
+### Files, history and artifacts
+
+The runtime answers questions about the workspace when its hello says `workspace`. A question is a row first, so any api process can take the request and another can hold the machine.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as api
+    participant D as PostgreSQL
+    participant H as api with the machine
+    participant R as runtime
+    B->>A: POST …/workspace/query
+    A->>D: workspace_requests (intent)
+    D-->>H: notify
+    H->>R: workspace.request
+    R->>R: check the path, read, mask known secrets
+    R-->>H: workspace.result
+    H->>D: outcome
+    D-->>A: notify
+    A->>D: read the outcome and delete the row
+    A-->>B: answer
+```
+
+After a turn, and before its closing event, the runtime offers what is new in the folder that `YOKE_OUTPUTS` names (`artifact.offer`, then `artifact.part`). The tool `register_artifact` of the gateway asks for one more file through the same table. The api checks the size, the room that the session has left and the SHA-256, and decides by the bytes what a file is.
+
 ### Who sends what to a runtime
 
 Any api instance may hold a runtime's socket, so nothing is addressed to an instance. Delivery is derived from database state:

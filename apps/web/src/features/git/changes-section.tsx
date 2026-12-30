@@ -6,7 +6,14 @@ import type {
   SessionRepositoryView,
 } from '@yoke/contracts';
 import { Alert, BusyMark, Button, IconButton, Skeleton } from '@yoke/ui';
-import { ArrowUpFromLine, FolderGit2, GitCommitHorizontal, GitPullRequest, RefreshCw } from 'lucide-react';
+import {
+  ArrowUpFromLine,
+  Files,
+  FolderGit2,
+  GitCommitHorizontal,
+  GitPullRequest,
+  RefreshCw,
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useRefreshPullRequest, useRepositoryAction, useSessionRepository } from '../../api/git-queries.ts';
@@ -14,6 +21,7 @@ import type { RepositoryPlace } from '../../api/git.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { sentence } from '../../lib/format.ts';
 import { DetailsSection } from '../chat/details-section.tsx';
+import { useOpenWorkspace } from '../workspace/open-workspace.ts';
 import { ChangedFiles } from './changed-files.tsx';
 import { CommitDialog, OutcomeAlert, PullRequestDialog } from './change-dialogs.tsx';
 import { CHECKS, PullRequestBadge } from './pull-request-badge.tsx';
@@ -111,6 +119,7 @@ interface WorkProps {
 function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
   const { changes, repository, pullRequestName } = view;
   const action = useRepositoryAction(org, place);
+  const openWorkspace = useOpenWorkspace();
   const [dialog, setDialog] = useState<'commit' | 'pull_request' | null>(null);
   const pullRequest = repository.pullRequest ?? null;
   const next = changes && nextSteps(changes, pullRequest);
@@ -160,6 +169,19 @@ function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
       </div>
       {changes && changes.files.length > 0 && (
         <ChangedFiles org={org} place={place} changes={changes} canLook={canChange && isRunning} />
+      )}
+      {openWorkspace && canChange && isRunning && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="-ml-2 justify-self-start px-2 text-muted-foreground"
+          onClick={() => {
+            openWorkspace({ view: 'changes', repository: repository.directory ?? undefined });
+          }}
+        >
+          <Files aria-hidden />
+          Read them side by side
+        </Button>
       )}
       {pullRequest && <PullRequestLine pullRequest={pullRequest} />}
       {canChange && next && (next.commit || next.push || next.pullRequest) && (
@@ -281,7 +303,7 @@ export function Lines({ additions, deletions }: { additions: number; deletions: 
   );
 }
 
-function PullRequestLine({ pullRequest }: { pullRequest: PullRequest }) {
+export function PullRequestLine({ pullRequest }: { pullRequest: PullRequest }) {
   const { title, url, state, checks } = pullRequest;
   return (
     <div className="grid justify-items-start gap-1.5 rounded-lg border border-border p-3">

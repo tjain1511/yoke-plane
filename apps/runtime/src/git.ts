@@ -41,6 +41,8 @@ export interface GitOptions {
   onProgress?: ((line: string) => void) | undefined;
   /** Exit codes that are an answer too, such as 1 for "there are differences". */
   alsoOk?: readonly number[];
+  /** Each character of the output is one byte, and the last line break stays. For what may not be text. */
+  raw?: boolean;
 }
 
 /**
@@ -50,7 +52,7 @@ export interface GitOptions {
 export async function git(
   cwd: string,
   args: readonly string[],
-  { signal, maxOutput = MAX_OUTPUT, env = {}, alsoOk = [], onProgress }: GitOptions = {},
+  { signal, maxOutput = MAX_OUTPUT, env = {}, alsoOk = [], onProgress, raw = false }: GitOptions = {},
 ): Promise<string> {
   signal?.throwIfAborted();
   const child = spawn('git', args, {
@@ -94,7 +96,7 @@ export async function git(
       })
       .join('');
   };
-  child.stdout.setEncoding('utf8').on('data', (text: string) => {
+  child.stdout.setEncoding(raw ? 'latin1' : 'utf8').on('data', (text: string) => {
     if (output.length < maxOutput) output = (output + text).slice(0, maxOutput);
   });
   // The reason comes last.
@@ -107,7 +109,9 @@ export async function git(
       child.once('close', resolve);
     });
     signal?.throwIfAborted();
-    if (code === 0 || (code !== null && alsoOk.includes(code))) return output.replace(/\n$/, '');
+    if (code === 0 || (code !== null && alsoOk.includes(code))) {
+      return raw ? output : output.replace(/\n$/, '');
+    }
     errors += rest;
     const said = errors.trim().slice(-2_000);
     const command = args.find((arg) => /^[a-z-]+$/.test(arg) && !arg.startsWith('-')) ?? '';

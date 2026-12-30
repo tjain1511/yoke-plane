@@ -20,6 +20,7 @@ import {
   SessionProvider,
   TurnStatus,
 } from './session.ts';
+import { Artifact } from './workspace.ts';
 import { LimitHit, PlanLimits, TurnCost, TurnUsage } from './turn-usage.ts';
 import { BudgetLevel, BudgetScope } from './usage.ts';
 
@@ -284,6 +285,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     /** Null when it is new here. */
     before: PullRequestState.nullable(),
     repository: SessionRepository,
+  }),
+  /** The control plane has a copy of a file that the session produced, or a newer one. */
+  z.object({
+    ...base,
+    type: z.literal('artifact.saved'),
+    /** Null: it was kept between turns. */
+    turnId: Id.nullable(),
+    artifact: Artifact,
   }),
   /** The next turns use another model or effort. */
   z.object({
