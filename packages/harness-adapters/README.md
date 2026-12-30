@@ -104,7 +104,7 @@ Logins come from the turn's `secretEnv`. `src/credentials.ts` maps a stored acco
 - **Lifetime:** a CLI's whole process group ends with its turn, including background processes the agent started. The turn waits for those that the CLI reports.
 - **Secrets:** every value in `secretEnv` is removed from events, and so is every longer string inside a JSON login. An adapter can name fields that only identify an account. Codex does so for `tokens.account_id`, which it keeps in its session files together with the user ID. Its tokens were not found in any file after a turn.
 - **Refreshed logins:** if a CLI renews a file login during a turn, the new one is discarded with the file. For Antigravity that is harmless: Google does not end the older refresh token.
-- **Antigravity's own updates** are off (`AGY_CLI_DISABLE_AUTO_UPDATE`), so a machine keeps the version of its profile.
+- **Antigravity's own updates** are off (`AGY_CLI_DISABLE_AUTO_UPDATE`), so a machine keeps the version it was made with. That is the one in its profile, or with **Always latest** the newest release at that time, which is not tested with these adapters. After trying a new version, raise it in `SUPPORTED_HARNESS_VERSIONS` (`packages/contracts/src/providers.ts`) too; new profiles start with it.
 - **Codex commands** run without Codex's own sandbox. The session's machine is the boundary, and every command and change is checked against the rules.
 - **`web_search` in Codex** cannot ask. It is on only with the rule `allow`.
 - **Antigravity's `search_web`, `schedule` and subagents** have no permission of their own and cannot be denied. What subagents do is still checked. Denying `read_file` also blocks writing.

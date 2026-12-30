@@ -1,4 +1,11 @@
-import type { HarnessAccountView, Me, ProviderProfileDetail, Role } from '@yoke/contracts';
+import {
+  type HarnessAccountView,
+  LATEST_VERSION,
+  type Me,
+  type ProviderProfileDetail,
+  type Role,
+  SUPPORTED_HARNESS_VERSIONS,
+} from '@yoke/contracts';
 import type { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
@@ -36,6 +43,10 @@ const open = (
 const [local, refused, team, aws, railway] = providerDetails(Date.now());
 const [own, shared] = harnessAccounts(Date.now());
 if (!local || !refused || !team || !aws || !railway || !own || !shared) throw new Error('no examples');
+
+/** What a new profile installs unless somebody changes it. */
+const SUPPORTED = Object.entries(SUPPORTED_HARNESS_VERSIONS).map(([kind, version]) => ({ kind, version }));
+const UNTESTED = 'New releases are not tested with the platform.';
 
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name });
 
@@ -189,6 +200,7 @@ describe('compute providers', () => {
     await user.paste(SECRET);
     await user.type(screen.getByRole('textbox', { name: 'Region' }), 'us-west-9');
     await user.type(screen.getByRole('textbox', { name: 'Memory (MiB)' }), 'lots');
+    await user.clear(screen.getByRole('textbox', { name: 'Codex version' }));
     await user.type(screen.getByRole('textbox', { name: 'Codex version' }), 'newest');
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Enter a whole number above 0.')).toBeInTheDocument();
@@ -214,7 +226,7 @@ describe('compute providers', () => {
       config: {
         region: 'us-west-9',
         memoryMib: 4096,
-        harnesses: [{ kind: 'codex', version: '1.2.3' }],
+        harnesses: SUPPORTED.map((item) => (item.kind === 'codex' ? { ...item, version: '1.2.3' } : item)),
       },
       credentials: { apiKey: SECRET },
     });
@@ -270,6 +282,115 @@ describe('compute providers', () => {
     });
   });
 
+  it('install the supported versions, others, the newest or none', async () => {
+    const { server, user, container } = open('/providers/new');
+    server.on(`POST ${API}/provider-profiles`, () => apiError(409, 'conflict', 'this name is taken'));
+    const create = async () => {
+      const before = server.callsTo(`POST ${API}/provider-profiles`).length;
+      await user.type(screen.getByLabelText(/^API key/), SECRET);
+      await user.click(screen.getByRole('button', { name: 'Create' }));
+      await waitFor(() => {
+        expect(server.callsTo(`POST ${API}/provider-profiles`)).toHaveLength(before + 1);
+      });
+      return server.callsTo(`POST ${API}/provider-profiles`)[before]?.body;
+    };
+    const installing = (harnesses: unknown) => expect.objectContaining({ config: { harnesses } }) as unknown;
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'team-eu');
+
+    const codex = screen.getByRole('textbox', { name: 'Codex version' });
+    const latest = screen.getByRole('switch', { name: 'Always latest: Codex' });
+    expect(codex).toHaveValue('0.179.0');
+    expect(screen.getAllByRole('switch')).toHaveLength(SUPPORTED.length);
+    for (const each of screen.getAllByRole('switch')) expect(each).not.toBeChecked();
+    expect(screen.queryByText(UNTESTED)).toBeNull();
+    expect(await create()).toEqual(installing(SUPPORTED));
+
+    await user.click(latest);
+    expect(latest).toBeChecked();
+    expect(latest).toHaveAccessibleDescription(UNTESTED);
+    expect(codex).toBeDisabled();
+    expect(codex).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'Claude Code version' })).toBeEnabled();
+    expect(await axeViolations(container)).toEqual([]);
+    expect(await create()).toEqual(
+      installing(
+        SUPPORTED.map((item) => (item.kind === 'codex' ? { ...item, version: LATEST_VERSION } : item)),
+      ),
+    );
+
+    await user.click(latest);
+    expect(codex).toBeEnabled();
+    expect(codex).toHaveValue('0.179.0');
+    expect(screen.queryByText(UNTESTED)).toBeNull();
+    expect(await create()).toEqual(installing(SUPPORTED));
+
+    await user.clear(codex);
+    expect(await create()).toEqual(installing(SUPPORTED.filter(({ kind }) => kind !== 'codex')));
+  });
+
+  it('take the newest release only from the switch, which also ends a problem with the version', async () => {
+    const { user } = open('/providers/new');
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'team-eu');
+    await user.type(screen.getByLabelText(/^API key/), SECRET);
+    const codex = screen.getByRole('textbox', { name: 'Codex version' });
+    await user.clear(codex);
+    await user.type(codex, LATEST_VERSION);
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('Enter an exact version, for example 1.2.3.')).toBeInTheDocument();
+    expect(codex).toBeInvalid();
+    await user.click(screen.getByRole('switch', { name: 'Always latest: Codex' }));
+    await waitFor(() => {
+      expect(codex).toBeValid();
+    });
+  });
+
+  it('keep what a profile installs in its next version', async () => {
+    const [version] = team.versions;
+    if (!version) throw new Error('no example version');
+    const installs = (harnesses: { harnesses?: unknown }): ProviderProfileDetail => ({
+      ...team,
+      versions: [{ ...version, config: { region: 'eu', ...harnesses } }],
+    });
+    const { server, user, unmount } = open(`/providers/${team.id}`);
+    server.on(`${PROFILES}/${team.id}`, () => Response.json(installs({})));
+    await user.click(await screen.findByRole('button', { name: 'New version' }));
+    const without = within(await screen.findByRole('dialog'));
+    for (const name of ['Claude Code', 'Codex', 'Antigravity']) {
+      expect(without.getByRole('textbox', { name: `${name} version` })).toHaveValue('');
+      expect(without.getByRole('switch', { name: `Always latest: ${name}` })).not.toBeChecked();
+    }
+    unmount();
+
+    const { server: next, user: person } = open(`/providers/${team.id}`);
+    next.on(`${PROFILES}/${team.id}`, () =>
+      Response.json(installs({ harnesses: [{ kind: 'codex', version: LATEST_VERSION }] })),
+    );
+    expect(await screen.findByLabelText('Settings of version 2')).toHaveTextContent(
+      'Installs CodexAlways latest',
+    );
+    await person.click(screen.getByRole('button', { name: 'New version' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const codex = dialog.getByRole('textbox', { name: 'Codex version' });
+    expect(dialog.getByRole('switch', { name: 'Always latest: Codex' })).toBeChecked();
+    expect(codex).toBeDisabled();
+    expect(codex).toHaveValue('');
+    expect(dialog.getByText(UNTESTED)).toBeInTheDocument();
+    await person.click(dialog.getByRole('button', { name: 'Create version' }));
+    expect(await dialog.findByText('Change a setting or enter a new API key.')).toBeInTheDocument();
+
+    await person.click(dialog.getByRole('switch', { name: 'Always latest: Codex' }));
+    expect(codex).toHaveValue('0.179.0');
+    next.on(`POST ${API}/provider-profiles/${team.id}/versions`, () => Response.json(team, { status: 201 }));
+    await person.click(dialog.getByRole('button', { name: 'Create version' }));
+    await waitFor(() => {
+      expect(next.callsTo(`POST ${API}/provider-profiles/${team.id}/versions`)[0]?.body).toEqual({
+        config: { region: 'eu', harnesses: [{ kind: 'codex', version: '0.179.0' }] },
+      });
+    });
+  });
+
   it('ask for what AWS EC2 needs, and say what an operator has to prepare', async () => {
     const { server, user, queryClient, container } = open('/providers/new');
     await user.click(await screen.findByRole('radio', { name: 'AWS EC2' }));
@@ -311,7 +432,7 @@ describe('compute providers', () => {
     expect(server.callsTo(`POST ${API}/provider-profiles`)[0]?.body).toEqual({
       kind: 'aws-ec2',
       name: 'aws-ireland',
-      config: { region: 'eu-west-1', volumeGib: 24 },
+      config: { region: 'eu-west-1', volumeGib: 24, harnesses: SUPPORTED },
       credentials: { accessKeyId: 'synthetic-id', secretAccessKey: SECRET },
     });
     expect(kept(queryClient)).not.toContain(SECRET);
