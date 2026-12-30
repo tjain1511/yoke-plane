@@ -1182,7 +1182,8 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('list', { name: 'What sessions get from it' }).waitFor();
-      return page.getByText('Vault refused the credential.');
+      // The status of the session says it too, for screen readers.
+      return page.getByText('Vault refused the credential.', { exact: true });
     },
   },
   {

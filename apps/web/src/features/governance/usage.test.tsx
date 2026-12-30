@@ -16,12 +16,12 @@ describe('usage', () => {
     await waitFor(() => {
       expect(screen.getByRole('meter', { name: 'All sessions at once' })).toHaveAttribute(
         'aria-valuetext',
-        '7 of 20',
+        '9 of 20',
       );
     });
     expect(screen.getByRole('meter', { name: 'Your sessions at once' })).toHaveAttribute(
       'aria-valuetext',
-      '7 of 8',
+      '9 of 10',
     );
     const table = await screen.findByRole('table', { name: 'Usage this month' });
     expect(within(table).getByRole('row', { name: /Grace Hopper/ })).toHaveTextContent(
@@ -38,7 +38,7 @@ describe('usage', () => {
     const { server } = openGovernance('/usage', { role: 'member' });
     const report = demoUsage(Date.now(), 'project', 'me');
     const budget = { monthlyMachineHours: 300, usedMachineHours: 330.8, exceeded: true };
-    const busySessions = { organization: 20, caller: 8 };
+    const busySessions = { organization: 20, caller: 10 };
     server.on(`GET ${API}/usage`, () => Response.json({ ...report, budget, busySessions }));
     expect(await screen.findByText('The machine hours of this month are used up')).toBeInTheDocument();
     expect(screen.getByText(/No machine starts or wakes up in this organization/)).toBeInTheDocument();

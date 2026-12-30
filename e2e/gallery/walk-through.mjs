@@ -424,6 +424,8 @@ async function chat(browser, admin, member) {
   const site =
     '<!doctype html><html lang=en><title>Preview</title><h1>Made on the machine</h1><p id=live></p><script>fetch("/live").then(r=>r.text()).then(t=>live.textContent=t)</script>';
   const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.log("up-"+6*7))`;
+  // What is typed before the shell is there can be lost.
+  await printed.getByText('$').first().waitFor();
   await member.keyboard.type(`node -e '${program}'`);
   await member.keyboard.press('Enter');
   await printed.getByText('up-42', { exact: true }).waitFor();
@@ -1126,7 +1128,7 @@ async function navigation(page) {
   done('pinned a session, found it by its title, saw a new answer in the sidebar, and folded the sidebar');
 }
 
-/** Subagents and a command that go on after the answer. */
+/** Subagents and a command that go on after the answer, for long enough to find them on a slow computer. */
 async function nextToTheAgent(page) {
   const agent = (title, ...steps) => `/agent ${JSON.stringify({ title, do: steps })}`;
   await send(
@@ -1135,10 +1137,10 @@ async function nextToTheAgent(page) {
       agent(
         'Find callers',
         { server: 'docs', tool: 'search', args: { query: 'login' } },
-        { wait: 8 },
+        { wait: 25 },
         'Three.',
       ),
-      agent('Read the guide', { wait: 14 }, 'All read.'),
+      agent('Read the guide', { wait: 40 }, 'All read.'),
       '/background {"command":"pnpm dev","seconds":600}',
       'They run.',
     ].join('\n'),
