@@ -1,0 +1,161 @@
+import type { MachineSettings } from './machine-settings.ts';
+
+/**
+ * How a machine gets its desktop (ADR 0040). The runtime has no rights to install anything, so the bootstrap
+ * leaves a program of root behind that waits until the runtime asks. It takes nothing from who asks: what
+ * is installed is fixed here. Until then a machine has no more than this script.
+ */
+
+/** Where the runtime asks (`request`, a FIFO) and reads how far it is (`state`). */
+const DIRECTORY = '/run/yoke-desktop';
+
+/** For the screen. The versions are those of the distribution, whose index is signed. */
+const SCREEN_PACKAGES = 'tigervnc-standalone-server tigervnc-common jwm xterm fonts-dejavu-core';
+
+/**
+ * Arguments: the directory, `on_demand` or `always`, and the version, the address and the checksums of
+ * Firefox. `state` is one line: `waiting`, `installing`, `ready`, or `failed` with a `DesktopProblem`.
+ */
+export const DESKTOP_INSTALLER = `#!/bin/sh
+set -u
+umask 022
+dir=$1 mode=$2 version=$3 url=$4 sum_x64=$5 sum_arm64=$6
+home=\${YOKE_DESKTOP_HOME:-/opt/yoke/desktop}
+links=\${YOKE_DESKTOP_LINKS:-/usr/local/bin}
+now() { date +%s%3N; }
+say() { echo "$*" >"$dir/state.new"; mv "$dir/state.new" "$dir/state"; }
+timing() { echo "timing $1 $(($(now) - $2))"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+has_screen() { have Xvnc && have jwm && have xterm; }
+has_browser() { have firefox || have chromium || have chromium-browser || have google-chrome; }
+get_packages() {
+  timeout 300 apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends "$@"
+}
+
+# Only one of them: the bootstrap may run again while the machine lives.
+exec 8>"$dir/lock"
+flock -n 8 || exit 0
+
+screen() {
+  if has_screen; then return 0; fi
+  if [ "$(df -Pk / | awk 'NR == 2 {print $4}')" -lt 900000 ]; then problem=no_space; return 1; fi
+  export DEBIAN_FRONTEND=noninteractive
+  since=$(now)
+  problem=install_failed
+  timeout 90 apt-get update || return 1
+  get_packages ${SCREEN_PACKAGES} || return 1
+  has_screen || return 1
+  timing screen "$since"
+}
+
+# The same Firefox everywhere: Ubuntu has browsers only as snaps, which containers cannot run.
+browser() {
+  if has_browser; then return 0; fi
+  if ldd --version 2>&1 | grep -qi musl; then return 1; fi
+  case $(uname -m) in
+    x86_64) arch=x86_64 sum=$sum_x64 ;;
+    aarch64) arch=aarch64 sum=$sum_arm64 ;;
+    *) return 1 ;;
+  esac
+  since=$(now)
+  # Distributions that moved to 64 bits of time renamed them.
+  new=
+  if apt-cache show libgtk-3-0t64 >/dev/null 2>&1; then new=t64; fi
+  get_packages "libgtk-3-0$new" "libasound2$new" libdbus-1-3 libx11-xcb1 libxtst6 xz-utils ca-certificates \
+    $(have curl || have wget || echo curl) || return 1
+  rm -rf "$home"/.firefox.*
+  mkdir -p "$home"
+  work=$(mktemp -d "$home/.firefox.XXXXXX")
+  file="$url/$version/linux-$arch/en-US/firefox-$version.tar.xz"
+  if have curl; then curl -fsSL --retry 3 --max-time 240 -o "$work/firefox.tar.xz" "$file"
+  else wget -q -T 60 -O "$work/firefox.tar.xz" "$file"
+  fi || { rm -rf "$work"; echo "could not download $file"; return 1; }
+  if ! echo "$sum  $work/firefox.tar.xz" | sha256sum -c - >/dev/null; then
+    rm -rf "$work"
+    echo 'the Firefox download has the wrong checksum'
+    return 1
+  fi
+  tar -xJf "$work/firefox.tar.xz" -C "$work" || { rm -rf "$work"; return 1; }
+  mkdir -p "$work/firefox/distribution"
+  # A newer one comes with a newer platform, and nobody has to click anything away.
+  cat >"$work/firefox/distribution/policies.json" <<'POLICIES'
+{"policies": {
+  "DisableAppUpdate": true, "DisableTelemetry": true, "DisableFirefoxStudies": true,
+  "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
+  "SkipTermsOfUse": true, "NoDefaultBookmarks": true,
+  "UserMessaging": {"ExtensionRecommendations": false, "FeatureRecommendations": false, "SkipOnboarding": true}
+}}
+POLICIES
+  if [ "$(id -u)" = 0 ]; then chown -R 0:0 "$work/firefox"; fi
+  chmod 0755 "$work/firefox"
+  rm -rf "$home/firefox"
+  mv "$work/firefox" "$home/firefox"
+  rm -rf "$work"
+  ln -sf "$home/firefox/firefox" "$links/firefox"
+  timing browser "$since"
+}
+
+while :; do
+  if [ "$mode" != always ]; then read -r _ <"$dir/request" || true; fi
+  mode=on_demand
+  if ! has_screen; then say installing; fi
+  problem=
+  if screen; then
+    # The desktop opens now. The browser follows a little later.
+    say ready
+    if browser; then exit 0; fi
+    echo 'there is no browser; the next one who opens the desktop tries again'
+  else
+    say failed "$problem"
+  fi
+done
+`;
+
+/**
+ * Leaves the installer behind. Needs `fail` and the variables of `desktopEnv`, and the user `yoke`. Sets
+ * `desktop` to what the runtime gets as `YOKE_DESKTOP`.
+ */
+export const PREPARE_DESKTOP = `
+prepare_desktop() {
+  desktop=$DESKTOP
+  if [ "$desktop" = off ]; then return 0; fi
+  mkdir -p /opt/yoke/desktop
+  cat >/opt/yoke/desktop/install.sh.new <<'INSTALLER'
+${DESKTOP_INSTALLER}INSTALLER
+  mv /opt/yoke/desktop/install.sh.new /opt/yoke/desktop/install.sh
+  install -d -m 0755 "$DESKTOP_DIR"
+  if [ ! -p "$DESKTOP_DIR/request" ]; then rm -f "$DESKTOP_DIR/request"; mkfifo "$DESKTOP_DIR/request"; fi
+  chown root:yoke "$DESKTOP_DIR/request"
+  chmod 0620 "$DESKTOP_DIR/request"
+  if command -v Xvnc >/dev/null && command -v jwm >/dev/null && command -v xterm >/dev/null; then
+    echo ready >"$DESKTOP_DIR/state"
+  elif ! command -v apt-get >/dev/null; then
+    # Only an image that has everything can show a desktop here.
+    echo failed unsupported_system >"$DESKTOP_DIR/state"
+    return 0
+  elif [ ! -e "$DESKTOP_DIR/state" ]; then echo waiting >"$DESKTOP_DIR/state"
+  fi
+  setsid env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \\
+    sh /opt/yoke/desktop/install.sh "$DESKTOP_DIR" "$desktop" "$FIREFOX_VERSION" "$FIREFOX_URL" \\
+    "$FIREFOX_SHA_X64" "$FIREFOX_SHA_ARM64" </dev/null >>"$DESKTOP_DIR/log" 2>&1 9>&- &
+}
+`;
+
+export const desktopEnv = ({ desktop }: Pick<MachineSettings, 'desktop'>): Record<string, string> => ({
+  DESKTOP: desktop,
+  DESKTOP_DIR: DIRECTORY,
+  FIREFOX_VERSION: FIREFOX.version,
+  FIREFOX_URL: FIREFOX.downloadUrl,
+  FIREFOX_SHA_X64: FIREFOX.sha256.x64,
+  FIREFOX_SHA_ARM64: FIREFOX.sha256.arm64,
+});
+
+/** From `SHA256SUMS` of the release. Mozilla keeps every release at its address. */
+const FIREFOX = {
+  version: '153.9.0esr',
+  downloadUrl: 'https://archive.mozilla.org/pub/firefox/releases',
+  sha256: {
+    x64: '59d3245692ab4522bac50a8fe06d55e5783f95fe0bae9416bc93b113d3d8bc99',
+    arm64: '87a3d06b0737258f1722ec0453897a5a375ecd69f76aa0cee119e49b400dfdc4',
+  },
+} as const;

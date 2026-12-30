@@ -291,7 +291,7 @@ describe('validateProfile and capabilities', () => {
       maxLifetimeSeconds: 3600,
       egressPolicy: false,
       nestedContainers: true,
-      desktop: false,
+      desktop: true,
       idempotency: 'unique-name',
       maxCpu: 8,
       maxMemoryMib: 7629,
