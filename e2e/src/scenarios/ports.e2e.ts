@@ -34,7 +34,7 @@ it('a server on the machine is seen through a page, until the port is closed', a
   expect(hostname).toMatch(new RegExp(`^${String(port)}-[a-z2-7]{16}\\.ports\\.localhost$`));
   /** Follows the address as a browser does: through the product, which knows who this is. */
   const enter = async (browser: Browser) => {
-    const response = await browser.fetch(`/api/v1/pages/${hostname.split('.')[0] ?? ''}`);
+    const response = await browser.fetch(`/pages/${hostname.split('.')[0] ?? ''}`);
     await response.text();
     return { status: response.status, address: response.headers.get('location') ?? '' };
   };

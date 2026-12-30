@@ -21,11 +21,7 @@ import {
   type StoredGrant,
   toAccessGrant,
 } from '@yoke/db';
-import {
-  ACCESS_TICKET_SECONDS,
-  accessRefusal,
-  allows,
-} from '@yoke/domain';
+import { ACCESS_TICKET_SECONDS, accessRefusal, allows } from '@yoke/domain';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { auditAccessEnd, describeGrant, endOverdue, endShared, isShared } from '../access/hub.ts';
@@ -167,7 +163,12 @@ export function registerAccessRoutes(
       const webSessionId = atBrowser(request);
       const { port, label = null, public: isPublic = false } = parse(OpenPage, request.body);
       const wanted = { kind: 'page', port, isPublic } as const;
-      const { session, machine, expiresAt, open } = await allowAccess(call, config, sessionIdOf(request), wanted);
+      const { session, machine, expiresAt, open } = await allowAccess(
+        call,
+        config,
+        sessionIdOf(request),
+        wanted,
+      );
       // One address for one port, whoever opened it.
       if (open.some((grant) => grant.kind === 'page' && grant.port === port)) {
         throw new ApiError('conflict', `port ${String(port)} is already open`);
@@ -232,7 +233,12 @@ export function registerAccessRoutes(
       const { trx, ctx, now, request, reply } = call;
       const webSessionId = atBrowser(request);
       const wanted = { kind: 'ssh', port: null } as const;
-      const { session, machine, expiresAt, open } = await allowAccess(call, config, sessionIdOf(request), wanted);
+      const { session, machine, expiresAt, open } = await allowAccess(
+        call,
+        config,
+        sessionIdOf(request),
+        wanted,
+      );
       if (!ssh) throw new Error('SSH was allowed without an address');
       // Names that nobody used are of no use to anybody but a thief.
       for (const { id, ...before } of open) {

@@ -87,9 +87,7 @@ export function TerminalPanel({ org, session, terminals }: TerminalPanelProps) {
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-gutter py-1 max-md:gap-2 max-md:px-3">
         <h2 className={cn('text-sm font-medium', tabs.length > 1 && 'sr-only')}>Terminal</h2>
         <div className="flex min-w-0 items-center gap-1">
-          {tabs.length > 1 && (
-            <TabStrip {...{ tabs, active, tabId }} onSelect={select} onClose={close} />
-          )}
+          {tabs.length > 1 && <TabStrip {...{ tabs, active, tabId }} onSelect={select} onClose={close} />}
           <IconButton
             label="New terminal"
             className="size-7 shrink-0"

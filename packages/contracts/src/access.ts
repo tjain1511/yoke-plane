@@ -294,7 +294,10 @@ export type AccessServerFrame = z.infer<typeof AccessServerFrame>;
 export const ProcessStart = z.object({
   type: z.literal('start'),
   /** Null: the shell itself. */
-  command: z.string().max(256 * 1024).nullable(),
+  command: z
+    .string()
+    .max(256 * 1024)
+    .nullable(),
   /** `sftp`: the runtime's own, instead of a command. */
   subsystem: z.enum(['sftp']).nullable(),
   /** Null: pipes. */

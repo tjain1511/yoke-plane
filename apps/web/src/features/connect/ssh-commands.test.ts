@@ -12,9 +12,7 @@ const opened = (port: number, directory: string | null) =>
 it('makes commands and a link that work as they are', () => {
   const other = opened(2222, '/home/yoke/work/a b');
   expect(shellCommand(other)).toBe('ssh -p 2222 y-abc@ssh.example.test');
-  expect(forwardCommand(other, 5173)).toBe(
-    'ssh -N -L 5173:localhost:5173 -p 2222 y-abc@ssh.example.test',
-  );
+  expect(forwardCommand(other, 5173)).toBe('ssh -N -L 5173:localhost:5173 -p 2222 y-abc@ssh.example.test');
   expect(editorLink(other)).toBe(
     'vscode://vscode-remote/ssh-remote+y-abc@ssh.example.test:2222/home/yoke/work/a%20b?windowId=_blank',
   );

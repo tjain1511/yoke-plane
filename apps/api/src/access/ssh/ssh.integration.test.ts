@@ -55,6 +55,16 @@ afterEach(async () => {
   await machines.destroyAll();
 });
 
+/** An agent, so that the client asks for forwarding it. */
+class NoKeys extends ssh2.BaseAgent {
+  getIdentities(callback: (error: undefined, keys: []) => void) {
+    callback(undefined, []);
+  }
+  sign() {
+    throw new Error('has no keys');
+  }
+}
+
 /** Rejects when the server refuses the login. */
 async function connect(config: Partial<ConnectConfig>): Promise<Client & { hostKey?: string }> {
   const client: Client & { hostKey?: string } = new ssh2.Client();
@@ -101,8 +111,14 @@ const exec = (client: Client, command: string, options: object = {}) =>
       else resolve(channel);
     });
   });
-const run = async (client: Client, command: string, options?: object) =>
-  resultOf(await exec(client, command, options));
+const run = (client: Client, command: string, options: object = {}) =>
+  new Promise<Result>((resolve, reject) => {
+    client.exec(command, options, (error, channel) => {
+      // At once: everything can have arrived together.
+      if (error) reject(error);
+      else resultOf(channel).then(resolve, reject);
+    });
+  });
 
 const openSsh = async (browser: TestBrowser, sessionId: string) => {
   const answer = await browser.post<SshOpened>(`${ORG}/sessions/${sessionId}/ssh`);
@@ -192,26 +208,59 @@ describe('SSH with a name from the product', () => {
           else resolve(result as T);
         });
       });
-    expect(await call<string>((done) => sftp.realpath('.', done))).toBe(directory);
+    expect(
+      await call<string>((done) => {
+        sftp.realpath('.', done);
+      }),
+    ).toBe(directory);
     const content = Buffer.alloc(700_000, 'ab');
     await writeFile(join(machines.baseDir, 'local.bin'), content);
-    await call((done) => sftp.fastPut(join(machines.baseDir, 'local.bin'), 'there.bin', done));
+    await call((done) => {
+      sftp.fastPut(join(machines.baseDir, 'local.bin'), 'there.bin', done);
+    });
     expect((await readFile(join(directory, 'there.bin'))).equals(content)).toBe(true);
-    await call((done) => sftp.fastGet('there.bin', join(machines.baseDir, 'back.bin'), done));
+    await call((done) => {
+      sftp.fastGet('there.bin', join(machines.baseDir, 'back.bin'), done);
+    });
     expect((await readFile(join(machines.baseDir, 'back.bin'))).equals(content)).toBe(true);
-    await call((done) => sftp.mkdir('a dir', done));
-    await call((done) => sftp.rename('there.bin', 'a dir/moved.bin', done));
-    await call((done) => sftp.symlink('moved.bin', 'a dir/link', done));
-    const names = await call<{ filename: string }[]>((done) => sftp.readdir('a dir', done));
+    await call((done) => {
+      sftp.mkdir('a dir', done);
+    });
+    await call((done) => {
+      sftp.rename('there.bin', 'a dir/moved.bin', done);
+    });
+    // In the order of OpenSSH's client. This one takes the other one with servers that are not OpenSSH.
+    await call((done) => {
+      sftp.symlink('a dir/link', 'moved.bin', done);
+    });
+    const names = await call<{ filename: string }[]>((done) => {
+      sftp.readdir('a dir', done);
+    });
     expect(names.map(({ filename }) => filename).sort()).toEqual(['link', 'moved.bin']);
-    expect((await call<{ size: number }>((done) => sftp.stat('a dir/link', done))).size).toBe(content.length);
-    await expect(call((done) => sftp.stat('nothing', done))).rejects.toMatchObject({ code: 2 });
-    await call((done) => sftp.unlink('a dir/link', done));
-    await expect(call((done) => sftp.rmdir('a dir', done))).rejects.toMatchObject({ code: 4 });
+    expect(
+      (
+        await call<{ size: number }>((done) => {
+          sftp.stat('a dir/link', done);
+        })
+      ).size,
+    ).toBe(content.length);
+    await expect(
+      call((done) => {
+        sftp.stat('nothing', done);
+      }),
+    ).rejects.toMatchObject({ code: 2 });
+    await call((done) => {
+      sftp.unlink('a dir/link', done);
+    });
+    await expect(
+      call((done) => {
+        sftp.rmdir('a dir', done);
+      }),
+    ).rejects.toMatchObject({ code: 4 });
   });
 
   it('forwards ports of the machine and nothing else', async () => {
-    const { client } = await loggedIn();
+    const { client, opened } = await loggedIn();
     const { port } = echo.address() as AddressInfo;
     const forward = (host: string, to: number) =>
       new Promise<ClientChannel>((resolve, reject) => {
@@ -233,7 +282,9 @@ describe('SSH with a name from the product', () => {
         });
       }),
     ).rejects.toThrow();
-    await expect(run(client, 'true', { agentForward: true })).rejects.toThrow();
+    const keys = new NoKeys();
+    const forwarding = await connect({ username: opened.username, agent: keys, agentForward: true });
+    await expect(run(forwarding, 'true', { agentForward: true })).rejects.toThrow(/agent forwarding/);
     await setOrganization('access.portForwardingEnabled', false);
     await once(channel, 'close');
     // The rest goes on.
@@ -245,10 +296,7 @@ describe('SSH with a name from the product', () => {
     const busy = await exec(client, 'while :; do echo tick; sleep 0.02; done');
     await once(busy, 'data');
     const cut = once(client, 'close');
-    const { status } = await member.call(
-      'DELETE',
-      `${ORG}/sessions/${sessionId}/access/${opened.grant.id}`,
-    );
+    const { status } = await member.call('DELETE', `${ORG}/sessions/${sessionId}/access/${opened.grant.id}`);
     expect(status).toBe(200);
     const from = performance.now();
     await cut;

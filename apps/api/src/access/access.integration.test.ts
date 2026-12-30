@@ -234,7 +234,8 @@ describe('a terminal through the platform', () => {
     const machineLog = readFileSync(
       join(
         machines.baseDir,
-        readdirSync(machines.baseDir).find((name) => name.includes(encodeURIComponent(machine.machineKey))) ?? '',
+        readdirSync(machines.baseDir).find((name) => name.includes(encodeURIComponent(machine.machineKey))) ??
+          '',
         'runtime.log',
       ),
       'utf8',
@@ -487,12 +488,13 @@ describe('a connection that breaks', () => {
         ...member.credentials,
         origin: ORIGIN,
       });
+    const replaced = once(first.socket, 'close') as Promise<[number]>;
     const second = again();
     await second.ready();
     await until(() => second.text.includes('before'), 'the output from before');
     expect(second.text).toBe(first.text);
     expect(second.frames[0]).toMatchObject({ type: 'ready', flow: { from: 0 } });
-    const [code] = (await once(first.socket, 'close')) as [number];
+    const [code] = await replaced;
     expect(code).toBe(4001);
     second.type('echo "af""ter"\r');
     await until(() => second.text.includes('after'), 'the same shell');
@@ -843,8 +845,8 @@ describe('a page of a port', () => {
     expect(await from('cross-site', 'navigate', 'POST')).toBe(403);
     expect(seen).toEqual([]);
     expect(await from('cross-site', 'navigate')).toBe(200);
-    // Hosts that are none of ours, and names that are no page, never reach the api behind.
-    expect((await visit('http://nothing.ports.localhost:8080/healthz')).status).toBe(404);
+    // Names that are no page never reach the api behind, and hosts that are none of ours do.
+    expect((await visit('http://nothing.ports.localhost:8080/healthz')).status).toBe(401);
     expect((await visit('http://127.0.0.1:8080/healthz')).status).toBe(200);
   });
 
@@ -908,10 +910,9 @@ describe('a page of a port', () => {
     expect(phone.answer).toMatchObject({ status: 303, headers: { location: '/deep?x=1' } });
     expect((await visit(`${origin}/`, { headers: { cookie: phone.cookie } })).status).toBe(200);
     const nobody = await visit(`${origin}/`, { headers: AS_PAGE });
-    const signIn = await fetch(
-      `${api.url}${new URL(nobody.headers.location ?? '').pathname}`,
-      { redirect: 'manual' },
-    );
+    const signIn = await fetch(`${api.url}${new URL(nobody.headers.location ?? '').pathname}`, {
+      redirect: 'manual',
+    });
     expect(signIn.headers.get('location')).toMatch(/^\/auth\/login\?returnTo=%2Fapi%2Fv1%2Fpages%2F/);
     // Not to another site, whoever made the link.
     const evil = await member.fetch(

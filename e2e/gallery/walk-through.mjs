@@ -443,7 +443,7 @@ async function chat(browser, admin, member) {
   const openPort = async (port, label) => {
     await ports.getByRole('textbox', { name: /^Port/ }).fill(port);
     await ports.getByRole('textbox', { name: /^Label/ }).fill(label);
-    await ports.getByRole('button', { name: 'Open port' }).click();
+    await ports.getByRole('button', { name: 'Open port', exact: true }).click();
     const link = ports.getByRole('link', { name: new RegExp(`^${label}`) });
     await link.waitFor();
     const [tab] = await Promise.all([member.context().waitForEvent('page'), link.click()]);

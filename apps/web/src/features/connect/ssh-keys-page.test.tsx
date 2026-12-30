@@ -20,7 +20,9 @@ it('adds the public half of a key, and removes it after a question', async () =>
   let items: SshKey[] = [];
   const server = new FakeServer(ME)
     .on(`GET ${KEYS}`, () => Response.json({ items }))
-    .on(`POST ${KEYS}`, () => apiError(400, 'validation_failed', 'this is a private key; keep it to yourself'))
+    .on(`POST ${KEYS}`, () =>
+      apiError(400, 'validation_failed', 'this is a private key; keep it to yourself'),
+    )
     .on(`DELETE ${KEYS}/${laptop.id}`, () => {
       items = [];
       return new Response(null, { status: 204 });

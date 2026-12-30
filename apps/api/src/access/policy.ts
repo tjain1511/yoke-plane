@@ -53,7 +53,10 @@ export async function standingOf(
   { db, config, clock }: PolicyDeps,
   tenant: TenantScope,
   held: StoredGrant,
-  { signedIn, connection }: { signedIn: boolean; /** One of the ports that it leads to. */ connection?: Wanted },
+  {
+    signedIn,
+    connection,
+  }: { signedIn: boolean; /** One of the ports that it leads to. */ connection?: Wanted },
 ): Promise<Standing> {
   const role = await getMembershipRole(db, { ...tenant, userId: held.userId });
   return withTenant(db, tenant, async (trx) => {

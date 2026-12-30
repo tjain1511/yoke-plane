@@ -142,7 +142,7 @@ async function shellId(side: Side): Promise<number> {
 describe('a terminal', () => {
   it('is a login shell in the workspace that runs commands and follows the size of the window', async () => {
     const { plane, open, workdir, arrivals } = await setUp();
-    expect(plane.received[0]?.frame).toMatchObject({ type: 'hello', access: ['terminal', 'port'] });
+    expect(plane.received[0]?.frame).toMatchObject({ type: 'hello', access: ['terminal', 'port', 'exec'] });
     const side = await open();
     expect(arrivals[0]).toMatchObject({
       path: `/runtime/v1/access/${GRANT}`,

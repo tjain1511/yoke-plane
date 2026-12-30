@@ -135,4 +135,3 @@ export const auditOpened = ({ trx, ctx, now }: Call, session: Session, grant: St
     },
     now,
   );
-

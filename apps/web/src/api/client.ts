@@ -394,9 +394,9 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
       authenticated('POST', `${sessionPath(org, sessionId)}/ssh`, { schema: SshOpened }),
     sshKeys: (signal?: AbortSignal) =>
       authenticated('GET', '/api/v1/me/ssh-keys', { schema: SshKeyList, signal }),
-    addSshKey: (body: AddSshKey) =>
-      authenticated('POST', '/api/v1/me/ssh-keys', { schema: SshKey, body }),
-    removeSshKey: (id: string) => authenticated('DELETE', `/api/v1/me/ssh-keys/${segment(id)}`, { schema: Ignored }),
+    addSshKey: (body: AddSshKey) => authenticated('POST', '/api/v1/me/ssh-keys', { schema: SshKey, body }),
+    removeSshKey: (id: string) =>
+      authenticated('DELETE', `/api/v1/me/ssh-keys/${segment(id)}`, { schema: Ignored }),
 
     audit: (org: string, cursor: string | undefined, signal?: AbortSignal) =>
       authenticated('GET', withQuery(`${orgPath(org)}/audit`, { cursor, limit: '50' }), {

@@ -155,7 +155,8 @@ export class PortWatch {
     for (const { port, inode } of sockets) {
       const owner = this.#owners.get(inode) ?? null;
       if (this.#services.has(inode) || !this.#isOurs(owner)) continue;
-      now.set(port, { port, process: owner?.name || (now.get(port)?.process ?? null) });
+      const name = owner?.name === '' ? undefined : owner?.name;
+      now.set(port, { port, process: name ?? now.get(port)?.process ?? null });
     }
     this.#compare(now);
   }
@@ -175,10 +176,8 @@ export class PortWatch {
     }
     const changed =
       next.size !== this.#known.size ||
-      [...next].some(([port, { process }]) => {
-        const before = this.#known.get(port);
-        return before === undefined || before.process !== process;
-      });
+      // One that is new has none, which is not the same as null either.
+      [...next].some(([port, { process }]) => this.#known.get(port)?.process !== process);
     this.#known = next;
     if (changed) this.#options.onChange(this.listening);
   }

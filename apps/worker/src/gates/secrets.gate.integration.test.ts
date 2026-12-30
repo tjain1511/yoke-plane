@@ -358,15 +358,16 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     // A page of a port, whose address has a ticket that becomes a cookie.
     const pages = `/sessions/${first.id}/pages`;
     const page = await ask<AccessGrant>(admin, 'POST', pages, { port: 9 });
-    const link = await admin.fetch('GET', `${ORG}${pages}/${page.id}/open`);
-    const { host, pathname, search } = new URL(link.headers.get('location') ?? '');
+    const name = new URL(page.address ?? '').hostname.split('.')[0] ?? '';
+    const link = await admin.fetch('GET', `/api/v1/pages/${name}`);
+    const { host, pathname, search, searchParams } = new URL(link.headers.get('location') ?? '');
     const asked = httpRequest(`${api.url}${pathname}${search}`, { headers: { host } }).end();
     const [entered] = (await once(asked, 'response')) as [IncomingMessage];
     entered.resume();
     expect(entered.statusCode).toBe(303);
-    issued['page ticket'] = search.split('.')[1] ?? '';
-    issued['page cookie'] =
-      /^yoke_page=[^.]+\.([^;]+)/.exec(entered.headers['set-cookie']?.[0] ?? '')?.[1] ?? '';
+    issued['page ticket'] = searchParams.get('ticket') ?? '';
+    expect(issued['page ticket']).not.toBe('');
+    issued['page cookie'] = /^yoke_page=([^;]+)/.exec(entered.headers['set-cookie']?.[0] ?? '')?.[1] ?? '';
     expect(issued['page cookie']).not.toBe('');
 
     // A webhook's, and a program's with the same idempotency key twice.
@@ -538,7 +539,12 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     const ids = await resourceIds(api, api.acme.organizationId, api.acme.userId, {
       without: ['approvals', 'session_activities', 'harness_sign_ins'],
     });
-    const known = { orgSlug: 'acme', host: 'github', ...ids };
+    const { page_name: name } = await api.db.owner
+      .selectFrom('access_grants')
+      .select('page_name')
+      .where('page_name', 'is not', null)
+      .executeTakeFirstOrThrow();
+    const known = { orgSlug: 'acme', host: 'github', name: name ?? '', ...ids };
     const secrets = { ...SECRETS, ...issued };
     const callers = { owner: admin, member, token: api.program(issued['api token'] ?? '') };
     let read = 0;
@@ -553,9 +559,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
         const response = await browser.fetch('GET', pathOf(url, ids) + query);
         const text = (await response.text()) + JSON.stringify([...response.headers]);
         if (who === 'owner' && url.startsWith('/api/v1/orgs/')) {
-          // The link to a page answers people: with the way there, or that it is not open here.
-          const right = url.endsWith('/pages/:grantId/open') ? [303, 410] : [200];
-          expect(right, url).toContain(response.status);
+          expect(response.status, url).toBe(200);
         }
         if (response.status === 200) read++;
         expect(findLeaks(text, secrets), `${who}: ${url}`).toEqual([]);

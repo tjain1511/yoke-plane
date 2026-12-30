@@ -93,7 +93,7 @@ async function openPorts(page, typed) {
   for (const [port, label] of typed) {
     await panel.getByRole('textbox', { name: /^Port/ }).fill(port);
     await panel.getByRole('textbox', { name: /^Label/ }).fill(label);
-    await panel.getByRole('button', { name: 'Open port' }).click();
+    await panel.getByRole('button', { name: 'Open port', exact: true }).click();
   }
   return panel;
 }
@@ -1732,8 +1732,7 @@ const PAGES = [
     milestone: 'm15',
     path: chat(1),
     mobile: true,
-    ready: async (page) =>
-      (await openPorts(page, [])).getByRole('button', { name: 'Open port 5173' }),
+    ready: async (page) => (await openPorts(page, [])).getByRole('button', { name: 'Open port 5173' }),
   },
   {
     name: 'ports-menu',

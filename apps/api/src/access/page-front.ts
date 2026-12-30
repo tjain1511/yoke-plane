@@ -145,7 +145,11 @@ export class PageFront {
       const entry = new URL(`/api/v1/pages/${label}`, this.#deps.config.YOKE_PUBLIC_URL);
       if (target !== '/') entry.searchParams.set('path', target);
       response
-        .writeHead(302, { location: entry.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+        .writeHead(302, {
+          location: entry.href,
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
+        })
         .end();
     } else messagePage(response, 401, NOT_YOURS);
   }
@@ -175,11 +179,7 @@ export class PageFront {
   }
 
   /** Exchanges the ticket in the address for a cookie, so that the address is worth nothing later. */
-  async #enter(
-    place: Place | undefined,
-    query: URLSearchParams,
-    response: ServerResponse,
-  ): Promise<void> {
+  async #enter(place: Place | undefined, query: URLSearchParams, response: ServerResponse): Promise<void> {
     const { db, clock } = this.#deps;
     const cookie =
       place &&
@@ -350,11 +350,7 @@ export class PageFront {
     socket.pipe(connection).pipe(socket);
   }
 
-  async #socketVisit(
-    label: string,
-    origin: string,
-    request: IncomingMessage,
-  ): Promise<Visit | undefined> {
+  async #socketVisit(label: string, origin: string, request: IncomingMessage): Promise<Visit | undefined> {
     const place = await this.placeOf(label);
     if (!place) return undefined;
     if (place.page.isPublic) return { ...place, visitor: null };
@@ -461,9 +457,7 @@ function headersForBrowser(headers: IncomingHttpHeaders, origin: string, local: 
   const port = local.slice(local.indexOf(':'));
   const itself = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0']
     .flatMap((host) => [`http://${host}${port}`, `https://${host}${port}`])
-    .find(
-    (address) => location === address || location?.startsWith(`${address}/`) === true,
-  );
+    .find((address) => location === address || location?.startsWith(`${address}/`) === true);
   const own = [cookies ?? []]
     .flat()
     .map(String)

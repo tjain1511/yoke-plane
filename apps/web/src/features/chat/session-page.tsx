@@ -121,83 +121,81 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
 
   return (
     <MachineContext value={mayReach ? { ports, connect: setSshTarget } : null}>
-    <StopActivityContext value={stopActivity}>
-      <SessionHeader
-        org={slug}
-        session={session}
-        state={state}
-        turnFailure={lastFailure(shown)}
-        access={access}
-        isBusy={isBusy}
-        terminalOpen={terminalOpen}
-        onTerminalOpenChange={terminals.show}
-        detailsId={detailsId}
-        detailsOpen={details.open}
-        onDetailsOpenChange={details.setOpen}
-        detailsToggle={detailsToggle}
-        onChanged={(changed) => {
-          dispatch({ type: 'session', session: changed });
-        }}
-      />
-      <div className="flex min-h-0 flex-1">
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
-          <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
-            <LoseWorkWarning session={session} />
-            {shown.session === null ? (
-              connection === 'closed' ? (
-                <div className="flex flex-1 items-center justify-center p-gutter">
-                  <ErrorState
-                    headingAs="h2"
-                    title="The conversation could not be loaded"
-                    message="The live connection was refused."
-                    onRetry={reconnect}
-                  />
-                </div>
-              ) : (
-                <ConversationSkeleton label="Loading the conversation" />
-              )
-            ) : (
-              <ChatThread
-                org={slug}
-                session={session}
-                access={access}
-                timeline={shown}
-                starting={starting}
-                dispatch={dispatch}
-                connection={connection}
-                onReconnect={reconnect}
-              />
-            )}
-          </div>
-          {terminalOpen && (
-            <TerminalPanel org={slug} session={session} terminals={terminals} />
-          )}
-        </div>
-        <SessionDetails
-          id={detailsId}
+      <StopActivityContext value={stopActivity}>
+        <SessionHeader
           org={slug}
           session={session}
-          sessionState={state}
+          state={state}
+          turnFailure={lastFailure(shown)}
           access={access}
           isBusy={isBusy}
-          repositorySeq={timeline.repositorySeq}
-          timeline={shown}
-          state={details}
-          toggle={detailsToggle}
-        />
-      </div>
-      {sshTarget && (
-        <SshDialog
-          org={slug}
-          sessionId={session.id}
-          target={sshTarget}
-          onClose={() => {
-            setSshTarget(null);
+          terminalOpen={terminalOpen}
+          onTerminalOpenChange={terminals.show}
+          detailsId={detailsId}
+          detailsOpen={details.open}
+          onDetailsOpenChange={details.setOpen}
+          detailsToggle={detailsToggle}
+          onChanged={(changed) => {
+            dispatch({ type: 'session', session: changed });
           }}
         />
-      )}
-    </StopActivityContext>
+        <div className="flex min-h-0 flex-1">
+          <div className="relative flex min-w-0 flex-1 flex-col">
+            {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
+            <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
+              <LoseWorkWarning session={session} />
+              {shown.session === null ? (
+                connection === 'closed' ? (
+                  <div className="flex flex-1 items-center justify-center p-gutter">
+                    <ErrorState
+                      headingAs="h2"
+                      title="The conversation could not be loaded"
+                      message="The live connection was refused."
+                      onRetry={reconnect}
+                    />
+                  </div>
+                ) : (
+                  <ConversationSkeleton label="Loading the conversation" />
+                )
+              ) : (
+                <ChatThread
+                  org={slug}
+                  session={session}
+                  access={access}
+                  timeline={shown}
+                  starting={starting}
+                  dispatch={dispatch}
+                  connection={connection}
+                  onReconnect={reconnect}
+                />
+              )}
+            </div>
+            {terminalOpen && <TerminalPanel org={slug} session={session} terminals={terminals} />}
+          </div>
+          <SessionDetails
+            id={detailsId}
+            org={slug}
+            session={session}
+            sessionState={state}
+            access={access}
+            isBusy={isBusy}
+            repositorySeq={timeline.repositorySeq}
+            timeline={shown}
+            state={details}
+            toggle={detailsToggle}
+          />
+        </div>
+        {sshTarget && (
+          <SshDialog
+            org={slug}
+            sessionId={session.id}
+            target={sshTarget}
+            onClose={() => {
+              setSshTarget(null);
+            }}
+          />
+        )}
+      </StopActivityContext>
     </MachineContext>
   );
 }

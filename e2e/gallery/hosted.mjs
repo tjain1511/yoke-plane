@@ -120,7 +120,7 @@ const steps = {
     // Nobody has a certificate made for a name that is no page.
     const servername = `3000-${'a'.repeat(16)}.${PORTS_HOST}`;
     await assert.rejects(ask('/', { servername, headers: { host: servername } }), /alert|EPROTO|reset/i);
-    const banner = await new Promise((resolve, reject) => {
+    const greeting = await new Promise((resolve, reject) => {
       const socket = connect(2222, 'api');
       socket.once('data', (data) => {
         socket.destroy();
@@ -128,7 +128,7 @@ const steps = {
       });
       socket.once('error', reject);
     });
-    assert.match(banner, /^SSH-2\.0-/);
+    assert.match(greeting, /^SSH-2\.0-/);
     done('no certificate for unknown names, and SSH answers');
   },
 

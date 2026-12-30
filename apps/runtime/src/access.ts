@@ -29,7 +29,10 @@ export interface TunnelOptions {
 /** What the bytes of a grant go to and come from. */
 interface Target {
   input: Writable;
-  outputs: { stream: Readable; /** The first byte of its frames, when there is more than one. */ tag?: number }[];
+  outputs: {
+    stream: Readable;
+    /** The first byte of its frames, when there is more than one. */ tag?: number;
+  }[];
   resize?: (cols: number, rows: number) => void;
   /** No more input, of a process that may still have something to say. */
   eof?: () => void;

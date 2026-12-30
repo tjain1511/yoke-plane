@@ -204,7 +204,7 @@ function PortsNotice({ ports }: Extract<Notice, { type: 'ports_opened' }>) {
         const canOpen = access?.page.available === true && listens && isAllowed(port, access.allowedPorts);
         return (
           <Line key={port} icon={RadioTower}>
-            {`${process === null ? 'A server' : process} listens on port ${String(port)}.`}
+            {`${process ?? 'A server'} listens on port ${String(port)}.`}
             {canOpen && (
               <Button
                 variant="link"

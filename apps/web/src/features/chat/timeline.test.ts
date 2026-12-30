@@ -773,7 +773,8 @@ describe('live and after a reload', () => {
       send('new', 'Still going'),
     );
     // The message that was written while the answer streamed is the last one.
-    const cut = RECORDED.findIndex((event) => event.type === 'message.created' && event.message.seq === 2) + 1;
+    const cut =
+      RECORDED.findIndex((event) => event.type === 'message.created' && event.message.seq === 2) + 1;
     const after = opened(snapshotAt(cut), cut, before);
     const users = after.items.flatMap((item) => (item.kind === 'user' ? [[item.key, item.delivery]] : []));
     expect(users).toEqual([

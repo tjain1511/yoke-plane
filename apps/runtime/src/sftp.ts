@@ -374,7 +374,8 @@ class SftpServer {
       for (const name of names) {
         // It may have gone since.
         const stats = await lstat(resolve(handle.path, name)).catch(() => undefined);
-        if (stats) entries.push(Buffer.concat([text(name), text(longName(name, stats)), attributesOf(stats)]));
+        if (stats)
+          entries.push(Buffer.concat([text(name), text(longName(name, stats)), attributesOf(stats)]));
       }
     }
     return [ANSWER.name, Buffer.concat([number(entries.length), ...entries])];
@@ -395,10 +396,7 @@ class SftpServer {
   }
 }
 
-const DONE: [number, Buffer] = [
-  ANSWER.status,
-  Buffer.concat([number(STATUS.ok), text('done'), text('')]),
-];
+const DONE: [number, Buffer] = [ANSWER.status, Buffer.concat([number(STATUS.ok), text('done'), text('')])];
 const named = (name: string): [number, Buffer] => [
   ANSWER.name,
   Buffer.concat([number(1), text(name), text(name), number(0)]),

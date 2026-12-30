@@ -20,7 +20,8 @@ const START_LIMIT_MS = 5_000;
 /** What programs in the terminal get after the hang-up, to save their work. */
 const HANG_UP_GRACE_MS = 300;
 
-export const shellPath = (): string => ['/bin/bash', '/usr/bin/bash'].find((path) => existsSync(path)) ?? '/bin/sh';
+export const shellPath = (): string =>
+  ['/bin/bash', '/usr/bin/bash'].find((path) => existsSync(path)) ?? '/bin/sh';
 
 function currentUser(): { name: string; home: string } {
   try {

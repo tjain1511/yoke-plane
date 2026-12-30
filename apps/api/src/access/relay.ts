@@ -214,7 +214,8 @@ export class AccessRelay {
     // What is not in the history any more will never be drawn.
     this.#drawn(flow, from);
     this.#sayReady(has === null ? from : undefined);
-    for (const data of has === null ? flow.history : flow.kept) browser.send(data, { binary: true }, () => undefined);
+    for (const data of has === null ? flow.history : flow.kept)
+      browser.send(data, { binary: true }, () => undefined);
     // Rights may have changed meanwhile.
     this.recheck();
   }
@@ -347,8 +348,7 @@ export class AccessRelay {
     else if (frame.type === 'eof') {
       // Everything else would not know what to do with it.
       if (this.#options.start) machine.send(JSON.stringify(frame));
-    }
-    else if (frame.type === 'ping') {
+    } else if (frame.type === 'ping') {
       this.#tell({ type: 'pong', id: frame.id, received: this.#toMachine, machineMs: this.#machineMs });
       this.#pingMachine();
     } else if (this.#flow) this.#drawn(this.#flow, frame.bytes);

@@ -72,11 +72,7 @@ export function accessRefusal({
   }
   if (ACCESS_SWITCHES[kind].some((key) => !settings[key].value)) return 'disabled';
   if (isPublic && !settings['access.publicPortsEnabled'].value) return 'public_not_allowed';
-  if (
-    hasPort(kind) &&
-    port !== null &&
-    !coversPorts(settings['access.allowedPorts'].value, String(port))
-  ) {
+  if (hasPort(kind) && port !== null && !coversPorts(settings['access.allowedPorts'].value, String(port))) {
     return 'port_not_allowed';
   }
   if (session.status !== 'open') return 'session_ended';

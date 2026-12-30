@@ -582,6 +582,8 @@ describe('the terminal', () => {
     expect(terminal().options['screenReaderMode']).toBe(true);
     await choose('menuitemradio', /^Never/);
     unmount();
+    // Another tab, which has no terminals to go on with.
+    sessionStorage.clear();
     await openTerminal();
     expect(terminal().options).toMatchObject({ fontSize: 16, screenReaderMode: true });
     await user.click(screen.getByRole('button', { name: 'Terminal options' }));

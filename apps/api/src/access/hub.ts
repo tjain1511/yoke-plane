@@ -169,7 +169,9 @@ export class AccessHub {
       const grant = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, id));
       const reason = grant && !grant.endReason && (await sharedStanding(this.#deps, tenant, grant)).end;
       if (!reason) continue;
-      await withTenant(db, tenant, (trx) => endShared(trx, tenant, { grantId: id, reason, now: clock.now() }));
+      await withTenant(db, tenant, (trx) =>
+        endShared(trx, tenant, { grantId: id, reason, now: clock.now() }),
+      );
     }
   }
 

@@ -77,7 +77,8 @@ export function remote({ page, api, check, picture, undo }, { openTerminal, sess
     });
   }
 
-  const fingerprintOf = (key) => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+  const fingerprintOf = (key) =>
+    `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
   const connect = async (config, fingerprint) => {
     const client = new ssh2.Client();
     await new Promise((resolve, reject) => {

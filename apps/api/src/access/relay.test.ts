@@ -66,6 +66,7 @@ afterEach(() => {
 function setUp({
   kind = 'terminal' as const,
   flows = false,
+  idleTimeoutMs = 60_000,
   check = (): Promise<Standing> => Promise.resolve({ end: null, inputIsActivity: true }),
 } = {}) {
   const browser = new FakeSocket();
@@ -81,7 +82,7 @@ function setUp({
     flows,
     clock: { now: () => new Date() },
     timings: DEFAULT_TIMINGS,
-    idleTimeoutMs: 60_000,
+    idleTimeoutMs,
     log: quiet as never,
     check,
     onActivity: (at) => {
@@ -296,7 +297,7 @@ describe('a terminal whose browser says what it drew', () => {
   });
 
   it('holds the shell up while nobody looks, and ends it when nobody comes', async () => {
-    const { browser, machine, ends, join, relay } = setUp({ flows: true });
+    const { browser, machine, ends, join, relay } = setUp({ flows: true, idleTimeoutMs: 1_800_000 });
     join();
     const key = keyOf(browser);
     browser.terminate();

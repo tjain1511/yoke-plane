@@ -20,7 +20,17 @@ import {
   Input,
   RelativeTime,
 } from '@yoke/ui';
-import { ChevronUp, Ellipsis, ExternalLink, Globe, Lock, Plus, QrCode, SquareTerminal, X } from 'lucide-react';
+import {
+  ChevronUp,
+  Ellipsis,
+  ExternalLink,
+  Globe,
+  Lock,
+  Plus,
+  QrCode,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { sentence } from '../../lib/format.ts';
@@ -58,7 +68,9 @@ export function PortsSection({ ports }: PortsSectionProps) {
   // Those that can be opened, and are not yet.
   const found =
     refusal === null
-      ? listening.filter(({ port }) => isAllowed(port, allowedPorts) && !pages.some((page) => page.port === port))
+      ? listening.filter(
+          ({ port }) => isAllowed(port, allowedPorts) && !pages.some((page) => page.port === port),
+        )
       : [];
   return (
     <DetailsSection title="Ports">
@@ -177,7 +189,13 @@ function FoundPort({
         <span className="font-medium">Port {port}</span>
         {process !== null && <span className="text-muted-foreground"> {process}</span>}
       </span>
-      <Button size="sm" variant="outline" aria-label={`Open port ${String(port)}`} loading={opening} onClick={onOpen}>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`Open port ${String(port)}`}
+        loading={opening}
+        onClick={onOpen}
+      >
         Open
       </Button>
     </li>
@@ -304,8 +322,8 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
             <AlertDialogHeader>
               <AlertDialogTitle>Make {name} public?</AlertDialogTitle>
               <AlertDialogDescription>
-                Everybody who has the address can then use what runs there, without signing in, until you
-                make it private again or close it.
+                Everybody who has the address can then use what runs there, without signing in, until you make
+                it private again or close it.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -383,10 +401,7 @@ function OpenForm({ id, access, pending, error, onOpen }: OpenFormProps) {
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        {[
-          allowedHint(access.allowedPorts),
-          'For servers on the machine that speak HTTP',
-        ]
+        {[allowedHint(access.allowedPorts), 'For servers on the machine that speak HTTP']
           .filter(Boolean)
           .join('. ')}
       </p>

@@ -109,6 +109,9 @@ export class SshFront {
   }
 }
 
+/** Is not there when the program does not want to know. */
+type Answer = (() => unknown) | undefined;
+
 /** One connection of an SSH program. */
 class Visit {
   readonly #client: Connection;
@@ -283,7 +286,7 @@ class Visit {
       const say = (open: () => ServerChannel | undefined) => {
         fail(open(), refusal);
       };
-      session.on('pty', (allow) => {
+      session.on('pty', (allow: Answer) => {
         allow?.();
       });
       session.on('shell', say);
@@ -311,12 +314,12 @@ class Visit {
         },
       );
     };
-    session.on('pty', (accept, _reject, info) => {
+    session.on('pty', (accept: Answer, _reject, info) => {
       const { term } = info as { term?: string };
       pty = { ...sizeOf(info), term: term?.slice(0, 64) ?? 'xterm-256color' };
       accept?.();
     });
-    session.on('window-change', (accept, _reject, info) => {
+    session.on('window-change', (accept: Answer, _reject, info) => {
       const { cols, rows } = sizeOf(info);
       if (pty) pty = { ...pty, cols, rows };
       connection?.resize(cols, rows);
@@ -467,7 +470,9 @@ class Visit {
 function isSigned({ key, blob, signature, hashAlgo }: PublicKeyAuthContext): boolean {
   const parsed = ssh2.utils.parseKey(`${key.algo} ${key.data.toString('base64')}`);
   if (parsed instanceof Error || Array.isArray(parsed) || !blob || !signature) return false;
-  return parsed.verify(blob, signature, hashAlgo) === true;
+  // An error, against its type, when the signature cannot be read.
+  const answer: unknown = parsed.verify(blob, signature, hashAlgo);
+  return answer === true;
 }
 
 function fail(channel: ServerChannel | undefined, message: string): void {
