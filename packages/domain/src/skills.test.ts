@@ -179,12 +179,15 @@ describe('findSkills and readSkill', () => {
 
   it('says why one cannot be added', () => {
     const problem = (text: string) => read({ 'a/SKILL.md': text })[0];
-    expect(problem('Do it.')).toMatchObject({ content: null, problem: expect.stringMatching(/description/) });
+    expect(problem('Do it.')).toMatchObject({
+      content: null,
+      problem: expect.stringMatching(/description/) as unknown,
+    });
     expect(problem('---\ndescription: x\n---\n')).toMatchObject({ content: null });
     // Another name is all it needs.
     expect(problem(markdown('Not A Name'))).toMatchObject({
       name: 'Not A Name',
-      problem: expect.stringMatching(/name/),
+      problem: expect.stringMatching(/name/) as unknown,
       content: { instructions: 'Do it.' },
     });
   });
