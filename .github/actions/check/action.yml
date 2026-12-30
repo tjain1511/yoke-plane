@@ -23,7 +23,8 @@ runs:
         set +e -uo pipefail
         result=0
         oom() { awk '$1 == "oom_kill" {print $2}' /proc/vmstat; }
-        echo "$(nproc) processors"; free -m; df -h /
+        machine="$(nproc) processors, $(free -m | awk '/^Mem/ {print $2}') MB memory, $(df -h --output=avail / | tail -n 1 | tr -d ' ') disk free"
+        echo "$machine"; free -m; df -h /
         for check in $CHECKS; do
           export YOKE_CI_PICTURES="$RUNNER_TEMP/result/$check"
           mkdir -p "$YOKE_CI_PICTURES"
@@ -44,14 +45,17 @@ runs:
           echo "processes killed for lack of memory: $(($(oom) - killed))" >>"$RUNNER_TEMP/result/$check.memory"
           cat "$RUNNER_TEMP/result/$check.memory"; free -m; df -h /
           {
-            echo "**$check**: $ended after $((SECONDS - started)) s"
-            echo '```'
             sed 's/\x1b\[[0-9;]*m//g' "$log" |
               grep -E '^ *(Tests|Test Files) |problems? found|^== passed|^(tests|secret): |^ *(×|FAIL) |^ *[0-9]+:[0-9]+ +error|error TS|^\[warn\]' |
               tail -n 40
             grep -E '^(peak|processes)' "$RUNNER_TEMP/result/$check.memory"
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
+            echo "$machine"
+          } >"$RUNNER_TEMP/said"
+          printf '**%s**: %s after %s s\n```\n%s\n```\n' \
+            "$check" "$ended" "$((SECONDS - started))" "$(cat "$RUNNER_TEMP/said")" >>"$GITHUB_STEP_SUMMARY"
+          # As an annotation too: anybody can read those through the API, logs only after signing in.
+          if [ "$code" -eq 0 ]; then kind=notice; else kind=error; tail -n 25 "$log" | sed 's/\x1b\[[0-9;]*m//g' >>"$RUNNER_TEMP/said"; fi
+          echo "::$kind title=$check $ended after $((SECONDS - started)) s::$(cut -c1-300 "$RUNNER_TEMP/said" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
         done
         exit "$result"
     - name: Keep the logs and the pictures
