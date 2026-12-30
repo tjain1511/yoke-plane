@@ -19,6 +19,8 @@ import {
   type StoredSessionEvent,
   TimelineQuery,
   type TurnChange,
+  type SessionRepository,
+  SessionRepositoryInput,
   SessionRepositoryQuery,
   UpdateSession,
 } from '@yoke/contracts';
@@ -56,6 +58,7 @@ interface Conversation {
 }
 
 const WORD_MS = 90;
+const CLONE_MS = 4_000;
 const SNAPSHOT_EVENTS = 200;
 const STREAMED =
   'The test now waits for the address:\n\n```ts\nawait waitFor(() => expect(location.pathname).toBe("/start"));\n```\n\nI am running it a hundred times. So far every run passed, and the slowest one took 340 ms';
@@ -437,6 +440,46 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     return json(target.session, 202);
   }
 
+  /** Another repository, which takes a while to be there, or one less. */
+  function repositoriesRoute(
+    target: Conversation,
+    method: string,
+    { id, url, body }: { id: string | undefined; url: URL; body: unknown },
+  ): Response {
+    const change = (next: SessionRepository[], event: StoredSessionEvent) => {
+      target.session = { ...target.session, repository: next[0] ?? null, repositories: next };
+      send(target, event);
+    };
+    const all = () => target.session.repositories ?? [];
+    if (method === 'POST') {
+      const repository = git.repositoryOf(SessionRepositoryInput.parse(body));
+      const at = (status: 'pending' | 'cloning' | 'ready') => ({ ...repository, status });
+      change([...all(), at('pending')], { v: 1, type: 'repository.added', repository: at('pending') });
+      if (target.session.machine?.status !== 'running') return json(at('pending'), 201);
+      const say = (status: 'cloning' | 'ready') => {
+        if (!all().some((one) => one.id === repository.id)) return;
+        change(
+          all().map((one) => (one.id === repository.id ? at(status) : one)),
+          {
+            ...{ v: 1, type: 'repository.status', turnId: null, repository: at(status), replaced: false },
+            ...(status === 'ready' ? { change: 'cloned', seconds: 4 } : { change: 'cloning' }),
+          },
+        );
+      };
+      say('cloning');
+      setTimeout(() => {
+        say('ready');
+      }, CLONE_MS);
+      return json(at('pending'), 201);
+    }
+    const repository = all().find((one) => one.id === id);
+    if (!repository) return failure(404, 'not_found', 'There is no such repository.');
+    const deleteFiles = url.searchParams.get('files') === 'delete';
+    const rest = all().filter((one) => one !== repository);
+    change(rest, { v: 1, type: 'repository.removed', repository, deleteFiles });
+    return json({ operation: null });
+  }
+
   function sessionRoute(
     target: Conversation,
     method: string,
@@ -472,6 +515,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     if (resource === 'access' || resource === 'pages' || resource === 'ssh') {
       return accessRoute(target.session, method, { resource, ...(itemId && { id: itemId }), body });
     }
+    if (resource === 'repositories') return repositoriesRoute(target, method, { id: itemId, url, body });
     if (resource === 'repository') {
       const { repositoryId } = SessionRepositoryQuery.parse(Object.fromEntries(url.searchParams));
       const asked = { method, repositoryId, path: rest.slice(1), body };

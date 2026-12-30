@@ -263,6 +263,11 @@ const CASES: Record<string, Case> = {
     { params: { sessionId: us.sessionId }, body: { public: true } },
   ],
   'POST /sessions/:sessionId/ssh': plain,
+  'POST /sessions/:sessionId/repositories': () => [{ body: { url: 'https://github.com/acme/web' } }],
+  'DELETE /sessions/:sessionId/repositories/:repositoryId': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+  ],
   'GET /sessions/:sessionId/repository': (them, us) => [
     {},
     { params: { sessionId: us.sessionId }, query: `repositoryId=${them.repositoryId}` },

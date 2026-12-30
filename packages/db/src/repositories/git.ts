@@ -4,7 +4,7 @@ import type {
   GitCloneProblem,
   GitHostKind,
   PullRequest,
-  RepositoryAction,
+  RepositoryTask,
   RepositoryChanges,
   RepositoryOutcome,
   SessionRepository,
@@ -311,7 +311,7 @@ export interface NewSessionRepository {
   branchPattern?: string | undefined;
 }
 
-/** `position` puts it behind the others, or in front as the one where the agent starts. */
+/** The lowest `position` is where the agent starts. Left out: behind all others. */
 export async function insertSessionRepository(
   trx: Trx,
   tenant: TenantScope,
@@ -322,8 +322,18 @@ export async function insertSessionRepository(
     now: Date;
   },
 ): Promise<string> {
-  const { session, repository, position = 0, now } = input;
+  const { session, repository, now } = input;
   const { branchPattern } = repository;
+  const last = async () => {
+    const row = await trx
+      .selectFrom('session_repositories')
+      .select(({ fn }) => fn.max('position').as('position'))
+      .where('organization_id', '=', tenant.organizationId)
+      .where('session_id', '=', session.id)
+      .executeTakeFirst();
+    return row?.position ?? -1;
+  };
+  const position = input.position ?? (await last()) + 1;
   const id = newId();
   await trx
     .insertInto('session_repositories')
@@ -352,7 +362,22 @@ export type HeldRepository = SessionRepository & {
   usesAccount: boolean;
 };
 
-/** By session, in their order. Sessions without a repository are missing. */
+/** After that the session does not have it any more. */
+export async function removeSessionRepository(
+  trx: Trx,
+  tenant: TenantScope,
+  repositoryId: string,
+  now: Date,
+): Promise<void> {
+  await trx
+    .updateTable('session_repositories')
+    .set({ removed_at: now, updated_at: now })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', repositoryId)
+    .execute();
+}
+
+/** By session, in their order, without those that were removed. Sessions without a repository are missing. */
 export async function getSessionRepositories(
   trx: Trx,
   tenant: TenantScope,
@@ -386,6 +411,7 @@ export async function getSessionRepositories(
     ])
     .where('r.organization_id', '=', tenant.organizationId)
     .where('r.session_id', 'in', sessionIds)
+    .where('r.removed_at', 'is', null)
     .orderBy('r.position')
     .orderBy('r.id')
     .execute();
@@ -540,7 +566,7 @@ export interface StoredRepositoryOperation {
   machineId: string;
   requestedBy: string;
   via: { kind: 'api_token' | 'webhook'; id: string } | null;
-  action: RepositoryAction;
+  action: RepositoryTask;
   author: CommitAuthor | null;
   createdAt: Date;
   expiresAt: Date;

@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  type CloneProgress,
   type CommitAuthor,
   type GitCloneProblem,
   GitCommit,
-  type RepositoryAction,
+  type RepositoryClone,
+  type RepositoryTask,
   type RepositoryChanges,
   type RepositoryEvent,
   type RepositoryOutcome,
@@ -49,6 +51,8 @@ const Cloned = z.object({
   base: z.string().nullable().default(null),
   /** Identifies the report that the control plane has. Null: it has none. */
   report: z.string().nullable().default(null),
+  /** Cloned between turns. No turn was told of it yet, so one that does not name it says nothing. */
+  added: z.boolean().default(false),
 });
 type Cloned = z.infer<typeof Cloned>;
 
@@ -84,14 +88,74 @@ const STATE_FILE = 'repositories.json';
 export class CloneFailedError extends Error {
   override readonly name = 'CloneFailedError';
   readonly why: string;
+  readonly problem: GitCloneProblem;
 
-  constructor(fullName: string, why: string) {
+  constructor(fullName: string, why: string, problem: GitCloneProblem) {
     super(`could not clone ${fullName}: ${why}`);
     this.why = why;
+    this.problem = problem;
+  }
+}
+
+/** Waits for something that goes on without whoever waits. Rejects when the signal says to stop waiting. */
+export async function untilAborted(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  let stop: () => void = () => undefined;
+  const stopped = new Promise<never>((_resolve, reject) => {
+    stop = () => {
+      reject(signal.reason as Error);
+    };
+  });
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    await Promise.race([work, stopped]);
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
 }
 
 type Emit = (event: RepositoryEvent) => Promise<void>;
+
+type Report = (progress: CloneProgress) => Promise<void>;
+
+/** A clone that is over by then says nothing. */
+const PROGRESS_EVERY_MS = 1_000;
+const PROGRESS_STEP = 5;
+
+/** Passes on how far a clone is: now and then, and only what is worth a look. */
+export class ProgressReport {
+  readonly #report: Report;
+  readonly #onError: (error: unknown) => void;
+  #at = performance.now();
+  #last: CloneProgress | undefined;
+  /** Ends when all of it is sent. Never rejects. */
+  sent: Promise<void> = Promise.resolve();
+
+  constructor(report: Report, onError: (error: unknown) => void) {
+    this.#report = report;
+    this.#onError = onError;
+  }
+
+  /** For the lines of git in this phase, which begins now. */
+  reader(phase: CloneProgress['phase']): (line: string) => void {
+    this.#tell({ phase, percent: null });
+    return (line) => {
+      const percent = /^(?:Receiving objects|Updating files): +(\d+)%/.exec(line)?.[1];
+      if (percent !== undefined) this.#tell({ phase, percent: Math.min(100, Number(percent)) });
+    };
+  }
+
+  #tell(progress: CloneProgress): void {
+    const now = performance.now();
+    const last = this.#last;
+    const isStep =
+      last?.phase !== progress.phase || (progress.percent ?? 0) >= (last.percent ?? 0) + PROGRESS_STEP;
+    if (!isStep || now - this.#at < PROGRESS_EVERY_MS) return;
+    this.#at = now;
+    this.#last = progress;
+    this.sent = this.sent.then(() => this.#report(progress)).catch(this.#onError);
+  }
+}
 
 /** One that the turn has to do without. */
 interface Missing {
@@ -106,6 +170,9 @@ export class SessionRepositories {
   readonly #credentials: GitCredentials;
   readonly #log: Logger;
   #state: State = { clones: [], home: null, told: null };
+  /** One clone after the other: a turn and a person can want the same one. */
+  #cloning: Promise<unknown> = Promise.resolve();
+  #writing: Promise<unknown> = Promise.resolve();
 
   constructor({
     workdir,
@@ -125,6 +192,12 @@ export class SessionRepositories {
   /** Where people and turns work: a repository, or without one the working directory. */
   get directory(): string {
     return join(this.#workdir, this.#state.home ?? this.#state.clones[0]?.directory ?? '');
+  }
+
+  /** Whether a turn had a repository here. The harness session may still depend on where that was. */
+  get isUsed(): boolean {
+    const { clones, home, told } = this.#state;
+    return clones.length > 0 || Boolean(told) || (home !== null && home !== '');
   }
 
   /** The branch that the work in a directory is compared with. Undefined: it is none of the session's. */
@@ -183,9 +256,11 @@ export class SessionRepositories {
         missing.push({ fullName: repository.fullName, why: error.why });
       }
     }
-    const clones = repositories
-      .flatMap((repository) => this.#find(repository) ?? [])
-      .filter((cloned) => existsSync(this.#pathOf(cloned)));
+    const named = repositories.flatMap((repository) => this.#find(repository) ?? []);
+    const added = this.#state.clones.filter((cloned) => cloned.added && !named.includes(cloned));
+    const clones = [...named.map((cloned) => ({ ...cloned, added: false })), ...added].filter((cloned) =>
+      existsSync(this.#pathOf(cloned)),
+    );
     await this.#remember({ clones, home: home ?? clones[0]?.directory ?? '' });
     return missing;
   }
@@ -225,19 +300,53 @@ export class SessionRepositories {
     const { id } = repository;
     const emit: Emit = (event) => emitAny({ ...event, ...(id !== undefined && { repositoryId: id }) });
     if (repository.authenticated) await this.#credentials.open();
-    const known = this.#find(repository);
-    if (known && existsSync(this.#pathOf(known))) {
-      if (id !== undefined && known.id === null) await this.#replace(known, { ...known, id });
-      return;
-    }
-    await emit({ type: 'repository.cloning' });
+    await this.#alone(async () => {
+      const known = this.#find(repository);
+      if (known && existsSync(this.#pathOf(known))) {
+        if (id !== undefined && known.id === null) await this.#replace(known, { ...known, id });
+        return;
+      }
+      await emit({ type: 'repository.cloning' });
+      try {
+        const report = (progress: CloneProgress) => emit({ type: 'repository.clone_progress', ...progress });
+        const cloned = await this.#cloneInTime(repository, signal, report);
+        await emit({ type: 'repository.cloned', ...cloned });
+      } catch (error) {
+        if (error instanceof CloneFailedError) {
+          await emit({ type: 'repository.clone_failed', problem: error.problem });
+        }
+        throw error;
+      }
+    }, signal);
+  }
+
+  /** Waits for its turn, and not longer than the signal lets it. */
+  async #alone<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    const before = this.#cloning;
+    const mine = (async () => {
+      await untilAborted(before, signal);
+      return work();
+    })();
+    this.#cloning = Promise.allSettled([before, mine]);
+    return mine;
+  }
+
+  /** Rejects with a `CloneFailedError`, or with the reason of the signal. */
+  async #cloneInTime(
+    repository: TurnRepository,
+    signal: AbortSignal,
+    report: Report,
+  ): Promise<RepositoryClone> {
     const since = performance.now();
     const limit = AbortSignal.timeout(CLONE_LIMIT_MS);
+    const progress = new ProgressReport(report, (error) => {
+      this.#log.warn({ err: error }, 'could not say how far a clone is');
+    });
     try {
-      const { missingRef, ...cloned } = await this.#clone(repository, AbortSignal.any([signal, limit]));
-      const { branch, commit, directory, base: baseBranch } = cloned;
+      const cloned = await this.#clone(repository, AbortSignal.any([signal, limit]), progress);
+      const { branch, commit, directory, base: baseBranch, missingRef } = cloned;
       const seconds = Math.round((performance.now() - since) / 100) / 10;
-      await emit({ type: 'repository.cloned', branch, commit, seconds, missingRef, baseBranch, directory });
+      return { branch, commit, seconds, missingRef, baseBranch, directory };
     } catch (error) {
       // Somebody stopped the turn, which says enough.
       signal.throwIfAborted();
@@ -246,8 +355,65 @@ export class SessionRepositories {
         refusal?.problem ??
         (limit.aborted ? 'unreachable' : error instanceof GitError ? error.problem : 'failed');
       this.#log.warn({ err: error, problem }, 'could not clone the repository');
-      await emit({ type: 'repository.clone_failed', problem });
-      throw new CloneFailedError(repository.fullName, refusal?.error ?? SENTENCES[problem]);
+      throw new CloneFailedError(repository.fullName, refusal?.error ?? SENTENCES[problem], problem);
+    } finally {
+      // What comes next is about how it ended.
+      await progress.sent;
+    }
+  }
+
+  /** Clones one that a person added between turns, or while a turn works on others. Never rejects. */
+  async add(
+    repository: TurnRepository,
+    signal: AbortSignal,
+    report: Report = () => Promise.resolve(),
+  ): Promise<RepositoryOutcome> {
+    const { id = null } = repository;
+    try {
+      if (repository.authenticated) await this.#credentials.open();
+      const clone = await this.#alone(async (): Promise<RepositoryClone> => {
+        const known = this.#find(repository);
+        if (!known || !existsSync(this.#pathOf(known))) {
+          const cloned = await this.#cloneInTime(repository, signal, report);
+          const now = this.#find(repository);
+          if (now) await this.#replace(now, { ...now, id, added: true });
+          return cloned;
+        }
+        const { branch, commit, base: baseBranch, directory } = known;
+        return { branch, commit, seconds: 0, missingRef: null, baseBranch, directory };
+      }, signal);
+      return { ok: true, changes: null, diff: null, commit: null, pushed: null, clone };
+    } catch (error) {
+      if (error instanceof CloneFailedError) {
+        return { ok: false, problem: error.problem, error: error.why.slice(-4_000) };
+      }
+      this.#log.warn({ err: error }, 'could not add a repository');
+      const problem = signal.aborted ? 'unreachable' : 'failed';
+      return { ok: false, problem, error: SENTENCES[problem] };
+    }
+  }
+
+  /**
+   * One that a person took out of the session. Its files stay unless they shall go. The directory where the
+   * harness session works stays in any case, without anything in it: some do not start without it.
+   */
+  async forget(repositoryId: string, deleteFiles: boolean, signal: AbortSignal): Promise<RepositoryOutcome> {
+    const done = { ok: true, changes: null, diff: null, commit: null, pushed: null } as const;
+    try {
+      return await this.#alone(async () => {
+        const { clones, home } = this.#state;
+        const cloned = clones.find(({ id }) => id === repositoryId);
+        if (!cloned) return done;
+        await this.#remember({ clones: clones.filter((one) => one !== cloned) });
+        if (!deleteFiles) return done;
+        const path = this.#pathOf(cloned);
+        await rm(path, { recursive: true, force: true });
+        if (home === cloned.directory) await mkdir(path);
+        return done;
+      }, signal);
+    } catch (error) {
+      this.#log.warn({ err: error }, 'could not remove a repository');
+      return { ok: false, problem: 'failed', error: 'its files could not be deleted' };
     }
   }
 
@@ -288,10 +454,16 @@ export class SessionRepositories {
       const cloned = this.#find(repository);
       return cloned ? [{ repository, base: cloned.base, directory: this.#pathOf(cloned) }] : [];
     });
-    const note = sessionNote({ clones, gitHosts, missing, outputs, directory: this.directory });
-    if (note === '' || (harnessSessionId !== null && this.#state.told === note)) return undefined;
-    await this.#remember({ told: note });
-    return note;
+    const about = repositoryNote({ clones, gitHosts, missing, directory: this.directory }).join(' ');
+    const isFirst = harnessSessionId === null || this.#state.told === null;
+    if (!isFirst && this.#state.told === about) return undefined;
+    await this.#remember({ told: about });
+    const lines = isFirst
+      ? [about, outputs === undefined ? '' : outputsNote(outputs)].filter((line) => line !== '')
+      : ['The repositories of this session changed. Only this counts now:', about || 'It has none any more.'];
+    return lines.length === 0
+      ? undefined
+      : `[Environment of this session, not written by the person: ${lines.join(' ')}]`;
   }
 
   /** What the turn did to the repositories that the control plane does not know of yet. */
@@ -328,7 +500,7 @@ export class SessionRepositories {
 
   /** Does what a person asked for between turns, in the first repository unless one is named. Never rejects. */
   async perform(
-    action: RepositoryAction,
+    action: Exclude<RepositoryTask, { kind: 'clone' | 'forget' }>,
     {
       repositoryId,
       author,
@@ -399,13 +571,17 @@ export class SessionRepositories {
   }
 
   async #remember(change: Partial<State>): Promise<void> {
+    // At once, so that nobody else changes what was before.
     const state = { ...this.#state, ...change };
-    // A session without repositories leaves no files.
-    if (state.clones.length > 0 || existsSync(this.#stateDir)) {
-      await mkdir(this.#stateDir, { recursive: true, mode: 0o700 });
-      await writeFile(join(this.#stateDir, STATE_FILE), JSON.stringify(state), { mode: 0o600 });
-    }
     this.#state = state;
+    // A session without repositories leaves no files.
+    if (state.clones.length === 0 && !existsSync(this.#stateDir)) return;
+    const writing = this.#writing.then(async () => {
+      await mkdir(this.#stateDir, { recursive: true, mode: 0o700 });
+      await writeFile(join(this.#stateDir, STATE_FILE), JSON.stringify(this.#state), { mode: 0o600 });
+    });
+    this.#writing = writing.catch(() => undefined);
+    await writing;
   }
 
   /** Puts a clone in the place of what was known of it, or behind the others. */
@@ -419,6 +595,7 @@ export class SessionRepositories {
   async #clone(
     repository: TurnRepository,
     signal: AbortSignal,
+    progress: ProgressReport,
   ): Promise<Position & { directory: string; base: string | null; missingRef: string | null }> {
     const { id = null, fullName, cloneUrl, ref, fallbackRef, authenticated, author } = repository;
     await mkdir(this.#stateDir, { recursive: true, mode: 0o700 });
@@ -435,11 +612,16 @@ export class SessionRepositories {
     );
     try {
       // Files come with the checkout, and older versions of them when somebody looks at them.
-      const args = ['clone', '--quiet', '--no-checkout', '--filter=blob:none', ...options];
-      await this.#online(() => git(parent, [...args, '--', cloneUrl, target], { signal }), signal);
+      const args = ['clone', '--progress', '--no-checkout', '--filter=blob:none', ...options];
+      const onProgress = progress.reader('history');
+      await this.#online(
+        () => git(parent, [...args, '--', cloneUrl, target], { signal, onProgress }),
+        signal,
+      );
+      const onFiles = progress.reader('files');
       let missingRef: string | null = null;
-      if (!(await checkOut(target, ref, signal))) {
-        if (ref === fallbackRef || !(await checkOut(target, fallbackRef, signal))) {
+      if (!(await checkOut(target, ref, signal, onFiles))) {
+        if (ref === fallbackRef || !(await checkOut(target, fallbackRef, signal, onFiles))) {
           throw new GitError('ref_not_found', 'the repository does not have the ref');
         }
         missingRef = ref;
@@ -455,7 +637,10 @@ export class SessionRepositories {
       const directory = freeName(this.#workdir, fullName);
       await rename(target, join(this.#workdir, directory));
       const cloned = { ...position, directory, base: first.commit === null ? null : base };
-      await this.#replace(this.#find(repository), { ...cloned, id, fullName, authenticated, report: null });
+      await this.#replace(this.#find(repository), {
+        ...cloned,
+        ...{ id, fullName, authenticated, report: null, added: false },
+      });
       return { ...cloned, missingRef };
     } finally {
       await rm(parent, { recursive: true, force: true });
@@ -475,8 +660,12 @@ interface NoteInput {
 }
 
 /** Short, and without anything that depends on the harness. */
-function sessionNote(input: Omit<NoteInput, 'repositories'>): string {
-  const { clones, gitHosts, missing, directory, outputs } = input;
+function repositoryNote({
+  clones,
+  gitHosts,
+  missing,
+  directory,
+}: Omit<NoteInput, 'repositories' | 'outputs'>): string[] {
   const [first] = clones;
   const lines: string[] = [];
   if (first && clones.length === 1 && first.directory === directory) {
@@ -522,15 +711,11 @@ function sessionNote(input: Omit<NoteInput, 'repositories'>): string {
       `Other repositories at ${url} that the person can reach may be cloned by their https address too; git signs in by itself.${author ? ` Commit there as ${author.name} <${author.email}>.` : ''}`,
     );
   }
-  if (outputs !== undefined) {
-    lines.push(
-      `Files made for the person, such as a report, a chart or a result to save, go into ${outputs}; create it if it is missing. They are kept for the person after this machine is gone. What belongs in a repository, or where the person names another place, goes there instead.`,
-    );
-  }
-  return lines.length === 0
-    ? ''
-    : `[Environment of this session, not written by the person: ${lines.join(' ')}]`;
+  return lines;
 }
+
+const outputsNote = (directory: string) =>
+  `Files made for the person, such as a report, a chart or a result to save, go into ${directory}; create it if it is missing. They are kept for the person after this machine is gone. What belongs in a repository, or where the person names another place, goes there instead.`;
 
 const nameAll = (clones: NoteInput['clones']) =>
   clones.map(({ repository }) => repository.fullName).join(' and ');
@@ -558,10 +743,15 @@ async function makeBranch(directory: string, wanted: string, signal: AbortSignal
 }
 
 /** Checks out a branch, a tag or a commit, or the default branch. False when there is no such thing. */
-async function checkOut(directory: string, ref: string | null, signal: AbortSignal): Promise<boolean> {
+async function checkOut(
+  directory: string,
+  ref: string | null,
+  signal: AbortSignal,
+  onProgress: (line: string) => void,
+): Promise<boolean> {
   const has = (name: string) => hasCommit(directory, name);
   const run = async (...args: string[]) => {
-    await git(directory, ['checkout', '--quiet', '--force', ...args], { signal });
+    await git(directory, ['checkout', '--quiet', '--progress', '--force', ...args], { signal, onProgress });
     return true;
   };
   if (ref === null) {

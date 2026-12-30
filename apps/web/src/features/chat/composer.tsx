@@ -32,6 +32,8 @@ export interface ComposerProps {
   stopping: boolean;
   /** Suggests the directives of the scripted harness. */
   suggestDirectives: boolean;
+  /** What else can be given to the agent, next to images. */
+  tools?: ReactNode;
   /** What the next turns use. Shown below the text. */
   choices: ReactNode;
   /** More of them, below the frame. */
@@ -50,6 +52,7 @@ export function Composer({
   onStop,
   stopping,
   suggestDirectives,
+  tools,
   choices,
   options,
   maySend,
@@ -112,6 +115,7 @@ export function Composer({
           <div className="@container mt-1.5 flex items-center gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1">
               {disabledReason === null && <AttachButton images={images} />}
+              {tools}
               {choices}
             </div>
             {disabledReason === null && (

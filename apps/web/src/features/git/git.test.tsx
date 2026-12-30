@@ -201,13 +201,17 @@ describe('the repository of a new session', () => {
   const demo = createDemoGit(now);
   const REPOSITORIES = `${GIT}/accounts/${GIT_ACCOUNT_IDS.app}/repositories`;
   const BRANCHES = `${GIT}/accounts/${GIT_ACCOUNT_IDS.app}/branches`;
-  const fromDemo = (path: string) => (call: { query: URLSearchParams }) =>
-    demo.route(
-      'GET',
-      path.replace(`${ORG}/`, '').split('/'),
-      new URL(`http://test.invalid/?${call.query.toString()}`),
-      undefined,
-    ) ?? apiError(404, 'not_found');
+  const RESOLVE_PATH = `${GIT}/resolve`;
+  const RESOLVE = `POST ${RESOLVE_PATH}`;
+  const fromDemo =
+    (path: string, method = 'GET') =>
+    (call: { query: URLSearchParams; body: unknown }) =>
+      demo.route(
+        method,
+        path.replace(`${ORG}/`, '').split('/'),
+        new URL(`http://test.invalid/?${call.query.toString()}`),
+        call.body,
+      ) ?? apiError(404, 'not_found');
 
   it('is found by name, with a branch, and sent with the session', async () => {
     const server = answers()
@@ -216,20 +220,26 @@ describe('the repository of a new session', () => {
       .on(CREATE, () => refusal('git_account_required', 'token_refused'));
     const { user, container } = await open(server);
     await user.click(await button('Repository: Add repository'));
-    const picker = within(await screen.findByRole('dialog', { name: 'Repository' }));
-    expect(await picker.findByRole('button', { name: /acme\/api/ })).toBeInTheDocument();
+    const picker = within(await screen.findByRole('dialog', { name: 'Add a repository' }));
+    const search = picker.getByRole('combobox', { name: 'Search repositories' });
+    expect(search).toHaveFocus();
+    expect(await picker.findByRole('option', { name: /acme\/api/ })).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
-    await user.type(picker.getByLabelText('Search'), 'web');
+    await user.keyboard('web');
     await waitFor(() => {
-      expect(picker.queryByRole('button', { name: /acme\/api/ })).toBeNull();
+      expect(picker.queryByRole('option', { name: /acme\/api/ })).toBeNull();
     });
-    await user.click(picker.getByRole('button', { name: /acme\/web/ }));
-    expect(await picker.findByRole('button', { name: /^Default branch/ })).toHaveAttribute(
-      'aria-pressed',
+    // All of it works with the keyboard alone.
+    await waitFor(() => {
+      expect(picker.getByRole('option', { name: /acme\/web/ })).toBeInTheDocument();
+    });
+    await user.keyboard('{Enter}');
+    expect(await picker.findByRole('option', { name: 'Default branch' })).toHaveAttribute(
+      'aria-selected',
       'true',
     );
-    await user.click(await picker.findByRole('button', { name: 'checkout-redesign' }));
-    await user.keyboard('{Escape}');
+    await user.click(await picker.findByRole('option', { name: 'checkout-redesign' }));
+    await user.click(picker.getByRole('button', { name: 'Add' }));
     const chip = 'Repository: acme/web checkout-redesign';
     expect(await button(chip)).not.toHaveAttribute('data-invalid');
     // After a choice the person goes on writing.
@@ -257,32 +267,37 @@ describe('the repository of a new session', () => {
 
     await user.click(await button(chip));
     await user.click(await screen.findByRole('button', { name: 'Remove' }));
-    await user.keyboard('{Escape}');
     expect(await button('Repository: Add repository')).not.toHaveAttribute('data-invalid');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('can be a public address without any account', async () => {
-    const server = answers({ accounts: [] }).on(CREATE, () => apiError(500, 'internal'));
+  it('can be any address of a public one without an account', async () => {
+    const server = answers({ accounts: [] })
+      .on(RESOLVE, fromDemo(RESOLVE_PATH, 'POST'))
+      .on(CREATE, () => apiError(500, 'internal'));
     const { user } = await open(server);
     await user.click(await button('Repository: Add repository'));
-    const picker = within(await screen.findByRole('dialog', { name: 'Repository' }));
+    const picker = within(await screen.findByRole('dialog', { name: 'Add a repository' }));
     expect(await picker.findByRole('link', { name: 'Connect GitHub' })).toHaveAttribute('href', PAGE);
-    await user.type(
-      picker.getByLabelText('Address of a public repository'),
-      'https://github.com/octo-example/notes.git',
-    );
-    await user.click(picker.getByRole('button', { name: /octo-example\/notes/ }));
+    const search = picker.getByRole('combobox', { name: 'Search repositories' });
+    await user.type(search, 'https://github.com/octo-example/gone');
+    expect(await picker.findByRole('alert')).toHaveTextContent('Not found');
+    await user.clear(search);
+    await user.type(search, 'https://github.com/octo-example/notes.git');
+    await user.click(await picker.findByRole('option', { name: /octo-example\/notes Public/ }));
     const ref = await picker.findByLabelText('Branch, tag or commit');
     await user.type(ref, 'v1..2');
     expect(picker.getByRole('alert')).toHaveTextContent('Git does not accept this name.');
+    expect(picker.getByRole('button', { name: 'Add' })).toBeDisabled();
     await user.clear(ref);
-    await user.type(ref, 'v1.2');
-    await user.keyboard('{Escape}');
-    await user.type(composer(), 'Hello{Enter}');
+    await user.type(ref, 'v1.2{Enter}');
+    await waitFor(() => {
+      expect(composer()).toHaveFocus();
+    });
+    await user.keyboard('Hello{Enter}');
     await waitFor(() => {
       expect(server.callsTo(CREATE)[0]?.body).toMatchObject({
-        repositories: [{ host: 'github', url: 'https://github.com/octo-example/notes.git', ref: 'v1.2' }],
+        repositories: [{ host: 'github', url: 'https://github.com/octo-example/notes', ref: 'v1.2' }],
       });
     });
   });
@@ -304,21 +319,21 @@ describe('the repository of a new session', () => {
       .on(`GET ${BRANCHES}`, fromDemo(BRANCHES))
       .on(CREATE, () => apiError(500, 'internal'));
     const { user } = await open(server);
-    for (const name of [/acme\/web/, /acme\/api/]) {
+    const dialog = async () => {
       await user.click(await button('Repository: Add repository'));
-      const picker = within(await screen.findByRole('dialog', { name: 'Repository' }));
-      await user.click(await picker.findByRole('button', { name }));
-      await picker.findByRole('button', { name: /^Default branch/ });
-      await user.keyboard('{Escape}');
+      return within(await screen.findByRole('dialog', { name: 'Add a repository' }));
+    };
+    for (const name of [/acme\/web/, /acme\/api/]) {
+      const picker = await dialog();
+      await user.click(await picker.findByRole('option', { name }));
+      await user.click(picker.getByRole('button', { name: 'Add' }));
     }
     expect(await button('Repository: acme/web')).toBeInTheDocument();
     expect(await button('Repository: acme/api')).toBeInTheDocument();
-    await user.click(await button('Repository: Add repository'));
-    const picker = within(await screen.findByRole('dialog', { name: 'Repository' }));
-    const again = await picker.findByRole('button', { name: /acme\/web/ });
-    expect(again).toBeDisabled();
-    expect(again).toHaveTextContent('Chosen already');
-    await user.keyboard('{Escape}');
+    const picker = await dialog();
+    const again = await picker.findByRole('option', { name: 'acme/web Is there already' });
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    await user.click(picker.getByRole('button', { name: 'Cancel' }));
     await user.type(composer(), 'Hello{Enter}');
     await waitFor(() => {
       expect(server.callsTo(CREATE)[0]?.body).toMatchObject({

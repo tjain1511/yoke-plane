@@ -40,7 +40,7 @@ import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './
 import { PortWatch } from './listening-ports.ts';
 import { commandFor, repositoryNamed, runPullRequestCommand } from './pull-request-command.ts';
 import type { Redactor } from './redactor.ts';
-import { CloneFailedError, SessionRepositories } from './repository.ts';
+import { CloneFailedError, SessionRepositories, untilAborted } from './repository.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
 import { runTurn, type RunTurnOptions } from './turn-runner.ts';
 import { Workspace } from './workspace.ts';
@@ -140,6 +140,7 @@ export class Runtime {
   readonly #workspace: Workspace;
   /** Ends with the last thing that somebody asked of the repository. A turn waits for it. */
   #repositoryWork: Promise<void> = Promise.resolve();
+  #repositoryClones: Promise<unknown> = Promise.resolve();
   /** Answers about it that could not be sent, until the next connection. */
   readonly #unsentResults: string[] = [];
   /** The last report about the workspace, and whether the control plane has it. */
@@ -527,17 +528,16 @@ export class Runtime {
     const { harnessSessionId, repository, gitHosts = [] } = start;
     const repositories = start.repositories ?? (repository ? [repository] : []);
     const outputs = start.workspace?.maxArtifactBytes ? join(options.workdir, OUTPUTS_DIRECTORY) : undefined;
-    if (repositories.length === 0 && gitHosts.length === 0) {
-      await this.#resumed;
+    await this.#resumed;
+    if (repositories.length === 0 && gitHosts.length === 0 && !this.#repositories.isUsed) {
       const note = await this.#repositories.noteFor({ repositories, gitHosts, missing: [], outputs }, start);
       return this.#runWithCredentials({ ...options, ...(note !== undefined && { note }) });
     }
-    // A commit or a push that somebody asked for before this turn.
-    await this.#repositoryWork;
-    await this.#resumed;
     const { signal } = control;
-    const missing = await this.#repositories
-      .prepare(repositories, { harnessSessionId, emit, signal })
+    // A commit, a push or a clone that somebody asked for before this turn comes first.
+    const before = Promise.all([this.#repositoryWork, this.#repositoryClones]);
+    const missing = await untilAborted(before, signal)
+      .then(() => this.#repositories.prepare(repositories, { harnessSessionId, emit, signal }))
       .catch((error: unknown) => {
         if (signal.aborted) return INTERRUPTED;
         if (error instanceof CloneFailedError) return error.message;
@@ -652,11 +652,27 @@ export class Runtime {
   }
 
   /** One after the other, in the order in which they were asked for. */
-  #workOnRepository({ requestId, repositoryId, action, author, maxSeconds }: RepositoryRequest): void {
+  #workOnRepository(request: RepositoryRequest): void {
+    const { requestId, repositoryId, action, author, maxSeconds } = request;
     if (this.#stopping) return;
     const signal = AbortSignal.timeout(maxSeconds * 1_000);
     const perform = async (): Promise<RepositoryOutcome> => {
       await this.#resumed;
+      if (action.kind === 'clone') {
+        const { repository } = request;
+        if (repository) {
+          return this.#repositories.add(repository, signal, async (progress) => {
+            // Old news is no use after a new connection.
+            if (repositoryId === undefined || !this.#connection.ready) return;
+            const frame: RuntimeFrame = { type: 'repository.progress', repositoryId, ...progress };
+            await this.#connection.send(JSON.stringify(frame));
+          });
+        }
+        return { ok: false, problem: 'failed', error: 'the request does not say what to clone' };
+      }
+      if (action.kind === 'forget') {
+        return this.#repositories.forget(repositoryId ?? '', action.deleteFiles, signal);
+      }
       const changesIt = action.kind === 'commit' || action.kind === 'push';
       if (changesIt && this.#active) {
         return {
@@ -674,9 +690,13 @@ export class Runtime {
       if (this.#connection.ready) await this.#connection.send(text);
       else this.#unsentResults.push(text);
     };
-    this.#repositoryWork = this.#repositoryWork.then(answer).catch((error: unknown) => {
-      this.#options.log.error({ err: error, action: action.kind }, 'could not answer about the repository');
-    });
+    const work = (before: Promise<unknown>) =>
+      before.then(answer).catch((error: unknown) => {
+        this.#options.log.error({ err: error, action: action.kind }, 'could not answer about the repository');
+      });
+    // A clone can take minutes, in which people look at the other repositories.
+    if (action.kind === 'clone') this.#repositoryClones = work(this.#repositoryClones);
+    else this.#repositoryWork = work(this.#repositoryWork);
   }
 
   async #answerAboutWorkspace({ requestId, task, maxSeconds }: WorkspaceRequest): Promise<void> {

@@ -85,6 +85,7 @@ export class Connection {
         activities: true,
         workspace: WORKSPACE_VERSION,
         skills: true,
+        repositories: true,
       };
       socket.send(JSON.stringify(hello));
     });

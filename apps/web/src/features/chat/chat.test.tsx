@@ -1530,8 +1530,9 @@ describe('the details of a session', () => {
     expect(environment).toHaveTextContent('Provider: Daytona: team-eu');
     expect(environment).toHaveTextContent('Running');
     expect(environment).toHaveTextContent('Harness: Claude Code');
-    expect(environment).toHaveTextContent('Branch: feature/checkout');
-    expect(within(environment).getByRole('link', { name: 'acme/web' })).toHaveAttribute(
+    const repositories = await section('Repositories');
+    expect(repositories).toHaveTextContent('Branch: feature/checkout');
+    expect(within(repositories).getByRole('link', { name: 'acme/web' })).toHaveAttribute(
       'href',
       'https://github.com/acme/web',
     );
@@ -1573,7 +1574,7 @@ describe('the details of a session', () => {
     await user.click(toggle());
     const sheet = await screen.findByRole('dialog', { name: 'Session details' });
     expect(sheet).toContainElement(document.activeElement as HTMLElement);
-    expect(within(sheet).getByRole('region', { name: 'Environment' })).toHaveTextContent('acme/web');
+    expect(within(sheet).getByRole('region', { name: 'Repositories' })).toHaveTextContent('acme/web');
     expect(await within(sheet).findByRole('checkbox', { name: 'GitHub' })).toBeChecked();
     expect(await axeViolations(sheet)).toEqual([]);
     await user.keyboard('{Escape}');

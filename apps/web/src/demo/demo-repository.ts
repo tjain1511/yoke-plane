@@ -19,11 +19,20 @@ import { GIT_ACCOUNT_IDS } from './demo-git.ts';
 const COMMIT = '8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d';
 const BRANCH = 'yoke/1f0c2a9b-csv-export';
 
-/** Those of the demo session that has two. */
+/** Those of the demo session that has several. */
 export const REPOSITORY_IDS = {
   web: '0193f3a0-0000-7000-8000-0000000d0001',
   api: '0193f3a0-0000-7000-8000-0000000d0002',
+  plans: '0193f3a0-0000-7000-8000-0000000d0003',
 };
+/** One that could not be cloned, until somebody tries again. */
+const missingRepository = (): SessionRepository =>
+  workRepository({
+    id: REPOSITORY_IDS.plans,
+    fullName: 'acme/plans',
+    url: 'https://github.com/acme/plans',
+    ...{ branch: null, commit: null, status: 'failed', problem: 'unreachable' },
+  });
 const apiRepository = (): SessionRepository =>
   workRepository({
     id: REPOSITORY_IDS.api,
@@ -146,7 +155,7 @@ export function createDemoRepositories(now: number) {
   const withWork = (session: Session): Session => {
     if (session.id !== SESSION_IDS.expiring) return session;
     const repository = workRepository({ id: REPOSITORY_IDS.web, directory: 'web' });
-    return { ...session, repository, repositories: [repository, apiRepository()] };
+    return { ...session, repository, repositories: [repository, apiRepository(), missingRepository()] };
   };
 
   const viewOf = ({ title }: Session, repository: SessionRepository): SessionRepositoryView => {
@@ -212,6 +221,27 @@ export function createDemoRepositories(now: number) {
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       };
+      if (action.kind === 'clone') {
+        const say = (status: 'cloning' | 'ready') => {
+          const next = { ...repository, status, problem: null, branch: 'main', commit: COMMIT };
+          setRepositories(all.map((one) => (one === repository ? next : one)));
+          send({
+            ...{ v: 1, type: 'repository.status', turnId: null, repository: next, replaced: false },
+            ...(status === 'ready' ? { change: 'cloned', seconds: 3 } : { change: 'cloning' }),
+          });
+        };
+        say('cloning');
+        const far = (phase: 'history' | 'files', percent: number | null) => {
+          const repositoryId = repository.id ?? '';
+          send({ v: 1, type: 'repository.progress', turnId: null, repositoryId, phase, percent });
+        };
+        setTimeout(far, 800, 'history', 35);
+        setTimeout(far, 1_800, 'history', 80);
+        setTimeout(far, 3_000, 'files', null);
+        setTimeout(() => {
+          say('ready');
+        }, 4_500);
+      }
       operations.set(operation.id, operation);
       setTimeout(() => {
         operations.set(operation.id, { ...operation, outcome: carryOut(repository, action, send) });

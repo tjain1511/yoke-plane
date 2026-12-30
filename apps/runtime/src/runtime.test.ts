@@ -99,6 +99,7 @@ describe('turns', () => {
       activities: true,
       workspace: 1,
       skills: true,
+      repositories: true,
     });
 
     plane.startTurn(T1, 'one two three');

@@ -26,6 +26,9 @@ const PROBLEMS: readonly [RegExp, GitCloneProblem][] = [
   [/unable to access|could not resolve|connect to|timed out|early EOF|hung up|RPC failed/i, 'unreachable'],
 ];
 
+/** As in `Receiving objects:  45% (45/100)`, and what a host says before that. */
+const PROGRESS = /^(?:remote: )?[A-Z][a-z ]+: +\d+(?:%|, done)|^remote: Total |^Cloning into /;
+
 const problemOf = (text: string): GitCloneProblem =>
   PROBLEMS.find(([pattern]) => pattern.test(text))?.[1] ?? 'failed';
 
@@ -34,6 +37,8 @@ export interface GitOptions {
   /** In characters. The rest of the output is dropped. */
   maxOutput?: number;
   env?: Record<string, string>;
+  /** Gets each line in which git says how far it is. They are left out of what a failure says. */
+  onProgress?: ((line: string) => void) | undefined;
   /** Exit codes that are an answer too, such as 1 for "there are differences". */
   alsoOk?: readonly number[];
   /** Each character of the output is one byte, and the last line break stays. For what may not be text. */
@@ -47,7 +52,7 @@ export interface GitOptions {
 export async function git(
   cwd: string,
   args: readonly string[],
-  { signal, maxOutput = MAX_OUTPUT, env = {}, alsoOk = [], raw = false }: GitOptions = {},
+  { signal, maxOutput = MAX_OUTPUT, env = {}, alsoOk = [], onProgress, raw = false }: GitOptions = {},
 ): Promise<string> {
   signal?.throwIfAborted();
   const child = spawn('git', args, {
@@ -78,12 +83,25 @@ export async function git(
   signal?.addEventListener('abort', abort, { once: true });
   let output = '';
   let errors = '';
+  let rest = '';
+  /** What of it is not about progress. Its lines end with a carriage return, to be written over. */
+  const words = (text: string) => {
+    const lines = (rest + text).split(/(?<=[\r\n])/);
+    rest = /[\r\n]$/.test(lines.at(-1) ?? '') ? '' : (lines.pop() ?? '');
+    return lines
+      .filter((line) => {
+        if (!PROGRESS.test(line)) return true;
+        onProgress?.(line.trim());
+        return false;
+      })
+      .join('');
+  };
   child.stdout.setEncoding(raw ? 'latin1' : 'utf8').on('data', (text: string) => {
     if (output.length < maxOutput) output = (output + text).slice(0, maxOutput);
   });
   // The reason comes last.
   child.stderr.setEncoding('utf8').on('data', (text: string) => {
-    errors = (errors + text).slice(-MAX_OUTPUT);
+    errors = (errors + (onProgress ? words(text) : text)).slice(-MAX_OUTPUT);
   });
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
@@ -94,6 +112,7 @@ export async function git(
     if (code === 0 || (code !== null && alsoOk.includes(code))) {
       return raw ? output : output.replace(/\n$/, '');
     }
+    errors += rest;
     const said = errors.trim().slice(-2_000);
     const command = args.find((arg) => /^[a-z-]+$/.test(arg) && !arg.startsWith('-')) ?? '';
     throw new GitError(problemOf(errors), `git ${command} failed: ${said}`, said);

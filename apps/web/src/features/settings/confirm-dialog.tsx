@@ -17,6 +17,8 @@ export interface ConfirmDialogProps {
   /** What will happen, and to whom. */
   children: ReactNode;
   action: string;
+  /** A choice that belongs to it, below the words. */
+  extra?: ReactNode;
   destructive?: boolean;
   isPending: boolean;
   /** Shown in the dialog, which stays open. */
@@ -27,7 +29,7 @@ export interface ConfirmDialogProps {
 
 /** Open while it is rendered. */
 export function ConfirmDialog(props: ConfirmDialogProps) {
-  const { title, children, action, destructive = false, isPending, error, onConfirm, onClose } = props;
+  const { title, children, action, extra, destructive = false, isPending, error, onConfirm, onClose } = props;
   return (
     <AlertDialog
       open
@@ -40,6 +42,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{children}</AlertDialogDescription>
         </AlertDialogHeader>
+        {extra}
         {error !== null && (
           <Alert variant="destructive" title="That did not work">
             {errorMessage(error)}

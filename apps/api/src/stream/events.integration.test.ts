@@ -146,6 +146,12 @@ describe('session event stream', () => {
         to: { id: crypto.randomUUID(), kind: 'aws-ec2', name: 'b' },
       },
       { ...turn, type: 'repository.changes', counts },
+      { v: 1, type: 'repository.added', repository },
+      {
+        ...{ v: 1, type: 'repository.progress', turnId: null, repositoryId: crypto.randomUUID() },
+        ...{ phase: 'history', percent: 40 },
+      },
+      { v: 1, type: 'repository.removed', repository, deleteFiles: false },
       { v: 1, type: 'repository.committed', commit: { commit: 'a'.repeat(40), subject: 'x' }, repository },
       { v: 1, type: 'repository.pushed', branch: 'yoke/x', commits: 1, repository },
       { v: 1, type: 'repository.pull_request', before: null, repository },

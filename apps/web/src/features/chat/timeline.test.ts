@@ -144,6 +144,23 @@ const WORK: StoredSessionEvent[] = [
   { v: 1, type: 'repository.pull_request', before: null, repository: withPullRequest },
 ];
 
+const added = { ...repository, id: uuid(70), fullName: 'acme/api', status: 'pending' } as const;
+const addedStatus = (change: 'cloning' | 'failed' | 'cloned'): StoredSessionEvent => ({
+  ...{ v: 1, type: 'repository.status', turnId: null, change, replaced: false },
+  repository: { ...added, status: change === 'cloned' ? 'ready' : change },
+});
+const progressed = (phase: 'history' | 'files', percent: number | null): StoredSessionEvent => ({
+  ...{ v: 1, type: 'repository.progress', turnId: null, repositoryId: added.id, phase, percent },
+});
+/** Another repository comes and goes between turns. */
+const ANOTHER: StoredSessionEvent[] = [
+  { v: 1, type: 'repository.added', repository: added },
+  addedStatus('cloning'),
+  progressed('history', 40),
+  progressed('files', null),
+  addedStatus('cloned'),
+  { v: 1, type: 'repository.removed', repository: { ...added, status: 'ready' }, deleteFiles: false },
+];
 const artifactSaved: StoredSessionEvent = {
   ...{ v: 1, type: 'artifact.saved', turnId: TURN },
   artifact: {
@@ -262,6 +279,7 @@ it('has a rule for every event type of the contract', () => {
     moved,
     repositoryStatus('cloning'),
     ...WORK,
+    ...ANOTHER,
     artifactSaved,
     portOpened,
     { v: 1, type: 'session.updated', session: { ...session, title: 'Renamed' } },
@@ -672,6 +690,7 @@ describe('live and after a reload', () => {
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
     { v: 1, type: 'connector.denied', turnId: null, connector: 'github', tool: null, reason: 'policy' },
     ...WORK,
+    ...ANOTHER,
     artifactSaved,
     modelChanged,
     modeChanged,
@@ -1039,4 +1058,39 @@ describe('what runs next to the agent', () => {
     expect(outline(again)).toEqual([['a running (one, two)']]);
     expect(again.activities).toHaveLength(1);
   });
+});
+
+it('follows repositories that are added, cloned again and removed between turns', () => {
+  const failed = receive(
+    start(repositoryStatus('cloned')),
+    { v: 1, type: 'repository.added', repository: added },
+    addedStatus('cloning'),
+    addedStatus('failed'),
+  );
+  expect(failed.items.slice(1)).toMatchObject([
+    { notice: { type: 'repository_added', fullName: 'acme/api' } },
+    { notice: { type: 'repository', state: 'failed' } },
+  ]);
+  // Late news of a clone that is over.
+  expect(receive(failed, progressed('files', 10)).items).toEqual(failed.items);
+  const half = receive(failed, addedStatus('cloning'), progressed('history', 50));
+  expect(half.items.at(-1)).toMatchObject({
+    notice: { state: 'cloning', progress: { phase: 'history', percent: 50 } },
+  });
+  // Another try is news of its own.
+  const again = receive(failed, addedStatus('cloning'), addedStatus('cloned'));
+  expect(again.items.slice(2)).toMatchObject([
+    { notice: { state: 'failed' } },
+    { notice: { state: 'cloned' } },
+  ]);
+  expect(again.session?.repositories).toMatchObject([
+    { fullName: 'acme/web' },
+    { fullName: 'acme/api', status: 'ready' },
+  ]);
+  const removed = receive(again, {
+    ...{ v: 1, type: 'repository.removed', deleteFiles: false },
+    repository: { ...added, status: 'ready' },
+  });
+  expect(removed.session?.repositories).toMatchObject([{ fullName: 'acme/web' }]);
+  expect(removed.items.at(-1)).toMatchObject({ notice: { type: 'repository_removed' } });
 });

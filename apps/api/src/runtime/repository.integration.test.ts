@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type {
@@ -10,7 +11,9 @@ import type {
   RepositoryAction,
   RepositoryOperation,
   RepositoryOutcome,
+  RepositoryRemoval,
   Session,
+  SessionRepository,
   SessionRepositoryView,
 } from '@yoke/contracts';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
@@ -481,5 +484,121 @@ it('keeps the work in several repositories of a session apart', async () => {
   expect((await view(first)).repository.pullRequest).toBeNull();
   expect(await events(session.id, 'repository.pull_request')).toMatchObject([
     { repository: { id: other, fullName: second } },
+  ]);
+});
+
+it('gets another repository and loses one while it is open', async () => {
+  const other = `${fullName}-too`;
+  await host.addRepository({ fullName: other, private: true, files: { 'b.txt': 'two\n' }, writers: ['ada'] });
+  const { sessionId, directory } = await start();
+  const path = `${ORG}/sessions/${sessionId}/repositories`;
+  const session = async () => (await member.get<Session>(`${ORG}/sessions/${sessionId}`)).body;
+  const add = (body: object, by = member) => by.post<SessionRepository>(path, body);
+  const remove = (of: string) => member.call<RepositoryRemoval>('DELETE', `${path}/${of}`);
+
+  const added = await add({ fullName: other });
+  expect(added.status, JSON.stringify(added.body)).toBe(201);
+  expect(added.body).toMatchObject({ fullName: other, status: 'pending' });
+  const { id = '' } = added.body;
+  await until(
+    async () => (await session()).repositories?.find((one) => one.id === id)?.status === 'ready',
+    'the machine to clone it',
+    20_000,
+  );
+  expect(await readFile(`${directory}-too/b.txt`, 'utf8')).toBe('two\n');
+  const news = (await events(sessionId)).filter(({ type }) => type !== 'repository.progress');
+  expect(news.slice(-3)).toMatchObject([
+    { type: 'repository.added', repository: { fullName: other } },
+    { type: 'repository.status', change: 'cloning', turnId: null },
+    { type: 'repository.status', change: 'cloned', turnId: null, repository: { id } },
+  ]);
+
+  // Each once, only by the owner, and by the rules for a new session.
+  expect(refusal(await add({ fullName: other.toUpperCase() }))).toEqual([
+    400,
+    'validation_failed',
+    undefined,
+  ]);
+  expect((await add({ fullName: 'acme/else' }, admin)).status).toBe(403);
+  expect(
+    (await member.post(`${at(sessionId, '/operations')}?repositoryId=${id}`, { kind: 'clone' })).status,
+  ).toBe(409);
+
+  const git = (cwd: string) => promisify(execFile)('git', ['fetch', '-q', 'origin'], { cwd });
+  await git(`${directory}-too`);
+  const removed = await remove(id);
+  expect(removed.body.operation).toMatchObject({ action: { kind: 'forget', deleteFiles: false } });
+  expect((await session()).repositories?.map((one) => one.fullName)).toEqual([fullName]);
+  // Its files are there, and git gets nothing for it any more.
+  expect(await readFile(`${directory}-too/b.txt`, 'utf8')).toBe('two\n');
+  await expect(git(`${directory}-too`)).rejects.toThrow();
+  expect((await member.get(`${at(sessionId)}?repositoryId=${id}`)).status).toBe(404);
+  expect((await remove(id)).status).toBe(404);
+
+  // It can come back, and its files can go with it.
+  const again = (await add({ fullName: other })).body.id ?? '';
+  await until(
+    async () => (await session()).repositories?.find((one) => one.id === again)?.status === 'ready',
+    'the machine to clone it again',
+    20_000,
+  );
+  const last = await remove(`${again}?files=delete`);
+  const operation = last.body.operation?.id ?? '';
+  await until(
+    async () =>
+      (await member.get<RepositoryOperation>(at(sessionId, `/operations/${operation}`))).body.outcome?.ok,
+    'the files to be deleted',
+  );
+  expect(existsSync(`${directory}-too-2`)).toBe(false);
+});
+
+it('leaves a clone to the next turn when the machine cannot do it alone, or is not there', async () => {
+  const session = await api.createSession(member, { title: 'Later' });
+  const path = `${ORG}/sessions/${session.id}/repositories`;
+  expect((await member.post(path, { fullName })).status).toBe(201);
+  const [held] = (await member.get<Session>(`${ORG}/sessions/${session.id}`)).body.repositories ?? [];
+  expect(held).toMatchObject({ fullName, status: 'pending' });
+  const refused = await member.call('DELETE', `${path}/${held?.id ?? ''}?files=delete`);
+  expect(refusal(refused)).toEqual([409, 'machine_not_running', undefined]);
+  const { workdir } = await boot(session.id);
+  await run(session.id, 'hello');
+  expect(await readFile(join(workdir, fullName.split('/')[1] ?? '', 'a.txt'), 'utf8')).toBe('one\n');
+});
+
+it('tells how far a clone is, as long as it goes on', async () => {
+  const session = await api.createSession(member);
+  const { token } = await bootMachine(api, session.id);
+  const raw = await RawRuntime.connect(api, token, { repositories: true });
+  cleanups.push(() => {
+    raw.drop();
+  });
+  await raw.next('welcome');
+  await until(async () => (await currentMachine(api, session.id)).status === 'running', 'machine to run');
+  const added = await member.post<SessionRepository>(`${ORG}/sessions/${session.id}/repositories`, {
+    fullName,
+  });
+  const repositoryId = added.body.id ?? '';
+  const { requestId } = await raw.next('repository.request');
+  const far = (percent: number) => {
+    raw.send({ type: 'repository.progress', repositoryId, phase: 'history', percent });
+  };
+  far(40);
+  raw.send({
+    ...{ type: 'repository.result', requestId },
+    outcome: { ok: false, problem: 'unreachable', error: 'gone' },
+  });
+  // It is over, so this is no news.
+  far(80);
+  raw.send({ type: 'repository.progress', repositoryId: session.id, phase: 'files', percent: null });
+  // Another try. What it says comes after all of the above.
+  await until(async () => (await events(session.id)).at(-1)?.['change'] === 'failed', 'the clone to fail');
+  await member.post(`${at(session.id, '/operations')}?repositoryId=${repositoryId}`, { kind: 'clone' });
+  await raw.next('repository.request', 2);
+  far(10);
+  const seen = () => events(session.id, 'repository.progress');
+  await until(async () => (await seen()).some((one) => one['percent'] === 10), 'the second try');
+  expect(await seen()).toMatchObject([
+    { turnId: null, repositoryId, phase: 'history', percent: 40 },
+    { percent: 10 },
   ]);
 });

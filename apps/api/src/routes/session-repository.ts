@@ -1,4 +1,11 @@
-import { Id, PullRequestText, RepositoryAction, SessionRepositoryQuery } from '@yoke/contracts';
+import {
+  Id,
+  PullRequestText,
+  RemoveRepositoryQuery,
+  RepositoryAction,
+  SessionRepositoryInput,
+  SessionRepositoryQuery,
+} from '@yoke/contracts';
 import { getRepositoryOperation } from '@yoke/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -17,16 +24,19 @@ import {
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
 import {
+  addRepository,
   askRepository,
   type InSession,
   openPullRequest,
   refreshPullRequest,
+  removeRepository,
   repositoryView,
   viewOperation,
 } from '../session-repository.ts';
 
 type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config'>;
 const Slug = z.object({ orgSlug: z.string() });
+const RepositoryParams = z.object({ repositoryId: Id });
 const OperationParams = z.object({ operationId: Id });
 
 /**
@@ -40,6 +50,7 @@ export function registerSessionRepositoryRoutes(
   git: GitAccounts,
 ): void {
   const { config } = deps;
+  registerSessionRepositoriesRoutes(app, tenant, deps);
   const view = async (call: TenantCall) => {
     const session = await readableSession(call, sessionIdOf(call.request));
     return repositoryView(call, config, session, {
@@ -100,6 +111,37 @@ export function registerSessionRepositoryRoutes(
     await refreshPullRequest({ ...deps, git }, ctx, { sessionId, repositoryId: repositoryIdOf(request) });
     return runInTenant(deps, request, reply, view);
   });
+}
+
+/** Which repositories an open session has. */
+function registerSessionRepositoriesRoutes(
+  app: FastifyInstance,
+  tenant: TenantRoutes,
+  { config }: Pick<Deps, 'config'>,
+): void {
+  app.post(
+    '/sessions/:sessionId/repositories',
+    tenant(async (call) => {
+      await stayMember(call);
+      const session = await writableSession(call, sessionIdOf(call.request), 'repository.change');
+      const input = parse(SessionRepositoryInput, call.request.body);
+      call.reply.code(201);
+      return idempotent(call, input, async () => ({
+        ...(await addRepository(call, config, session, input)),
+      }));
+    }),
+  );
+
+  app.delete(
+    '/sessions/:sessionId/repositories/:repositoryId',
+    tenant(async (call) => {
+      await stayMember(call);
+      const session = await writableSession(call, sessionIdOf(call.request), 'repository.change');
+      const { repositoryId } = parse(RepositoryParams, call.request.params);
+      const { files } = parse(RemoveRepositoryQuery, call.request.query);
+      return removeRepository(call, session, { repositoryId, files });
+    }),
+  );
 }
 
 const orgSlugOf = (request: FastifyRequest): string => parse(Slug, request.params).orgSlug;

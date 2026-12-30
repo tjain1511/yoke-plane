@@ -26,7 +26,6 @@ import {
   setTenant,
   setWorkspaceOverview,
   takeAccessRequests,
-  takeRepositoryOperations,
   takeWorkspaceRequests,
   updateMachine,
   withTenant,
@@ -37,7 +36,7 @@ import { type RawData, WebSocket } from 'ws';
 import { z } from 'zod';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { GitAccounts } from '../git-accounts.ts';
-import { finishOperation, refreshPullRequest, secondsFor } from '../session-repository.ts';
+import { dueRequests, finishOperation, noteProgress, refreshPullRequest } from '../session-repository.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { secondsToAnswer } from '../workspace.ts';
@@ -123,6 +122,7 @@ export class RuntimeConnection {
   #skillRequests = 0;
   /** Said in the hello. A runtime from before there were skills gets its turns without them. */
   #takesSkills = false;
+  #clonesBetweenTurns = false;
   #closeReason: string | undefined;
 
   constructor(socket: WebSocket, deps: RuntimeDeps, log: FastifyBaseLogger, hooks: ConnectionHooks) {
@@ -223,17 +223,8 @@ export class RuntimeConnection {
   }
 
   async #sendRepositoryRequests(binding: RuntimeBinding): Promise<void> {
-    const { db, clock } = this.#deps;
-    const due = await withTenant(db, binding, (trx) => takeRepositoryOperations(trx, binding, clock.now()));
-    for (const operation of due) {
-      const { id: requestId, repositoryId, action, author } = operation;
-      await this.#send({
-        type: 'repository.request',
-        requestId,
-        ...(repositoryId !== null && { repositoryId }),
-        ...{ action, author, maxSeconds: secondsFor(operation) },
-      });
-    }
+    const due = await dueRequests(this.#deps, binding, { clones: this.#clonesBetweenTurns });
+    for (const request of due) await this.#send(request);
   }
 
   /** Tells the runtime what somebody wants to know about its files. */
@@ -416,6 +407,11 @@ export class RuntimeConnection {
 
     if (frame.data.type === 'machine.report') {
       await ingestMachineReport(this.#deps.db, this.#binding, frame.data);
+      return;
+    }
+
+    if (frame.data.type === 'repository.progress') {
+      await noteProgress(this.#deps, this.#binding, frame.data);
       return;
     }
 
@@ -621,6 +617,7 @@ export class RuntimeConnection {
     this.#hasActivities = hello.activities ?? false;
     this.#hasWorkspace = hello.workspace !== undefined;
     this.#takesSkills = hello.skills ?? false;
+    this.#clonesBetweenTurns = hello.repositories ?? false;
     this.#order = order;
     this.#log = this.#log.child({
       organizationId: binding.organizationId,
