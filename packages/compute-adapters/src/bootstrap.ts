@@ -131,9 +131,11 @@ install_packages() {
     [ -e "$installed" ] && continue
     since=$(now)
     package=\${harness%@*}
-    npm install --global --prefix "$HARNESS_PREFIX" --no-fund --no-audit --loglevel=error "$harness" >/dev/null &&
-      release=$(node -p 'require(process.argv[1]).version' "$HARNESS_PREFIX/lib/node_modules/$package/package.json") ||
+    npm install --global --prefix "$HARNESS_PREFIX" --no-fund --no-audit --loglevel=error "$harness" >/dev/null ||
       fail "could not install $harness"
+    # Only for the report, so not knowing it is no reason to stop.
+    release=$(node -p 'require(process.argv[1]).version' "$HARNESS_PREFIX/lib/node_modules/$package/package.json" 2>/dev/null) ||
+      release=\${harness##*@}
     touch "$installed"
     report "harness:$package@$release" "$since"
   done

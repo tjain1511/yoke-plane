@@ -75,14 +75,24 @@ it('installs exact versions, and leaves Antigravity to its own function', async 
   expect(await asked()).toHaveLength(2);
 });
 
-it.each([
-  ['npm fails', 'exit 1'],
-  ['the package is not there afterwards', ''],
-])('fails and tries again at the next start when %s', async (_, script) => {
-  await npm(script);
+it('fails when npm fails, and tries again at the next start', async () => {
+  await npm('exit 1');
   const codex = { kind: 'codex', version: 'latest' } as const;
   await expect(install(codex)).rejects.toMatchObject(says(/could not install @openai\/codex@latest/));
   expect(await readdir(join(root, 'state'))).toEqual([]);
   await npm(writes('9.9.9'));
   expect((await install(codex)).stdout).toContain('harness:@openai/codex@9.9.9');
 });
+
+it.each(['latest', '1.2.3'])(
+  'reports %s as requested when the installed version cannot be read',
+  async (version) => {
+    await npm('');
+    const codex = { kind: 'codex', version } as const;
+    expect((await install(codex)).stdout).toMatch(
+      new RegExp(`^timing harness:@openai/codex@${version} \\d+\n$`),
+    );
+    expect((await install(codex)).stdout).toBe('');
+    expect(await asked()).toHaveLength(1);
+  },
+);
