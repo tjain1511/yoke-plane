@@ -365,7 +365,12 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       ticketExpiresAt: expiresAt,
       now,
     });
-    await createPageTicket(trx, tenant, { grantId: grant.id, expiresAt, now });
+    await createPageTicket(trx, tenant, {
+      grantId: grant.id,
+      visitor: { userId: tenant.userId, webSessionId: webSession.id },
+      expiresAt,
+      now,
+    });
     const claimed = { machineId: machine.id, from: 'requested', to: 'provisioning', now } as const;
     if (!(await setMachineStatus(trx, tenant, claimed)).ok) throw new Error('fixture failed');
     await writeSettings(trx, tenant, {

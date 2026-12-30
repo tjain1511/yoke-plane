@@ -37,6 +37,7 @@ import { type DispatchCause, sendDue } from './dispatch.ts';
 import { answerGitCredentialsRequest } from './git-credentials.ts';
 import { answerImageRequest } from './images.ts';
 import { ingestHeartbeat, ingestTurnEvent } from './ingest.ts';
+import { ingestMachineReport } from './machine-report.ts';
 import { markRuntimeConnected } from './machine-status.ts';
 
 type Hello = Extract<RuntimeFrame, { type: 'hello' }>;
@@ -333,6 +334,11 @@ export class RuntimeConnection {
 
     if (frame.data.type === 'access.failed') {
       await this.#accessFailed(this.#binding, frame.data.grantId);
+      return;
+    }
+
+    if (frame.data.type === 'machine.report') {
+      await ingestMachineReport(this.#deps.db, this.#binding, frame.data);
       return;
     }
 

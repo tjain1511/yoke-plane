@@ -1,5 +1,5 @@
 export * from './access-grants.ts';
-export * from './access-pages.ts';
+export * from './access-shares.ts';
 export * from './account-limits.ts';
 export * from './account-pools.ts';
 export * from './activities.ts';
@@ -38,5 +38,6 @@ export * from './settings.ts';
 export * from './turn-usage.ts';
 export * from './turns.ts';
 export * from './usage.ts';
+export * from './ssh-keys.ts';
 export * from './web-sessions.ts';
 export * from './webhooks.ts';

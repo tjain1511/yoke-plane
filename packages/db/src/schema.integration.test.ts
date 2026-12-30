@@ -48,7 +48,9 @@ type Base<T> = T extends Date
           ? 'bytea'
           : T extends string[]
             ? '_text' | 'jsonb'
-            : 'jsonb';
+            : T extends number[]
+              ? '_int4'
+              : 'jsonb';
 type Spec<T> = null extends T ? `${Base<NonNullable<T>>}?` : Base<T>;
 
 /** The compiler checks this against `Database`, and the test checks it against the real schema. */
@@ -80,6 +82,17 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     created_at: 'timestamptz',
     expires_at: 'timestamptz',
     revoked_at: 'timestamptz?',
+  },
+  user_ssh_keys: {
+    id: 'uuid',
+    user_id: 'uuid',
+    name: 'text',
+    type: 'text',
+    public_key: 'text',
+    fingerprint: 'text',
+    created_at: 'timestamptz',
+    last_used_at: 'timestamptz?',
+    removed_at: 'timestamptz?',
   },
   projects: { id: 'uuid', organization_id: 'uuid', slug: 'text', name: 'text', created_at: 'timestamptz' },
   secrets: {
@@ -207,6 +220,9 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     destroyed_at: 'timestamptz?',
     runtime_access: '_text?',
     superseded_at: 'timestamptz?',
+    listening_ports: 'jsonb',
+    announced_ports: '_int4',
+    work_directory: 'text?',
   },
   access_grants: {
     id: 'uuid',
@@ -215,7 +231,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     session_vm_id: 'uuid',
     generation: 'int4',
     user_id: 'uuid',
-    web_session_id: 'uuid',
+    web_session_id: 'uuid?',
     kind: 'text',
     target_port: 'int4?',
     created_at: 'timestamptz',
@@ -234,6 +250,9 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     bytes_from_machine: 'int8',
     label: 'text?',
     page_grant_id: 'uuid?',
+    page_name: 'text?',
+    is_public: 'bool',
+    ssh_key_id: 'uuid?',
   },
   access_page_visits: {
     id: 'uuid',
@@ -243,6 +262,8 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     ticket_expires_at: 'timestamptz',
     cookie_hash: 'text?',
     created_at: 'timestamptz',
+    user_id: 'uuid?',
+    web_session_id: 'uuid?',
   },
   turns: {
     id: 'uuid',

@@ -22,10 +22,12 @@
     "@yoke/secrets": "workspace:*",
     "fastify": "catalog:",
     "jose": "6.3.1",
+    "ssh2": "1.17.0",
     "ws": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@types/ssh2": "1.15.6",
     "@types/ws": "catalog:",
     "@yoke/testing": "workspace:*",
     "kysely": "catalog:"

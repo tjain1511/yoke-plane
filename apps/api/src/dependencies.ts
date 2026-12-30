@@ -41,7 +41,7 @@ export const DEFAULT_TIMINGS: Timings = {
   accessCheckMs: 3_000,
   accessConnectMs: 15_000,
   accessProbeMs: 10_000,
-  accessResumeMs: 60_000,
+  accessResumeMs: 600_000,
   accessSweepMs: 30_000,
   shutdownGraceMs: 3_000,
 };

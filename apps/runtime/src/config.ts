@@ -7,6 +7,8 @@ const RuntimeEnv = z.object({
   YOKE_RUNTIME_TOKEN: z.string().min(20),
   YOKE_WORKDIR: z.string().min(1),
   YOKE_RUNTIME_VERSION: z.string().default('dev'),
+  /** Machines of the local provider share one system, so each looks only at its own processes. */
+  YOKE_SHARED_HOST: z.stringbool().default(false),
   YOKE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(10).default(5_000),
 });
 export type RuntimeConfig = z.infer<typeof RuntimeEnv>;

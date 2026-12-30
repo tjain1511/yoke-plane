@@ -16,7 +16,12 @@ export const MAX_OPEN_GRANTS = 20;
 
 type AccessSettings = Pick<
   ResolvedSettings,
-  'access.terminalEnabled' | 'access.portForwardingEnabled' | 'access.allowedPorts' | 'access.adminsMayOpen'
+  | 'access.terminalEnabled'
+  | 'access.portForwardingEnabled'
+  | 'access.allowedPorts'
+  | 'access.publicPortsEnabled'
+  | 'access.sshEnabled'
+  | 'access.adminsMayOpen'
 >;
 
 export interface AccessRequest {
@@ -27,7 +32,22 @@ export interface AccessRequest {
   kind: AccessKind;
   /** Leave it out to ask about ports in general. */
   port?: number | null;
+  /** For a page that everybody with its address can see. */
+  isPublic?: boolean;
 }
+
+/** The settings that all have to be on for a kind of access. */
+export const ACCESS_SWITCHES = {
+  terminal: ['access.terminalEnabled'],
+  port: ['access.portForwardingEnabled'],
+  page: ['access.portForwardingEnabled'],
+  // A shell is a shell, whichever program shows it.
+  ssh: ['access.sshEnabled', 'access.terminalEnabled'],
+  exec: ['access.sshEnabled', 'access.terminalEnabled'],
+} as const satisfies Record<AccessKind, readonly (keyof AccessSettings)[]>;
+const hasPort = (kind: AccessKind): boolean => kind === 'port' || kind === 'page';
+/** What the machine has to be able to do for it. */
+const MACHINE_KINDS: Partial<Record<AccessKind, AccessKind>> = { page: 'port', ssh: 'exec' };
 
 /** Why somebody may not have this access now, or null. The lasting reasons come first. */
 export function accessRefusal({
@@ -37,6 +57,7 @@ export function accessRefusal({
   settings,
   kind,
   port = null,
+  isPublic = false,
 }: AccessRequest): AccessRefusal | null {
   if (!allows(actor, 'session.access')) return 'permission';
   if (
@@ -49,10 +70,10 @@ export function accessRefusal({
   ) {
     return 'not_owner';
   }
-  const enabled = settings[kind === 'terminal' ? 'access.terminalEnabled' : 'access.portForwardingEnabled'];
-  if (!enabled.value) return 'disabled';
+  if (ACCESS_SWITCHES[kind].some((key) => !settings[key].value)) return 'disabled';
+  if (isPublic && !settings['access.publicPortsEnabled'].value) return 'public_not_allowed';
   if (
-    kind !== 'terminal' &&
+    hasPort(kind) &&
     port !== null &&
     !coversPorts(settings['access.allowedPorts'].value, String(port))
   ) {
@@ -60,7 +81,7 @@ export function accessRefusal({
   }
   if (session.status !== 'open') return 'session_ended';
   if (machine?.status !== 'running') return 'machine_not_running';
-  return machine.access?.includes(kind === 'page' ? 'port' : kind) ? null : 'not_supported';
+  return machine.access?.includes(MACHINE_KINDS[kind] ?? kind) ? null : 'not_supported';
 }
 
 /** An open grant, and everything that it depends on, as it is now. */
@@ -92,6 +113,7 @@ export function accessEnd({ now, grant, signedIn, request }: GrantFacts): Access
       return can(request.actor.role, 'access.manage') ? 'disabled' : 'permission_lost';
     case 'disabled':
     case 'port_not_allowed':
+    case 'public_not_allowed':
     case 'not_configured':
       return 'disabled';
     case 'session_ended':

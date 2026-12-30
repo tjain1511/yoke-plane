@@ -21,6 +21,7 @@ const runtime = new Runtime({
   harnesses: registeredHarnessKinds(),
   access: await detectAccess(config.YOKE_WORKDIR, log),
   getAdapter: getHarnessAdapter,
+  sharedHost: config.YOKE_SHARED_HOST,
   heartbeatIntervalMs: config.YOKE_HEARTBEAT_INTERVAL_MS,
   redactor,
   log,

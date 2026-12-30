@@ -8,14 +8,25 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { Id } from '@yoke/contracts';
-import { findVisitedPage, type StoredGrant, takePageTicket, type TenantScope, withTenant } from '@yoke/db';
+import { PageName } from '@yoke/contracts';
+import {
+  findOpenPage,
+  findPageVisitor,
+  getAccessGrant,
+  type PageVisitor,
+  type StoredGrant,
+  takePageTicket,
+  type TenantScope,
+  withTenant,
+} from '@yoke/db';
 import type { FastifyBaseLogger } from 'fastify';
+import { isLocalPath } from '../auth/return-to.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { refuseUpgrade } from '../sockets.ts';
 import type { AccessHub } from './hub.ts';
-import { PageConnectionError } from './page-connection.ts';
+import { MachineConnectionError } from './machine-connection.ts';
 import { messagePage, NOT_YOURS, whyNoAnswer } from './page-messages.ts';
+import { visitorEnd } from './policy.ts';
 
 const COOKIE = 'yoke_page';
 /** Below the address of a page. The rest belongs to the machine. */
@@ -38,10 +49,17 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
-type Deps = Pick<ApiDependencies, 'config' | 'db' | 'clock'>;
-interface Visit {
+/** Pages and visitors that are remembered between two checks. */
+const MAX_REMEMBERED = 1_000;
+
+type Deps = Pick<ApiDependencies, 'config' | 'db' | 'clock' | 'timings'>;
+export interface Place {
   tenant: TenantScope;
   page: StoredGrant;
+}
+interface Visit extends Place {
+  /** Null: anybody, because the page is public. */
+  visitor: PageVisitor | null;
 }
 
 /**
@@ -55,6 +73,8 @@ export class PageFront {
   readonly #base: URL | undefined;
   readonly #agents = new Map<string, Agent>();
   readonly #idle = new WeakMap<Duplex, NodeJS.Timeout>();
+  readonly #places: Remembered<Place>;
+  readonly #visitors: Remembered<PageVisitor>;
 
   constructor(deps: Deps, hub: AccessHub, log: FastifyBaseLogger) {
     this.#deps = deps;
@@ -62,6 +82,13 @@ export class PageFront {
     this.#log = log;
     const { YOKE_PORTS_URL: base } = deps.config;
     this.#base = base === undefined ? undefined : new URL(base);
+    // One page is hundreds of requests. A change of rights is noticed as soon as a connection is cut.
+    this.#places = new Remembered(deps.timings.accessCheckMs);
+    this.#visitors = new Remembered(deps.timings.accessCheckMs);
+    hub.onChange(() => {
+      this.#places.forget();
+      this.#visitors.forget();
+    });
   }
 
   /** Takes the requests for pages before anything of the api sees them. */
@@ -89,66 +116,108 @@ export class PageFront {
   }
 
   /** The first part of a host name below ours, whatever it is. Undefined for every other host. */
-  #labelOf({ headers }: IncomingMessage): string | undefined {
+  #labelOf({ headers }: Pick<IncomingMessage, 'headers'>): string | undefined {
     const host = headers.host?.toLowerCase();
     if (!this.#base || host?.endsWith(`.${this.#base.host}`) !== true) return undefined;
     return host.slice(0, -this.#base.host.length - 1);
   }
 
   async #answer(label: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const grantId = Id.safeParse(label).data;
-    if (grantId === undefined) {
-      messagePage(response, 404, NOT_YOURS);
+    const place = await this.placeOf(label);
+    const target = request.url ?? '/';
+    const url = new URL(target, 'http://page');
+    if (url.pathname === OPEN_PATH) {
+      await this.#enter(place, url.searchParams, response);
       return;
     }
-    const url = new URL(request.url ?? '/', 'http://page');
-    if (url.pathname === OPEN_PATH) {
-      await this.#enter(grantId, url.searchParams.get('ticket') ?? '', response);
+    if (place?.page.isPublic) {
+      this.#forward({ ...place, visitor: null }, request, response);
       return;
     }
     if (!isOwnRequest(request, this.#originOf(label))) {
       messagePage(response, 403, NOT_YOURS);
       return;
     }
-    const visit = await this.#visit(grantId, request);
-    if (visit) this.#forward(visit, request, response);
-    else messagePage(response, 401, NOT_YOURS);
+    const visitor = place && (await this.#visitorOf(place, request));
+    if (visitor) this.#forward({ ...place, visitor }, request, response);
+    // Whoever follows a link signs in first. The product answers the same for a page that does not exist.
+    else if (isNavigation(request) && PageName.safeParse(label).success) {
+      const entry = new URL(`/api/v1/pages/${label}`, this.#deps.config.YOKE_PUBLIC_URL);
+      if (target !== '/') entry.searchParams.set('path', target);
+      response
+        .writeHead(302, { location: entry.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+        .end();
+    } else messagePage(response, 401, NOT_YOURS);
+  }
+
+  /** The open page at this name. Undefined for everything else that it could be. */
+  async placeOf(label: string): Promise<Place | undefined> {
+    const { db, clock } = this.#deps;
+    const name = PageName.safeParse(label).data;
+    if (name === undefined) return undefined;
+    const place = await this.#places.get(name, async () => {
+      const found = await findOpenPage(db, { name, now: clock.now() });
+      if (!found) return undefined;
+      const tenant = { organizationId: found.organizationId };
+      const page = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, found.id));
+      return page && { tenant, page };
+    });
+    return place && place.page.expiresAt > clock.now() ? place : undefined;
+  }
+
+  /** Whether there is a page to get a certificate for. */
+  async hasPageAt(host: string): Promise<boolean> {
+    const label = this.#labelOf({ headers: { host: host + this.#port } });
+    return label !== undefined && (await this.placeOf(label)) !== undefined;
+  }
+  get #port(): string {
+    return this.#base?.port ? `:${this.#base.port}` : '';
   }
 
   /** Exchanges the ticket in the address for a cookie, so that the address is worth nothing later. */
-  async #enter(grantId: string, ticket: string, response: ServerResponse): Promise<void> {
+  async #enter(
+    place: Place | undefined,
+    query: URLSearchParams,
+    response: ServerResponse,
+  ): Promise<void> {
     const { db, clock } = this.#deps;
-    const { tenant, secret } = unpack(ticket);
     const cookie =
-      tenant &&
-      (await withTenant(db, tenant, (trx) =>
-        takePageTicket(trx, tenant, { grantId, ticket: secret, now: clock.now() }),
+      place &&
+      (await withTenant(db, place.tenant, (trx) =>
+        takePageTicket(trx, place.tenant, {
+          grantId: place.page.id,
+          ticket: query.get('ticket') ?? '',
+          now: clock.now(),
+        }),
       ));
-    if (!cookie) {
-      this.#log.warn({ grantId }, 'refused the ticket of a page');
+    if (cookie === undefined) {
+      this.#log.warn({ grantId: place?.page.id }, 'refused the ticket of a page');
       messagePage(response, 403, NOT_YOURS);
       return;
     }
     const secure = this.#base?.protocol === 'https:' ? '; Secure' : '';
+    const path = query.get('path') ?? '/';
     response
       .writeHead(303, {
-        location: '/',
-        'set-cookie': `${COOKIE}=${pack(tenant, cookie)}; Path=/; HttpOnly; SameSite=Lax${secure}`,
+        location: isLocalPath(path) ? path : '/',
+        'set-cookie': `${COOKIE}=${cookie}; Path=/; HttpOnly; SameSite=Lax${secure}`,
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
       })
       .end();
   }
 
-  async #visit(grantId: string, { headers }: IncomingMessage): Promise<Visit | undefined> {
-    const { db, clock } = this.#deps;
-    const value = cookiesOf(headers).find(([name]) => name === COOKIE)?.[1];
-    const { tenant, secret } = unpack(value ?? '');
-    if (!tenant) return undefined;
-    const page = await withTenant(db, tenant, (trx) =>
-      findVisitedPage(trx, tenant, { grantId, cookie: secret, now: clock.now() }),
-    );
-    return page && { tenant, page };
+  /** Who asks, if they may still see the page. */
+  async #visitorOf({ tenant, page }: Place, { headers }: IncomingMessage): Promise<PageVisitor | undefined> {
+    const cookie = cookiesOf(headers).find(([name]) => name === COOKIE)?.[1];
+    if (cookie === undefined) return undefined;
+    return this.#visitors.get(`${page.id} ${cookie}`, async () => {
+      const visitor = await withTenant(this.#deps.db, tenant, (trx) =>
+        findPageVisitor(trx, tenant, { grantId: page.id, cookie }),
+      );
+      if (!visitor || (await visitorEnd(this.#deps, tenant, page, visitor)) !== null) return undefined;
+      return visitor;
+    });
   }
 
   #originOf(label: string): string {
@@ -156,13 +225,17 @@ export class PageFront {
     return `${protocol}//${label}.${host}`;
   }
 
-  /** Connections of a page are used again, because each costs a round trip to the machine. */
-  #agentOf({ tenant, page }: Visit): Agent {
-    const known = this.#agents.get(page.id);
+  /**
+   * Connections of a page are used again, because each costs a round trip to the machine. Not for another
+   * sign-in: a connection ends with the one that it was made for.
+   */
+  #agentOf({ tenant, page, visitor }: Visit): Agent {
+    const key = `${page.id} ${visitor?.webSessionId ?? ''}`;
+    const known = this.#agents.get(key);
     if (known) return known;
     const agent = new Agent({ keepAlive: true, maxSockets: MAX_CONNECTIONS, maxFreeSockets: 6 });
     agent.createConnection = (_options, created) => {
-      this.#hub.connectPage(tenant, page).then(
+      this.#hub.connectPage(tenant, page, visitor).then(
         (connection) => created?.(null, connection),
         (error: unknown) => created?.(error as Error, undefined as never),
       );
@@ -174,11 +247,11 @@ export class PageFront {
         setTimeout(() => socket.destroy(), IDLE_CONNECTION_MS),
       );
     });
-    this.#agents.set(page.id, agent);
+    this.#agents.set(key, agent);
     // Kept only while there is something to keep.
     setTimeout(
       () => {
-        this.#agents.delete(page.id);
+        this.#agents.delete(key);
         agent.destroy();
       },
       Math.max(0, page.expiresAt.getTime() - this.#deps.clock.now().getTime()),
@@ -189,7 +262,7 @@ export class PageFront {
   #forward(visit: Visit, request: IncomingMessage, response: ServerResponse, again = false): void {
     const { page } = visit;
     const local = `localhost:${String(page.port)}`;
-    const origin = this.#originOf(page.id);
+    const origin = this.#originOf(page.pageName ?? '');
     const upstream = httpRequest({
       agent: this.#agentOf(visit),
       method: request.method ?? 'GET',
@@ -219,7 +292,7 @@ export class PageFront {
         this.#forward(visit, request, response, true);
         return;
       }
-      const reason = error instanceof PageConnectionError ? error.reason : undefined;
+      const reason = error instanceof MachineConnectionError ? error.reason : undefined;
       const message = whyNoAnswer(reason, page.port);
       // The page was over already, and only its row did not say so yet.
       messagePage(response, message === NOT_YOURS ? 401 : 502, message);
@@ -252,18 +325,13 @@ export class PageFront {
   }
 
   async #join(label: string, request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
-    const grantId = Id.safeParse(label).data;
     const origin = this.#originOf(label);
-    // Any site can open a WebSocket, and the browser adds the cookie.
-    const visit =
-      grantId !== undefined && request.headers.origin === origin
-        ? await this.#visit(grantId, request)
-        : undefined;
+    const visit = await this.#socketVisit(label, origin, request);
     if (!visit) {
       refuseUpgrade(socket, 403);
       return;
     }
-    const connection = await this.#hub.connectPage(visit.tenant, visit.page);
+    const connection = await this.#hub.connectPage(visit.tenant, visit.page, visit.visitor);
     connection.on('error', () => socket.destroy());
     connection.on('close', () => socket.destroy());
     socket.on('close', () => connection.destroy());
@@ -281,22 +349,70 @@ export class PageFront {
     if (head.length > 0) connection.write(head);
     socket.pipe(connection).pipe(socket);
   }
+
+  async #socketVisit(
+    label: string,
+    origin: string,
+    request: IncomingMessage,
+  ): Promise<Visit | undefined> {
+    const place = await this.placeOf(label);
+    if (!place) return undefined;
+    if (place.page.isPublic) return { ...place, visitor: null };
+    // Any site can open a WebSocket, and the browser adds the cookie.
+    const visitor = request.headers.origin === origin ? await this.#visitorOf(place, request) : undefined;
+    return visitor && { ...place, visitor };
+  }
 }
 
-/** The tenant comes along, because the host name says only which page. It proves nothing by itself. */
-const pack = ({ organizationId }: TenantScope, secret: string): string => `${organizationId}.${secret}`;
-export const pageAddress = (base: string, page: StoredGrant, tenant: TenantScope, ticket: string): string => {
-  const { protocol, host } = new URL(base);
-  return `${protocol}//${page.id}.${host}${OPEN_PATH}?ticket=${pack(tenant, ticket)}`;
-};
-function unpack(value: string): { tenant: TenantScope | undefined; secret: string } {
-  const at = value.indexOf('.');
-  const organizationId = Id.safeParse(value.slice(0, Math.max(0, at))).data;
-  return {
-    tenant: organizationId === undefined ? undefined : { organizationId },
-    secret: value.slice(at + 1),
-  };
+/** Answers that stay good for a moment, unless something changes. Never remembers that there was none. */
+class Remembered<T> {
+  readonly #known = new Map<string, { value: T; until: number }>();
+  readonly #forMs: number;
+  /** An answer from before a change must not be kept after it. */
+  #changes = 0;
+
+  constructor(forMs: number) {
+    this.#forMs = forMs;
+  }
+
+  async get(key: string, find: () => Promise<T | undefined>): Promise<T | undefined> {
+    const known = this.#known.get(key);
+    if (known && known.until > performance.now()) return known.value;
+    this.#known.delete(key);
+    const changes = this.#changes;
+    const value = await find();
+    if (value !== undefined && changes === this.#changes) {
+      if (this.#known.size >= MAX_REMEMBERED) this.#known.clear();
+      this.#known.set(key, { value, until: performance.now() + this.#forMs });
+    }
+    return value;
+  }
+
+  forget(): void {
+    this.#changes++;
+    this.#known.clear();
+  }
 }
+
+/** Where a page is. Null for one from before pages had names, and without a setting for them. */
+export function addressOfPage(base: string | undefined, { pageName }: StoredGrant): string | null {
+  if (base === undefined || pageName === null) return null;
+  const { protocol, host } = new URL(base);
+  return `${protocol}//${pageName}.${host}/`;
+}
+/** The address that lets one browser in, once. */
+export function entranceOf(address: string, ticket: string, path: string): string {
+  const url = new URL(OPEN_PATH, address);
+  url.searchParams.set('ticket', ticket);
+  if (path !== '/') url.searchParams.set('path', path);
+  return url.href;
+}
+
+/** Somebody opens it as a page, rather than a script or an image of another one asking for it. */
+const isNavigation = ({ method, headers }: IncomingMessage): boolean =>
+  method === 'GET' &&
+  (headers['sec-fetch-mode'] === 'navigate' ||
+    (headers['sec-fetch-mode'] === undefined && headers.accept?.includes('text/html') === true));
 
 const cookiesOf = (headers: IncomingHttpHeaders): [string, string][] =>
   (headers.cookie ?? '').split(';').flatMap((pair): [string, string][] => {
@@ -342,7 +458,10 @@ function headersForMachine(headers: IncomingHttpHeaders, origin: string, local: 
 function headersForBrowser(headers: IncomingHttpHeaders, origin: string, local: string): OutgoingHttpHeaders {
   const { 'strict-transport-security': _forAllPages, 'set-cookie': cookies, ...kept } = endToEnd(headers);
   const { location } = headers;
-  const itself = [`http://${local}`, `http://127.0.0.1:${local.split(':')[1] ?? ''}`].find(
+  const port = local.slice(local.indexOf(':'));
+  const itself = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0']
+    .flatMap((host) => [`http://${host}${port}`, `https://${host}${port}`])
+    .find(
     (address) => location === address || location?.startsWith(`${address}/`) === true,
   );
   const own = [cookies ?? []]
@@ -356,6 +475,8 @@ function headersForBrowser(headers: IncomingHttpHeaders, origin: string, local: 
     ...(location !== undefined &&
       itself !== undefined && { location: origin + location.slice(itself.length) }),
     ...(own.length > 0 && { 'set-cookie': own }),
+    // What an agent tries out is not for search engines, public or not.
+    'x-robots-tag': 'noindex',
   };
 }
 

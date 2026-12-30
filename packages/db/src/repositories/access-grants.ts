@@ -24,12 +24,17 @@ export interface StoredGrant {
   machineId: string;
   generation: number;
   userId: string;
-  webSessionId: string;
+  /** The sign-in it was made in. Null for a login with a key. */
+  webSessionId: string | null;
+  sshKeyId: string | null;
   kind: AccessKind;
   port: number | null;
   label: string | null;
-  /** The page that this is one connection of. */
-  pageGrantId: string | null;
+  /** Of a page: the first part of its host name. */
+  pageName: string | null;
+  isPublic: boolean;
+  /** The page or the SSH grant that this is one connection of. */
+  parentGrantId: string | null;
   createdAt: Date;
   expiresAt: Date;
   ticketExpiresAt: Date;
@@ -46,10 +51,13 @@ const toGrant = (row: Selectable<Database['access_grants']>): StoredGrant => ({
   generation: row.generation,
   userId: row.user_id,
   webSessionId: row.web_session_id,
+  sshKeyId: row.ssh_key_id,
   kind: row.kind,
   port: row.target_port,
   label: row.label,
-  pageGrantId: row.page_grant_id,
+  pageName: row.page_name,
+  isPublic: row.is_public,
+  parentGrantId: row.page_grant_id,
   createdAt: row.created_at,
   expiresAt: row.expires_at,
   ticketExpiresAt: row.ticket_expires_at,
@@ -62,7 +70,7 @@ const toGrant = (row: Selectable<Database['access_grants']>): StoredGrant => ({
 /** `webSessionId`: the sign-in of the person who sees it. */
 export const toAccessGrant = (
   grant: StoredGrant,
-  { user, webSessionId }: { user: UserRef | null; webSessionId: string },
+  { user, webSessionId, address }: { user: UserRef | null; webSessionId: string; address: string | null },
 ): AccessGrant => ({
   id: grant.id,
   sessionId: grant.sessionId,
@@ -70,6 +78,8 @@ export const toAccessGrant = (
   kind: grant.kind,
   port: grant.port,
   label: grant.label,
+  address,
+  public: grant.isPublic,
   userId: grant.userId,
   user,
   createdAt: grant.createdAt.toISOString(),
@@ -132,7 +142,7 @@ export async function getAccessGrant(
   return row && toGrant(row);
 }
 
-/** Grants of a session that somebody uses or still can use, oldest first. Not each connection of a page. */
+/** Grants of a session that somebody uses or still can use, oldest first. Not each connection of a shared one. */
 export async function listOpenAccessGrants(
   trx: Trx,
   tenant: TenantScope,
@@ -205,8 +215,8 @@ export async function takeAccessRequests(
     .select('id')
     .where('organization_id', '=', organizationId)
     .where('session_vm_id', '=', machineId)
-    // Nothing is dialled for a page itself, only for its connections.
-    .where('kind', '!=', 'page')
+    // Nothing is dialled for these themselves, only for their connections.
+    .where('kind', 'not in', ['page', 'ssh'])
     .where('ended_at', 'is', null)
     .where('requested_at', 'is', null)
     .where('ticket_used_at', 'is not', null)
@@ -226,7 +236,7 @@ export async function takeAccessRequests(
       .returningAll()
       .executeTakeFirstOrThrow();
     const grant = toGrant(row);
-    if (grant.kind === 'page') throw new Error('unreachable');
+    if (grant.kind === 'page' || grant.kind === 'ssh') throw new Error('unreachable');
     requests.push({ grant: { ...grant, kind: grant.kind }, dialUrl: row.dial_url, token });
   }
   return requests;

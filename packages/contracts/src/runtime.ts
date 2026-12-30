@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ActivityId } from './activities.ts';
-import { AccessPort, MachineAccessKind } from './access.ts';
+import { AccessPort, ListeningPort, MachineAccessKind, MAX_LISTENING_PORTS } from './access.ts';
 import { Attachment } from './attachments.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
@@ -158,7 +158,7 @@ export const AccessOpen = z.object({
   type: z.literal('access.open'),
   grantId: Id,
   kind: MachineAccessKind,
-  /** On the machine's own 127.0.0.1. Null for a terminal. */
+  /** On the machine's own loopback address. Null for a terminal and for a process. */
   port: AccessPort.nullable(),
   /** The api instance that waits for the socket. Null: where the control channel goes. */
   url: z.string().nullable(),
@@ -287,6 +287,13 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
   /** The socket of `access.open` could not be opened: wrong instance, no network, refused token. */
   z.object({ type: z.literal('access.failed'), grantId: Id }),
   z.object({ type: z.literal('repository.result'), requestId: Id, outcome: RepositoryOutcome }),
+  /** What is true of the machine now. Sent after each connection, and when it changes. */
+  z.object({
+    type: z.literal('machine.report'),
+    listening: z.array(ListeningPort).max(MAX_LISTENING_PORTS),
+    /** Where terminals and SSH logins start. */
+    directory: z.string().max(1_000),
+  }),
   z.object({ type: z.literal('heartbeat'), working: z.boolean(), activeTurnId: Id.nullable() }),
 ]);
 export type RuntimeFrame = z.infer<typeof RuntimeFrame>;

@@ -55,7 +55,7 @@ describe('the OpenAPI document', () => {
         201: { content: { 'application/json': { schema: { $ref: '#/components/schemas/AccessGrant' } } } },
       },
     });
-    const open = paths[`${pages}/{grantId}/open`]?.['get'];
+    const open = paths['/api/v1/pages/{name}']?.['get'];
     expect(open).toMatchObject({ ...browser, responses: { 303: { headers: { Location: {} } } } });
     expect(open).not.toHaveProperty('responses.303.content');
   });

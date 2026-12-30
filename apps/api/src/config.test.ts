@@ -96,6 +96,14 @@ it('takes an address for pages only when a browser keeps it apart from the produ
   }
 });
 
+it('takes an address for SSH only when it is a host and a port', () => {
+  const load = (YOKE_SSH_URL: string) => () => loadConfig({ ...base, YOKE_SSH_URL });
+  expect(load('ssh://yoke.example.com:2222')().YOKE_SSH_URL).toBe('ssh://yoke.example.com:2222');
+  for (const address of ['https://yoke.example.com', 'ssh://yoke@example.com', 'ssh://example.com/home']) {
+    expect(load(address), address).toThrow(/YOKE_SSH_URL/);
+  }
+});
+
 it('never repeats a value in an error', () => {
   const broken = {
     ...base,

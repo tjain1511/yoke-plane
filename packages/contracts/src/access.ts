@@ -4,12 +4,14 @@ import { Id, Timestamp, UserRef } from './common.ts';
 /**
  * Interactive access to the machine of a session, relayed by the platform (ADR 0018). `terminal`: a
  * shell in the workspace. `port`: one TCP connection to a port of the machine's own 127.0.0.1. `page`:
- * what answers HTTP on such a port, in tabs of the browser that asked, until it is closed (ADR 0024).
+ * what answers HTTP on such a port, at an address of its own, until it is closed (ADR 0024, 0038). `ssh`:
+ * logins of a person's own SSH programs, until it is closed (ADR 0039). `exec`: one process with pipes or a
+ * terminal, which only SSH asks for.
  */
-export const AccessKind = z.enum(['terminal', 'port', 'page']);
+export const AccessKind = z.enum(['terminal', 'port', 'page', 'ssh', 'exec']);
 export type AccessKind = z.infer<typeof AccessKind>;
-/** What a machine is asked for. To it, a page is connections to a port. */
-export const MachineAccessKind = AccessKind.exclude(['page']);
+/** What a machine is asked for. To it, a page is connections to a port, and SSH is processes and ports. */
+export const MachineAccessKind = AccessKind.exclude(['page', 'ssh']);
 export type MachineAccessKind = z.infer<typeof MachineAccessKind>;
 
 export const AccessPort = z.number().int().min(1).max(65_535);
@@ -21,6 +23,16 @@ export const PortRange = z.string().refine(
   },
   { error: 'must be a port such as 3000 or a range such as 8000-8999' },
 );
+
+/** The most ports that a machine reports. */
+export const MAX_LISTENING_PORTS = 64;
+/** Something on the machine that waits for connections. */
+export const ListeningPort = z.object({
+  port: AccessPort,
+  /** The program, if the runtime may know it. Something in a container often has none. */
+  process: z.string().max(64).nullable(),
+});
+export type ListeningPort = z.infer<typeof ListeningPort>;
 
 /** Why access ended. */
 export const AccessEndReason = z.enum([
@@ -57,11 +69,13 @@ export const AccessRefusal = z.enum([
   'not_owner',
   'disabled',
   'port_not_allowed',
+  /** Ports may not be shared with people who are not signed in. */
+  'public_not_allowed',
   'session_ended',
   'machine_not_running',
   /** The runtime of this machine cannot do it, for example for want of `script`. */
   'not_supported',
-  /** This installation has no address for pages. */
+  /** This installation has no address for pages, or for SSH. */
   'not_configured',
 ]);
 export type AccessRefusal = z.infer<typeof AccessRefusal>;
@@ -72,13 +86,22 @@ export const OpenAccess = z.discriminatedUnion('kind', [
 ]);
 export type OpenAccess = z.infer<typeof OpenAccess>;
 
-/** Opens a port as a page. The answer is an `AccessGrant`; `…/pages/<its id>/open` leads to the page. */
+const PageLabel = z.string().trim().min(1).max(60);
+/** Opens a port as a page. The answer is an `AccessGrant` with its `address`. */
 export const OpenPage = z.strictObject({
   port: AccessPort,
   /** To tell pages apart. */
-  label: z.string().trim().min(1).max(60).optional(),
+  label: PageLabel.optional(),
+  /** For everybody who has the address. Otherwise for signed-in people who could open it themselves. */
+  public: z.boolean().optional(),
 });
 export type OpenPage = z.infer<typeof OpenPage>;
+export const ChangePage = z.strictObject({ public: z.boolean() });
+export type ChangePage = z.infer<typeof ChangePage>;
+
+/** The first part of the host name of a page: its port, for people, and what nobody can guess. */
+export const PageName = z.string().regex(/^[1-9]\d{0,4}-[a-z2-7]{16}$/);
+export type PageName = z.infer<typeof PageName>;
 
 export const AccessGrant = z.object({
   id: Id,
@@ -90,6 +113,10 @@ export const AccessGrant = z.object({
   port: AccessPort.nullable(),
   /** What the person called a page. */
   label: z.string().nullable(),
+  /** Where a page is. Null for everything else. It is the same when the port of the session is opened again. */
+  address: z.url().nullable(),
+  /** A page that everybody with the address can see. */
+  public: z.boolean(),
   userId: Id,
   /** Null when they are no longer a member of the organization. */
   user: UserRef.nullable(),
@@ -99,7 +126,7 @@ export const AccessGrant = z.object({
   connectedAt: Timestamp.nullable(),
   endedAt: Timestamp.nullable(),
   endReason: AccessEndReason.nullable(),
-  /** Opened in the sign-in that asks. A page can be seen only there. */
+  /** Opened in the sign-in that asks. */
   openedHere: z.boolean(),
 });
 export type AccessGrant = z.infer<typeof AccessGrant>;
@@ -114,6 +141,43 @@ export const AccessOpened = z.object({
 });
 export type AccessOpened = z.infer<typeof AccessOpened>;
 
+/** The key by which a program knows that it reached the right server. */
+export const SshHostKey = z.object({ type: z.string(), fingerprint: z.string() });
+/** Where SSH programs connect. */
+export const SshServer = z.object({ host: z.string(), port: AccessPort, hostKey: SshHostKey });
+export type SshServer = z.infer<typeof SshServer>;
+
+/** A way in for the person's own SSH programs, until it ends. */
+export const SshOpened = z.object({
+  grant: AccessGrant,
+  server: SshServer,
+  /** Enough to log in, so it is a secret. Given out once. */
+  username: z.string(),
+  /** Where logins start on the machine. Null while it is not known. */
+  directory: z.string().nullable(),
+});
+export type SshOpened = z.infer<typeof SshOpened>;
+
+/** A public key of a person. With it, the ID of a session is the name to log in with. */
+export const SshKey = z.object({
+  id: Id,
+  name: z.string(),
+  type: z.string(),
+  fingerprint: z.string(),
+  createdAt: Timestamp,
+  lastUsedAt: Timestamp.nullable(),
+});
+export type SshKey = z.infer<typeof SshKey>;
+export const SshKeyList = z.object({ items: z.array(SshKey) });
+export type SshKeyList = z.infer<typeof SshKeyList>;
+export const AddSshKey = z.strictObject({
+  /** Missing: the comment at the end of the key. */
+  name: z.string().trim().min(1).max(80).optional(),
+  /** One line, as in `~/.ssh/id_ed25519.pub`. */
+  publicKey: z.string().trim().min(1).max(8_000),
+});
+export type AddSshKey = z.infer<typeof AddSshKey>;
+
 /** Whether the caller could open this kind of access now. */
 export const AccessOffer = z.object({ available: z.boolean(), refusal: AccessRefusal.nullable() });
 export type AccessOffer = z.infer<typeof AccessOffer>;
@@ -123,7 +187,14 @@ export const AccessState = z.object({
   port: AccessOffer,
   /** The same for pages. */
   page: AccessOffer,
+  ssh: AccessOffer,
   allowedPorts: z.array(PortRange),
+  /** Whether a page may be for everybody who has its address. */
+  publicPages: z.boolean(),
+  /** What listens on the machine now, as far as its runtime can tell. */
+  listening: z.array(ListeningPort),
+  /** Null when this installation has none. */
+  sshServer: SshServer.nullable(),
   /** Access to this session that has not ended, whoever has it. */
   grants: z.array(AccessGrant),
 });
@@ -155,6 +226,11 @@ export const AccessStreamQuery = z.union([
       .regex(/^\d{1,15}$/)
       .transform(Number),
   }),
+  z.object({
+    resume: z.string().min(20).max(200),
+    /** The page was loaded again and has nothing: it gets the newest output first, as much as is kept. */
+    replay: z.literal('1'),
+  }),
 ]);
 export type AccessStreamQuery = z.infer<typeof AccessStreamQuery>;
 
@@ -173,8 +249,17 @@ export const AccessClientFrame = z.discriminatedUnion('type', [
   Ack,
   /** Asks how long the way is. */
   z.object({ type: z.literal('ping'), id: z.number().int().nonnegative() }),
+  /** No more input for a process. */
+  z.object({ type: z.literal('eof') }),
 ]);
 export type AccessClientFrame = z.infer<typeof AccessClientFrame>;
+
+/** How a process ended. `signal` is without the `SIG`. */
+const ProcessExit = z.object({
+  type: z.literal('exit'),
+  code: z.number().int().nullable(),
+  signal: z.string().nullable(),
+});
 
 /** Text frames to the browser. After `ended` the stream closes. */
 export const AccessServerFrame = z.discriminatedUnion('type', [
@@ -188,10 +273,13 @@ export const AccessServerFrame = z.discriminatedUnion('type', [
         resumeKey: z.string(),
         /** How much of the input arrived. What was sent after it was lost, and has to be sent again. */
         received: ByteCount,
+        /** After a `replay`: how much output came before what follows now. */
+        from: ByteCount.optional(),
       })
       .optional(),
   }),
   z.object({ type: z.literal('ended'), reason: AccessEndReason }),
+  ProcessExit,
   z.object({
     type: z.literal('pong'),
     id: z.number().int().nonnegative(),
@@ -202,10 +290,36 @@ export const AccessServerFrame = z.discriminatedUnion('type', [
 ]);
 export type AccessServerFrame = z.infer<typeof AccessServerFrame>;
 
-/** Text frames to the machine on the socket that carries the bytes. `ack` only if `opened` said `flow`. */
-export const AccessMachineCommand = z.discriminatedUnion('type', [Resize, Ack]);
+/** What an `exec` runs. It comes first on its socket, and is stored nowhere. */
+export const ProcessStart = z.object({
+  type: z.literal('start'),
+  /** Null: the shell itself. */
+  command: z.string().max(256 * 1024).nullable(),
+  /** `sftp`: the runtime's own, instead of a command. */
+  subsystem: z.enum(['sftp']).nullable(),
+  /** Null: pipes. */
+  pty: z.object({ cols: size, rows: size, term: z.string().max(64) }).nullable(),
+});
+export type ProcessStart = z.infer<typeof ProcessStart>;
+
+/**
+ * Text frames to the machine on the socket that carries the bytes. `ack` only if `opened` said `flow`,
+ * `start` and `eof` only for an `exec`.
+ */
+export const AccessMachineCommand = z.discriminatedUnion('type', [
+  Resize,
+  Ack,
+  ProcessStart,
+  z.object({ type: z.literal('eof') }),
+]);
 export type AccessMachineCommand = z.infer<typeof AccessMachineCommand>;
-/** Text frames from the machine. `opened` comes before any byte; `failed` instead of it. */
+/** The first byte of every binary frame that an `exec` sends says where the rest comes from. */
+export const PROCESS_STREAM = { stdout: 1, stderr: 2 } as const;
+
+/**
+ * Text frames from the machine. `opened` comes before any byte; `failed` instead of it. `exit` comes after
+ * the last byte of an `exec`.
+ */
 export const AccessMachineFrame = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('opened'),
@@ -213,6 +327,7 @@ export const AccessMachineFrame = z.discriminatedUnion('type', [
     flow: z.boolean().optional(),
   }),
   z.object({ type: z.literal('failed') }),
+  ProcessExit,
 ]);
 export type AccessMachineFrame = z.infer<typeof AccessMachineFrame>;
 

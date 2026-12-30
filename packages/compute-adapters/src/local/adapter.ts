@@ -216,6 +216,7 @@ export function createLocalAdapter(options: LocalAdapterOptions = {}): ComputeAd
               YOKE_RUNTIME_TOKEN: boot.token,
               YOKE_RUNTIME_VERSION: boot.runtimeVersion,
               YOKE_WORKDIR: workdir,
+              YOKE_SHARED_HOST: 'true',
             },
           });
           const id = child.pid === undefined ? null : identify(child.pid);

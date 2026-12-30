@@ -10,6 +10,8 @@ export interface Terminal {
   /** Ends when the shell does. */
   output: Readable;
   resize: (cols: number, rows: number) => void;
+  /** Resolves when the shell has ended, with its exit code. */
+  ended: Promise<{ code: number | null; signal: string | null }>;
   /** Ends the shell and everything it started, and resolves when they are gone. */
   close: () => Promise<void>;
 }
@@ -18,7 +20,7 @@ const START_LIMIT_MS = 5_000;
 /** What programs in the terminal get after the hang-up, to save their work. */
 const HANG_UP_GRACE_MS = 300;
 
-const shellPath = (): string => ['/bin/bash', '/usr/bin/bash'].find((path) => existsSync(path)) ?? '/bin/sh';
+export const shellPath = (): string => ['/bin/bash', '/usr/bin/bash'].find((path) => existsSync(path)) ?? '/bin/sh';
 
 function currentUser(): { name: string; home: string } {
   try {
@@ -34,7 +36,7 @@ function currentUser(): { name: string; home: string } {
  * The environment of a shell, made from nothing: what the runtime was started with, and what turns get,
  * is not for people at a terminal.
  */
-function shellEnv(shell: string): Record<string, string> & { PATH: string } {
+export function shellEnv(shell: string, term = 'xterm-256color'): Record<string, string> & { PATH: string } {
   const user = currentUser();
   return {
     PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin',
@@ -43,7 +45,7 @@ function shellEnv(shell: string): Record<string, string> & { PATH: string } {
     LOGNAME: user.name,
     SHELL: shell,
     LANG: 'C.UTF-8',
-    TERM: 'xterm-256color',
+    TERM: term,
     COLORTERM: 'truecolor',
   };
 }
@@ -54,9 +56,9 @@ const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 /**
  * A login shell takes its PATH from the profile of the image, which knows neither Node nor the harness CLIs
  * of this machine. So it only reads the profile, puts what is missing in front, and becomes the shell of the
- * person. Nothing but the PATH is taken from the runtime.
+ * person, or runs `command` with it. Nothing but the PATH is taken from the runtime.
  */
-function shellCommand(shell: string, path: string): string {
+export function shellCommand(shell: string, path: string, options: string): string {
   const setUp = [
     'add=',
     `for dir in ${path.split(':').filter(Boolean).map(quote).join(' ')}`,
@@ -65,7 +67,7 @@ function shellCommand(shell: string, path: string): string {
     'PATH="$add$PATH"',
     'export PATH',
     'unset add dir',
-    `exec ${shell} -i`,
+    `exec ${shell} ${options}`,
   ].join('; ');
   return `exec ${shell} -l -c ${quote(setUp)}`;
 }
@@ -75,17 +77,21 @@ function shellCommand(shell: string, path: string): string {
  * and a native module would need a build for each machine image, while `script` and `stty` are part of all of
  * them (ADR 0018). `script` holds the terminal and dies with the runtime, which hangs the shell up.
  */
-export async function openTerminal(cwd: string, size = { cols: 80, rows: 24 }): Promise<Terminal> {
+export async function openTerminal(
+  cwd: string,
+  size = { cols: 80, rows: 24 },
+  { command = null, term }: { command?: string | null; term?: string } = {},
+): Promise<Terminal> {
   const shell = shellPath();
-  const env = shellEnv(shell);
+  const env = shellEnv(shell, term);
   // Says on descriptor 3 which process and terminal it is, then becomes the shell.
   const start = [
     `stty sane rows ${String(size.rows)} cols ${String(size.cols)}`,
     'echo "$$ $(tty)" >&3',
     'exec 3>&-',
-    shellCommand(shell, env.PATH),
+    shellCommand(shell, env.PATH, command === null ? '-i' : `-c ${quote(command)}`),
   ].join('; ');
-  const helper = spawn('script', ['-qfc', start, '/dev/null'], {
+  const helper = spawn('script', ['-qefc', start, '/dev/null'], {
     cwd,
     env,
     stdio: ['pipe', 'pipe', 'ignore', 'pipe'],
@@ -94,12 +100,18 @@ export async function openTerminal(cwd: string, size = { cols: 80, rows: 24 }): 
   if (!stdin || !stdout) throw new Error('script has no pipes');
   // Writing to a shell that just ended is no problem.
   stdin.on('error', () => undefined);
+  const ended = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
+    helper.once('exit', (code, name) => {
+      resolve({ code, signal: name?.replace(/^SIG/, '') ?? null });
+    });
+  });
   try {
     const { sessionId, device } = await startedShell(helper);
     return {
       input: stdin,
       output: stdout,
       resize: resizer(device, env),
+      ended,
       close: async () => {
         await endSession(sessionId);
         await endHelper(helper);

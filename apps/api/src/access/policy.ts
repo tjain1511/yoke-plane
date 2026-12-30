@@ -5,30 +5,34 @@ import {
   getCurrentMachine,
   getMembershipRole,
   getSession,
+  isSshKeyLive,
+  isWebSessionLive,
+  type PageVisitor,
   type StoredGrant,
   type TenantScope,
   type Trx,
   withTenant,
 } from '@yoke/db';
-import { accessEnd, type AccessRequest, type Actor } from '@yoke/domain';
+import { accessEnd, accessRefusal, type AccessRequest, type Actor, type Clock } from '@yoke/domain';
 import type { ApiConfig } from '../config.ts';
 import { loadSettings } from '../settings.ts';
+
+interface Wanted {
+  kind: AccessKind;
+  port?: number | null;
+  isPublic?: boolean;
+}
 
 /** Everything that decides whether `actor` may reach the machine of a session now. */
 export async function accessRequest(
   trx: Trx,
   tenant: TenantScope,
   config: ApiConfig,
-  {
-    actor,
-    session,
-    kind,
-    port = null,
-  }: { actor: Actor; session: Session; kind: AccessKind; port?: number | null },
+  { actor, session, kind, port = null, isPublic = false }: Wanted & { actor: Actor; session: Session },
 ) {
   const machine = await getCurrentMachine(trx, tenant, session.id);
   const settings = await loadSettings(trx, tenant, config, { projectId: session.projectId });
-  return { actor, session, machine, settings, kind, port } satisfies AccessRequest;
+  return { actor, session, machine, settings, kind, port, isPublic } satisfies AccessRequest;
 }
 
 export interface Standing {
@@ -38,12 +42,18 @@ export interface Standing {
   inputIsActivity: boolean;
 }
 
+export interface PolicyDeps {
+  db: Db;
+  config: ApiConfig;
+  clock: Clock;
+}
+
 /** Whether an open grant may go on, judged from the database as it is now. */
 export async function standingOf(
-  { db, config }: { db: Db; config: ApiConfig },
+  { db, config, clock }: PolicyDeps,
   tenant: TenantScope,
   held: StoredGrant,
-  { signedIn, now }: { signedIn: boolean; now: () => Date },
+  { signedIn, connection }: { signedIn: boolean; /** One of the ports that it leads to. */ connection?: Wanted },
 ): Promise<Standing> {
   const role = await getMembershipRole(db, { ...tenant, userId: held.userId });
   return withTenant(db, tenant, async (trx) => {
@@ -51,12 +61,64 @@ export async function standingOf(
     const session = await getSession(trx, tenant, held.sessionId);
     if (!grant || !session) throw new Error(`access grant ${held.id} is missing`);
     const actor = role && { userId: held.userId, role };
+    const wanted = connection ?? grant;
     const request =
       actor &&
-      (await accessRequest(trx, tenant, config, { actor, session, kind: grant.kind, port: grant.port }));
+      (await accessRequest(trx, tenant, config, {
+        actor,
+        session,
+        kind: wanted.kind,
+        port: wanted.port ?? null,
+        isPublic: grant.isPublic,
+      }));
     return {
-      end: accessEnd({ now: now(), grant, signedIn, request }),
+      end: accessEnd({ now: clock.now(), grant, signedIn, request }),
       inputIsActivity: request?.settings['access.terminalInputIsActivity'].value ?? false,
     };
+  });
+}
+
+/**
+ * The same for a page or an SSH grant, which no connection holds. A page outlives the sign-in in which it
+ * was opened, because others may look at it; every visitor needs a sign-in of their own. SSH ends with the
+ * sign-in or the key that it came from.
+ */
+export async function sharedStanding(
+  deps: PolicyDeps,
+  tenant: TenantScope,
+  grant: StoredGrant,
+  connection?: Wanted,
+): Promise<Standing> {
+  const { db, clock } = deps;
+  const { webSessionId, sshKeyId } = grant;
+  const signedIn =
+    grant.kind === 'page' ||
+    (sshKeyId === null
+      ? webSessionId !== null && (await isWebSessionLive(db, { webSessionId, now: clock.now() }))
+      : await isSshKeyLive(db, sshKeyId));
+  return standingOf(deps, tenant, grant, { signedIn, ...(connection && { connection }) });
+}
+
+/** Why somebody may not see a page that is not public, or null: only who could open it may look at it. */
+export async function visitorEnd(
+  { db, config, clock }: PolicyDeps,
+  tenant: TenantScope,
+  page: StoredGrant,
+  { userId, webSessionId }: PageVisitor,
+): Promise<AccessEndReason | null> {
+  if (!(await isWebSessionLive(db, { webSessionId, now: clock.now() }))) return 'signed_out';
+  const role = await getMembershipRole(db, { ...tenant, userId });
+  if (!role) return 'permission_lost';
+  return withTenant(db, tenant, async (trx) => {
+    const session = await getSession(trx, tenant, page.sessionId);
+    if (!session) return 'permission_lost';
+    const actor = { userId, role };
+    const request = await accessRequest(trx, tenant, config, {
+      actor,
+      session,
+      kind: 'page',
+      port: page.port,
+    });
+    return accessRefusal(request) === null ? null : 'permission_lost';
   });
 }

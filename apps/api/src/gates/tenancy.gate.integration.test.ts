@@ -1,5 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { type CreatedApiToken, type CreatedWebhookEndpoint, TokenScope } from '@yoke/contracts';
+import {
+  type CreatedApiToken,
+  type CreatedWebhookEndpoint,
+  type SshKey,
+  type SshKeyList,
+  TokenScope,
+} from '@yoke/contracts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
@@ -12,6 +18,7 @@ import {
   withTenant,
 } from '@yoke/db';
 import { dumpOrganization, populateTenant, type TestTenant } from '@yoke/db/testing';
+import ssh2 from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { startTestApi, type TestApi, TestBrowser } from '../testing/api.ts';
@@ -220,10 +227,11 @@ const CASES: Record<string, Case> = {
   'GET /sessions/:sessionId/access/:grantId': (_them, us) => [{}, { params: { sessionId: us.sessionId } }],
   'DELETE /sessions/:sessionId/access/:grantId': (_them, us) => [{}, { params: { sessionId: us.sessionId } }],
   'POST /sessions/:sessionId/pages': () => [{ body: { port: 3000 } }],
-  'GET /sessions/:sessionId/pages/:grantId/open': (_them, us) => [
-    {},
-    { params: { sessionId: us.sessionId } },
+  'PATCH /sessions/:sessionId/pages/:grantId': (_them, us) => [
+    { body: { public: true } },
+    { params: { sessionId: us.sessionId }, body: { public: true } },
   ],
+  'POST /sessions/:sessionId/ssh': plain,
   'GET /sessions/:sessionId/repository': plain,
   'POST /sessions/:sessionId/repository/operations': () => [
     { body: { kind: 'refresh' } },
@@ -352,6 +360,8 @@ const OUTSIDE: Record<string, 'no tenant data' | 'tested below'> = {
   'DELETE /mcp/v1/manage': 'no tenant data',
   // Only numbers, and only for the operator. The worker's secrets gate reads them.
   'GET /metrics': 'no tenant data',
+  // Whether a page is open that has this name, for the proxy, which does not pass the path on.
+  'GET /internal/ports/certificate': 'no tenant data',
   'POST /mcp/v1/manage': 'tested below',
   'GET /api/v1/me': 'tested below',
   'GET /api/v1/orgs': 'tested below',
@@ -359,6 +369,10 @@ const OUTSIDE: Record<string, 'no tenant data' | 'tested below'> = {
   'GET /api/v1/me/tokens': 'tested below',
   'POST /api/v1/me/tokens': 'tested below',
   'DELETE /api/v1/me/tokens/:tokenId': 'tested below',
+  'GET /api/v1/me/ssh-keys': 'tested below',
+  'POST /api/v1/me/ssh-keys': 'tested below',
+  'DELETE /api/v1/me/ssh-keys/:keyId': 'tested below',
+  'GET /api/v1/pages/:name': 'tested below',
   'GET /api/v1/platform/settings': 'tested below',
   'POST /api/v1/platform/settings/preview': 'tested below',
   'PUT /api/v1/platform/settings': 'tested below',
@@ -402,7 +416,11 @@ const memberToken = async (organization: TestTenant, scopes: readonly string[]) 
 
 beforeAll(async () => {
   api = await startTestApi({
-    env: { YOKE_API_TOKEN_RATE_PER_MINUTE: '100000', YOKE_API_ORGANIZATION_RATE_PER_MINUTE: '100000' },
+    env: {
+      YOKE_API_TOKEN_RATE_PER_MINUTE: '100000',
+      YOKE_API_ORGANIZATION_RATE_PER_MINUTE: '100000',
+      YOKE_PORTS_URL: 'http://ports.localhost:8080',
+    },
   });
   const { owner } = api.db;
   strangerId = newId();
@@ -593,6 +611,31 @@ describe('gate 1: tenant isolation over HTTP', () => {
       expect(await refused(method, `/api/v1/platform${path}`, body)).toEqual([403, 'forbidden']);
     }
     expect(await dump(organizationId)).toEqual(before);
+  });
+
+  it('keeps SSH keys to the person who added them', async () => {
+    const { public: publicKey } = ssh2.utils.generateKeyPairSync('ed25519');
+    const added = await both.post<SshKey>('/api/v1/me/ssh-keys', { publicKey });
+    expect(added.status).toBe(201);
+    const before = await dump(api.acme.organizationId);
+    expect((await stranger.get<unknown>('/api/v1/me/ssh-keys')).body).toEqual({ items: [] });
+    expect((await stranger.call('DELETE', `/api/v1/me/ssh-keys/${added.body.id}`)).status).toBe(404);
+    expect((await both.get<SshKeyList>('/api/v1/me/ssh-keys')).body.items).toHaveLength(1);
+    expect(await dump(api.acme.organizationId)).toEqual(before);
+  });
+
+  it("does not lead a member of globex to acme's page, or say that there is one", async () => {
+    const grant = api.db.owner.updateTable('access_grants').where('id', '=', acme.grantId);
+    const name = '3000-abcdefghijklmnop';
+    await grant.set({ kind: 'page', target_port: 3000, page_name: name }).execute();
+    const answerFor = async (page: string) => {
+      const response = await stranger.fetch('GET', `/api/v1/pages/${page}`);
+      return { status: response.status, body: await response.text() };
+    };
+    const answer = await answerFor(name);
+    expect(answer.status).toBe(404);
+    expect(answer).toEqual(await answerFor('3000-ponmlkjihgfedcba'));
+    await grant.set({ kind: 'terminal', target_port: null, page_name: null }).execute();
   });
 
   // Upgrades are not routes, so the list above does not know this path.
