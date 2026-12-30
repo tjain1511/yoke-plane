@@ -33,7 +33,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt`, `POST …/turns/:turnId/activities/:activityId/stop` | M1, M11 |
 | Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision }` | M1 |
 | Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only | M7 |
-| Providers | `GET|POST /orgs/:org/provider-profiles`, `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/disable` | M2, M4 |
+| Providers | `GET|POST /orgs/:org/provider-profiles`, `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile) | M2, M4 |
 | Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id` | M2 |
 | Connectors | `GET|POST /orgs/:org/connectors`, `POST …/:id/test`, grants, policies | M3 |
 | Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |
@@ -91,6 +91,17 @@ See [0027](decisions/0027-cost-budgets.md).
 ### Sign in to a connector
 
 The web app calls `POST …/oauth/start` and opens `authorizationUrl` in the same tab. When a sign-in cannot start, the answer is 422 `connector_sign_in_failed` with `details.reason`. The browser comes back to `/o/<org>/settings/connectors/<id>?signIn=success`, or with `signIn=denied` or `signIn=failed` and a `reason` (`ConnectorSignInProblem`). If it is not known who came back, it goes to `/` with the same query. `ConnectorView.oauth` has the state of the caller's sign-in: `signed_out`, `signed_in` or `sign_in_again`.
+
+### Delete a provider profile
+
+`DELETE …/provider-profiles/:id` needs `provider.manage`, which no token can have, and answers `{ state }`:
+
+- `removed`: gone, and its credentials are revoked. One that sessions, machines, usage or webhooks refer to stays in the database, and old sessions and usage reports still show its name.
+- `removing`: it had machines, so its provider is cleaned up first. The list of profiles has it in `removing`, with `requestedAt`, the `error` that keeps the cleanup from finishing, and `credentialsReplaced`. Every other route answers 404 for it.
+
+It is refused with 409 `conflict` while the profile has a machine that is not destroyed, a queued or running turn, or a webhook or setting (default or allowed profile) that names it. The message says which. `POST …/:id/remove-now` ends a removal without the cleanup, and is 409 before the profile was deleted. Machines may remain at the provider.
+
+Settings cannot name a deleted profile as default or allowed, also by a rollback. Its hourly rate may stay, because past costs are calculated from it.
 
 ### Give secrets to sessions
 

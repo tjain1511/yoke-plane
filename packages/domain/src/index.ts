@@ -19,6 +19,7 @@ export * from './payload-template.ts';
 export * from './permissions.ts';
 export * from './plan-limits.ts';
 export * from './pricing.ts';
+export * from './provider-removal.ts';
 export * from './restore.ts';
 export * from './result.ts';
 export * from './secret-bindings.ts';

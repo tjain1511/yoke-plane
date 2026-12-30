@@ -47,3 +47,17 @@ export class ComputeRejectedError extends Error {
 export class ComputeUnsupportedError extends Error {
   override readonly name = 'ComputeUnsupportedError';
 }
+
+const COMPUTE_ERRORS = [
+  UnknownComputeAdapterError,
+  ComputeNotAllowedError,
+  MachineNotFoundError,
+  MachineNotRunningError,
+  ComputeTimeoutError,
+  ComputeRejectedError,
+  ComputeUnsupportedError,
+];
+
+/** Whether an error is one of the above, whose messages are written for people. */
+export const isComputeError = (error: unknown): error is Error =>
+  COMPUTE_ERRORS.some((known) => error instanceof known);

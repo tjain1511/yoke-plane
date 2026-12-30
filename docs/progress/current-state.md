@@ -1,10 +1,10 @@
 # Current state
 
-_Last updated: 2026-12-30._
+_Last updated: 2026-12-31._
 
 ## What exists
 
-- **Architecture:** `docs/architecture/` with forty-two decision records.
+- **Architecture:** `docs/architecture/` with forty-three decision records.
 - **Product code (M0 done):** pnpm workspace; `apps/api`, `apps/worker`, `apps/gateway`, `apps/web` skeletons; `packages/config`, `db` (migration runner, seed), `testing`; Compose stack with PostgreSQL and Dex; containerized quality gate.
 - **Contracts and domain (M1-01, M1-02 done):** `packages/contracts` defines API payloads, session events and runtime frames; `packages/domain` holds the machine and turn state machines, both clocks, permissions and the restore builder, all unit tested.
 - **Database (M1-10, M1-11, M1-20 done):** full M1 schema with row-level security, three roles (`yoke` owner, `yoke_app` for services, `yoke_system` behind `security definer` functions), tenant repositories, the job queue, idempotency keys, monthly partitions for `events` and `audit_log`, development seed (organizations `acme` and `globex`).
@@ -73,6 +73,7 @@ _Last updated: 2026-12-30._
 - **Connections (M18-01 to M18-03, in review):** secret sources are "Connections" in the web app. The api is an OpenID Connect issuer (`packages/secrets/src/identity.ts`, `/api/v1/identity`), so AWS roles and Vaults can trust one connection instead of a stored key. What a source made for a turn is in `secret_leases` (migration 0165) and ended by `apps/api/src/secret-leases.ts`. AWS programs get a profile for the turn from `apps/runtime/src/aws-profile.ts`. Decision 0042.
 - **Workspace viewers (M14, in review):** files, changes, history and outputs of a session in a panel beside the chat (`apps/web/src/features/workspace/`). The runtime answers bounded questions about its workspace, and files that a session produced are kept as artifacts. Decision 0037. Tested with the scripted harness on the local provider only. **Not verified:** real harnesses, a machine at a provider, and whether agents put files into the outputs folder without being told. Limit: a session with several repositories is covered by tests of the runtime, not by a whole session.
 - **Always the latest harness (M19-01, in review):** a harness version in a provider profile is an exact one or `latest`, which installs the newest release when a machine is made. The form has a switch **Always latest** for each harness, off by default, and says that new releases are not tested with the platform. A new profile starts with `SUPPORTED_HARNESS_VERSIONS` (`packages/contracts`), so it installs all three unless a field is cleared; saved profiles do not change. **Not verified:** `latest` on a machine at Daytona, EC2 or Railway; the install functions ran against the real registries in a container only. Decision 0045.
+- **Delete provider profiles (M19-02, in review):** the page of a profile has **Delete**, which says what is in the way. A profile that had machines stays in the list as "Removing…" while the reconciler destroys what is left at its provider (`#cleanUpRemoved` in `apps/worker/src/controller/reconciler.ts`); then its credentials are revoked. **Remove anyway** skips that. Old sessions and usage reports keep its name. Stop the old api and worker before the migration. Decision 0046. Verified with type check, lint of the changed files, and the tests of the database, the api, the worker, the adapters and the settings pages that belong to it. **Not verified:** the full gate, `e2e/run.sh`, a browser, and any live provider.
 - **Private networks (M18-04, in review):** a connection can be a WireGuard server. The worker joins the machine before its runtime starts and after every wake (`apps/worker/src/controller/networks.ts`), with an address and a key that it borrows from a fixed set (`network_peers`). Session details show the state. Machines of AWS EC2 only. Decision 0043.
 
 ## Branches

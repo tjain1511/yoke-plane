@@ -63,7 +63,7 @@ erDiagram
 | Table | Purpose | Key columns |
 | --- | --- | --- |
 | `secrets` | Envelope-encrypted values | `organization_id`, `owner_user_id` nullable, `kind`, `ciphertext`, `key_id`, `nonce`, `version`, `rotated_at`. Never selected by ordinary repositories. |
-| `provider_profiles` | A connected compute provider | `organization_id`, `project_id` nullable, `kind`, `name`, `current_version`, `disabled_at` |
+| `provider_profiles` | A connected compute provider | `organization_id`, `project_id` nullable, `kind`, `name`, `current_version`, `disabled_at`, `removing_at` (deleted, its provider is being cleaned up), `removed_at` (only history shows it), `removal_error`, unique (`organization_id`,`name`) where not removed |
 | `provider_profile_versions` | Immutable configuration snapshot | `profile_id`, `version`, `config jsonb`, `credential_secret_id`, `validated_at`, `capabilities jsonb` |
 | `secret_sources` | Where secrets of sessions come from (M3) | `project_id` nullable, `kind` (`static|vault|aws_role|vpn_wireguard`), `config jsonb` without secrets, `credential_secret_id` (null when it signs in with an identity token), `last_used_at`, `version`, `checked_at`, `problem`, `disabled_at`, `removed_at` |
 | `secret_bindings` | Which sessions get a source, as which variables. Never changed, only removed | `source_id`, `project_id` nullable, `mode` (`always|optional`), `delivery jsonb`, `removed_at` |
@@ -216,4 +216,5 @@ The partial unique index on `session_vms` is what makes "two sessions never shar
 ## Migrations and seed
 
 - `pnpm --filter @yoke/db migrate` applies pending files and records them in `schema_migrations`. In Compose it runs as a one-shot service that the api and worker wait for.
+- The migration that adds removal of provider profiles contracts in the same release: it replaces the unique constraint on the names of provider profiles. An api or development seed of the previous release cannot create a provider profile after it, so stop the old services first, as the hosted installer does.
 - `seed` is idempotent and development-only: one organization (`acme`), a second one (`globex`) to make tenancy visible, a project in each, and memberships for the three local identity-provider users.
