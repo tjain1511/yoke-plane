@@ -17,7 +17,7 @@ export interface OutboundLimits {
 /** Why there is no answer, in fixed words that can be shown to a user. */
 export class OutboundError extends Error {
   override readonly name = 'OutboundError';
-  readonly reason: 'address_not_allowed' | 'timeout' | 'too_large' | 'unreachable';
+  readonly reason: 'address_not_allowed' | 'timeout' | 'too_large' | 'unreachable' | 'not_trusted';
   constructor(reason: OutboundError['reason'], cause?: unknown) {
     super(MESSAGES[reason], { cause });
     this.reason = reason;
@@ -28,9 +28,14 @@ const MESSAGES: Record<OutboundError['reason'], string> = {
   timeout: 'it did not answer in time',
   too_large: 'its answer is too long',
   unreachable: 'it cannot be reached',
+  not_trusted: 'nobody vouches for its certificate',
 };
 
-export type OutboundFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
+export interface OutboundInit extends RequestInit {
+  /** Certificates in PEM that the server is checked against, instead of the public authorities. */
+  ca?: string | undefined;
+}
+export type OutboundFetch = (url: string | URL, init?: OutboundInit) => Promise<Response>;
 
 /**
  * `fetch` for addresses that a tenant or another server chose. Private addresses are refused when the
@@ -39,9 +44,13 @@ export type OutboundFetch = (url: string | URL, init?: RequestInit) => Promise<R
  */
 export const createOutboundFetch =
   ({ allowPrivate, timeoutMs, maxResponseBytes, cut = false }: OutboundLimits): OutboundFetch =>
-  async (input, init = {}) => {
+  async (input, { ca, ...init } = {}) => {
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    const own =
+      ca === undefined
+        ? undefined
+        : new Agent({ connect: { ca, ...(!allowPrivate && { lookup: publicLookup }) } });
     try {
       const url = new URL(input);
       if (!allowPrivate) checkPublicUrl(url);
@@ -53,7 +62,7 @@ export const createOutboundFetch =
         ...(init.body instanceof URLSearchParams && { body: init.body.toString() }),
         redirect: 'manual',
         signal,
-        dispatcher: allowPrivate ? ANYWHERE : PUBLIC_ONLY,
+        dispatcher: own ?? (allowPrivate ? ANYWHERE : PUBLIC_ONLY),
       });
       const chunks: Uint8Array[] = [];
       let size = 0;
@@ -70,13 +79,26 @@ export const createOutboundFetch =
       return new Response(body, { status, statusText, headers });
     } catch (error) {
       throw toOutboundError(error, signal.aborted);
+    } finally {
+      await own?.destroy();
     }
   };
+
+const UNTRUSTED = new Set([
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+]);
 
 function toOutboundError(error: unknown, timedOut: boolean): OutboundError {
   if (error instanceof OutboundError) return error;
   for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
     if (cause instanceof AddressNotAllowedError) return new OutboundError('address_not_allowed');
+    if ('code' in cause && UNTRUSTED.has(String(cause.code))) return new OutboundError('not_trusted', error);
   }
   return new OutboundError(timedOut ? 'timeout' : 'unreachable', error);
 }
