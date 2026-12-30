@@ -1972,6 +1972,11 @@ for (const colorScheme of ['light', 'dark']) {
   }
 }
 
+// One part of all pages, such as "2/3", for several computers.
+const [part, parts] = (process.env.VISUAL_PART || '1/1').split('/').map(Number);
+jobs.splice(0, jobs.length, ...jobs.filter((_, index) => index % parts === part - 1));
+console.error(`${jobs.length} pages, part ${part} of ${parts}`);
+
 if (process.env.VISUAL_TABLET) mkdirSync(`${OUT}/tablet`, { recursive: true });
 const browser = await chromium.launch();
 await Promise.all(

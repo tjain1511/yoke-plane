@@ -107,10 +107,13 @@ Compare the commit with yours before you believe a result. Whole logs and artefa
 
 - A public repository pays nothing for the standard runners. GitHub lists 4 processors, 16 GB of memory and 14 GB of disk for them. Every job says what it had and the most memory that was in use. An account on the free plan has 20 jobs at a time, for all branches together; more of them wait.
 - Memory is not short; processors are. Vitest, the scenarios and the demo pass start as many workers as the runner has processors for.
-- No image layers are kept between jobs or runs. An image takes about 70 s: 22 s to download packages, 7 s to build the runtime, and 27 to 39 s to write layers.
+- **The full set takes about 5 minutes** (16 with five jobs, 10.5 with seven). The plan makes at most 12 jobs of it, so that two branches can be checked at once: `runners` in `scripts/ci/plan.mjs` divides the demo pages, the integration tests and the walk-through. A selection stays in one piece. A change to one component takes 4 minutes, documents half a minute.
+- **"All checks"** is the last job and has one result for all of them. The others go on when one fails.
+- **Every job builds its own images**, in 45 to 60 s. To build them once and share them would be slower: all jobs would wait for that build, its upload and their download. Of a build, a cache would save only the download of the packages, 6 to 13 s.
+- Nothing is installed with `apt-get` in the image of the browser checks: the package mirror needed 200 s once.
 - The demo pass uses a built app (`deploy/compose/demo-built.yaml`), which opens pages faster than the development server.
 - Only amd64 is tested. The live tests never run here.
-- Not tried yet: a pull request, the label, and starting it by hand.
+- Not tried yet: a pull request, the label, and starting it by hand. Tried on 2026-12-30: the marker, a branch that needs the affected checks only, and a push that ends the run before it.
 
 ## What "verified" means in the tracker
 
