@@ -111,6 +111,8 @@ export class FakeEc2 {
   /** How often a security group is still said to be in use after its instance has terminated. */
   groupRefusals = 0;
   pageSize = 1000;
+  /** What the next descriptions of instances show instead of how they are, one for each. */
+  readonly nextViews: { state?: FakeInstance['state']; hasAddress?: boolean }[] = [];
   /** State that new instances end up in, and why. */
   startsAs: { state: 'running' | 'terminated'; reason: string | null } = { state: 'running', reason: null };
   allowedTypes = ['t3.small', 't4g.small'];
@@ -276,7 +278,10 @@ export class FakeEc2 {
         );
         const from = Number(params.get('NextToken') || 0);
         const to = from + this.pageSize;
-        const instancesSet = found.slice(from, to).map((instance) => this.#view(instance));
+        const { hasAddress, ...shown } = this.nextViews.shift() ?? {};
+        const instancesSet = found
+          .slice(from, to)
+          .map((instance) => this.#view({ ...instance, ...shown }, hasAddress));
         return {
           reservationSet: instancesSet.map((instance) => ({ instancesSet: [instance] })),
           ...(to < found.length && { nextToken: String(to) }),
@@ -411,12 +416,12 @@ export class FakeEc2 {
     return { instancesSet: [this.#view(instance)] };
   }
 
-  #view({ id, state, tags, launchedAt, reason }: FakeInstance): Xml {
+  #view({ id, state, tags, launchedAt, reason }: FakeInstance, hasAddress = true): Xml {
     return {
       instanceId: id,
       instanceState: { code: 0, name: state },
       launchTime: launchedAt.toISOString(),
-      ...(state === 'running' && { ipAddress: '127.0.0.1' }),
+      ...(state === 'running' && hasAddress && { ipAddress: '127.0.0.1' }),
       ...(reason !== null && { stateReason: { code: 'x', message: reason } }),
       tagSet: tagSet(tags),
     };

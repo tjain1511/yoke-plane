@@ -75,6 +75,8 @@ export interface BootstrapReport {
   started: boolean;
   /** How long each step took, in milliseconds. Steps that were not needed are left out. */
   timings: Readonly<Record<string, number>>;
+  /** What the machine did not have yet when the bootstrap began, although it was seen running. */
+  waitedFor?: readonly string[];
 }
 
 /** The provider's own timer, which ends a machine that the platform failed to end. */

@@ -10,6 +10,7 @@ import type {
   ProviderContext,
 } from '../adapter.ts';
 import { installRuntime, runtimeBundleLoader, sha256 } from '../bootstrap.ts';
+import { type Look, whenReady, withWait } from '../ready.ts';
 import {
   ComputeRejectedError,
   ComputeTimeoutError,
@@ -42,6 +43,11 @@ export interface RailwayTiming {
   pollMs: number;
   /** How long to wait for a machine to reach a state before the caller has to try again. */
   transitionMs: number;
+  /**
+   * How long a machine that was seen running may lack what a bootstrap needs. The controller repeats the
+   * bootstrap a few times, and all of that has to fit into the time for a boot.
+   */
+  readyMs: number;
   /** How long a new machine may be missing from the list. */
   searchLagMs: number;
   cacheMs: number;
@@ -52,6 +58,7 @@ const TIMING: RailwayTiming = {
   retryDelayMs: 500,
   pollMs: 1_000,
   transitionMs: 120_000,
+  readyMs: 30_000,
   searchLagMs: 20_000,
   cacheMs: 600_000,
 };
@@ -421,12 +428,21 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
 
     async bootstrap(ctx, ref, boot) {
       const session = open(ctx);
-      const sandbox = await find(session, ref.providerId);
-      if (!sandbox) throw new MachineNotFoundError(ref);
-      // A command would wake a sleeping one.
-      if (sandbox.status !== 'RUNNING') throw new MachineNotRunningError(ref);
+      const bundle = await loadBundle();
+      const running = await whenReady(
+        ref,
+        async (): Promise<Look<true>> => {
+          const sandbox = await find(session, ref.providerId);
+          if (!sandbox) throw new MachineNotFoundError(ref);
+          const { status } = sandbox;
+          // A command would wake a sleeping one.
+          if (observedState(status) === 'stopped') throw new MachineNotRunningError(ref, status);
+          return status === 'RUNNING' ? { ready: true } : { missing: `Railway says that it is ${status}` };
+        },
+        timing,
+      );
       const shell = session.client.shell(await environmentOf(session), ref.providerId);
-      return installRuntime(shell, await loadBundle(), session.config, boot);
+      return withWait(await installRuntime(shell, bundle, session.config, boot), running);
     },
   };
 }

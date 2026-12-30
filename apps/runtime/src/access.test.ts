@@ -8,9 +8,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { AccessOpen } from '@yoke/contracts';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
 import { FakeControlPlane } from '@yoke/testing/control-plane';
-import { afterEach, describe, expect, it } from 'vitest';
-import { type WebSocket, WebSocketServer } from 'ws';
-import { detectAccess } from './access.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket, WebSocketServer } from 'ws';
+import { detectAccess, HIGH_WATER } from './access.ts';
 import { createLogger } from './logger.ts';
 import { Redactor } from './redactor.ts';
 import { Runtime } from './runtime.ts';
@@ -259,16 +259,32 @@ describe('a terminal', () => {
     const side = await open();
     let bytes = 0;
     side.socket.on('message', (data: Buffer) => (bytes += data.length));
+    // What the runtime holds: all that it sent and the network has not taken. The memory of this process
+    // would say nothing, because the reader, its text and what was not collected yet are in it too.
+    let held = 0;
+    let largest = 0;
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const { send } = WebSocket.prototype;
+    vi.spyOn(WebSocket.prototype, 'send').mockImplementation(function (this: WebSocket, ...args: unknown[]) {
+      Reflect.apply(send, this, args);
+      if (this === side.socket || !Buffer.isBuffer(args[0])) return;
+      largest = Math.max(largest, args[0].length);
+      held = Math.max(held, this.bufferedAmount);
+    });
+    cleanups.push(() => Promise.resolve(vi.restoreAllMocks()));
     side.type('head -c 30000000 /dev/zero | tr "\\0" "x"; echo; echo "fin""ished"\r');
     await until(() => bytes > 100_000, 'output');
     side.socket.pause();
-    const before = process.memoryUsage().rss;
+    await until(() => held > HIGH_WATER, 'a reader that is behind');
     await sleep(500);
-    expect(process.memoryUsage().rss - before).toBeLessThan(20_000_000);
     side.socket.resume();
     // 30 MB through a pseudo-terminal takes seconds when the other tests keep the processors busy.
     await until(() => side.text.includes('finished'), 'the rest', 25_000);
     expect(bytes).toBeGreaterThan(30_000_000);
+    // It stops with the chunk that goes beyond the mark. A frame has a header of up to 14 bytes.
+    expect(held).toBeLessThanOrEqual(HIGH_WATER + largest + 14);
+    // One read of a pipe.
+    expect(largest).toBeLessThanOrEqual(65_536);
   }, 30_000);
 });
 

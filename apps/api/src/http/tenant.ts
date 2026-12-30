@@ -87,6 +87,9 @@ async function callerIn(
  * Resolves `:orgSlug` for the caller and runs `work` in a transaction of that organization. An
  * organization the caller does not belong to looks like one that does not exist. A refusal is audited
  * after the transaction rolled back.
+ *
+ * `work` returns the answer and never sends it: before the commit the change may still fail, and the next
+ * request of the caller would not see it.
  */
 export async function runInTenant<T>(
   { db, clock }: Deps,
@@ -102,9 +105,11 @@ export async function runInTenant<T>(
   nameInLogs(request, reply, { organizationId: ctx.organizationId, ...session });
   try {
     const run = snapshot ? withTenantSnapshot : withTenant;
-    return await run(db, ctx, (trx) =>
-      work({ trx, ctx, request, reply, now: clock.now(), requestId: request.id }),
-    );
+    return await run(db, ctx, async (trx) => {
+      const answer = await work({ trx, ctx, request, reply, now: clock.now(), requestId: request.id });
+      if (reply.sent) throw new Error('the route sent its answer before the transaction was committed');
+      return answer;
+    });
   } catch (error) {
     if (error instanceof ApiError && error.denial) {
       const { permission, action = 'permission.denied', detail, targetType, targetId } = error.denial;

@@ -524,6 +524,21 @@ describe('bootstrap', () => {
     expect(Object.keys(report.timings)).toEqual(['access', 'start']);
   });
 
+  it('waits for an instance that ran a moment ago, and says what was missing', async () => {
+    const ref = await create();
+    answer('running');
+    ec2.nextViews.push({ state: 'pending' }, { hasAddress: false }, { hasAddress: false });
+    expect(await adapter.bootstrap(context(), ref, boot)).toEqual({
+      started: false,
+      timings: { ready: expect.any(Number) as unknown },
+      waitedFor: ['EC2 says that it is pending', 'EC2 does not name its public address'],
+    });
+    adapter = open('test', { timing: { readyMs: 20 } });
+    ec2.nextViews.push(...Array.from({ length: 1_000 }, () => ({ hasAddress: false })));
+    // Another attempt would not help when the subnet gives no addresses.
+    await expect(adapter.bootstrap(context(), ref, boot)).rejects.toThrow(ComputeRejectedError);
+  });
+
   it('waits until the machine lets it in, and removes rules that were left open', async () => {
     const ref = await create();
     answer('running');

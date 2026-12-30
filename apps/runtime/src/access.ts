@@ -52,7 +52,7 @@ const START_LIMIT_MS = 10_000;
 /** What a process left behind may hold its output open. After it ended, this much silence is the end. */
 const LAST_WORDS_MS = 1_000;
 /** Bytes that wait for the network before the target is no longer read, and is read again. */
-const HIGH_WATER = 512 * 1024;
+export const HIGH_WATER = 512 * 1024;
 const LOW_WATER = 128 * 1024;
 /** The control plane probes every ten seconds. Without it nobody could cut the access. */
 const SILENCE_LIMIT_MS = 60_000;

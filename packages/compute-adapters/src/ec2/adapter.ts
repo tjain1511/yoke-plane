@@ -42,6 +42,7 @@ import type {
   ProviderContext,
 } from '../adapter.ts';
 import { execute, installRuntime, runtimeBundleLoader } from '../bootstrap.ts';
+import { type Look, type Ready, whenReady, withWait } from '../ready.ts';
 import {
   ComputeNotAllowedError,
   ComputeRejectedError,
@@ -81,6 +82,11 @@ export interface Ec2Timing {
   pollMs: number;
   /** How long to wait for a machine to reach a state before the caller has to try again. */
   transitionMs: number;
+  /**
+   * How long a machine that was seen running may lack what a bootstrap needs. The controller repeats the
+   * bootstrap a few times, and all of that has to fit into the time for a boot.
+   */
+  readyMs: number;
   /** How long a new resource may be missing from descriptions. */
   searchLagMs: number;
   /** For one attempt to log in. */
@@ -104,6 +110,7 @@ const TIMING: Ec2Timing = {
   pollMs: 3_000,
   // Stopping takes about half a minute, but AWS does not promise it.
   transitionMs: 240_000,
+  readyMs: 30_000,
   searchLagMs: 30_000,
   connectMs: 10_000,
   accessMs: 150_000,
@@ -504,9 +511,7 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
     const { login, host } = keysOf(instance);
     const { PublicIpAddress: address } = instance;
     const [group] = await groups(session, ofMachine(tagOf(instance, MACHINE_TAG) ?? ''));
-    if (!address || !group?.GroupId) {
-      throw new ComputeRejectedError(`machine ${ref.machineKey} has no public address or security group`);
-    }
+    if (!address || !group?.GroupId) throw unreachable(ref);
     const groupId = group.GroupId;
     const source = await egressAddress();
     const rule: IpPermission = {
@@ -546,6 +551,23 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
       await closeGroup(session, groupId, rule);
     }
   };
+
+  /** A machine that `withAccess` can log in to. Its address may be known only after it runs. */
+  const reachable = (session: Session, ref: MachineRef): Promise<Ready<Instance>> =>
+    whenReady(
+      ref,
+      async (): Promise<Look<Instance>> => {
+        const instance = await find(session, ref.providerId);
+        const state = instance?.State?.Name;
+        if (!instance || observedState(state) === null) throw new MachineNotFoundError(ref);
+        if (state === 'stopping' || state === 'stopped') throw new MachineNotRunningError(ref, state);
+        if (state !== 'running') return { missing: `EC2 says that it is ${state ?? 'in no state'}` };
+        if (instance.PublicIpAddress) return { ready: instance };
+        // More often the subnet gives none, which no other attempt changes.
+        return { missing: 'EC2 does not name its public address', otherwise: unreachable(ref) };
+      },
+      timing,
+    );
 
   const rearm = async (
     session: Session,
@@ -777,24 +799,23 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
 
     async bootstrap(ctx, ref, boot) {
       const session = open(ctx);
-      const instance = await find(session, ref.providerId);
-      if (!instance || observedState(instance.State?.Name) === null) throw new MachineNotFoundError(ref);
-      if (instance.State?.Name !== 'running') throw new MachineNotRunningError(ref);
       const bundle = await loadBundle();
+      const instance = await reachable(session, ref);
       const since = performance.now();
-      return withAccess(session, ref, instance, async ({ shell }) => {
+      return withAccess(session, ref, instance.value, async ({ shell }) => {
         const access = Math.round(performance.now() - since);
         await execute(shell, { command: START_BACKSTOP, env: {} }, 30_000);
         const report = await installRuntime(shell, bundle, session.config, boot);
-        return report.started ? { ...report, timings: { access, ...report.timings } } : report;
+        return withWait(
+          report.started ? { ...report, timings: { access, ...report.timings } } : report,
+          instance,
+        );
       });
     },
 
     async joinNetworks(ctx, ref, networks) {
       const session = open(ctx);
-      const instance = await find(session, ref.providerId);
-      if (!instance || observedState(instance.State?.Name) === null) throw new MachineNotFoundError(ref);
-      if (instance.State?.Name !== 'running') throw new MachineNotRunningError(ref);
+      const { value: instance } = await reachable(session, ref);
       return withAccess(session, ref, instance, ({ shell }) => joinPrivateNetworks(shell, networks));
     },
   };
@@ -810,6 +831,9 @@ function observe(instance: Instance, machineKey: string): MachineObservation | n
     }
   );
 }
+
+const unreachable = (ref: MachineRef) =>
+  new ComputeRejectedError(`machine ${ref.machineKey} has no public address or security group`);
 
 /** Asks a service of Amazon, because the worker may be behind any number of address translations. */
 async function askForEgressAddress(): Promise<string> {

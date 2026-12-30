@@ -76,7 +76,8 @@ interface ComputeAdapter {
 
   // Start the runtime inside a fresh or restarted machine. Idempotent: a live runtime with the
   // same token is left alone. The only "exec" the platform asks of a provider.
-  bootstrap(ctx, ref, boot: RuntimeBootstrap): Promise<{ started: boolean; timings: Record<string, number> }>;
+  bootstrap(ctx, ref, boot: RuntimeBootstrap):
+    Promise<{ started: boolean; timings: Record<string, number>; waitedFor?: string[] }>;
 }
 
 interface ProviderContext {
@@ -101,6 +102,8 @@ interface ComputeCapabilities {
 `machineKey` is `<sessionId>:<generation>`. Each adapter maps it to what its provider offers: an idempotency key on Daytona, a client token on EC2, a unique name on Railway. Every created resource also carries the key as a tag, label or name so `list` can find orphans.
 
 Adapters set the provider's own timer as a backstop (deadline plus a margin) and never rely on it.
+
+A provider may say that a machine runs, and a moment later that it does not yet, or not name its address. So `bootstrap` looks again for up to 30 seconds (`packages/compute-adapters/src/ready.ts`) and reports what was missing in `waitedFor`, which the worker logs with `runtime started`. After that it fails with a `ComputeTimeoutError`, and the worker tries the same machine twice more before it counts the boot as failed. A machine that is paused, stopped or gone fails at once.
 
 The `local` adapter starts the runtime as a child process of the worker. It exists so the whole product runs offline. It reports `isolation: 'process'` and the api refuses to use it outside development.
 
