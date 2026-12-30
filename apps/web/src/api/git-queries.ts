@@ -16,6 +16,7 @@ import {
 } from '@tanstack/react-query';
 import { useServices } from '../services.tsx';
 import type { ApiClient } from './client.ts';
+import type { RepositoryPlace } from './git.ts';
 import { queryKeys, useSecretCommand } from './queries.ts';
 
 const all = (org: string) => ['org', org, 'git'] as const;
@@ -137,14 +138,15 @@ export function useGitBranches(org: string, accountId: string, repository: strin
 
 // ---------------------------------------------------------------- What a session did
 
-const workOf = (org: string, sessionId: string) => [...all(org), 'session', sessionId] as const;
+const workOf = (org: string, { sessionId, repositoryId = '' }: RepositoryPlace) =>
+  [...all(org), 'session', sessionId, repositoryId] as const;
 
 /** Read again after every event about the repository, which `seq` counts. */
-export function useSessionRepository(org: string, sessionId: string, seq: number) {
+export function useSessionRepository(org: string, place: RepositoryPlace, seq: number) {
   const { api } = useServices();
   return useQuery({
-    queryKey: [...workOf(org, sessionId), seq],
-    queryFn: ({ signal }) => api.sessionRepository(org, sessionId, signal),
+    queryKey: [...workOf(org, place), seq],
+    queryFn: ({ signal }) => api.sessionRepository(org, place, signal),
     placeholderData: (previous) => previous,
     staleTime: 0,
   });
@@ -155,55 +157,53 @@ const POLL_MS = 700;
 async function outcomeOf(
   api: ApiClient,
   org: string,
-  sessionId: string,
+  place: RepositoryPlace,
   { action, idempotencyKey }: { action: RepositoryAction; idempotencyKey: string },
 ): Promise<RepositoryOutcome> {
-  let operation = await api.askRepository(org, sessionId, action, idempotencyKey);
+  let operation = await api.askRepository(org, place, action, idempotencyKey);
   while (operation.outcome === null) {
     await new Promise((resolve) => {
       setTimeout(resolve, POLL_MS);
     });
-    operation = await api.repositoryOperation(org, sessionId, operation.id);
+    operation = await api.repositoryOperation(org, place.sessionId, operation.id);
   }
   return operation.outcome;
 }
 
 /** Has the machine do something with the repository. What it refused is an outcome, not an error. */
-export function useRepositoryAction(org: string, sessionId: string) {
+export function useRepositoryAction(org: string, place: RepositoryPlace) {
   const { api } = useServices();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { action: RepositoryAction; idempotencyKey: string }) =>
-      outcomeOf(api, org, sessionId, input),
+      outcomeOf(api, org, place, input),
     // Also after a failure: it may have happened all the same.
     onSettled: (_outcome, _error, { action }) =>
-      action.kind === 'diff'
-        ? undefined
-        : queryClient.invalidateQueries({ queryKey: workOf(org, sessionId) }),
+      action.kind === 'diff' ? undefined : queryClient.invalidateQueries({ queryKey: workOf(org, place) }),
   });
 }
 
-function useKeepWork(org: string, sessionId: string) {
+function useKeepWork(org: string, place: RepositoryPlace) {
   const queryClient = useQueryClient();
   return (view: SessionRepositoryView) => {
-    queryClient.setQueriesData({ queryKey: workOf(org, sessionId) }, view);
+    queryClient.setQueriesData({ queryKey: workOf(org, place) }, view);
     void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(org) });
   };
 }
 
-export function useOpenPullRequest(org: string, sessionId: string) {
+export function useOpenPullRequest(org: string, place: RepositoryPlace) {
   const { api } = useServices();
   return useMutation({
-    mutationFn: (text: PullRequestText) => api.openPullRequest(org, sessionId, text),
-    onSuccess: useKeepWork(org, sessionId),
+    mutationFn: (text: PullRequestText) => api.openPullRequest(org, place, text),
+    onSuccess: useKeepWork(org, place),
   });
 }
 
 /** Asks the git host how the pull request stands. */
-export function useRefreshPullRequest(org: string, sessionId: string) {
+export function useRefreshPullRequest(org: string, place: RepositoryPlace) {
   const { api } = useServices();
   return useMutation({
-    mutationFn: () => api.refreshPullRequest(org, sessionId),
-    onSuccess: useKeepWork(org, sessionId),
+    mutationFn: () => api.refreshPullRequest(org, place),
+    onSuccess: useKeepWork(org, place),
   });
 }

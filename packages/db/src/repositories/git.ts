@@ -311,16 +311,25 @@ export interface NewSessionRepository {
   branchPattern?: string | undefined;
 }
 
+/** `position` puts it behind the others, or in front as the one where the agent starts. */
 export async function insertSessionRepository(
   trx: Trx,
   tenant: TenantScope,
-  input: { session: { id: string; title: string }; repository: NewSessionRepository; now: Date },
-): Promise<void> {
-  const { session, repository, now } = input;
+  input: {
+    session: { id: string; title: string };
+    repository: NewSessionRepository;
+    position?: number;
+    now: Date;
+  },
+): Promise<string> {
+  const { session, repository, position = 0, now } = input;
   const { branchPattern } = repository;
+  const id = newId();
   await trx
     .insertInto('session_repositories')
     .values({
+      id,
+      position,
       session_id: session.id,
       organization_id: tenant.organizationId,
       host: repository.host,
@@ -332,17 +341,23 @@ export async function insertSessionRepository(
       updated_at: now,
     })
     .execute();
+  return id;
 }
 
 /** A repository with the machine that has it. `usesAccount` stays true when the account is gone. */
-export type HeldRepository = SessionRepository & { generation: number | null; usesAccount: boolean };
+export type HeldRepository = SessionRepository & {
+  id: string;
+  directory: string | null;
+  generation: number | null;
+  usesAccount: boolean;
+};
 
-/** By session. Those without a repository are missing. */
+/** By session, in their order. Sessions without a repository are missing. */
 export async function getSessionRepositories(
   trx: Trx,
   tenant: TenantScope,
   sessionIds: readonly string[],
-): Promise<Map<string, HeldRepository>> {
+): Promise<Map<string, HeldRepository[]>> {
   if (sessionIds.length === 0) return new Map();
   const rows = await trx
     .selectFrom('session_repositories as r')
@@ -351,7 +366,9 @@ export async function getSessionRepositories(
     )
     // Without the report, which is large.
     .select([
+      'r.id',
       'r.session_id',
+      'r.directory',
       'r.host',
       'r.full_name',
       'r.url',
@@ -369,35 +386,39 @@ export async function getSessionRepositories(
     ])
     .where('r.organization_id', '=', tenant.organizationId)
     .where('r.session_id', 'in', sessionIds)
+    .orderBy('r.position')
+    .orderBy('r.id')
     .execute();
-  return new Map(
-    rows.map((row) => [
-      row.session_id,
-      {
-        host: row.host,
-        fullName: row.full_name,
-        url: row.url,
-        accountId: row.connectedAccountId,
-        requestedRef: row.requested_ref,
-        branch: row.branch,
-        commit: row.commit_sha,
-        status: row.status,
-        problem: row.problem,
-        baseBranch: row.base_branch,
-        workBranch: row.work_branch,
-        pullRequest: row.pull_request,
-        generation: row.generation,
-        usesAccount: row.account_id !== null,
-      },
-    ]),
-  );
+  const held = new Map<string, HeldRepository[]>();
+  for (const row of rows) {
+    const repository: HeldRepository = {
+      id: row.id,
+      host: row.host,
+      fullName: row.full_name,
+      url: row.url,
+      accountId: row.connectedAccountId,
+      requestedRef: row.requested_ref,
+      branch: row.branch,
+      commit: row.commit_sha,
+      directory: row.directory,
+      status: row.status,
+      problem: row.problem,
+      baseBranch: row.base_branch,
+      workBranch: row.work_branch,
+      pullRequest: row.pull_request,
+      generation: row.generation,
+      usesAccount: row.account_id !== null,
+    };
+    held.set(row.session_id, [...(held.get(row.session_id) ?? []), repository]);
+  }
+  return held;
 }
 
 /** What is left out stays as it is. */
 export async function updateSessionRepository(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  repositoryId: string,
   change: {
     branch?: string | null;
     commit?: string | null;
@@ -405,6 +426,7 @@ export async function updateSessionRepository(
     problem?: GitCloneProblem | null;
     generation?: number;
     baseBranch?: string | null;
+    directory?: string;
     pullRequest?: PullRequest;
     now: Date;
   },
@@ -418,11 +440,12 @@ export async function updateSessionRepository(
       problem: change.problem,
       generation: change.generation,
       base_branch: change.baseBranch,
+      directory: change.directory,
       ...(change.pullRequest && { pull_request: toJson(change.pullRequest) }),
       updated_at: change.now,
     })
     .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', sessionId)
+    .where('id', '=', repositoryId)
     .execute();
 }
 
@@ -432,13 +455,13 @@ export async function updateSessionRepository(
 export async function getRepositoryChanges(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  repositoryId: string,
 ): Promise<{ changes: RepositoryChanges; at: Date } | undefined> {
   const row = await trx
     .selectFrom('session_repositories')
     .select(['changes', 'changes_at'])
     .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', sessionId)
+    .where('id', '=', repositoryId)
     .executeTakeFirst();
   return row?.changes && row.changes_at ? { changes: row.changes, at: row.changes_at } : undefined;
 }
@@ -447,13 +470,13 @@ export async function getRepositoryChanges(
 export async function clearRepositoryChanges(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  repositoryId: string,
 ): Promise<void> {
   await trx
     .updateTable('session_repositories')
     .set({ changes: null, changes_at: null })
     .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', sessionId)
+    .where('id', '=', repositoryId)
     .execute();
 }
 
@@ -461,7 +484,7 @@ export async function clearRepositoryChanges(
 export async function setRepositoryChanges(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  repositoryId: string,
   { changes, now }: { changes: RepositoryChanges; now: Date },
 ): Promise<void> {
   await trx
@@ -474,7 +497,7 @@ export async function setRepositoryChanges(
       updated_at: now,
     })
     .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', sessionId)
+    .where('id', '=', repositoryId)
     .execute();
 }
 
@@ -485,26 +508,26 @@ export async function setRepositoryChanges(
 export async function claimPullRequest(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  repositoryId: string,
   { since, now }: { since: Date; now: Date },
 ): Promise<boolean> {
   const { numUpdatedRows } = await trx
     .updateTable('session_repositories')
     .set({ pull_request_asked_at: now })
     .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', sessionId)
+    .where('id', '=', repositoryId)
     .where((eb) => eb.or([eb('pull_request_asked_at', 'is', null), eb('pull_request_asked_at', '<=', since)]))
     .executeTakeFirst();
   return numUpdatedRows > 0n;
 }
 
 /** The host answered, whatever it said. */
-export async function releasePullRequest(trx: Trx, tenant: TenantScope, sessionId: string): Promise<void> {
+export async function releasePullRequest(trx: Trx, tenant: TenantScope, repositoryId: string): Promise<void> {
   await trx
     .updateTable('session_repositories')
     .set({ pull_request_asked_at: null })
     .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', sessionId)
+    .where('id', '=', repositoryId)
     .execute();
 }
 
@@ -512,6 +535,8 @@ export async function releasePullRequest(trx: Trx, tenant: TenantScope, sessionI
 export interface StoredRepositoryOperation {
   id: string;
   sessionId: string;
+  /** Null for one from before a session could have several. */
+  repositoryId: string | null;
   machineId: string;
   requestedBy: string;
   via: { kind: 'api_token' | 'webhook'; id: string } | null;
@@ -525,6 +550,7 @@ export interface StoredRepositoryOperation {
 const toOperation = (row: Selectable<Database['repository_operations']>): StoredRepositoryOperation => ({
   id: row.id,
   sessionId: row.session_id,
+  repositoryId: row.repository_id,
   machineId: row.session_vm_id,
   requestedBy: row.requested_by,
   via: row.via,
@@ -541,7 +567,7 @@ export async function createRepositoryOperation(
   ctx: TenantContext,
   input: Pick<
     StoredRepositoryOperation,
-    'sessionId' | 'machineId' | 'via' | 'action' | 'author' | 'expiresAt'
+    'sessionId' | 'repositoryId' | 'machineId' | 'via' | 'action' | 'author' | 'expiresAt'
   > & {
     now: Date;
   },
@@ -559,6 +585,7 @@ export async function createRepositoryOperation(
       id: newId(),
       organization_id: ctx.organizationId,
       session_id: input.sessionId,
+      repository_id: input.repositoryId,
       session_vm_id: input.machineId,
       requested_by: ctx.userId,
       via: input.via && toJson(input.via),

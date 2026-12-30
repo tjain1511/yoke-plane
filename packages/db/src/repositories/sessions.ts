@@ -37,7 +37,7 @@ const toSession = (
   row: Row,
   machine: Machine | undefined,
   provider: SessionProvider | undefined,
-  repository: SessionRepository | undefined,
+  repositories: readonly SessionRepository[],
 ): Session => ({
   id: row.id,
   projectId: row.project_id,
@@ -51,7 +51,8 @@ const toSession = (
   reasoningEffort: row.reasoning_effort,
   permissionMode: row.permission_mode,
   status: row.status,
-  repository: repository ? SessionRepository.parse(repository) : null,
+  repository: repositories[0] ? SessionRepository.parse(repositories[0]) : null,
+  repositories: repositories.map((one) => SessionRepository.parse(one)),
   machine: machine ? toMachineView(machine) : null,
   effective: {
     idleTimeoutSeconds: row.idle_timeout_seconds,
@@ -82,7 +83,12 @@ async function toSessions(trx: Trx, tenant: TenantScope, rows: Row[]): Promise<S
     rows.map(({ id }) => id),
   );
   return rows.map((row) =>
-    toSession(row, machines.get(row.id), providers.get(row.provider_profile_id), repositories.get(row.id)),
+    toSession(
+      row,
+      machines.get(row.id),
+      providers.get(row.provider_profile_id),
+      repositories.get(row.id) ?? [],
+    ),
   );
 }
 
@@ -97,8 +103,8 @@ export interface NewSession {
   /** The pool that gave it. */
   harnessAccountPoolId?: string | null;
   title: string;
-  /** Left out: it works in an empty directory. */
-  repository?: NewSessionRepository | undefined;
+  /** Side by side, and the agent starts in the first. Left out: it works in an empty directory. */
+  repositories?: readonly NewSessionRepository[];
   /** What the session itself chooses. Left out: nothing. */
   choice?: TurnChoice;
   /** What its first turn is started with, with everything considered. */
@@ -145,8 +151,10 @@ export async function createSession(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-  const { repository, now } = input;
-  if (repository) await insertSessionRepository(trx, ctx, { session: row, repository, now });
+  const { repositories = [], now } = input;
+  for (const [position, repository] of repositories.entries()) {
+    await insertSessionRepository(trx, ctx, { session: row, repository, position, now });
+  }
   const [session] = await toSessions(trx, ctx, [row]);
   if (!session) throw new Error('the created session is missing');
   const { firstMessage, attachments = [] } = input;

@@ -438,3 +438,48 @@ it('says why the host opens no pull request, and can be asked again', async () =
   const audit = (await api.audit()).filter(({ action }) => action === 'repository.pull_request');
   expect(audit.slice(-2).map(({ outcome }) => outcome)).toEqual(['failed', 'ok']);
 });
+
+it('keeps the work in several repositories of a session apart', async () => {
+  const second = `${fullName}-api`;
+  await host.addRepository({
+    fullName: second,
+    private: true,
+    files: { 'b.txt': 'one\n' },
+    writers: ['ada'],
+  });
+  const session = await api.createSession(member, { repositories: [{ fullName }, { fullName: second }] });
+  const { workdir } = await boot(session.id);
+  await run(session.id, 'hello');
+  const [first, other] = session.repositories?.map(({ id = '' }) => id) ?? [];
+  const of = (path: string, repositoryId = other) =>
+    `${at(session.id, path)}?repositoryId=${repositoryId ?? ''}`;
+  await writeFile(join(workdir, second.split('/')[1] ?? '', 'b.txt'), 'two\n');
+  await run(session.id, 'hello');
+  const view = async (repositoryId = other) =>
+    (await member.get<SessionRepositoryView>(of('', repositoryId))).body;
+  expect(await view(first)).toMatchObject({ access: 'selected', repository: { fullName }, changes: null });
+  expect(await view()).toMatchObject({ repository: { fullName: second }, changes: { counts: { files: 1 } } });
+  // Without a name it is about the first.
+  expect((await viewOf(session.id)).repository.fullName).toBe(fullName);
+  expect((await member.get(of('', session.id))).status).toBe(404);
+
+  const act = async (action: RepositoryAction) => {
+    const { body } = await member.post<RepositoryOperation>(of('/operations'), action);
+    expect(body.repositoryId).toBe(other);
+    return until(
+      async () =>
+        (await member.get<RepositoryOperation>(at(session.id, `/operations/${body.id}`))).body.outcome ??
+        undefined,
+      'the machine to answer',
+      20_000,
+    );
+  };
+  expect(await act({ kind: 'commit', message: 'Two' })).toMatchObject({ ok: true });
+  expect(await act({ kind: 'push' })).toMatchObject({ ok: true, pushed: 1 });
+  const opened = await member.post<SessionRepositoryView>(of('/pull-request'), { title: 'Two', body: '' });
+  expect(opened.body.repository.pullRequest).toMatchObject({ title: 'Two', state: 'open' });
+  expect((await view(first)).repository.pullRequest).toBeNull();
+  expect(await events(session.id, 'repository.pull_request')).toMatchObject([
+    { repository: { id: other, fullName: second } },
+  ]);
+});

@@ -14,6 +14,7 @@ import {
   getTurnInput,
   listProviderProfiles,
   newId,
+  type NewSessionRepository,
   postMessage,
   type ProviderProfile,
   raiseEvent,
@@ -33,7 +34,7 @@ import type { ApiDependencies } from './dependencies.ts';
 import { grantConnectors } from './connectors.ts';
 import { requireCostBudget } from './cost-budgets.ts';
 import { chooseAccount } from './harness-accounts.ts';
-import { chooseRepository } from './git-repositories.ts';
+import { chooseRepositories } from './git-repositories.ts';
 import { ApiError, notFound } from './http/errors.ts';
 import { chooseImages } from './images.ts';
 import { type Action, requirePermission, triggerOf } from './http/tenant.ts';
@@ -132,6 +133,8 @@ export function requireProfile(
   if (problem !== null) throw new ApiError('provider_incompatible', problem);
 }
 
+const nameOf = ({ host, fullName }: NewSessionRepository) => `${host}/${fullName}`;
+
 type StartDeps = Pick<ApiDependencies, 'config' | 'attachments'>;
 
 /**
@@ -153,7 +156,7 @@ export async function startSession(
   requireHarness(settings, input.harness);
   const choice = chooseForTurns(settings, input.harness, input);
   const profile = await chooseProfile(call, config, settings, input);
-  const repository = input.repository && (await chooseRepository(call, config, settings, input.repository));
+  const repositories = await chooseRepositories(call, config, settings, input);
   await requireCapacity(trx, ctx, settings, { ownerUserId: ctx.userId, now });
   // After everything that can refuse for another reason, so that a refusal does not wait for a pool.
   const account = await chooseAccount(call, withLoginSettings(config, settings), input);
@@ -175,7 +178,7 @@ export async function startSession(
     harnessAccountId: account?.id ?? null,
     harnessAccountPoolId: account ? (input.harnessAccountPoolId ?? null) : null,
     title: input.title ?? titleFrom(firstMessage, images[0]?.name),
-    ...(repository && { repository }),
+    repositories,
     effective: sessionSettings(settings),
     trigger: triggerOf(ctx),
     requestId: call.requestId,
@@ -214,10 +217,11 @@ export async function startSession(
         ...(session.harnessAccountPoolId && { harnessAccountPoolId: session.harnessAccountPoolId }),
         providerProfileId: profile.id,
         providerProfileVersion: profile.version,
-        ...(repository && {
-          repository: `${repository.host}/${repository.fullName}`,
-          gitAccountId: repository.accountId,
+        ...(repositories[0] && {
+          repository: nameOf(repositories[0]),
+          gitAccountId: repositories[0].accountId,
         }),
+        ...(repositories.length > 1 && { repositories: repositories.map(nameOf) }),
       },
     },
     now,

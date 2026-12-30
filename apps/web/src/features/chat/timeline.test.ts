@@ -325,6 +325,26 @@ it('says once per clone how far it is, and follows the branch without a word', (
   expect(again.items[1]).toMatchObject({ notice: { state: 'stopped', replaced: true } });
 });
 
+it('keeps several repositories apart', () => {
+  const api = { ...repository, id: OTHER_TURN, fullName: 'acme/api' };
+  const ofApi = { ...repositoryStatus('cloning'), repository: api } as StoredSessionEvent;
+  const both = receive(start(repositoryStatus('cloning')), ofApi, repositoryStatus('cloned'));
+  expect(both.items).toMatchObject([
+    { notice: { state: 'cloned', repository: { fullName: 'acme/web' } } },
+    { notice: { state: 'cloning', repository: { fullName: 'acme/api' } } },
+  ]);
+  const pushed: StoredSessionEvent = {
+    ...{ v: 1, type: 'repository.pushed', branch: 'work', commits: 1 },
+    repository: { ...api, branch: 'work' },
+  };
+  const { session } = receive(both, pushed);
+  expect(session?.repositories?.map(({ fullName, branch }) => [fullName, branch])).toEqual([
+    ['acme/web', 'main'],
+    ['acme/api', 'work'],
+  ]);
+  expect(session?.repository?.fullName).toBe('acme/web');
+});
+
 it('shows the events of a snapshot and continues with later ones', () => {
   const timeline = receive(
     EMPTY_TIMELINE,

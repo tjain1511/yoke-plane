@@ -42,7 +42,7 @@ import type { ApiConfig } from '../config.ts';
 import { refuseForCost } from '../cost-budgets.ts';
 import { loginForTurn } from '../harness-accounts.ts';
 import type { GitHostConfig } from '../git-hosts.ts';
-import { turnRepository } from '../git-repositories.ts';
+import { turnRepositories } from '../git-repositories.ts';
 import { skillsForTurn } from '../skills.ts';
 import { loadSettings, type SettingsConfig, withLoginSettings } from '../settings.ts';
 import { networksForTurn } from '../private-networks.ts';
@@ -283,7 +283,7 @@ async function buildTurnStart(
     : [];
 
   const gatewayUrl = await gatewayFor(trx, binding, config, machine, turn.id);
-  const repository = await turnRepository(trx, binding, config, settings, sessionId);
+  const repositories = await turnRepositories(trx, binding, config, settings, session, now());
   const skills = context.takesSkills
     ? await skillsForTurn(trx, binding, settings, { sessionId, turnId: turn.id })
     : undefined;
@@ -313,7 +313,7 @@ async function buildTurnStart(
         ...(bound.awsRegion !== null && { awsRegion: bound.awsRegion }),
       },
     }),
-    ...(repository && { repository }),
+    ...repositories,
     ...(images && { images }),
     ...(skills && { skills }),
     // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.

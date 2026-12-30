@@ -2,6 +2,7 @@ import type { ChangedFile, FileDiff, RepositoryChanges } from '@yoke/contracts';
 import { Button, cn, LoadingLine, Sheet, SheetContent, SheetDescription, SheetTitle } from '@yoke/ui';
 import { useEffect, useState } from 'react';
 import { useRepositoryAction } from '../../api/git-queries.ts';
+import type { RepositoryPlace } from '../../api/git.ts';
 import { OutcomeAlert } from './change-dialogs.tsx';
 import { counted } from './repositories.ts';
 
@@ -17,13 +18,13 @@ const STATES: Record<ChangedFile['state'], string> = {
 
 interface ChangedFilesProps {
   org: string;
-  sessionId: string;
+  place: RepositoryPlace;
   changes: RepositoryChanges;
   /** Whether the machine can be asked what changed in a file. */
   canLook: boolean;
 }
 
-export function ChangedFiles({ org, sessionId, changes, canLook }: ChangedFilesProps) {
+export function ChangedFiles({ org, place, changes, canLook }: ChangedFilesProps) {
   const { files, counts } = changes;
   const [showAll, setShowAll] = useState(false);
   const [path, setPath] = useState<string | null>(null);
@@ -71,7 +72,7 @@ export function ChangedFiles({ org, sessionId, changes, canLook }: ChangedFilesP
       {path !== null && (
         <DiffSheet
           org={org}
-          sessionId={sessionId}
+          place={place}
           path={path}
           onClose={() => {
             setPath(null);
@@ -116,16 +117,16 @@ function File({ file: { path, change, additions, deletions, binary, state } }: {
 /** The changes of one file, as the machine has it now. */
 function DiffSheet({
   org,
-  sessionId,
+  place,
   path,
   onClose,
 }: {
   org: string;
-  sessionId: string;
+  place: RepositoryPlace;
   path: string;
   onClose: () => void;
 }) {
-  const { mutate, data, error } = useRepositoryAction(org, sessionId);
+  const { mutate, data, error } = useRepositoryAction(org, place);
   // One request for the open sheet: its content is of this moment.
   useEffect(() => {
     mutate({ action: { kind: 'diff', path }, idempotencyKey: crypto.randomUUID() });

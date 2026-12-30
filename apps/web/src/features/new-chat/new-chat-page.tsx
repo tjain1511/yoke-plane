@@ -52,7 +52,7 @@ function NewChat() {
   /** Null until somebody chooses: the session then has those that are on by default. */
   const [skillIds, setSkillIds] = useState<string[] | null>(null);
   const [secretBindingIds, setSecretBindingIds] = useState<string[]>([]);
-  const [repository, setRepository] = useState<SessionRepositoryInput | null>(null);
+  const [repositories, setRepositories] = useState<SessionRepositoryInput[]>([]);
   const [sending, setSending] = useState<Outgoing | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
@@ -129,7 +129,7 @@ function NewChat() {
             sending,
             choices,
             { project, harness, provider },
-            { connectorIds, skillIds, secretBindingIds, repository },
+            { connectorIds, skillIds, secretBindingIds, repositories },
           ),
         );
       } else {
@@ -250,10 +250,10 @@ function NewChat() {
             ) : (
               <ChoiceRow
                 choices={picking}
-                repository={repository}
-                onRepositoryChange={(chosen) => {
+                repositories={repositories}
+                onRepositoriesChange={(chosen) => {
                   setRefusal(null);
-                  setRepository(chosen);
+                  setRepositories(chosen);
                 }}
                 connectorIds={connectorIds}
                 onConnectorsChange={(chosen) => {
@@ -353,12 +353,12 @@ function toInput(
     connectorIds,
     skillIds,
     secretBindingIds,
-    repository,
+    repositories,
   }: {
     connectorIds: string[];
     skillIds: string[] | null;
     secretBindingIds: string[];
-    repository: SessionRepositoryInput | null;
+    repositories: SessionRepositoryInput[];
   },
 ): CreateSession {
   return {
@@ -369,7 +369,7 @@ function toInput(
     ...(model !== null && { model }),
     ...(reasoningEffort !== null && { reasoningEffort }),
     ...(permissionMode !== null && { permissionMode }),
-    ...(repository !== null && { repository }),
+    ...(repositories.length > 0 && { repositories }),
     ...(connectorIds.length > 0 && { connectorIds }),
     ...(skillIds !== null && { skillIds }),
     ...(secretBindingIds.length > 0 && { secretBindingIds }),
