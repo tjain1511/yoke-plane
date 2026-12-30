@@ -2,12 +2,14 @@ import type { PutSecretSourceConfiguration } from '@yoke/contracts';
 import {
   Alert,
   Button,
+  Checkbox,
   Field,
   Input,
   RadioGroup,
   RadioGroupItem,
   SecretInput,
   SecretTextarea,
+  Textarea,
 } from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
 import { errorMessage, invalidFields } from '../../api/api-error.ts';
@@ -87,7 +89,7 @@ export function SourceForm({
     onSubmit(checked.input);
   };
 
-  const text = (field: Exclude<SourceField, keyof CredentialValues>) => ({
+  const text = (field: Exclude<SourceField, keyof CredentialValues | 'sessionTags'>) => ({
     value: values[field],
     autoComplete: 'off',
     spellCheck: false,
@@ -156,6 +158,11 @@ export function SourceForm({
                 label="New credentials"
                 description="Vault makes them for every turn, for example for a database."
               />
+              <RadioGroupItem
+                value="none"
+                label="Nothing"
+                description="Sessions only get a token, and ask Vault themselves."
+              />
             </RadioGroup>
           </Field>
           {values.engine === 'kv2' && (
@@ -163,26 +170,39 @@ export function SourceForm({
               <Input {...text('mount')} />
             </Field>
           )}
-          <Field
-            label="Path"
-            required
-            hint={
-              values.engine === 'kv2'
-                ? 'Below the mount, for example team/app.'
-                : 'The whole path, for example database/creds/app.'
-            }
-            error={problems.path}
-          >
-            <Input {...text('path')} />
-          </Field>
+          {values.engine !== 'none' && (
+            <Field
+              label="Path"
+              required
+              hint={
+                values.engine === 'kv2'
+                  ? 'Below the mount, for example team/app.'
+                  : 'The whole path, for example database/creds/app.'
+              }
+              error={problems.path}
+            >
+              <Input {...text('path')} />
+            </Field>
+          )}
           <Field label="How to sign in to Vault">
             <RadioGroup
               value={values.auth}
               onValueChange={(auth) => {
                 setCredential(NO_CREDENTIAL);
-                change({ auth: auth as SourceValues['auth'] });
+                change({
+                  auth: auth as SourceValues['auth'],
+                  // Both are where Vault mounts them when nobody says so.
+                  ...(['approle', 'jwt'].includes(values.authMount) && {
+                    authMount: auth === 'jwt' ? 'jwt' : 'approle',
+                  }),
+                });
               }}
             >
+              <RadioGroupItem
+                value="jwt"
+                label="Trust this installation"
+                description="Vault checks who signed in, so no credential is stored. You get the commands to set it up next."
+              />
               <RadioGroupItem value="approle" label="AppRole" description="Signs in anew for every turn." />
               <RadioGroupItem
                 value="token"
@@ -191,11 +211,30 @@ export function SourceForm({
               />
             </RadioGroup>
           </Field>
-          {values.auth === 'approle' && (
-            <Field label="AppRole mount" error={problems.authMount}>
+          {values.auth === 'jwt' && (
+            <Field label="Role in Vault" required hint="For example yoke." error={problems.role}>
+              <Input {...text('role')} />
+            </Field>
+          )}
+          {values.auth !== 'token' && (
+            <Field label={values.auth === 'jwt' ? 'JWT mount' : 'AppRole mount'} error={problems.authMount}>
               <Input {...text('authMount')} />
             </Field>
           )}
+          <Field
+            label="Policies of session tokens"
+            hint="Names with commas between them, to narrow a token that a session gets. Empty for those of the login."
+            error={problems.tokenPolicies}
+          >
+            <Input {...text('tokenPolicies')} />
+          </Field>
+          <Field
+            label="Minutes that a session token works"
+            hint="It is revoked when the turn ends, and after this at the latest."
+            error={problems.tokenMinutes}
+          >
+            <Input inputMode="numeric" {...text('tokenMinutes')} />
+          </Field>
         </>
       )}
       {values.kind === 'aws_role' && (
@@ -211,13 +250,35 @@ export function SourceForm({
           <Field label="Region" required hint="For example eu-west-1." error={problems.region}>
             <Input {...text('region')} />
           </Field>
-          <Field
-            label="External ID"
-            hint="Only if the trust policy of the role asks for one."
-            error={problems.externalId}
-          >
-            <Input {...text('externalId')} />
+          <Field label="How to sign in to AWS">
+            <RadioGroup
+              value={values.awsAuth}
+              onValueChange={(awsAuth) => {
+                setCredential(NO_CREDENTIAL);
+                change({ awsAuth: awsAuth as SourceValues['awsAuth'] });
+              }}
+            >
+              <RadioGroupItem
+                value="web_identity"
+                label="Trust this installation"
+                description="AWS checks who asks, so no key is stored. You get the trust policy to paste next."
+              />
+              <RadioGroupItem
+                value="access_key"
+                label="Access key"
+                description="Of a user that may only assume the role. For installations that AWS cannot reach."
+              />
+            </RadioGroup>
           </Field>
+          {values.awsAuth === 'access_key' && (
+            <Field
+              label="External ID"
+              hint="Only if the trust policy of the role asks for one."
+              error={problems.externalId}
+            >
+              <Input {...text('externalId')} />
+            </Field>
+          )}
           <Field
             label="Session name"
             hint="What CloudTrail shows. {sessionId} and {userId} stand for the session and its owner."
@@ -232,6 +293,27 @@ export function SourceForm({
           >
             <Input inputMode="numeric" {...text('minutes')} />
           </Field>
+          <Field
+            label="Session policy"
+            hint="An IAM policy in JSON. Keys can do only what both the role and this policy allow."
+            error={problems.sessionPolicy}
+          >
+            <Textarea rows={3} className="font-mono text-xs" {...text('sessionPolicy')} />
+          </Field>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox
+              checked={values.sessionTags}
+              onCheckedChange={(checked) => {
+                change({ sessionTags: checked === true });
+              }}
+            />
+            <span className="grid gap-1">
+              Tag keys with organization, project, user and session
+              <span className="text-xs text-muted-foreground">
+                CloudTrail shows them. The trust policy has to allow sts:TagSession.
+              </span>
+            </span>
+          </label>
         </>
       )}
       <CredentialInputs

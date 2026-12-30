@@ -384,7 +384,7 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
     {
       ...turn,
       type: 'turn.failed',
-      error: 'The secret source "Production database" cannot be used: Vault refused the credential.',
+      error: 'The connection "Production database" cannot be used: Vault refused the credential.',
     },
   ],
   // By a harness that says nothing about what it wrote to the cache.

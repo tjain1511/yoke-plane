@@ -179,6 +179,15 @@ Hardening found during M1 (with M1-40)
 - M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30)
 - M15-06 · todo · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint`, and VS Code by hand
 
+## M18 · Connections
+
+- M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)
+- M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature; real AWS is still to be tried on the hosted installation
+- M18-03 · review · Vault: sign-in with the installation's identity, a short-lived token for the session, and revocation when the turn ends or the connection is turned off. After M18-01 — against a real Vault in development mode
+- M18-04 · todo · Private networks over WireGuard, joined when a machine starts and left when it stops. After M18-01
+- M18-05 · todo · AWS IAM Identity Center: sign-in from the app, accounts and permission sets. After M18-02
+- M18-06 · todo · Connections of one person, for their own sessions only. After M18-01
+
 ## M4 onwards
 
 Broken down as each milestone nears. Epics are listed in [../product/roadmap.md](../product/roadmap.md).

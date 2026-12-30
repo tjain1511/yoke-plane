@@ -61,12 +61,13 @@ export const WORK_PROBLEMS: Record<RepositoryProblem, string | null> = {
   timed_out: 'The machine did not answer in time. Look at the changes again before you repeat it.',
 };
 
-export const counted = (count: number, noun: string) => `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+export const counted = (count: number, noun: string) =>
+  `${String(count)} ${count === 1 ? noun : noun.replace(/y$/, 'ie').concat('s')}`;
 
 /** How to make a token that sessions can work with, at each host. */
 export const TOKEN_STEPS: Record<GitHostKind, { what: string; make: string; then: string[] }> = {
   github: {
-    what: 'A fine-grained token reaches only the repositories that you choose for it.',
+    what: 'A fine-grained token reaches only the repositories that you choose for it. A classic token with the scope “repo” works too, and reaches every repository of yours.',
     make: 'Make a fine-grained token',
     then: [
       'Choose the owner, the repositories and a short life.',

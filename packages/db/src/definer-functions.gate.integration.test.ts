@@ -559,6 +559,35 @@ const CASES: Record<string, (world: World) => Promise<void>> = {
     expect(organizations(await table(world, 'attachments'))).toEqual([world.acme.organizationId]);
     expect(organizations(await table(world, 'attachment_contents'))).toEqual([world.acme.organizationId]);
   },
+  'claim_secret_leases(p_now timestamp with time zone, p_retry_at timestamp with time zone, p_limit integer)':
+    async (world) => {
+      const claim = (at: Date, retryAt = at) => sql`select * from claim_secret_leases(${at}, ${retryAt}, 10)`;
+      const undone = sql`update secret_leases set next_attempt_at = ${world.now}, expires_at = null`;
+      const mine = sql`organization_id = ${world.acme.organizationId}`;
+      await world.owner(sql`update turns set status = 'running'`);
+      expect(await world.app(claim(world.now))).toEqual([]);
+
+      await world.owner(sql`update turns set status = 'completed' where ${mine}`);
+      const found = await world.app(claim(world.now, world.later));
+      expect(organizations(found)).toEqual([world.acme.organizationId]);
+      expect(columns(found)).toEqual(['id', 'organization_id']);
+      // Somebody has it.
+      expect(await world.app(claim(world.now))).toEqual([]);
+      expect(await world.app(claim(world.later))).toHaveLength(1);
+
+      await world.owner(sql`update turns set status = 'running'`);
+      await world.owner(undone);
+      await world.owner(sql`update secret_sources set disabled_at = ${world.now} where ${mine}`);
+      expect(organizations(await world.app(claim(world.now)))).toEqual([world.acme.organizationId]);
+
+      await world.owner(sql`update secret_sources set disabled_at = null`);
+      await world.owner(undone);
+      await world.owner(sql`update secret_leases set expires_at = ${world.now} where ${mine}`);
+      expect(organizations(await world.app(claim(world.now)))).toEqual([world.acme.organizationId]);
+
+      await world.owner(sql`update secret_leases set ended_at = now(), outcome = 'expired'`);
+      expect(await world.app(claim(world.later))).toEqual([]);
+    },
 };
 
 const write = (world: World, after: object | null) =>

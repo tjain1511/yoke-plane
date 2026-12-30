@@ -404,6 +404,12 @@ export const GitProblem = z.enum([
   'token_kind',
   /** The repository does not exist, or the account may not read it. */
   'no_access',
+  /** The account reaches the repository, but its token lacks a permission, which is named in the message. */
+  'permission_missing',
+  /** What somebody typed is not the address of a repository at a host that is known here. */
+  'address_unknown',
+  /** The owner of the repository wants the token to be authorized for its single sign-on first. */
+  'sso_required',
   /** The host did not open a pull request, for example because the branches do not differ. */
   'pull_request_refused',
   'rate_limited',
@@ -481,12 +487,19 @@ export const GitRepository = z.object({
   description: z.string().nullable(),
   /** When somebody last pushed. */
   pushedAt: Timestamp.nullable(),
+  /** Nothing can be pushed there any more. */
+  archived: z.boolean(),
+  fork: z.boolean(),
+  /** Whether the person may push, whatever their token may. Null: the host did not say. */
+  canPush: z.boolean().nullable(),
 });
 export type GitRepository = z.infer<typeof GitRepository>;
 
 export const GitRepositoryQuery = PageQuery.extend({
   /** Part of the name. */
   query: z.string().trim().max(200).optional(),
+  /** Asks the host again instead of giving what it said a minute ago. */
+  fresh: z.stringbool().optional(),
 });
 export type GitRepositoryQuery = z.infer<typeof GitRepositoryQuery>;
 
@@ -498,6 +511,44 @@ export const GitRepositoryList = z.object({
   truncated: z.boolean(),
 });
 export type GitRepositoryList = z.infer<typeof GitRepositoryList>;
+
+/**
+ * What somebody typed or pasted to name a repository: `owner/name`, the address of its page or of a branch,
+ * a file, a commit or a pull request in it, or what git clones, over HTTPS or SSH.
+ */
+export const ResolveGitAddress = z.strictObject({
+  address: z.string().trim().min(1).max(2_000),
+  /** For `owner/name`, which does not say where it is. An address of another host wins. */
+  host: GitHostKind.optional(),
+  /** One of the person's own, which is tried first. */
+  accountId: Id.optional(),
+});
+export type ResolveGitAddress = z.infer<typeof ResolveGitAddress>;
+
+/** A repository that a session can have, as somebody named it. */
+export const ResolvedGitAddress = z.object({
+  host: GitHostKind,
+  repository: GitRepository,
+  /** The account that reads it. Null: anybody may, and it is cloned without an account. */
+  accountId: Id.nullable(),
+  /** The branch, tag or commit that the address points into. Null: it names none. */
+  ref: z.string().nullable(),
+});
+export type ResolvedGitAddress = z.infer<typeof ResolvedGitAddress>;
+
+/** What came of trying an account at its host. */
+export const GitAccountCheck = z.object({
+  account: GitAccountView,
+  /** Where it was tried. Null: it reaches no repository on which that is possible. */
+  repository: z.string().nullable(),
+  /** What the token lacks, in the words of the host, as "Pull requests: Read and write". */
+  missing: z.array(z.string()),
+  /** How many repositories it lists, and how many of them are private. */
+  repositories: z.object({ total: z.number().int(), private: z.number().int(), truncated: z.boolean() }),
+});
+export type GitAccountCheck = z.infer<typeof GitAccountCheck>;
+export const CheckGitAccount = z.strictObject({ repository: GitRepositoryName.optional() });
+export type CheckGitAccount = z.infer<typeof CheckGitAccount>;
 
 export const GitBranch = z.object({ name: z.string(), commit: z.string() });
 export type GitBranch = z.infer<typeof GitBranch>;

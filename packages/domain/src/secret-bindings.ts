@@ -1,4 +1,4 @@
-import type { SecretBindingMode, SecretDelivery } from '@yoke/contracts';
+import { deliveredVariables, type SecretBindingMode, type SecretDelivery } from '@yoke/contracts';
 
 /** A binding as far as it matters which one decides about a variable. */
 export interface BindingRule {
@@ -29,7 +29,7 @@ export function effectiveSecrets(bindings: readonly BindingRule[]): EffectiveSec
   for (const { sourceId, delivery } of ordered) {
     if (delivery.type === 'aws_container') awsSourceId = sourceId;
     else {
-      for (const [variable, field] of Object.entries(delivery.variables)) {
+      for (const [variable, field] of Object.entries(deliveredVariables(delivery))) {
         environment.set(variable, { sourceId, field });
       }
     }
@@ -47,6 +47,6 @@ export function bindingConflict(a: BindingRule, b: BindingRule): string | null {
   if (a.delivery.type === 'aws_container' || b.delivery.type === 'aws_container') {
     return a.delivery.type === b.delivery.type ? 'the keys for AWS SDKs' : null;
   }
-  const { variables } = b.delivery;
-  return Object.keys(a.delivery.variables).find((name) => Object.hasOwn(variables, name)) ?? null;
+  const variables = deliveredVariables(b.delivery);
+  return Object.keys(deliveredVariables(a.delivery)).find((name) => Object.hasOwn(variables, name)) ?? null;
 }

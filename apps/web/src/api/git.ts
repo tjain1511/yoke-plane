@@ -1,5 +1,6 @@
 import {
   type ConnectGitToken,
+  GitAccountCheck,
   GitAccountView,
   GitAppView,
   GitBranch,
@@ -12,6 +13,8 @@ import {
   type PutGitApp,
   type RepositoryAction,
   RepositoryOperation,
+  type ResolveGitAddress,
+  ResolvedGitAddress,
   SessionRepositoryView,
 } from '@yoke/contracts';
 import { z } from 'zod';
@@ -62,6 +65,11 @@ export function gitApi(send: Send) {
       send('POST', `${git(org)}/accounts/oauth/start`, { schema: ConnectStart, body: { host } }),
     removeGitAccount: (org: string, accountId: string) =>
       send('DELETE', account(org, accountId), { schema: Ignored }),
+
+    checkGitAccount: (org: string, accountId: string) =>
+      send('POST', `${account(org, accountId)}/check`, { schema: GitAccountCheck, body: {} }),
+    resolveGitAddress: (org: string, body: ResolveGitAddress, signal?: AbortSignal) =>
+      send('POST', `${git(org)}/resolve`, { schema: ResolvedGitAddress, body, signal }),
 
     gitRepositories: (org: string, accountId: string, find: GitSearch, signal?: AbortSignal) =>
       send('GET', `${account(org, accountId)}/repositories?${search(find)}`, {

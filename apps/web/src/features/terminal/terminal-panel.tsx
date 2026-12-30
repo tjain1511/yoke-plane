@@ -1,5 +1,5 @@
 import type { Session } from '@yoke/contracts';
-import { Button, cn, IconButton, Spinner, Tooltip } from '@yoke/ui';
+import { BusyMark, Button, cn, IconButton, LoadingLine, StatusText, Tooltip } from '@yoke/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, RotateCw, Search, X } from 'lucide-react';
 import {
@@ -380,7 +380,7 @@ function TerminalView(props: TerminalViewProps) {
         />
       )}
       <div className="min-h-0 flex-1 px-gutter py-2 max-md:px-3">
-        <Suspense fallback={<Spinner label="Loading the terminal" />}>
+        <Suspense fallback={<LoadingLine>Opening the terminal</LoadingLine>}>
           <TerminalScreen
             ref={(handle: ScreenHandle | null) => {
               screen.current = handle;
@@ -498,13 +498,20 @@ function Status({ state }: { state: ConnectionState }) {
     ended: 'Ended',
   }[state.status];
   const away = state.status === 'reconnecting';
+  const waits = away || state.status === 'connecting';
   return (
     <span
       role="status"
       className={cn('flex items-center gap-1.5 text-xs', away ? 'text-warning' : 'text-muted-foreground')}
     >
-      {away && <Spinner label={null} />}
-      {text}
+      {waits ? (
+        <>
+          <BusyMark className="size-3.5" />
+          <StatusText>{text}</StatusText>
+        </>
+      ) : (
+        text
+      )}
     </span>
   );
 }

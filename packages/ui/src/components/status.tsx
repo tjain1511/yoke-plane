@@ -95,7 +95,7 @@ function Dot({ tone, active }: StatusDisplay) {
   return (
     <span
       aria-hidden
-      className={cn('size-2 shrink-0 rounded-full', DOT_COLOURS[tone], active && 'animate-pulse')}
+      className={cn('size-2 shrink-0 rounded-full', DOT_COLOURS[tone], active && 'animate-skeleton')}
     />
   );
 }

@@ -574,7 +574,7 @@ export interface Database {
     name: string;
     kind: SecretSourceKind;
     config: Json<SecretSourceConfig>;
-    credential_secret_id: string;
+    credential_secret_id: string | null;
     version: Generated<number>;
     checked_at: Date | null;
     problem: string | null;
@@ -582,6 +582,30 @@ export interface Database {
     created_at: Date;
     disabled_at: Date | null;
     removed_at: Date | null;
+    last_used_at: Date | null;
+  };
+  secret_leases: {
+    id: string;
+    organization_id: string;
+    source_id: string;
+    session_id: string;
+    turn_id: string;
+    secret_id: string;
+    created_at: Date;
+    expires_at: Date | null;
+    attempts: Generated<number>;
+    next_attempt_at: Date;
+    ended_at: Date | null;
+    outcome: 'revoked' | 'expired' | 'failed' | null;
+  };
+  identity_keys: {
+    id: string;
+    public_jwk: Json<Record<string, string>>;
+    ciphertext: Buffer;
+    nonce: Buffer;
+    wrapped_key: Buffer;
+    key_id: string;
+    created_at: Date;
   };
   secret_bindings: {
     id: string;

@@ -19,6 +19,7 @@ import {
   createRepositoryOperation,
   putGitApp,
   createSecretBinding,
+  createSecretLease,
   createSecretSource,
   createMachineGeneration,
   createSession,
@@ -349,6 +350,14 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       projectId: null,
       mode: 'optional',
       delivery: { type: 'environment', variables: { SYNTHETIC: 'value' } },
+      now,
+    });
+    await createSecretLease(trx, tenant, {
+      sourceId: source.value,
+      sessionId,
+      turnId,
+      secretId,
+      expiresAt: null,
       now,
     });
     await setSessionSecretBindings(trx, tenant, { sessionId, bindingIds: [bindingId], now });

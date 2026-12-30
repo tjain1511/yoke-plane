@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
+import { connections } from './hosted-connections.mjs';
 import { remote } from './hosted-remote.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
@@ -883,10 +884,12 @@ export async function steps(names, context) {
     activities,
     tell,
     openTerminal,
+    ended,
     session: () => id,
   };
   const agy = antigravity(context, tools);
   const ways = remote(context, tools);
+  const connected = connections(context, tools);
   const known = {
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,
@@ -900,6 +903,9 @@ export async function steps(names, context) {
     'antigravity-limits': agy.limits,
     'antigravity-subagent': agy.subagent,
     'antigravity-stop': agy.stop,
+    'conn-aws-role': connected.awsRole,
+    'conn-vault': connected.vault,
+    'conn-leak': connected.leak,
   };
   for (const name of names) {
     assert.ok(known[name], `there is no step ${name}`);

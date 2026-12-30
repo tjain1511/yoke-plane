@@ -6,9 +6,12 @@ import { OAuthError, type OAuthFailure } from '@yoke/oauth';
 export class GitHostError extends Error {
   override readonly name = 'GitHostError';
   readonly problem: GitProblem;
-  constructor(problem: GitProblem, message: string) {
+  /** What the token needs, in the words of the host, as "Pull requests: Read and write". */
+  readonly permissions: readonly string[];
+  constructor(problem: GitProblem, message: string, permissions: readonly string[] = []) {
     super(message);
     this.problem = problem;
+    this.permissions = permissions;
   }
 }
 

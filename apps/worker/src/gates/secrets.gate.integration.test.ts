@@ -31,6 +31,7 @@ import { testKey, testKeyring } from '@yoke/secrets/testing';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
 import { pngImage } from '@yoke/testing/images';
 import { findLeaks } from '@yoke/testing/leaks';
+import { type FakeSts, startFakeSts } from '@yoke/testing/sts';
 import { WebSocket } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type TestBrowser, until } from '../../../api/src/testing/api.ts';
@@ -63,6 +64,7 @@ const SECRETS = {
   'rotated webhook secret': synthetic('webhook-new'),
   'subscription secret': synthetic('subscription'),
   'value of a secret source': synthetic('source'),
+  'key of an AWS user': synthetic('aws-user'),
   'provider credential': API_KEY,
   'refused provider credential': synthetic('provider'),
   'mistyped credential': synthetic('mistyped'),
@@ -72,6 +74,7 @@ const SECRETS = {
 const issued: Record<string, string> = {};
 
 let gateway: TestGateway;
+let sts: FakeSts;
 let marker: MarkerServer;
 let gitHost: GitHostFixture;
 let repositorySession = '';
@@ -124,6 +127,7 @@ beforeAll(async () => {
   });
   daytona = await FakeDaytona.start();
   gitHost = await startGitHostFixture();
+  sts = await startFakeSts();
   gitHost.addPerson('ada');
   const files = { 'README.md': 'The web shop' };
   await gitHost.addRepository({ fullName: 'acme/web', private: true, files, writers: ['ada'] });
@@ -141,7 +145,7 @@ beforeAll(async () => {
   });
   gateway = await startTestGateway({
     kek: kek.old,
-    apiEnv: { YOKE_GITHUB_URL: gitHost.url },
+    apiEnv: { YOKE_GITHUB_URL: gitHost.url, YOKE_STS_ENDPOINT: sts.url },
     computeAdapterFor: adapterFor,
   });
   const { api } = gateway;
@@ -193,6 +197,7 @@ afterAll(async () => {
   await marker.stop();
   await daytona.close();
   await gitHost.close();
+  await sts.close();
   receiver.close();
   receiver.closeAllConnections();
   await rm(baseDir, { recursive: true, force: true });
@@ -238,6 +243,29 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       sourceId: source.id,
       mode: 'always',
       delivery: { type: 'environment', variables: { DB_PASSWORD: 'value' } },
+    });
+    // One with a stored key, and one that shows AWS an identity token.
+    const role = { kind: 'aws_role', region: 'eu-west-1', roleArn: 'arn:aws:iam::111122223333:role/agents' };
+    const keys = { accessKeyId: 'AKIASYNTHETIC', secretAccessKey: SECRETS['key of an AWS user'] };
+    const { id: stored } = await ask<SecretSourceView>(admin, 'POST', '/secret-sources', {
+      name: 'Reports',
+      config: role,
+      credential: keys,
+    });
+    const variables = { REPORTS_KEY: 'AWS_SECRET_ACCESS_KEY' };
+    await ask(admin, 'POST', '/secret-bindings', {
+      sourceId: stored,
+      mode: 'always',
+      delivery: { type: 'environment', variables },
+    });
+    const { id: trusted } = await ask<SecretSourceView>(admin, 'POST', '/secret-sources', {
+      name: 'Agents',
+      config: { ...role, auth: 'web_identity' },
+    });
+    await ask(admin, 'POST', '/secret-bindings', {
+      sourceId: trusted,
+      mode: 'always',
+      delivery: { type: 'aws_container' },
     });
 
     // The provider's key is used by the api, to check the profile, and by the worker's reconciler.
@@ -309,6 +337,13 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     );
     expect(said).not.toContain('unset');
     expect(await marker.calls()).toBe(2);
+    sts.issued.forEach((keys, index) => {
+      issued[`AWS key ${String(index)}`] = keys.secretAccessKey;
+      issued[`AWS session token ${String(index)}`] = keys.sessionToken;
+    });
+    const assumed = sts.requests.find((request) => request['WebIdentityToken'] !== undefined);
+    // The signature, which makes a token out of what everybody may know.
+    issued['identity token'] = assumed?.['WebIdentityToken']?.split('.')[2] ?? '';
 
     // One in a private repository. git gets the token on the machine.
     issued['git token'] = gitHost.addPersonalToken({ login: 'ada' });

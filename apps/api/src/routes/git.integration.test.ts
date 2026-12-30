@@ -2,12 +2,14 @@ import type {
   CreatedApiToken,
   CreatedWebhookEndpoint,
   ErrorEnvelope,
+  GitAccountCheck,
   GitAccountView,
   GitAppView,
   GitBranch,
   GitConnectStart,
   GitHostView,
   GitRepositoryList,
+  ResolvedGitAddress,
   Session,
 } from '@yoke/contracts';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
@@ -146,6 +148,61 @@ describe('connecting an account', () => {
     expect(await accountsOf(other)).toEqual([]);
   });
 
+  it('says what a token lacks, by its name at the host, and takes another in its place', async () => {
+    const only = { login: 'ada', repositories: ['acme/web'] };
+    const { body: account } = await pasted(member, host.addPersonalToken({ ...only, pullRequests: false }));
+    const check = () => member.post<GitAccountCheck>(`${ORG}/git/accounts/${account.id}/check`, {});
+    expect((await check()).body).toMatchObject({
+      account: { id: account.id, status: 'connected' },
+      repository: 'acme/web',
+      missing: ['Pull requests: Read and write'],
+      repositories: { total: 1, private: 1, truncated: false },
+    });
+    // The same person, so sessions with this account go on with the new token.
+    const replaced = await pasted(member, host.addPersonalToken(only));
+    expect(replaced.body.id).toBe(account.id);
+    expect((await check()).body.missing).toEqual([]);
+    const strangers = await other.post(`${ORG}/git/accounts/${account.id}/check`, {});
+    expect(strangers.status).toBe(404);
+  });
+
+  it('finds a repository by anything that somebody pastes', async () => {
+    await host.addRepository({ fullName: 'octo/open', branches: ['fix/this'] });
+    const resolve = (address: string, more = {}) =>
+      member.post<ResolvedGitAddress>(`${ORG}/git/resolve`, { address, ...more });
+    const site = new URL(host.url).host;
+    // Without an account: what anybody may read.
+    expect((await resolve(`${host.url}/octo/open/tree/fix/this/src`)).body).toMatchObject({
+      repository: { fullName: 'octo/open', private: false, defaultBranch: 'main' },
+      accountId: null,
+      ref: 'fix/this',
+    });
+    expect(error(await resolve('acme/web'))).toEqual([422, 'git_host_failed', 'no_access']);
+    expect(error(await resolve('https://example.test/acme/web'))).toEqual([
+      422,
+      'git_host_failed',
+      'address_unknown',
+    ]);
+    const { body: account } = await pasted(member, host.addPersonalToken({ login: 'ada' }));
+    for (const address of [
+      'acme/web',
+      `${host.url}/acme/web.git`,
+      `${site}/acme/web`,
+      `git@${new URL(host.url).hostname}:acme/web.git`,
+    ]) {
+      expect((await resolve(address)).body, address).toMatchObject({
+        host: 'github',
+        repository: { fullName: 'acme/web', private: true },
+        accountId: account.id,
+        ref: null,
+      });
+    }
+    expect((await resolve(`${host.url}/acme/web/blob/feature/a/README.md`)).body.ref).toBe('feature/a');
+    await setting('git.allowedOwners', ['github/globex']);
+    expect(error(await resolve('acme/web'))[1]).toBe('not_allowed_by_policy');
+    await setting('git.allowedOwners', []);
+  });
+
   it('takes a fine-grained personal token after trying it', async () => {
     const expiresAt = new Date(Date.now() + 30 * 86_400_000);
     const token = host.addPersonalToken({ login: 'ada', repositories: ['globex/site'], expiresAt });
@@ -156,7 +213,7 @@ describe('connecting an account', () => {
     // GitHub tells the second only.
     expect(Math.abs(Date.parse(body.expiresAt ?? '') - expiresAt.getTime())).toBeLessThan(1_000);
 
-    expect(error(await pasted(member, 'ghp_classicTokenOfSomebody'))).toEqual([
+    expect(error(await pasted(member, 'gho_tokenOfAnotherKind'))).toEqual([
       422,
       'git_host_failed',
       'token_kind',
