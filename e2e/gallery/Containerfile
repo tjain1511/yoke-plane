@@ -5,7 +5,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-inter \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /visual
-RUN npm install --no-fund --no-audit --no-package-lock --save-exact playwright@1.66.1 axe-core@4.14.1 sharp@0.35.6
+RUN npm install --no-fund --no-audit --no-package-lock --save-exact playwright@1.66.1 axe-core@4.14.1 sharp@0.35.6 ssh2@1.17.0
 COPY gallery.mjs app.mjs caret.mjs walk-through.mjs harness.mjs hosted.mjs real-browser.mjs ./
 USER pwuser
 # Messages go to stderr. Pictures are sent even when a check fails, because they help to find out why.

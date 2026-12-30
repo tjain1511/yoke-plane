@@ -1728,6 +1728,78 @@ const PAGES = [
     },
   },
   {
+    name: 'ports-found',
+    milestone: 'm15',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) =>
+      (await openPorts(page, [])).getByRole('button', { name: 'Open port 5173' }),
+  },
+  {
+    name: 'ports-menu',
+    milestone: 'm15',
+    path: chat(1),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      const panel = await openPorts(page, [['3000', '']]);
+      await panel.getByRole('button', { name: 'More for Port 3000' }).click();
+      return page.getByRole('menuitem', { name: 'Make it public…' });
+    },
+  },
+  {
+    name: 'ports-qr',
+    milestone: 'm15',
+    path: chat(1),
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      const panel = await openPorts(page, [['3000', '']]);
+      await panel.getByRole('button', { name: 'More for Port 3000' }).click();
+      await page.getByRole('menuitem', { name: 'Show a QR code' }).click();
+      return page.getByRole('img', { name: /^QR code of/ });
+    },
+  },
+  {
+    name: 'ssh-command',
+    milestone: 'm15',
+    path: chat(1),
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      return page.getByText(/^ssh -p 2222 /);
+    },
+  },
+  {
+    name: 'ssh-keys',
+    milestone: 'm15',
+    path: '/o/acme/settings/ssh-keys',
+    mobile: true,
+    ready: (page) => page.getByRole('button', { name: 'Remove laptop' }),
+  },
+  {
+    name: 'terminal-tabs',
+    milestone: 'm15',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await terminal.getByRole('button', { name: 'New terminal' }).click();
+      return terminal.getByRole('tab', { name: 'Terminal 2', selected: true });
+    },
+  },
+  {
+    name: 'terminal-waiting',
+    milestone: 'm15',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+      return page.getByText(/^The machine is not running\. Send a message to start or wake it, and/);
+    },
+  },
+  {
     name: 'ports-paused',
     milestone: 'm7',
     path: chat(4),

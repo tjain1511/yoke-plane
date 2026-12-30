@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { get as plainGet } from 'node:http';
+import { connect } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { URL } from 'node:url';
 import { chromium } from 'playwright';
@@ -22,7 +23,7 @@ import {
   WEB_URL,
 } from './real-browser.mjs';
 
-const { ADMIN_EMAIL, ORGANIZATION, METRICS_TOKEN } = process.env;
+const { ADMIN_EMAIL, ORGANIZATION, METRICS_TOKEN, PORTS_HOST } = process.env;
 const { host } = new URL(WEB_URL);
 const HOME = `${WEB_URL}/o/${ORGANIZATION}/sessions`;
 const STATE = '/tmp/signed-in.json';
@@ -69,6 +70,8 @@ const steps = {
       '/gateway/mcp/v1/sessions/../../../metrics',
       '/gateway/internal/v1/connector-refreshes',
       '/gateway/healthz',
+      '/internal/ports/certificate',
+      '/api/../internal/ports/certificate',
     ]) {
       for (const headers of [{}, { authorization }, { authorization, 'x-forwarded-for': '127.0.0.1' }]) {
         const { status, body } = await ask(path, { headers });
@@ -113,6 +116,20 @@ const steps = {
     // The upgrade gets through. The api judges the token afterwards, over the socket.
     assert.equal((await ask('/runtime/v1/connect', { headers: upgrade })).status, 101);
     done('plain HTTP leads to HTTPS, and every service is behind its path');
+
+    // Nobody has a certificate made for a name that is no page.
+    const servername = `3000-${'a'.repeat(16)}.${PORTS_HOST}`;
+    await assert.rejects(ask('/', { servername, headers: { host: servername } }), /alert|EPROTO|reset/i);
+    const banner = await new Promise((resolve, reject) => {
+      const socket = connect(2222, 'api');
+      socket.once('data', (data) => {
+        socket.destroy();
+        resolve(data.toString());
+      });
+      socket.once('error', reject);
+    });
+    assert.match(banner, /^SSH-2\.0-/);
+    done('no certificate for unknown names, and SSH answers');
   },
 
   /** The password of the development users, and then the one that was generated. */
@@ -260,11 +277,38 @@ const steps = {
     await printed.getByText('a real shell 42').waitFor();
     await look(page, 'hosted-terminal');
     done('a terminal works');
+
+    // A server on the machine is found, announced, and opened with one click, at a name of its own.
+    await page.keyboard.type(
+      `node -e "require('http').createServer((q, s) => s.end('served at ' + q.url)).listen(4173)" &`,
+    );
+    await page.keyboard.press('Enter');
+    await log(page)
+      .getByText(/listens on port 4173/)
+      .waitFor({ timeout: START });
+    const [preview] = await Promise.all([
+      page.waitForEvent('popup'),
+      log(page).getByRole('button', { name: 'Open port 4173' }).click(),
+    ]);
+    await preview.getByText('served at /').waitFor({ timeout: START });
+    const address = new URL(preview.url());
+    assert.ok(address.host.startsWith('4173-') && address.host.endsWith(`.${PORTS_HOST}`), address.host);
+    assert.equal(address.protocol, 'https:');
+    const { hostname: servername } = address;
+    const stranger = await ask('/', { servername, headers: { host: servername } });
+    assert.equal(stranger.status, 401);
+    done('a port is found, opened through the proxy with a certificate of its own, and refused to strangers');
   },
 };
 
 const step = process.argv[2];
-const browser = await chromium.launch({ args: ['--ignore-certificate-errors'] });
+const browser = await chromium.launch({
+  args: [
+    '--ignore-certificate-errors',
+    // The network of the test has no names with a `*`.
+    ...(PORTS_HOST ? [`--host-resolver-rules=MAP *.${PORTS_HOST} ${host}`] : []),
+  ],
+});
 try {
   await steps[step](browser);
 } catch (error) {

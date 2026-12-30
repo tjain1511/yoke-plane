@@ -27,6 +27,8 @@
 #                       it `risk` (one turn, a session that lives for a quarter of an hour) and `sign-in`
 #                       (Antigravity, as far as Google's address). See e2e/gallery/hosted-work.mjs. `theme`
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
+#                       `terminal-tabs`, `ports-auto`, `ports-private` and `ssh-endpoint` use the ways to the
+#                       machine (one turn to begin with; the last needs port 2222 of the installation).
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
@@ -56,6 +58,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -e "HOSTED_STEPS=${HOSTED_STEPS:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-remote.mjs:/visual/hosted-remote.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \

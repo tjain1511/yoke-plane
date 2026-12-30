@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
+import { remote } from './hosted-remote.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
 /** For one turn, with a new machine and its installation before it. */
@@ -885,8 +886,13 @@ export async function steps(names, context) {
     session: () => id,
   };
   const agy = antigravity(context, tools);
+  const ways = remote(context, tools);
   const known = {
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
+    'terminal-tabs': ways.terminalTabs,
+    'ports-auto': ways.portsAuto,
+    'ports-private': ways.portsPrivate,
+    'ssh-endpoint': ways.sshEndpoint,
     'antigravity-models': agy.models,
     'antigravity-images': agy.images,
     'antigravity-approval': agy.approval,
