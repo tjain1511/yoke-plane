@@ -1,3 +1,6 @@
+/** `RFB 003.008` and the end of the line. */
+const VERSION_BYTES = 12;
+
 /**
  * The connection as the VNC client wants it: a WebSocket that is open already. Behind it the real one may
  * break and come back, without a byte missing. What the machine says before the client is loaded waits.
@@ -11,6 +14,7 @@ export class DesktopChannel {
   onerror: (() => void) | null = null;
   #listener: ((event: { data: ArrayBuffer }) => void) | null = null;
   #isHeard = false;
+  #told = 0;
   #early: [Uint8Array, () => void][] = [];
   readonly #send: (bytes: Uint8Array<ArrayBuffer>) => void;
 
@@ -36,7 +40,13 @@ export class DesktopChannel {
       this.#early.push([data, drawn]);
       return;
     }
-    this.#listener({ data: new Uint8Array(data).buffer });
+    // The client answers the version and then looks at nothing before another message comes, but the machine
+    // sends the version and all that follows at once.
+    const rest = Math.max(0, VERSION_BYTES - this.#told);
+    this.#told += data.length;
+    for (const part of rest === 0 ? [data] : [data.subarray(0, rest), data.subarray(rest)]) {
+      if (part.length > 0) this.#listener({ data: new Uint8Array(part).buffer });
+    }
     drawn();
   }
 

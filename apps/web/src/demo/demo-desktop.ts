@@ -96,7 +96,12 @@ class DemoDesktop extends EventTarget {
     if (this.#opening > 0) {
       const taken = this.#left.splice(0, this.#opening).length;
       this.#opening -= taken;
-      if (this.#opening === 0) this.#greet();
+      // Never within the call: the client is still in the middle of what it does.
+      if (this.#opening === 0) {
+        setTimeout(() => {
+          this.#greet();
+        });
+      }
     }
     for (;;) {
       const [kind, , high = 0, low = 0] = this.#left;
@@ -115,7 +120,11 @@ class DemoDesktop extends EventTarget {
       else if (this.#left.length < length) return;
       else {
         const message = this.#left.splice(0, length);
-        if (kind === 3 && message[1] === 0) this.#show();
+        if (kind === 3 && message[1] === 0) {
+          setTimeout(() => {
+            this.#show();
+          });
+        }
       }
     }
   }

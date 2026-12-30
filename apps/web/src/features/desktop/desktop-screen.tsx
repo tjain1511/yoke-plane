@@ -46,34 +46,44 @@ export default function DesktopScreen(props: DesktopScreenProps) {
   const copied = useEffectEvent((text: string) => onCopied?.(text));
   const ready = useEffectEvent(props.onReady);
 
-  useEffect(() => {
-    if (!place.current) return;
-    // Its types know only the socket of a browser.
-    const rfb = new RFB(place.current, channel as unknown as WebSocket, { shared: true });
-    client.current = rfb;
-    // The panel shows through where the desktop is smaller.
-    rfb.background = 'transparent';
-    rfb.addEventListener('clipboard', ({ detail }) => {
-      copied(detail.text);
-    });
-    rfb.addEventListener('connect', () => {
-      rfb.focus({ preventScroll: true });
-      ready();
-    });
-    return () => {
-      client.current = null;
-      rfb.disconnect();
-    };
-  }, [channel]);
-
-  useEffect(() => {
-    const rfb = client.current;
-    if (!rfb) return;
+  const settle = useEffectEvent((rfb: RFB) => {
     rfb.viewOnly = viewOnly || stalled;
     rfb.scaleViewport = size !== 'actual';
     rfb.clipViewport = size === 'actual';
     rfb.dragViewport = size === 'actual' && viewOnly;
     rfb.resizeSession = size === 'match' && !viewOnly;
+  });
+
+  useEffect(() => {
+    let rfb: RFB | undefined;
+    let left = false;
+    // Not at once: during development React runs this twice, and a client closes its channel for good.
+    queueMicrotask(() => {
+      if (left || !place.current) return;
+      // Its types know only the socket of a browser.
+      const created = new RFB(place.current, channel as unknown as WebSocket, { shared: true });
+      rfb = created;
+      client.current = created;
+      settle(created);
+      // The panel shows through where the desktop is smaller.
+      created.background = 'transparent';
+      created.addEventListener('clipboard', ({ detail }) => {
+        copied(detail.text);
+      });
+      created.addEventListener('connect', () => {
+        created.focus({ preventScroll: true });
+        ready();
+      });
+    });
+    return () => {
+      left = true;
+      client.current = null;
+      rfb?.disconnect();
+    };
+  }, [channel]);
+
+  useEffect(() => {
+    if (client.current) settle(client.current);
   }, [channel, viewOnly, stalled, size]);
 
   const withHeld = (held: readonly Modifier[], press: (rfb: RFB) => void) => {
