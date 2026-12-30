@@ -179,6 +179,14 @@ Hardening found during M1 (with M1-40)
 - M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01
 - M14-06 · todo · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona. After a deployment
 
+## M17 · Skills
+
+- M17-01 · review · Skills as records of the platform: scopes, versions, settings, audit, row-level security, API (decision 0041)
+- M17-02 · review · Import from an upload, a zip file or a folder of a git repository, pinned to a commit
+- M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model; not yet with a real model
+- M17-04 · review · Skills in the web app: settings pages, choice for a new session, section in the details, note in the chat
+- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps `skill` and `connector` for a hosted installation are written (`e2e/gallery/hosted-skills.mjs`) and have not run
+
 ## M18 · Connections
 
 - M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)

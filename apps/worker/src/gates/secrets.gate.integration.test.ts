@@ -579,7 +579,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     const ids = await resourceIds(api, api.acme.organizationId, api.acme.userId, {
       without: ['approvals', 'session_activities', 'harness_sign_ins'],
     });
-    const known = { orgSlug: 'acme', host: 'github', ...ids };
+    const known = { orgSlug: 'acme', host: 'github', version: '1', ...ids };
     const secrets = { ...SECRETS, ...issued };
     const callers = { owner: admin, member, token: api.program(issued['api token'] ?? '') };
     let read = 0;

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
@@ -9,6 +9,8 @@ import type { HarnessAdapter, TurnInput } from '../adapter.ts';
 import { INTERRUPTED, type TurnControl } from '../control.ts';
 import { GATEWAY, NOT_IN_PLAN_MODE } from '../cli/turn-output.ts';
 import { EventQueue } from '../cli/event-queue.ts';
+import { harnessHome } from '../cli/home.ts';
+import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { LimitsUnavailableError } from '../vendor-limits.ts';
 import { FakeActivities } from './activities.ts';
@@ -34,11 +36,14 @@ export function createFakeHarness(): HarnessAdapter {
       images: true,
     }),
     models: () => FAKE_MODELS,
-    prepare: () => Promise.resolve(),
+    prepare: (turn) => writeSkills(turn, SKILLS),
     readLimits: readFakeLimits,
     run,
   };
 }
+
+/** The fake harness has them in files too, so that they come and go as for the others. */
+const SKILLS: SkillFormat = { kind: 'fake', directory: 'skills', reads: () => undefined };
 
 async function* run(turn: TurnInput, control: TurnControl): AsyncGenerator<HarnessEvent> {
   try {
@@ -132,7 +137,9 @@ async function* followScript(
           ? yield* startActivity(step, callId, activities)
           : step.kind === 'tool'
             ? yield* callTool(step, callId, turn, control, denied)
-            : await answer(step, turn, session, control.signal);
+            : step.kind === 'skill'
+              ? yield* openSkill(step.name, callId, turn)
+              : await answer(step, turn, session, control.signal);
       // Several that start one after the other have nothing said between them.
       const isLast = index === steps.length - 1;
       if (!isLast && (step.kind === 'agent' || step.kind === 'background')) continue;
@@ -156,6 +163,25 @@ async function* startActivity(
   yield { type: 'tool.completed', callId, ok: true, text: 'started' };
   return `Started ${step.kind === 'agent' ? step.agent.title : step.command.command}`;
 }
+
+/** Opens a skill like the agents of the real harnesses do, and does as it says: it says it. */
+async function* openSkill(
+  name: string,
+  callId: string,
+  turn: TurnInput,
+): AsyncGenerator<HarnessEvent, string> {
+  yield { type: 'tool.requested', callId, server: 'fake', tool: 'skill', args: { name } };
+  const text = await readFile(join(skillsOf(turn), name, 'SKILL.md'), 'utf8').catch(() => undefined);
+  if (text === undefined) {
+    yield { type: 'tool.completed', callId, ok: false, error: `there is no skill ${name}` };
+    return `No skill ${name}`;
+  }
+  yield { type: 'tool.completed', callId, ok: true, text };
+  yield { type: 'skill.used', skill: name, callId };
+  return text.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+}
+
+const skillsOf = (turn: TurnInput) => join(harnessHome(turn, 'fake'), SKILLS.directory);
 
 /** Always the same, except that a resumed session reads its past from the cache. */
 const usageOf = ({ model, harnessSessionId }: TurnInput): ModelUsage => ({
@@ -213,7 +239,8 @@ async function answer(
         | 'git'
         | 'fingerprint'
         | 'refresh'
-        | 'images';
+        | 'images'
+        | 'skills';
     }
   >,
   turn: TurnInput,
@@ -252,6 +279,11 @@ async function answer(
     }
     case 'git':
       return runGit(step.args, turn.workdir, signal);
+    case 'skills': {
+      const names = await readdir(skillsOf(turn)).catch(() => []);
+      const shown = names.filter((name) => !name.startsWith('.')).sort();
+      return `Skills: ${shown.length === 0 ? 'none' : shown.join(', ')}`;
+    }
     case 'images':
       return describeImages(turn);
     case 'env':

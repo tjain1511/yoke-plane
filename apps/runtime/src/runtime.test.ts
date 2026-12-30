@@ -1,12 +1,14 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import type { ToolRule, TurnEvent } from '@yoke/contracts';
+import type { ToolRule, TurnEvent, TurnSkill } from '@yoke/contracts';
 import { getHarnessAdapter, registeredHarnessKinds, type HarnessAdapter } from '@yoke/harness-adapters';
 import {
   FakeControlPlane,
   type FakeControlPlaneOptions,
   type ImageRequestFrame,
+  type SkillRequestFrame,
 } from '@yoke/testing/control-plane';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from './config.ts';
@@ -96,6 +98,7 @@ describe('turns', () => {
       images: true,
       activities: true,
       workspace: 1,
+      skills: true,
     });
 
     plane.startTurn(T1, 'one two three');
@@ -598,5 +601,74 @@ describe('the workspace', () => {
     expect(answers()[0]).toMatchObject({ requestId: T2, outcome: { ok: true, answer: { bytes: 5, data } } });
     plane.send({ type: 'turn.interrupt', turnId: T1 });
     await plane.turnEnd(T1);
+  });
+});
+
+describe('skills of a session', () => {
+  const pack = (name: string, instructions: string) => {
+    const files = [{ path: 'run.sh', executable: true, content: Buffer.from('echo').toString('base64') }];
+    const content = Buffer.from(
+      JSON.stringify({ name, description: 'Synthetic', whenToUse: '', instructions, files }),
+    );
+    const digest = createHash('sha256').update(content).digest('hex');
+    return { skill: { id: crypto.randomUUID(), name, digest, bytes: content.length }, content };
+  };
+  const serve =
+    (packages: { skill: TurnSkill; content: Buffer }[], asked: string[] = []) =>
+    ({ requestId, skillVersionId, offset }: SkillRequestFrame, plane: FakeControlPlane) => {
+      asked.push(
+        `${packages.find(({ skill }) => skill.id === skillVersionId)?.skill.name ?? '?'}@${String(offset)}`,
+      );
+      const found = packages.find(({ skill }) => skill.id === skillVersionId);
+      const data = found?.content.subarray(offset, offset + 100).toString('base64');
+      const result = data === undefined ? { ok: false as const, error: 'gone' } : { ok: true as const, data };
+      plane.send({ type: 'skill.result', requestId, result });
+    };
+
+  it('come and go between turns, and are fetched once', async () => {
+    const [one, two] = [pack('one', 'Say one.'), pack('two', 'Say two.')];
+    const asked: string[] = [];
+    const plane = await startPlane({ onSkill: serve([one, two], asked) });
+    const { workdir } = await startRuntime(plane);
+    const say = async (turnId: string, input: string, skills?: TurnSkill[]) => {
+      plane.startTurn(turnId, input, skills && { skills });
+      return reply(await plane.turnEnd(turnId));
+    };
+    expect(await say(T1, '/skills\n/skill one', [one.skill, two.skill])).toEqual([
+      'Skills: one, two',
+      'Say one.',
+    ]);
+    const first = asked.length;
+    expect(first).toBeGreaterThan(2);
+    expect(await say(T2, '/skills\n/skill one', [two.skill])).toEqual(['Skills: two', 'No skill one']);
+    // From a control plane of before there were skills.
+    expect(await say(T3, '/skills')).toEqual(['Skills: none']);
+    expect(asked).toHaveLength(first);
+    expect(await readdir(join(workdir, '.yoke', 'skills'))).toEqual([]);
+  });
+
+  it('are left out when they were removed meanwhile, and end the turn when they are damaged', async () => {
+    const [kept, gone] = [pack('kept', 'Say kept.'), pack('gone', 'Say gone.')];
+    const plane = await startPlane({ onSkill: serve([kept]) });
+    await startRuntime(plane);
+    plane.startTurn(T1, '/skills', { skills: [kept.skill, gone.skill] });
+    expect(reply(await plane.turnEnd(T1))).toEqual(['Skills: kept']);
+    const other = { ...kept.skill, digest: gone.skill.digest };
+    plane.startTurn(T2, '/skills', { skills: [other] });
+    expect(events(await plane.turnEnd(T2))).toEqual([
+      { type: 'turn.failed', error: 'the skill kept arrived damaged' },
+    ]);
+  });
+
+  it('do not hold up an interrupt', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    plane.startTurn(T1, 'look', { skills: [pack('one', 'x').skill] });
+    await plane.waitFor(
+      () => plane.received.some(({ frame }) => frame.type === 'skill.request'),
+      'a request',
+    );
+    plane.send({ type: 'turn.interrupt', turnId: T1 });
+    expect(events(await plane.turnEnd(T1))).toEqual([{ type: 'turn.failed', error: 'interrupted' }]);
   });
 });

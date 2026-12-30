@@ -43,6 +43,7 @@ import { refuseForCost } from '../cost-budgets.ts';
 import { loginForTurn } from '../harness-accounts.ts';
 import type { GitHostConfig } from '../git-hosts.ts';
 import { turnRepository } from '../git-repositories.ts';
+import { skillsForTurn } from '../skills.ts';
 import { loadSettings, type SettingsConfig, withLoginSettings } from '../settings.ts';
 import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '../session-secrets.ts';
 import type { SourceReader } from '../source-reader.ts';
@@ -74,6 +75,8 @@ export interface DispatchContext {
   hasActivities: boolean;
   /** It reports its repositories, and hands over artifacts. */
   hasWorkspace: boolean;
+  /** It can fetch skills and give them to its harnesses. */
+  takesSkills: boolean;
   now: () => Date;
   /** Resolves to false when the frame did not leave this process. */
   send: (frame: ControlFrame) => Promise<boolean>;
@@ -271,6 +274,9 @@ async function buildTurnStart(
   const keeps = context.hasWorkspace && settings['workspace.artifactsEnabled'].value;
   const gatewayUrl = await gatewayFor(trx, binding, config, machine, { turnId: turn.id, keeps });
   const repository = await turnRepository(trx, binding, config, settings, sessionId);
+  const skills = context.takesSkills
+    ? await skillsForTurn(trx, binding, settings, { sessionId, turnId: turn.id })
+    : undefined;
   const permissionMode = modeOf(turn);
   const held = heldSetting(session.effective, 'tools.builtinEffect');
   const toolRules = config.YOKE_DEV_TOOL_RULES ?? [
@@ -302,6 +308,7 @@ async function buildTurnStart(
     ...(context.hasWorkspace && {
       workspace: { maxArtifactBytes: keeps ? settings['workspace.maxArtifactBytes'].value : null },
     }),
+    ...(skills && { skills }),
     // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.
     backgroundSeconds: session.effective.idleTimeoutSeconds,
     ...(turn.requestId !== null && { requestId: turn.requestId }),

@@ -5,6 +5,7 @@ import { GitHostKind, GitOwner, GitRef } from './git.ts';
 import { HarnessKind, Id, PageQuery, Timestamp, ToolEffect, UserRef } from './common.ts';
 import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
+import { MAX_SKILL_BYTES, SkillSourceKind } from './skills.ts';
 import { ConnectionKind } from './secret-sources.ts';
 import { MAX_ARTIFACT_BYTES, MAX_DOWNLOAD_BYTES, MAX_VIEW_BYTES } from './workspace.ts';
 
@@ -94,6 +95,9 @@ export const SETTING_VALUES = {
   'provider.defaultProfileId': Id.nullable(),
   'connector.defaultEffect': ToolEffect,
   'connector.allowPersonal': z.boolean(),
+  'skill.allowPersonal': z.boolean(),
+  'skill.allowedSources': z.array(SkillSourceKind).max(SkillSourceKind.options.length).refine(unique, TWICE),
+  'skill.maxBytes': z.number().int().min(1024).max(MAX_SKILL_BYTES),
   'tools.builtinEffect': ToolEffect,
   'quota.maxConcurrentSessionsPerUser': z.number().int().min(0).max(100_000).nullable(),
   'quota.maxConcurrentSessionsPerOrganization': z.number().int().min(0).max(100_000).nullable(),

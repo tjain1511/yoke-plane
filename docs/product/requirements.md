@@ -29,6 +29,8 @@ A condensed, numbered statement of what the product must do, drawn from `README.
 - R13. Each tool call is authorised separately, bound to organization, user and session. Revocation blocks the next call, including in running sessions.
 - R14. An unavailable connector does not block unrelated tools. Tools are the baseline; other MCP features need explicit checks.
 
+- Skills are generic in the same way: written or imported once, chosen for a session, and used by every harness. They give the agent instructions, not rights.
+
 ## Identity, tenancy and settings
 
 - R15. Sign-in by work email, organization link or invitation; SSO-only organizations route to their OIDC provider. All routine actions are possible in the browser.

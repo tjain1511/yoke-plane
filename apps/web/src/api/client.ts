@@ -49,6 +49,7 @@ import { governanceCalls } from './governance.ts';
 import { automationApi } from './automation.ts';
 import { secretsApi } from './secrets.ts';
 import { workspaceApi } from './workspace.ts';
+import { skillsApi } from './skills.ts';
 import { readableEvents } from './stored-events.ts';
 
 export const API_BASE = '/api/v1';
@@ -71,6 +72,8 @@ export interface RequestOptions<T> {
   body?: unknown;
   /** Sent as it is, instead of a `body`. */
   file?: Blob;
+  /** For an endpoint that takes more than one kind of file. */
+  fileType?: string;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
 }
@@ -139,12 +142,12 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
   async function request<T>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
-    { schema, body, file, idempotencyKey, signal }: RequestOptions<T>,
+    { schema, body, file, fileType = 'application/octet-stream', idempotencyKey, signal }: RequestOptions<T>,
   ): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (body !== undefined) headers['content-type'] = 'application/json';
     // The server looks for itself what a file is.
-    if (file) headers['content-type'] = 'application/octet-stream';
+    if (file) headers['content-type'] = fileType;
     if (method !== 'GET' && csrfToken !== null) headers[CSRF_HEADER] = csrfToken;
     if (idempotencyKey !== undefined) headers[IDEMPOTENCY_HEADER] = idempotencyKey;
 
@@ -390,6 +393,7 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     ...governanceCalls(authenticated),
     ...automationApi(authenticated),
     ...secretsApi(authenticated),
+    ...skillsApi(authenticated),
     ...gitApi(authenticated),
     ...workspaceApi(authenticated),
   };

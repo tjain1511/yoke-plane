@@ -12,6 +12,7 @@ import type { CliHarnessOptions } from './options.ts';
 import { RunningActivities } from './running-activities.ts';
 import { CliProcess, type CliExit } from './process.ts';
 import { SecretFilter, type LoginIdentifiers } from './redaction.ts';
+import { type SkillFormat, SkillReader } from './skills.ts';
 import { TurnOutput, type Outcome, type ToolCall } from './turn-output.ts';
 import { HarnessNotInstalledError, type CliName } from './version.ts';
 
@@ -65,6 +66,7 @@ export interface CliHome {
   identifiers?: LoginIdentifiers;
   /** Whether a call of a built-in tool changes nothing, for the plan mode. */
   reads: (call: ToolCall) => boolean;
+  skills: SkillFormat;
 }
 
 export interface CliTurn {
@@ -87,12 +89,12 @@ export async function* runCliTurn(
   turn: TurnInput,
   control: TurnControl,
   options: CliHarnessOptions,
-  { kind, configFile, identifiers = {}, reads }: CliHome,
+  { kind, configFile, identifiers = {}, reads, skills }: CliHome,
   prepareTurn: () => CliTurn | Promise<CliTurn>,
 ): AsyncGenerator<HarnessEvent> {
   const queue = new EventQueue();
   const secrets = new SecretFilter(turn.secretEnv, identifiers);
-  const output = new TurnOutput(turn, control, queue, secrets, reads);
+  const output = new TurnOutput(turn, control, queue, secrets, reads, new SkillReader(turn, skills));
   const end: { event?: HarnessEvent } = {};
   const finish = (result: Outcome) => {
     if (end.event) return;

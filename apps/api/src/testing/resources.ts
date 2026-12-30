@@ -10,6 +10,7 @@ const PARAMETERS = {
   signInId: 'harness_sign_ins',
   gitAccountId: 'git_accounts',
   connectorId: 'connectors',
+  skillId: 'skills',
   sourceId: 'secret_sources',
   bindingId: 'secret_bindings',
   sessionId: 'sessions',

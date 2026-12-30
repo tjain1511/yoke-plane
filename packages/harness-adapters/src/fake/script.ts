@@ -22,6 +22,9 @@ export type Step =
   | { kind: 'write'; path: string; text: string }
   | { kind: 'git'; args: string[] }
   | { kind: 'images' }
+  /** What the instructions of a skill say, or the names of all. */
+  | { kind: 'skill'; name: string }
+  | { kind: 'skills' }
   | { kind: 'agent'; agent: FakeAgent }
   | { kind: 'background'; command: FakeCommand }
   | { kind: 'invalid'; line: string };
@@ -72,6 +75,8 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
   limit: (rest) => (rest === '' ? { kind: 'limit' } : undefined),
   env: (rest) => (/^\w+$/.test(rest) ? { kind: 'env', name: rest } : undefined),
   images: (rest) => (rest === '' ? { kind: 'images' } : undefined),
+  skill: (rest) => (/^[a-z0-9-]+$/.test(rest) ? { kind: 'skill', name: rest } : undefined),
+  skills: (rest) => (rest === '' ? { kind: 'skills' } : undefined),
   read: (rest) => (rest === '' ? undefined : { kind: 'read', path: rest }),
   write: (rest) => {
     const [, path, text] = /^(\S+)\s+(.+)$/.exec(rest) ?? [];

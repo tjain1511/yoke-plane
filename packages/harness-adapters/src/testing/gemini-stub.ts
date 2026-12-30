@@ -18,6 +18,8 @@ export class GeminiStub {
   /** One entry per request of the main agent. */
   replies: Part[][] = [];
   readonly prompts: string[] = [];
+  /** The whole of each request of the main agent, with what the CLI tells the model by itself. */
+  readonly requests: string[] = [];
   #server: Server | undefined;
 
   async start(): Promise<string> {
@@ -41,6 +43,7 @@ export class GeminiStub {
   async #reply(body: string, response: import('node:http').ServerResponse): Promise<void> {
     const request = Request.parse(JSON.parse(body || '{}'));
     this.prompts.push(JSON.stringify(request.contents ?? []));
+    if (request.tools?.length) this.requests.push(body);
     // Requests without tools are side tasks, such as naming the conversation.
     const parts = (request.tools?.length ? this.replies.shift() : undefined) ?? [{ text: 'nothing' }];
     response.writeHead(200, { 'content-type': 'text/event-stream' });

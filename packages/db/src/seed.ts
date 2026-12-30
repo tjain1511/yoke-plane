@@ -1,5 +1,7 @@
 import type { Role } from '@yoke/contracts';
+import { SKILL_TEMPLATES } from '@yoke/domain';
 import type { Db } from './client.ts';
+import { createSkill, databaseSkillStore } from './repositories/skills.ts';
 import { setTenant, type Trx } from './tenancy.ts';
 import { newId, toJson } from './values.ts';
 
@@ -68,6 +70,8 @@ export async function seed(db: Db): Promise<void> {
         .onConflict((conflict) => conflict.columns(['organization_id', 'slug']).doNothing())
         .execute();
       await seedLocalProvider(trx, id);
+      // Only here, so that the other organization shows how it looks without any.
+      if (slug === 'acme') await seedSkills(trx, id, userIds.get('admin@example.test') ?? '');
     }
   });
 }
@@ -90,6 +94,26 @@ async function seedUser(trx: Trx, user: (typeof USERS)[number]): Promise<string>
     .onConflict((conflict) => conflict.columns(['issuer', 'subject']).doNothing())
     .execute();
   return id;
+}
+
+/** The templates as skills of the organization. One that somebody removed stays away. */
+async function seedSkills(trx: Trx, organizationId: string, userId: string): Promise<void> {
+  const present = await trx
+    .selectFrom('skills')
+    .select('name')
+    .where('organization_id', '=', organizationId)
+    .where('owner_user_id', 'is', null)
+    .where('project_id', 'is', null)
+    .execute();
+  const names = new Set(present.map(({ name }) => name));
+  for (const { name, content } of SKILL_TEMPLATES) {
+    if (names.has(name)) continue;
+    const ctx = { organizationId, userId, role: 'admin' as const };
+    await createSkill(trx, ctx, databaseSkillStore, {
+      ...{ ownerUserId: null, projectId: null, onByDefault: false },
+      ...{ name, content, origin: { kind: 'written' }, now: new Date() },
+    });
+  }
 }
 
 async function seedLocalProvider(trx: Trx, organizationId: string): Promise<void> {

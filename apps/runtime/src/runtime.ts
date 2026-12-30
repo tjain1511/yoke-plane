@@ -31,6 +31,7 @@ import { type AwsProfile, writeAwsProfile } from './aws-profile.ts';
 import { type CredentialsAnswer, openCredentialEndpoint } from './credential-endpoint.ts';
 import { watchForFreeze } from './freeze-watch.ts';
 import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
+import { fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import type { Redactor } from './redactor.ts';
 import { CloneFailedError, SessionRepositoryClone } from './repository.ts';
@@ -85,6 +86,7 @@ const IMAGE_TIMEOUT_MS = 15_000;
 const ARTIFACT_TIMEOUT_MS = 20_000;
 /** For what a turn left behind. The turn is over for the person only after that. */
 const AFTER_TURN_LIMIT_MS = 45_000;
+const SKILL_TIMEOUT_MS = 15_000;
 
 /** The gateway's address carries a token in its query. */
 const queryValues = (url: string | null): string[] =>
@@ -109,6 +111,8 @@ export class Runtime {
   readonly #imageAsking = new Map<string, (answer: ImageAnswer) => void>();
   /** Files on their way to the control plane. Null: offer it again. */
   readonly #artifactAsking = new Map<string, (answer: ArtifactReply | null) => void>();
+  /** The same for skills. */
+  readonly #skillAsking = new Map<string, (answer: SkillAnswer) => void>();
   readonly #repository: SessionRepositoryClone;
   readonly #workspace: Workspace;
   /** Ends with the last thing that somebody asked of the repository. A turn waits for it. */
@@ -168,6 +172,7 @@ export class Runtime {
         for (const turn of this.#turns.values()) turn.sentSeq = turn.spool.ackedSeq;
         for (const resolve of this.#imageAsking.values()) resolve(null);
         for (const resolve of this.#artifactAsking.values()) resolve(null);
+        for (const resolve of this.#skillAsking.values()) resolve(null);
         this.#sendHeartbeat();
         for (const result of this.#unsentResults.splice(0)) void this.#connection.send(result);
         this.#sendReport();
@@ -278,6 +283,9 @@ export class Runtime {
       case 'image.result':
         this.#imageAsking.get(frame.requestId)?.(frame.result);
         break;
+      case 'skill.result':
+        this.#skillAsking.get(frame.requestId)?.(frame.result);
+        break;
       case 'access.open':
         if (!this.#stopping) this.#tunnels.open(frame);
         break;
@@ -330,7 +338,7 @@ export class Runtime {
     redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
     log.info('turn started');
     const env = { [OUTPUTS_VARIABLE]: join(workdir, OUTPUTS_DIRECTORY) };
-    void this.#runWithImages({
+    void this.#runWithSkills({
       start,
       workdir,
       ...(start.workspace?.maxArtifactBytes && { env }),
@@ -364,6 +372,47 @@ export class Runtime {
       });
     this.#active = { turnId, control };
     this.#sendHeartbeat();
+  }
+
+  /** The turn, with the skills that the session has now. */
+  async #runWithSkills(options: SessionTurn): Promise<void> {
+    const { start, control, emit, log } = options;
+    const { turnId } = start;
+    const skills = await fetchSkills({
+      skills: start.skills ?? [],
+      directory: join(this.#options.workdir, '.yoke', 'skills'),
+      ask: (skillVersionId, offset) => this.#askForSkill({ turnId, skillVersionId, offset }),
+      signal: control.signal,
+      log,
+    }).catch((error: unknown) => {
+      if (control.signal.aborted) return INTERRUPTED;
+      log.error({ err: error }, 'could not fetch the skills of the turn');
+      if (error instanceof SkillFetchError) return error.message;
+      return 'the skills of the session could not be stored on the machine';
+    });
+    if (typeof skills === 'string') return emit({ type: 'turn.failed', error: skills });
+    return this.#runWithImages({ ...options, skills });
+  }
+
+  async #askForSkill(asked: {
+    turnId: string;
+    skillVersionId: string;
+    offset: number;
+  }): Promise<SkillAnswer> {
+    if (!this.#connection.ready) return null;
+    const requestId = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<SkillAnswer>((resolve) => {
+      this.#skillAsking.set(requestId, resolve);
+      timer = setTimeout(() => {
+        resolve(null);
+      }, SKILL_TIMEOUT_MS);
+      const frame: RuntimeFrame = { type: 'skill.request', requestId, ...asked };
+      void this.#connection.send(JSON.stringify(frame));
+    });
+    clearTimeout(timer);
+    this.#skillAsking.delete(requestId);
+    return answer;
   }
 
   /** The turn, with the images of its message in files for as long as it runs. */

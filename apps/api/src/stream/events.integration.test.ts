@@ -122,6 +122,7 @@ describe('session event stream', () => {
       { ...turn, type: 'approval.required', approval },
       { ...turn, type: 'approval.resolved', approval: { ...approval, status: 'allowed', answeredAt: at } },
       { ...turn, type: 'tool.completed', callId: 'c1', ok: true, text: 'ok' },
+      { ...turn, type: 'skill.used', skill: 'review', callId: 'c1' },
       { ...turn, type: 'connector.denied', connector: 'github', tool: null, reason: 'policy' },
       { ...turn, type: 'activity.updated', activity },
       { ...turn, type: 'activity.message', activityId: 'a', text: 'Looking' },

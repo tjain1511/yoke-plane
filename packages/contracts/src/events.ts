@@ -75,6 +75,8 @@ export const HarnessEvent = z.discriminatedUnion('type', [
     text: z.string().optional(),
     error: z.string().optional(),
   }),
+  /** The agent opened a skill, by the call that did it. Once for each skill of a turn. */
+  z.object({ type: z.literal('skill.used'), skill: z.string().max(64), callId: z.string(), ...byActivity }),
   z.object({
     type: z.literal('approval.required'),
     approvalId: z.string(),
@@ -128,6 +130,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     ok: z.boolean(),
     text: z.string().optional(),
     error: z.string().optional(),
+  }),
+  /** The agent opened a skill of the session. */
+  z.object({
+    ...turn,
+    type: z.literal('skill.used'),
+    skill: z.string().max(64),
+    callId: z.string(),
+    ...byActivity,
   }),
   z.object({ ...turn, type: z.literal('approval.required'), approval: Approval }),
   z.object({ ...turn, type: z.literal('approval.resolved'), approval: Approval }),
