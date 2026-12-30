@@ -1,5 +1,5 @@
 import { Button, buttonVariants, cn, CopyButton, IconButton, RelativeTime } from '@yoke/ui';
-import { ArrowLeft, AtSign, Code, Download, Eye, History, SquareTerminal } from 'lucide-react';
+import { ArrowLeft, AtSign, Code, Download, Eye, History, Route, SquareTerminal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { bytesOf, useFile, useWorkspace } from '../../api/workspace-queries.ts';
 import { formatBytes } from '../../lib/format.ts';
@@ -68,7 +68,7 @@ export function FileView({ path, commit, onBack }: FileViewProps) {
           )}
           {isText && <WrapToggle />}
           {text !== null && <CopyButton value={text} label="Copy the text" says />}
-          <CopyButton value={path} label="Copy the path" says />
+          <CopyButton value={path} label="Copy the path" icon={Route} says />
           {first && first.bytes <= downloadBytes && (
             <a
               href={url(true)}

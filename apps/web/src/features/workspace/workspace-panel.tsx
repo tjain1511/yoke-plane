@@ -76,7 +76,7 @@ export default function WorkspacePanel(props: WorkspacePanelProps) {
         <SheetContent
           id={id}
           aria-describedby={undefined}
-          className="w-full max-w-none"
+          className="w-full max-w-none bg-background"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             toggle.current?.focus();

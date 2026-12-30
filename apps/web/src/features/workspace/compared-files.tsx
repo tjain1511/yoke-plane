@@ -106,7 +106,7 @@ function File({
               open && 'rotate-90',
             )}
           />
-          <ChangeLetter change={change} />
+          <ChangeLetter change={change} />{' '}
           <span className="flex min-w-0 flex-1">
             {directory !== '' && <span className="min-w-0 truncate text-muted-foreground">{directory}/</span>}
             <span className={cn('max-w-full shrink-0 truncate', change === 'deleted' && 'line-through')}>
