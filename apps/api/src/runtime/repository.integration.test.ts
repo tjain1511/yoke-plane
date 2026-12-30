@@ -284,9 +284,15 @@ it.each<GitHostKind>(['github', 'gitlab'])(
     };
     expect(await answers('echo x > b.txt; git add .; git commit -qm "Add b"')).toBe('');
     expect(await answers(create)).toContain(`push the branch ${branch} first`);
-    expect(await answers(`git push -q -u origin HEAD && ${create}`)).toMatch(/Opened the draft .* #1: Agent/);
+    expect(await answers(`git push -q -u origin HEAD && ${create}`)).toMatch(
+      /Opened the draft .* #1: (Draft: )?Agent/,
+    );
     expect(host.pullRequests(fullName)).toMatchObject([
-      { title: 'Agent', body: 'Done', head: branch, base: 'main', author: 'ada' },
+      {
+        // A draft at GitLab is one by its title.
+        title: kind === 'gitlab' ? 'Draft: Agent' : 'Agent',
+        ...{ body: 'Done', head: branch, base: 'main', author: 'ada' },
+      },
     ]);
     // The person sees the same one, and opening it again opens no second.
     const { repository, changes } = await viewOf(sessionId);
