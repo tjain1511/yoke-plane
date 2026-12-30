@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { type Approval, ConnectorDetail, type PermissionMode } from '@yoke/contracts';
+import { type Approval, type Artifact, ConnectorDetail, type PermissionMode } from '@yoke/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type TestBrowser, until } from '../../api/src/testing/api.ts';
 import { bootMachine, moveMachine, startRuntime } from '../../api/src/testing/runtime.ts';
@@ -907,10 +907,10 @@ describe('the tool for artifacts', () => {
     });
     expect(maxSeconds).toBeGreaterThan(60);
     const now = '2026-01-02T03:04:05.000Z';
-    const artifact = {
+    const artifact: Artifact = {
       ...{ id: randomUUID(), title: 'The chart', path: 'web/chart.svg', bytes: 6, sha256: 'a'.repeat(64) },
       ...{ fileKind: 'text', mediaType: 'image/svg+xml', createdAt: now, updatedAt: now },
-    } as const;
+    };
     const outcome = { ok: true, answer: { kind: 'keep', artifact } } as const;
     runtime.send({ type: 'workspace.result', requestId, outcome });
     expect(await answer).toBe('Kept as “The chart” (web/chart.svg, 6 bytes).');
