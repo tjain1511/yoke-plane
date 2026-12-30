@@ -64,6 +64,7 @@ _Last updated: 2026-12-30._
 - **Antigravity on hosted machines (M2-13 done):** a provider profile can name an Antigravity version, which new machines download from Google's storage and check (`packages/compute-adapters/src/bootstrap.ts`). People connect their plan with "Sign in with Antigravity" under Harness accounts: `apps/sign-in` runs `agy login` and hands out Google's address, the person pastes the code, and the api stores the login encrypted. The same signs an existing account in again. Decision 0032; the steps for people are in `docs/product/harness-accounts.md`, and how to turn it on is in [hosted.md](../development/hosted.md#antigravity-with-your-own-subscription).
 - **Models of Antigravity (M9-11 done):** model and effort can be chosen for Antigravity as for the others, with settings of its own (`model.antigravity.*`). The adapter passes them to the CLI and reads the model that answered from the CLI's own transcript, so the name stands under the answer and its tokens have a model and a price. Decision 0033, code in `packages/harness-adapters/src/antigravity/models.ts` and `transcript.ts`.
 - **Antigravity like the others (M2-14 done):** the adapter speaks the Agent Client Protocol (`agy acp`) instead of print mode, with the abilities in the table under "Verified". Decision 0034, code in `packages/harness-adapters/src/antigravity/`.
+- **Connections (M18-01 to M18-03, in review):** secret sources are "Connections" in the web app. The api is an OpenID Connect issuer (`packages/secrets/src/identity.ts`, `/api/v1/identity`), so AWS roles and Vaults can trust one connection instead of a stored key. What a source made for a turn is in `secret_leases` (migration 0165) and ended by `apps/api/src/secret-leases.ts`. AWS programs get a profile for the turn from `apps/runtime/src/aws-profile.ts`. Decision 0042.
 
 ## Branches
 
@@ -78,6 +79,8 @@ _Last updated: 2026-12-30._
 4. Work on a `feat/…` branch, run the check gate in a container, update the tracker and this file, merge to `develop`.
 
 ## Verified
+
+Connections (2026-12-30): sign-in with an identity token, tokens for sessions, and revocation at the end of a turn and when a connection is disabled ran against a real Vault in development mode. AWS ran only against a stand-in for STS, which checks the signature of the identity token. The full set of checks passed in GitHub Actions. **Not verified:** real AWS, a Vault on the internet, and the steps `conn-aws-role`, `conn-vault` and `conn-leak` of `HOSTED_STEPS`, which nobody has run yet.
 
 On `feat/antigravity-parity` (2026-12-30, run by the agent of M2-14): **the full set was not run, by the owner's decision of 2026-12-30** — no gate, no end-to-end tests, no browser and no demo pass. What ran are the unit tests of the adapters, the runtime, and of settings, models, attachments and the demo in the web app, with type check and lint of the adapters, the runtime and the hosted steps. Of the integration tests only those of the api whose expectations changed ran (`attachments`, `harness-accounts`, `harness-models`).
 
