@@ -53,15 +53,16 @@ The session runtime image does not exist yet. Until then the worker carries the 
 
 ## Hosted on one machine (as built)
 
-`deploy/compose/hosted.yaml` runs the production images on one machine, for work with real providers ([decision 0020](decisions/0020-single-instance-hosted-control-plane.md), [how to](../development/hosted.md)). Caddy ends TLS and has the only published ports:
+`deploy/compose/hosted.yaml` runs the production images on one machine, for work with real providers ([decision 0020](decisions/0020-single-instance-hosted-control-plane.md), [how to](../development/hosted.md)). Caddy ends TLS. Besides its ports only 2222 is published, for SSH, which the api serves itself:
 
 | Path | Goes to |
 | --- | --- |
 | `/api/`, `/auth/`, `/runtime/`, `/hooks/`, `/mcp/`, `/oauth/` | api |
 | `/gateway/mcp/v1/sessions/` | gateway, without the first part; nothing else below `/gateway/` |
 | `/dex/` | Dex |
-| `/metrics` | refused |
+| `/metrics`, `/internal/` | refused |
 | everything else | web |
+| any path at `*.<YOKE_PORTS_HOST>` | api, with a certificate made at the first visit |
 
 ## Production topology (target)
 
@@ -80,7 +81,8 @@ flowchart TB
 
 - **api** and **gateway** are stateless behind a load balancer. Runtime WebSockets and SSE streams are long-lived, so instances drain on deploy; clients and runtimes reconnect and resume by sequence number.
 - **Terminals and ports** need the browser's and the machine's socket in the same api process. With more than one api, give each `YOKE_API_INSTANCE_URL`, an address that leads machines to exactly that one. Proxies in front must forward WebSocket upgrades below `/api/v1/` and leave idle connections open, as `deploy/containers/web.conf.template` does.
-- **Pages of ports** need `YOKE_PORTS_URL`, a wildcard DNS name and certificate for it, and a proxy that passes `*.<that host>` to the api with its `Host` and with WebSocket upgrades. Use a domain that nothing else shares. The hosted stack does not have this yet ([ADR 0024](decisions/0024-pages-of-ports.md)).
+- **Pages of ports** need `YOKE_PORTS_URL`, a wildcard DNS name for it, certificates (one wildcard, or one for each name with `/internal/ports/certificate` of the api as the check), and a proxy that passes `*.<that host>` to the api with its `Host` and with WebSocket upgrades. Use a domain that nothing else shares. See [ADR 0038](decisions/0038-ports-in-one-click.md).
+- **SSH** needs `YOKE_SSH_URL` and a TCP port that leads to an api (`YOKE_SSH_PORT`, 2222). With more than one api, `YOKE_API_INSTANCE_URL` counts here too. `/internal/` of the api must not be reachable from outside.
 - **worker** instances coordinate only through PostgreSQL (job leases, advisory locks for singleton loops). Any number may run.
 - **PostgreSQL** is the one stateful dependency: a managed instance with point-in-time recovery. Read replicas serve audit and list queries when needed.
 - The control plane needs no inbound route to session VMs, so VMs can sit in private networks with outbound access only.

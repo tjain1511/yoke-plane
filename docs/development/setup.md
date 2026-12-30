@@ -260,13 +260,17 @@ The Terminal button in a session's header opens a shell on its machine. It works
 
 - **Keys:** F6 leaves the terminal. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+Shift+F searches (Cmd+C, Cmd+V, Cmd+F and Cmd+K to clear on a Mac). Ctrl with a letter always goes to the shell. What you select is copied, unless you turn that off.
 - **The number beside "Connected"** is the time to the machine and back. When it is long enough to notice, keys are shown dimmed until the machine echoes them. "Show keys before the echo" turns that on or off for good.
-- **When the connection breaks,** the shell waits for 60 seconds and the terminal comes back by itself. Reloading or leaving the page ends the shell.
+- **When the connection breaks,** the shell waits for 10 minutes and the terminal comes back by itself. So it does when you reload the page, leave it or hide the terminal. Closing the terminal ends the shell.
+- **Several terminals:** **New terminal** adds one beside the others. The arrow keys move between their tabs, Delete closes one.
+- **While the machine sleeps or starts** the terminal says so, and connects when the machine runs.
 - **Screen reader support** gives the text of the screen to a screen reader. It is only drawn otherwise. These choices are kept in the browser.
 - The machine needs `script` (util-linux) and `stty`. Debian and Ubuntu images have both; the development image installs `util-linux-misc`. Without them the runtime reports that it offers ports only.
 - `YOKE_API_INSTANCE_URL`: with several api processes, the address at which machines reach this one. Empty: the address of the control plane.
 - `YOKE_ACCESS_IDLE_TIMEOUT_SECONDS` (1800) ends connections that carry nothing.
 - Who may open what, and for how long, are settings (`access.*`) under "Rules and limits".
-- **Ports** in the details of a session shows a server of the machine in a new tab: choose **Add a port**, enter its port, open the port, and follow the link. The server has to listen on `127.0.0.1` or on all addresses and speak HTTP. The link works in the browser that opened the port, until it is closed, the machine stops or the time for access is over.
+- **Ports:** a server that starts on the machine is announced in the conversation and listed under **Ports** in the details, with a button to open it in a new tab. The server has to listen on a loopback address or on all of them, and speak HTTP. **Add a port** opens one by its number. The menu of an open port has a QR code for a phone, the command to use it on your own computer, and **Make it public**, which an admin has to allow first (**Rules and limits**, `access.publicPortsEnabled`).
+- **Your own editor:** **Open in editor** in the header of a session starts VS Code, if it is there with its Remote - SSH extension, in the directory of the session. The details have the plain `ssh` command. For programs that you set up once, add a key under **Settings → SSH keys** and log in with the ID of the session: `ssh -p 2222 <session ID>@localhost`.
+- `YOKE_SSH_URL` is the address that people are given for it, `ssh://localhost:2222` in the Compose stack. Empty: no SSH.
 - `YOKE_PORTS_URL` is the address below which each page gets a host name. The Compose stack uses `http://ports.localhost:8080`, the published port of the api: Chrome, Edge and Firefox find every name below `localhost` on your computer; Safari may need an entry in `/etc/hosts`. Empty: no pages.
 - The routes are described in [../architecture/api.md](../architecture/api.md#open-a-terminal-or-a-port).
 

@@ -50,6 +50,13 @@ The box is the same for a new chat and in a session. It shows Markdown while it 
 
 Sent messages show the same Markdown as answers, with the line breaks that were typed. HTML is shown as text, and links lead to the web or to mail only. Every message can be copied as it was written, with the button that appears beside it, or below an answer; on a touch screen it is always there. The line with the model and the tokens opens the tokens by kind, under a pointer, with the focus or after a tap. What the harness did not report is called that.
 
+## The machine of a session
+
+- **Terminal** in the header opens a shell in the directory of the session, below the conversation. Several are tabs. They are there again after a reload.
+- **Open in editor** in the header starts VS Code on the person's computer, connected to that directory. The details have the same, and the plain `ssh` command.
+- **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry in the details with its address, a QR code, and whether it is private or public.
+- **Settings → SSH keys** has the keys of the person, for programs that are set up once.
+
 ## Search
 
 Finds the person's own sessions by a part of their title, also archived ones, and leads to every page: a new chat, all sessions, the audit log, each page of the settings, and other organizations. Without words it starts with the most recent sessions. Arrow keys move, Enter opens, Escape goes back to where the person was. It does not look into the conversations.

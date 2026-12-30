@@ -363,6 +363,38 @@ sequenceDiagram
     A->>DB: audit: reason and byte counts
 ```
 
+The two other ways in use the same relay: a page of a port ([ADR 0024](decisions/0024-pages-of-ports.md), [0038](decisions/0038-ports-in-one-click.md)) and SSH ([ADR 0039](decisions/0039-ssh-through-the-control-plane.md)).
+
+```mermaid
+flowchart LR
+    subgraph person[The person's computer]
+        tab[browser tab]
+        ssh[ssh, sftp, editor]
+    end
+    subgraph plane[Control plane]
+        caddy["proxy<br/>*.ports host :443"]
+        front[page-front]
+        sshd["SshFront :2222"]
+        hub[hub and relay]
+    end
+    subgraph vm[Session machine]
+        rt[runtime]
+        srv["server on 127.0.0.1"]
+        proc["shell, command, SFTP"]
+    end
+    tab -->|HTTPS, WebSocket| caddy --> front
+    caddy -. "may this name have a certificate?" .-> front
+    ssh -->|SSH| sshd
+    front -->|grant: port| hub
+    sshd -->|grants: exec, port| hub
+    rt ==>|"one WebSocket out for each grant"| hub
+    rt --> srv
+    rt --> proc
+    rt -. "machine.report: what listens" .-> hub
+```
+
+- **What listens:** `PortWatch` (`apps/runtime/src/listening-ports.ts`) reads `/proc/net/tcp` and `tcp6` and sends `machine.report` when something changed. `apps/api/src/runtime/machine-report.ts` stores it in `session_vms` and writes the event `ports.changed` for ports that are new to this machine.
+- **SSH:** `apps/api/src/access/ssh/server.ts` logs people in and opens a connection in the hub for each channel. `apps/runtime/src/process.ts` runs the process, `sftp.ts` serves files. The grants `exec` and `port` belong to the grant `ssh`, as those of a page belong to the page.
 - A port in a browser tab goes through `page-front` ([ADR 0024](decisions/0024-pages-of-ports.md)): it takes HTTP requests for hosts below `YOKE_PORTS_URL` before the routes of the api see them, checks the cookie of the page, and opens connections in the hub, each a `port` grant that belongs to the `page` grant.
 - `hello.access` lists what the machine can offer: `terminal` needs `script` and `stty`, `port` nothing.
 - The runtime ends a connection by itself after `maxSeconds`, and when the api has not pinged it for a minute.
