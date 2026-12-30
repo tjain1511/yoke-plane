@@ -10,6 +10,7 @@ import type {
   PullRequestAsk,
   TurnEvent,
   TurnRepository,
+  TurnStart,
 } from '@yoke/contracts';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
 import { FakeControlPlane, type FakeControlPlaneOptions } from '@yoke/testing/control-plane';
@@ -145,6 +146,7 @@ it('clones a private repository before the first turn, and works in it', async (
       seconds: expect.any(Number) as number,
       missingRef: null,
       baseBranch: 'main',
+      directory: 'web',
     },
   ]);
   expect(asked[0]).toMatchObject({
@@ -409,7 +411,7 @@ it('works on a branch of the session, and reports what a turn did there', async 
   });
   expect(await diff('logo.bin')).toMatchObject({ diff: { binary: true, text: '' } });
   // Not a pattern, and nothing outside of the repository.
-  for (const path of ['*.md', '../.yoke/git/repository.json', '/etc/hostname']) {
+  for (const path of ['*.md', '../.yoke/git/repositories.json', '/etc/hostname']) {
     expect(await diff(path), path).toMatchObject({ ok: false });
   }
 });
@@ -637,4 +639,138 @@ it('tells the agent once where it is, and again when that changed', async () => 
   expect(await say('/model', null)).toBeUndefined();
   expect(await say('hello', null)).toBe(first);
   expect(await say('hello', 'fake-1', { agentPullRequests: false })).not.toContain('gh pr create');
+});
+
+const WEB = '0193f3a0-0000-7000-8000-0000000000a1';
+const OPEN = '0193f3a0-0000-7000-8000-0000000000a2';
+const open = (change: Partial<TurnRepository> = {}) =>
+  web({ id: OPEN, fullName: 'acme/open', cloneUrl: `${host.url}/acme/open.git`, ...change });
+
+it('clones several repositories side by side, and keeps apart what is done in each', async () => {
+  const token = host.addPersonalToken({ login: 'ada', write: true });
+  const about: (string | undefined)[] = [];
+  const { plane, workdir } = await start(
+    () => good(token),
+    undefined,
+    ({ requestId, repositoryId }, p) => {
+      about.push(repositoryId);
+      p.send({
+        type: 'pull_request.result',
+        requestId,
+        result: { ok: true, pullRequest: null, created: false },
+      });
+    },
+  );
+  const first = web({ id: WEB, workBranch: 'yoke/two-1', agentPullRequests: true });
+  const second = open({ workBranch: 'yoke/two-1', agentPullRequests: true });
+  let count = 0;
+  const run = async (
+    input: string,
+    repositories = [first, second],
+    harnessSessionId: string | null = 'x',
+  ) => {
+    const id = turnId(++count);
+    const toolRules = [{ server: 'fake', tool: 'shell', effect: 'allow' } as const];
+    const [repository] = repositories;
+    plane.startTurn(id, input, {
+      ...{ harnessSessionId, repositories, toolRules },
+      ...(repository && { repository }),
+    });
+    return (await plane.turnEnd(id)).map(({ event }) => event);
+  };
+  const work = await realpath(workdir);
+  const began = await run('/shell pwd; ls ..', undefined, null);
+  expect(reply(began)[0]).toBe(`${work}/web\nopen\nweb`);
+  expect(began.filter(({ type }) => type === 'repository.cloned')).toMatchObject([
+    { repositoryId: WEB, directory: 'web', branch: 'yoke/two-1' },
+    { repositoryId: OPEN, directory: 'open', branch: 'yoke/two-1' },
+  ]);
+
+  const changed = await run('/shell echo x > ../open/new.txt');
+  expect(changed.filter(({ type }) => type.startsWith('repository.'))).toMatchObject([
+    { type: 'repository.changes', repositoryId: OPEN, changes: { counts: { files: 1 } } },
+  ]);
+  const message = 'Add new.txt';
+  expect(await plane.askRepository({ kind: 'commit', message }, author, WEB)).toMatchObject({
+    problem: 'nothing_to_commit',
+  });
+  expect(await plane.askRepository({ kind: 'commit', message }, author, OPEN)).toMatchObject({
+    commit: { subject: message },
+  });
+  expect(await plane.askRepository({ kind: 'commit', message }, author, turnId(1))).toMatchObject({
+    problem: 'not_cloned',
+  });
+
+  // The command is about the repository that it runs in, or the one that it names.
+  await run('/shell gh pr view; cd ../open && gh pr view; gh pr list -R acme/web');
+  expect(about).toEqual([WEB, OPEN, WEB]);
+  expect(reply(await run('/shell cd .. && gh pr view'))[0]).toContain('acme/web, acme/open');
+
+  // The harness stays where it is, also when that is not the first repository any more.
+  expect(reply(await run('/shell pwd', [second, first]))[0]).toBe(`${work}/web`);
+  expect(reply(await run('/shell pwd', [second, first], null))[0]).toBe(`${work}/open`);
+});
+
+it('goes on without a repository that is not the first, and says so', async () => {
+  const token = host.addPersonalToken({ login: 'ada' });
+  const notes: (string | undefined)[] = [];
+  const fake = getHarnessAdapter('fake');
+  const { plane } = await start(
+    () => good(token),
+    undefined,
+    undefined,
+    () => ({ ...fake, run: (turn, control) => (notes.push(turn.note), fake.run(turn, control)) }),
+  );
+  const repositories = [web({ id: WEB }), open({ cloneUrl: `${host.url}/acme/gone.git` })];
+  plane.startTurn(turnId(1), 'hello', { repositories });
+  const events = (await plane.turnEnd(turnId(1))).map(({ event }) => event);
+  expect(events).toContainEqual({
+    ...{ type: 'repository.clone_failed', problem: 'no_access', repositoryId: OPEN },
+  });
+  expect(events.at(-1)).toMatchObject({ type: 'turn.completed' });
+  expect(notes[0]).toContain('acme/open could not be cloned');
+  // Without the first there is nowhere to work.
+  plane.startTurn(turnId(2), 'hello', { repositories: repositories.toReversed() });
+  expect((await plane.turnEnd(turnId(2))).at(-1)?.event).toMatchObject({ type: 'turn.failed' });
+});
+
+it('signs git in outside of the clones only where the control plane says so', async () => {
+  const token = host.addPersonalToken({ login: 'ada', write: true });
+  const { plane, asked, workdir } = await start(() => good(token));
+  let count = 0;
+  const shell = async (command: string, more: Partial<TurnStart>) => {
+    const id = turnId(++count);
+    const toolRules = [{ server: 'fake', tool: 'shell', effect: 'allow' } as const];
+    plane.startTurn(id, `/shell ${command}`, { toolRules, ...more });
+    return reply((await plane.turnEnd(id)).map(({ event }) => event))[0];
+  };
+  const clone = (name: string) =>
+    `GIT_TERMINAL_PROMPT=0 git clone -q ${host.url}/acme/web.git ${name} && ls ${name}`;
+  expect(await shell(clone('one'), {})).toContain('exit code');
+  expect(asked).toEqual([]);
+  const gitHosts = [{ url: host.url, author }];
+  expect(await shell(clone('two'), { gitHosts })).toContain('README.md\nsrc');
+  expect(asked[0]).toMatchObject({ path: 'acme/web.git' });
+  expect(await everything(workdir)).not.toContain(token);
+  // Somebody has settings of their own for git.
+  const secretEnv = { GIT_CONFIG_COUNT: '0' };
+  expect(await shell(clone('three'), { gitHosts, secretEnv })).toContain('exit code');
+});
+
+it('goes on with what an earlier version of the runtime cloned', async () => {
+  const token = host.addPersonalToken({ login: 'ada' });
+  const first = await start(() => good(token));
+  await first.run('hello', web());
+  await first.runtime.stop('restart');
+  const state = join(first.workdir, '.yoke/git');
+  const { clones, told } = JSON.parse(await readFile(join(state, 'repositories.json'), 'utf8')) as {
+    clones: { id?: null }[];
+    told: string;
+  };
+  const { id: _none, ...clone } = clones[0] ?? {};
+  await writeFile(join(state, 'repository.json'), JSON.stringify({ ...clone, told }));
+  await rm(join(state, 'repositories.json'));
+  const second = await start(() => good(token), first.workdir);
+  expect(kinds(await second.run('hello', web({ id: WEB })))).toEqual([]);
+  expect(await second.plane.askRepository({ kind: 'refresh' }, null, WEB)).toMatchObject({ ok: true });
 });

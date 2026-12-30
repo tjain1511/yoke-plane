@@ -53,6 +53,7 @@ async function openPanel({
   let asked: RepositoryAction | undefined;
   const operation = (done: RepositoryOutcome | null): RepositoryOperation => ({
     id: ID,
+    repositoryId: null,
     action: asked ?? { kind: 'refresh' },
     outcome: done,
     createdAt: new Date(now).toISOString(),

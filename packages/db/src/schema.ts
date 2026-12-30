@@ -515,6 +515,7 @@ export interface Database {
     expires_at: Date;
   };
   session_repositories: {
+    id: string;
     session_id: string;
     organization_id: string;
     host: GitHostKind;
@@ -534,11 +535,14 @@ export interface Database {
     changes_at: Date | null;
     pull_request: Json<PullRequest | null>;
     pull_request_asked_at: Date | null;
+    position: Generated<number>;
+    directory: string | null;
   };
   repository_operations: {
     id: string;
     organization_id: string;
     session_id: string;
+    repository_id: string | null;
     session_vm_id: string;
     requested_by: string;
     via: Json<{ kind: 'api_token' | 'webhook'; id: string } | null>;

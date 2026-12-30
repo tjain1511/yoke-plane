@@ -36,7 +36,7 @@ import {
   type TurnEvent,
 } from '@yoke/domain';
 import { warnOfBudgets } from '../cost-budgets.ts';
-import { recordRepository, settleRepository } from '../git-repositories.ts';
+import { recordRepository, settleRepositories } from '../git-repositories.ts';
 import { turnDuration } from '../metrics.ts';
 import { moveTurn } from '../turns.ts';
 import { markRuntimeConnected } from './machine-status.ts';
@@ -119,7 +119,7 @@ export async function ingestTurnEvent(
       const { outcome, error, usage } = translation;
       await move(outcome, { ...(error !== undefined && { error }), ...(usage && { usage }) });
       await touchSession(trx, binding, sessionId, now);
-      await settleRepository(trx, binding, sessionId, now);
+      await settleRepositories(trx, binding, sessionId, now);
       const { harness, projectId, ownerUserId } = await requireSession(trx, binding);
       const seconds = Math.max(0, now.getTime() - (turn.startedAt ?? now).getTime()) / 1000;
       ended = { harness, outcome, seconds };

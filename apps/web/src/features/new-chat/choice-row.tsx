@@ -1,4 +1,4 @@
-import type { SessionRepositoryInput } from '@yoke/contracts';
+import { MAX_SESSION_REPOSITORIES, type SessionRepositoryInput } from '@yoke/contracts';
 import { Skeleton } from '@yoke/ui';
 import { Folder, Plus, Server } from 'lucide-react';
 import { useRef } from 'react';
@@ -18,8 +18,8 @@ import type { Choices } from './use-choices.ts';
 export interface ChoiceRowProps {
   choices: Choices;
   /** Belongs to one chat and is not remembered, like the connectors and the secrets. */
-  repository: SessionRepositoryInput | null;
-  onRepositoryChange: (repository: SessionRepositoryInput | null) => void;
+  repositories: SessionRepositoryInput[];
+  onRepositoriesChange: (repositories: SessionRepositoryInput[]) => void;
   connectorIds: string[];
   onConnectorsChange: (connectorIds: string[]) => void;
   /** Null: those that are on by default. */
@@ -39,8 +39,8 @@ const chipClassName = 'max-w-44 @max-lg:shrink-0';
 /** Where a session runs and what it can reach, each already chosen, in one line. */
 export function ChoiceRow({
   choices,
-  repository,
-  onRepositoryChange,
+  repositories,
+  onRepositoriesChange,
   connectorIds,
   onConnectorsChange,
   skillIds,
@@ -67,23 +67,28 @@ export function ChoiceRow({
           '@max-lg:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] @max-lg:[scrollbar-width:none]',
         ].join(' ')}
       >
-        <RepositoryPicker
-          value={repository}
-          adds
-          invalid={refused === 'repository'}
-          className="max-w-72 @max-lg:shrink-0"
-          onChange={(chosen) => {
-            pickedRepository.current = true;
-            onRepositoryChange(chosen);
-          }}
-          onCloseAutoFocus={(event) => {
-            // As after the other choices, the person goes on writing.
-            if (!pickedRepository.current) return;
-            pickedRepository.current = false;
-            event.preventDefault();
-            focusComposer();
-          }}
-        />
+        {/* The last one adds another. Once it has chosen, it goes on as the picker of its branch. */}
+        {[...repositories, null].slice(0, MAX_SESSION_REPOSITORIES).map((repository, index) => (
+          <RepositoryPicker
+            key={index}
+            value={repository}
+            adds
+            taken={repositories.filter((other) => other !== repository)}
+            invalid={refused === 'repository'}
+            className="max-w-72 @max-lg:shrink-0"
+            onChange={(chosen) => {
+              pickedRepository.current = true;
+              onRepositoriesChange(repositories.toSpliced(index, 1, ...(chosen ? [chosen] : [])));
+            }}
+            onCloseAutoFocus={(event) => {
+              // As after the other choices, the person goes on writing.
+              if (!pickedRepository.current) return;
+              pickedRepository.current = false;
+              event.preventDefault();
+              focusComposer();
+            }}
+          />
+        ))}
         {offered.length > 0 && (
           <ChoicePicker
             label="Compute provider"

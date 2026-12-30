@@ -66,12 +66,27 @@ const FRESH_MS = 10_000;
 const notReady = (problem: RepositoryProblem, message: string) =>
   new ApiError('repository_not_ready', message, { details: { problem } });
 
+/** Which repository is meant. Without one of its ID: the first of the session. */
+export interface RepositoryPlace {
+  sessionId: string;
+  repositoryId?: string | null | undefined;
+}
+
+const findRepository = async (
+  trx: Trx,
+  tenant: TenantScope,
+  { sessionId, repositoryId = null }: RepositoryPlace,
+): Promise<HeldRepository | undefined> =>
+  (await getSessionRepositories(trx, tenant, [sessionId]))
+    .get(sessionId)
+    ?.find(({ id }) => repositoryId === null || id === repositoryId);
+
 export async function repositoryOf(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  place: RepositoryPlace,
 ): Promise<HeldRepository> {
-  const held = (await getSessionRepositories(trx, tenant, [sessionId])).get(sessionId);
+  const held = await findRepository(trx, tenant, place);
   if (!held) throw notFound('repository');
   return held;
 }
@@ -87,12 +102,13 @@ export async function repositoryView(
   { trx, ctx }: Pick<Action, 'trx' | 'ctx'>,
   config: ApiConfig,
   session: Session,
-  orgSlug: string,
+  { orgSlug, repositoryId }: { orgSlug: string; repositoryId?: string | undefined },
 ): Promise<SessionRepositoryView> {
-  const held = await repositoryOf(trx, ctx, session.id);
-  const report = await getRepositoryChanges(trx, ctx, session.id);
+  const held = await repositoryOf(trx, ctx, { sessionId: session.id, repositoryId });
+  const report = await getRepositoryChanges(trx, ctx, held.id);
   const settings = await settingsFor(trx, ctx, config, session);
   return {
+    access: settings['git.repositoryAccess'].value,
     repository: shown(held),
     changes: report?.changes ?? null,
     changesAt: report?.at.toISOString() ?? null,
@@ -140,6 +156,7 @@ function pullRequestBody(session: Session, changes: RepositoryChanges | undefine
 /** Without an answer in time, the machine has not done it, or nobody knows. */
 export const viewOperation = (operation: StoredRepositoryOperation, now: Date): RepositoryOperation => ({
   id: operation.id,
+  repositoryId: operation.repositoryId,
   action: operation.action,
   outcome:
     operation.outcome ??
@@ -154,15 +171,15 @@ export const viewOperation = (operation: StoredRepositoryOperation, now: Date): 
   expiresAt: operation.expiresAt.toISOString(),
 });
 
-/** Asks the machine of a session from `writableSession` to do something with its repository. */
+/** Asks the machine of a session from `writableSession` to do something with a repository on it. */
 export async function askRepository(
   { trx, ctx, now }: Action,
   config: ApiConfig,
   session: Session,
-  action: RepositoryAction,
+  { action, repositoryId }: { action: RepositoryAction; repositoryId?: string | undefined },
 ): Promise<RepositoryOperation> {
   if (session.status !== 'open') throw new ApiError('session_closed', 'the session is archived');
-  const held = await repositoryOf(trx, ctx, session.id);
+  const held = await repositoryOf(trx, ctx, { sessionId: session.id, repositoryId });
   const machine = await getCurrentMachine(trx, ctx, session.id);
   if (machine?.status !== 'running') {
     throw new ApiError('machine_not_running', 'the machine is not running; the next message starts it');
@@ -192,6 +209,7 @@ export async function askRepository(
   }
   const operation = await createRepositoryOperation(trx, ctx, {
     sessionId: session.id,
+    repositoryId: held.id,
     machineId: machine.id,
     via: ctx.via ?? null,
     action,
@@ -224,20 +242,22 @@ export async function finishOperation(
     if (!operation) return undefined;
     const add = (event: StoredSessionEvent) => appendEvent(trx, binding, { sessionId, event });
     const { action } = operation;
+    const place = { sessionId, repositoryId: operation.repositoryId };
+    const { id: repositoryId } = await repositoryOf(trx, binding, place);
     if (outcome.ok && outcome.changes) {
       const { changes, commit, pushed } = outcome;
-      const before = await getRepositoryChanges(trx, binding, sessionId);
-      await setRepositoryChanges(trx, binding, sessionId, { changes, now });
-      const repository = shown(await repositoryOf(trx, binding, sessionId));
+      const before = await getRepositoryChanges(trx, binding, repositoryId);
+      await setRepositoryChanges(trx, binding, repositoryId, { changes, now });
+      const repository = shown(await repositoryOf(trx, binding, place));
       if (commit) await add({ v: 1, type: 'repository.committed', commit, repository });
       if (pushed !== null && changes.branch !== null) {
         await add({ v: 1, type: 'repository.pushed', branch: changes.branch, commits: pushed, repository });
       }
       if (JSON.stringify(before?.changes.counts) !== JSON.stringify(changes.counts)) {
-        await add({ v: 1, type: 'repository.changes', turnId: null, counts: changes.counts });
+        await add({ v: 1, type: 'repository.changes', turnId: null, repositoryId, counts: changes.counts });
       }
     }
-    const held = await repositoryOf(trx, binding, sessionId);
+    const held = await repositoryOf(trx, binding, place);
     if (action.kind === 'commit' || action.kind === 'push') {
       const { ok } = outcome;
       await appendUserAction(
@@ -287,19 +307,20 @@ async function requireAccount(
 async function keepPullRequest(
   trx: Trx,
   tenant: TenantScope,
-  sessionId: string,
+  place: { sessionId: string; repositoryId: string },
   { pullRequest: found, now }: { pullRequest: HostPullRequest; now: Date },
 ): Promise<PullRequest> {
-  const before = (await repositoryOf(trx, tenant, sessionId)).pullRequest ?? null;
+  const { sessionId, repositoryId } = place;
+  const before = (await repositoryOf(trx, tenant, place)).pullRequest ?? null;
   const pullRequest = { ...found, refreshedAt: now.toISOString() };
-  await updateSessionRepository(trx, tenant, sessionId, { pullRequest, now });
+  await updateSessionRepository(trx, tenant, repositoryId, { pullRequest, now });
   const same =
     before !== null &&
     (['number', 'url', 'title', 'state', 'draft', 'checks', 'head', 'base'] as const).every(
       (key) => before[key] === pullRequest[key],
     );
   if (!same) {
-    const repository = shown(await repositoryOf(trx, tenant, sessionId));
+    const repository = shown(await repositoryOf(trx, tenant, place));
     await appendEvent(trx, tenant, {
       sessionId,
       event: {
@@ -321,15 +342,24 @@ export async function openPullRequest(
   { config, git }: Pick<Deps, 'config' | 'git'>,
   inSession: InSession,
   { title, body, draft }: PullRequestText,
-  /** `base`: another one than that of the session. `detail`: more for the audit log. */
-  { base: otherBase, detail = {} }: { base?: string | null; detail?: Record<string, unknown> } = {},
+  {
+    repositoryId: wanted,
+    base: otherBase,
+    detail = {},
+  }: {
+    repositoryId?: string | undefined;
+    /** Another one than that of the session. */
+    base?: string | null;
+    /** More for the audit log. */
+    detail?: Record<string, unknown>;
+  } = {},
 ): Promise<{ created: boolean }> {
   const planned = await inSession(async ({ trx, ctx, now }, session) => {
-    const held = await repositoryOf(trx, ctx, session.id);
+    const held = await repositoryOf(trx, ctx, { sessionId: session.id, repositoryId: wanted });
     if (held.pullRequest?.state === 'open' && held.pullRequest.head === held.branch) return undefined;
     const settings = await settingsFor(trx, ctx, config, session);
     const account = await requireAccount(trx, ctx, settings, held, now);
-    const changes = (await getRepositoryChanges(trx, ctx, session.id))?.changes;
+    const changes = (await getRepositoryChanges(trx, ctx, held.id))?.changes;
     const { branch: head } = held;
     const base = otherBase ?? held.baseBranch ?? null;
     if (head === null || base === null || head === base) {
@@ -343,14 +373,14 @@ export async function openPullRequest(
       throw notReady('nothing_to_push', `the branch ${head} has no commits that ${base} does not have`);
     }
     const since = new Date(now.getTime() - PULL_REQUEST_MS);
-    if (!(await claimPullRequest(trx, ctx, session.id, { since, now }))) {
+    if (!(await claimPullRequest(trx, ctx, held.id, { since, now }))) {
       throw notReady('busy', 'it is being opened already');
     }
     const input = { head, base, title, body, draft: draft ?? settings['git.draftPullRequests'].value };
-    return { account, input, fullName: held.fullName, tenant: ctx };
+    return { account, input, fullName: held.fullName, repositoryId: held.id, tenant: ctx };
   });
   if (!planned) return { created: false };
-  const { account, input, fullName, tenant } = planned;
+  const { account, input, fullName, repositoryId, tenant } = planned;
   const audit = (
     ctx: Caller,
     session: Session,
@@ -373,7 +403,7 @@ export async function openPullRequest(
     opened = await answered(git.openPullRequest(tenant, account, fullName, input));
   } catch (error) {
     await inSession(async ({ trx, ctx, now }, session) => {
-      await releasePullRequest(trx, ctx, session.id);
+      await releasePullRequest(trx, ctx, repositoryId);
       const code = error instanceof ApiError ? error.code : 'internal';
       const reason = error instanceof ApiError ? error.details?.['reason'] : undefined;
       await appendUserAction(trx, audit(ctx, session, { outcome: 'failed', detail: { code, reason } }), now);
@@ -382,8 +412,8 @@ export async function openPullRequest(
   }
   const { pullRequest, created } = opened;
   await inSession(async ({ trx, ctx, now }, session) => {
-    await keepPullRequest(trx, ctx, session.id, { pullRequest, now });
-    await releasePullRequest(trx, ctx, session.id);
+    await keepPullRequest(trx, ctx, { sessionId: session.id, repositoryId }, { pullRequest, now });
+    await releasePullRequest(trx, ctx, repositoryId);
     const { number, draft: isDraft } = pullRequest;
     await appendUserAction(trx, audit(ctx, session, { detail: { number, draft: isDraft, created } }), now);
   });
@@ -391,19 +421,19 @@ export async function openPullRequest(
 }
 
 /**
- * Asks the host how the pull request of a session stands. Nothing happens when it has none, when it was
+ * Asks the host how the pull request of a repository stands. Nothing happens when it has none, when it was
  * asked a moment ago, or when the account may not be used any more.
  */
 export async function refreshPullRequest(
   { db, clock, config, git }: Deps,
   tenant: TenantScope,
-  sessionId: string,
+  { sessionId, repositoryId: wanted }: RepositoryPlace,
   { force = false }: { force?: boolean } = {},
 ): Promise<void> {
   const planned = await withTenant(db, tenant, async (trx) => {
     const now = clock.now();
     const session = await getSession(trx, tenant, sessionId);
-    const held = (await getSessionRepositories(trx, tenant, [sessionId])).get(sessionId);
+    const held = await findRepository(trx, tenant, { sessionId, repositoryId: wanted });
     if (!session || !held?.pullRequest || held.accountId === null) return undefined;
     const { number, refreshedAt } = held.pullRequest;
     if (!force && now.getTime() - new Date(refreshedAt).getTime() < FRESH_MS) return undefined;
@@ -412,16 +442,17 @@ export async function refreshPullRequest(
     const settings = await settingsFor(trx, tenant, config, session);
     const { fullName } = held;
     if (gitDenial(settings, { host: held.host, auth: account.auth, fullName })) return undefined;
-    return { account, fullName, number };
+    return { account, fullName, number, repositoryId: held.id };
   });
   if (!planned) return;
-  const { account, fullName, number } = planned;
+  const { account, fullName, number, repositoryId } = planned;
   const pullRequest = await answered(git.getPullRequest(tenant, account, fullName, number));
   await withTenant(db, tenant, async (trx) => {
     await lockSession(trx, tenant, sessionId);
-    const held = await repositoryOf(trx, tenant, sessionId);
+    const place = { sessionId, repositoryId };
+    const held = await repositoryOf(trx, tenant, place);
     // Another one was opened meanwhile.
     if (held.pullRequest?.number !== number) return;
-    await keepPullRequest(trx, tenant, sessionId, { pullRequest, now: clock.now() });
+    await keepPullRequest(trx, tenant, place, { pullRequest, now: clock.now() });
   });
 }

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ActivityId } from './activities.ts';
 import { Attachment, AttachmentIds } from './attachments.ts';
 import { ComputeKind, ConnectorIds, HarnessKind, Id, PageQuery, Timestamp, UserRef } from './common.ts';
-import { SessionRepository, SessionRepositoryInput } from './git.ts';
+import { SessionRepository, SessionRepositoryInput, SessionRepositoryInputs } from './git.ts';
 import { TurnChange, TurnChoice } from './models.ts';
 import { SecretBindingIds } from './secret-sources.ts';
 import { SkillIds } from './skills.ts';
@@ -119,8 +119,10 @@ export const Session = z.object({
   /** What its next turns use. Null, or missing in older events: the default that applies then. */
   ...TurnChoice.partial().shape,
   status: SessionStatus,
-  /** Null, or missing in older events: it works in an empty directory. */
+  /** The first of `repositories`. Null, or missing in older events: it works in an empty directory. */
   repository: SessionRepository.nullable().optional(),
+  /** All of them, side by side on its machine. The agent starts in the first. Missing in older events. */
+  repositories: z.array(SessionRepository).optional(),
   machine: MachineView.nullable(),
   effective: EffectiveSessionSettings,
   lastActivityAt: Timestamp,
@@ -200,8 +202,10 @@ export const CreateSession = z.object({
   skillIds: SkillIds.optional(),
   /** Optional secret bindings for its turns. They can be changed later. */
   secretBindingIds: SecretBindingIds.optional(),
-  /** Cloned into its machine before the first turn, where the agent then works. It cannot be changed. */
+  /** Cloned into its machine before the first turn, where the agent then works. Short for one of the next. */
   repository: SessionRepositoryInput.optional(),
+  /** Cloned side by side. The agent starts in the first. Not together with `repository`. */
+  repositories: SessionRepositoryInputs.optional(),
   title: z.string().min(1).max(200).optional(),
   firstMessage: z.string().min(1).max(100_000).optional(),
   /** Images of the first message, which then may have no text. */

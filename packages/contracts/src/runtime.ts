@@ -7,11 +7,13 @@ import { HarnessEvent } from './events.ts';
 import {
   CommitAuthor,
   GitCloneProblem,
+  MAX_SESSION_REPOSITORIES,
   PullRequestAnswer,
   PullRequestAsk,
   RepositoryAction,
   RepositoryEvent,
   RepositoryOutcome,
+  TurnGitHost,
   TurnRepository,
 } from './git.ts';
 import { ModelChoice } from './models.ts';
@@ -82,6 +84,10 @@ export const TurnStart = z.object({
   credentials: z.object({ aws: z.boolean(), awsRegion: z.string().optional() }).optional(),
   /** Where the turn works, from a control plane that understands `git.credentials.request`. */
   repository: TurnRepository.optional(),
+  /** All repositories of the session, the first of which is `repository`: a runtime of before knows only that. */
+  repositories: z.array(TurnRepository).max(MAX_SESSION_REPOSITORIES).optional(),
+  /** Hosts that git may sign in to for any repository, not only for those of the session. */
+  gitHosts: z.array(TurnGitHost).optional(),
   /**
    * The images of the message, for the runtime to fetch with `image.request`. Only sent to one that said
    * in its hello that it can.
@@ -212,6 +218,8 @@ export type AccessOpen = z.infer<typeof AccessOpen>;
 export const RepositoryRequest = z.object({
   type: z.literal('repository.request'),
   requestId: Id,
+  /** Missing: the first. */
+  repositoryId: Id.optional(),
   action: RepositoryAction,
   /** For `commit`. */
   author: CommitAuthor.nullable(),
@@ -299,7 +307,7 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
   }),
   /**
    * Git on the machine wants to reach a repository, during a turn or from a terminal. The control plane
-   * decides whether it is the repository of the session.
+   * decides whether the session may reach it.
    */
   z.object({
     type: z.literal('git.credentials.request'),
@@ -319,6 +327,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     type: z.literal('pull_request.request'),
     requestId: Id,
     turnId: Id,
+    /** Missing: the first. */
+    repositoryId: Id.optional(),
     ask: PullRequestAsk,
   }),
   /** Wants a part of an image of the turn it was given. Refused for any other image. */

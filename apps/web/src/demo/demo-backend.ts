@@ -19,6 +19,7 @@ import {
   type StoredSessionEvent,
   TimelineQuery,
   type TurnChange,
+  SessionRepositoryQuery,
   UpdateSession,
 } from '@yoke/contracts';
 import type { EventStream } from '../services.tsx';
@@ -377,6 +378,8 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     const [template] = data.sessions(Date.now());
     const provider = settings.providerOf(input.providerProfileId);
     if (!template) return failure(500, 'internal', 'The demo has no sessions.');
+    const wanted = input.repositories ?? (input.repository ? [input.repository] : []);
+    const repositories = wanted.map(git.repositoryOf);
     const session: Session = {
       ...template,
       id: crypto.randomUUID(),
@@ -385,7 +388,8 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       model: input.model ?? null,
       reasoningEffort: input.reasoningEffort ?? null,
       permissionMode: input.permissionMode ?? null,
-      repository: input.repository ? git.repositoryOf(input.repository) : null,
+      repository: repositories[0] ?? null,
+      repositories,
       ...(provider && { provider }),
       title:
         input.title ??
@@ -465,12 +469,14 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       return accessRoute(target.session, method, { resource, ...(itemId && { id: itemId }), body });
     }
     if (resource === 'repository') {
-      const found = repositories.route(target.session, method, rest.slice(1), body, {
+      const { repositoryId } = SessionRepositoryQuery.parse(Object.fromEntries(url.searchParams));
+      const asked = { method, repositoryId, path: rest.slice(1), body };
+      const found = repositories.route(target.session, asked, {
         send: (event) => {
           send(target, event);
         },
-        setRepository: (repository) => {
-          target.session = { ...target.session, repository };
+        setRepositories: (all) => {
+          target.session = { ...target.session, repository: all[0] ?? null, repositories: all };
         },
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);

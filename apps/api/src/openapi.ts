@@ -291,8 +291,9 @@ export const OPERATIONS: readonly Operation[] = [
   {
     method: 'get',
     path: `${SESSION}/repository`,
-    summary: 'What a session changed in its repository, and its pull request',
+    summary: 'What a session changed in a repository, and its pull request',
     scope: 'session.read_own',
+    query: c.SessionRepositoryQuery,
     answer: c.SessionRepositoryView,
   },
   {
@@ -301,6 +302,7 @@ export const OPERATIONS: readonly Operation[] = [
     summary: 'Ask the machine to look at the changes, show those of a file, commit or push',
     scope: 'repository.change',
     body: c.RepositoryAction,
+    query: c.SessionRepositoryQuery,
     answer: c.RepositoryOperation,
     status: 202,
     idempotencyKey: 'required',
@@ -318,6 +320,7 @@ export const OPERATIONS: readonly Operation[] = [
     summary: 'Open a pull request from the pushed branch, unless there is an open one',
     scope: 'repository.change',
     body: c.PullRequestText,
+    query: c.SessionRepositoryQuery,
     answer: c.SessionRepositoryView,
   },
   {
@@ -325,6 +328,7 @@ export const OPERATIONS: readonly Operation[] = [
     path: `${SESSION}/repository/pull-request/refresh`,
     summary: 'Ask the git host how the pull request stands',
     scope: 'repository.change',
+    query: c.SessionRepositoryQuery,
     answer: c.SessionRepositoryView,
   },
   {

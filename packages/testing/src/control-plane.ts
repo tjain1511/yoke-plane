@@ -128,9 +128,12 @@ export class FakeControlPlane {
   async askRepository(
     action: RepositoryAction,
     author: CommitAuthor | null = null,
+    /** Left out: the first. */
+    repositoryId?: string,
   ): Promise<RepositoryOutcome> {
     const requestId = randomUUID();
-    this.send({ type: 'repository.request', requestId, action, author, maxSeconds: 30 });
+    const which = repositoryId === undefined ? {} : { repositoryId };
+    this.send({ type: 'repository.request', requestId, action, author, maxSeconds: 30, ...which });
     const answers = () =>
       this.received.flatMap(({ frame }) =>
         frame.type === 'repository.result' && frame.requestId === requestId ? [frame.outcome] : [],

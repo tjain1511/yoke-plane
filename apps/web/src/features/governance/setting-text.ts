@@ -45,6 +45,8 @@ const OPTION_NAMES: Record<string, string> = {
   written: 'Written here',
   upload: 'Upload',
   git: 'Repository',
+  selected: 'Only the chosen ones',
+  account: 'All that the git account reaches',
   vault: 'HashiCorp Vault',
   aws_role: 'AWS role',
 };

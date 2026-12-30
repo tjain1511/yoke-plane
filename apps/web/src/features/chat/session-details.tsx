@@ -17,15 +17,17 @@ import {
   Gauge,
   GitBranch,
   GitCommitHorizontal,
+  KeyRound,
   type LucideIcon,
   MessageSquare,
   Server,
 } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
+import { useSessionRepository } from '../../api/git-queries.ts';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
 import { accessOf, type SessionAccess } from '../../lib/access.ts';
 import { ChangesSection } from '../git/changes-section.tsx';
-import { checkedOut } from '../git/repositories.ts';
+import { checkedOut, repositoriesOf } from '../git/repositories.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { PortsSection } from '../ports/ports-section.tsx';
 import { usePages } from '../ports/use-pages.ts';
@@ -81,7 +83,7 @@ export function SessionDetails({
 
   const sections = (
     <>
-      <EnvironmentSection {...{ org, session, sessionState, isBusy }} />
+      <EnvironmentSection {...{ org, session, sessionState, isBusy, repositorySeq }} />
       <ActivitySection
         timeline={timeline}
         onJump={() => {
@@ -178,13 +180,41 @@ function RepositoryFacts({ repository }: { repository: SessionRepository }) {
   );
 }
 
+/** What git on the machine may sign in to, as the settings have it now. */
+function ReachFact({
+  org,
+  session,
+  repositories,
+  repositorySeq,
+}: Pick<SessionDetailsProps, 'org' | 'session' | 'repositorySeq'> & { repositories: SessionRepository[] }) {
+  // The changes read the same.
+  const place = { sessionId: session.id, repositoryId: repositories[0]?.id };
+  const { data } = useSessionRepository(org, place, repositorySeq);
+  if (!data) return null;
+  if (data.access === 'account') {
+    return (
+      <Fact icon={KeyRound} name="Access to repositories">
+        Git reaches every repository of the git account
+      </Fact>
+    );
+  }
+  if (repositories.every(({ accountId }) => accountId === null)) return null;
+  return (
+    <Fact icon={KeyRound} name="Access to repositories">
+      {repositories.length === 1 ? 'Git reaches this repository only' : 'Git reaches these repositories only'}
+    </Fact>
+  );
+}
+
 function EnvironmentSection({
   org,
   session,
   sessionState,
   isBusy,
-}: Pick<SessionDetailsProps, 'org' | 'session' | 'sessionState' | 'isBusy'>) {
-  const { machine, harness, provider, repository, projectId } = session;
+  repositorySeq,
+}: Pick<SessionDetailsProps, 'org' | 'session' | 'sessionState' | 'isBusy' | 'repositorySeq'>) {
+  const { machine, harness, provider, projectId } = session;
+  const repositories = repositoriesOf(session);
   const projects = useProjects(org);
   const project = projects.data?.items.find(({ id }) => id === projectId);
   // Only the accounts that the person can use. That of somebody else's session stays unnamed.
@@ -241,7 +271,10 @@ function EnvironmentSection({
             </div>
           )}
         </Fact>
-        {repository && <RepositoryFacts repository={repository} />}
+        {repositories.map((repository) => (
+          <RepositoryFacts key={repository.id ?? repository.fullName} repository={repository} />
+        ))}
+        {repositories.length > 0 && <ReachFact {...{ org, session, repositories, repositorySeq }} />}
         {project && (
           <Fact icon={Folder} name="Project">
             <span>{project.name}</span>

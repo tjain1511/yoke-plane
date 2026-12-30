@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PortRange } from './access.ts';
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from './attachments.ts';
-import { GitHostKind, GitOwner, GitRef } from './git.ts';
+import { GitHostKind, GitOwner, GitRef, RepositoryAccess } from './git.ts';
 import { HarnessKind, Id, PageQuery, Timestamp, ToolEffect, UserRef } from './common.ts';
 import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
@@ -130,6 +130,7 @@ export const SETTING_VALUES = {
   'git.allowPersonalTokens': z.boolean(),
   'git.allowPublicUrls': z.boolean(),
   'git.allowedOwners': z.array(GitOwner).max(100).refine(unique, TWICE),
+  'git.repositoryAccess': RepositoryAccess,
   'git.branchPerSession': z.boolean(),
   'git.branchPattern': BranchPattern,
   'git.commitName': CommitName.nullable(),
