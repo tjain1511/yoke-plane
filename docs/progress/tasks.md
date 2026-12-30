@@ -185,6 +185,19 @@ Hardening found during M1 (with M1-40)
 - M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01
 - M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
 - M16-04 · todo · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, and on EC2, with the times of the installation. After M16-01
+## M13 · Repositories
+
+Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
+
+- M13-01 · review · One set of components for every wait in `packages/ui` (`LoadingLine`, `LoadingRows`, `BusyMark`, and `cloning` for `StatusGlyph`), used in the whole web app, with a test that refuses any other way to draw one
+- M13-02 · review · A connection that explains itself: the exact permission that a token lacks, single sign-on, renamed repositories, classic tokens, trying an account, replacing its token, and one endpoint that finds a repository by anything that somebody pastes. Verified against the fixture of a git host, not against GitHub itself
+- M13-03 · todo · One dialog to add repositories, for a new chat, a webhook and a running session: search, several at once, account and branch, keyboard and phone. After M13-02
+- M13-04 · todo · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
+- M13-05 · todo · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
+- M13-06 · todo · Adding and removing a repository while a session runs. After M13-04
+- M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
+- M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
+- M13-09 · todo · How far a clone is, as git reports it, and trying again after a failure
 
 ## M17 · Skills
 

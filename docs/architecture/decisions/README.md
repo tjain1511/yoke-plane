@@ -38,6 +38,7 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0032](0032-harness-sign-in.md) | Subscriptions are connected by running the vendor's own sign-in in a service of its own |
 | [0033](0033-models-of-antigravity.md) | Antigravity's models are a list of ours, and its own records say which one answered |
 | [0034](0034-antigravity-over-acp.md) | Antigravity runs over the Agent Client Protocol: images, approvals, subagents, limits |
+| [0035](0035-commands-for-the-agent.md) | `gh pr create` works in a machine without the program: the control plane opens the pull request |
 | [0038](0038-ports-in-one-click.md) | Ports are found by the runtime, opened in one click, and shared by a name; certificates at the first visit |
 | [0039](0039-ssh-through-the-control-plane.md) | SSH ends at the control plane; the runtime runs the processes, files and ports |
 | [0040](0040-desktop-of-a-machine.md) | The desktop of a machine: VNC over the runtime's own connection, installed when somebody opens it |

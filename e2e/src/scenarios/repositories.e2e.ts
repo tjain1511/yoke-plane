@@ -143,3 +143,28 @@ it('goes from a change of the agent to a merged pull request', async () => {
   expect(await admin.refusal(`${path}/operations`, post({ kind: 'push' }))).toMatch(/^40[034] /);
   await disconnect(member, account);
 });
+
+it('lets the agent push and open the pull request, on a machine without the program of the host', async () => {
+  const member = await Browser.signIn('member');
+  const account = await connect(member);
+  const conversation = await Conversation.start(member, '/shell pwd', {
+    title: 'By the agent',
+    repository: { host: 'github', fullName: 'acme/web' },
+  });
+  // It starts in the repository.
+  expect(await conversation.answer(await conversation.firstTurn())).toMatch(/\/web$/m);
+  const work = 'echo x > agent.txt && git add . && git commit -qm "Add a file" && git push -q -u origin HEAD';
+  expect(
+    await conversation.ask(`/shell ${work} && gh pr create --title "From the agent" --body "Done"`),
+  ).toContain('Opened the draft pull request');
+  const { repository } = await member.get(`${conversation.path}/repository`, SessionRepositoryView);
+  const branch = `yoke/${conversation.id.slice(-8)}-by-the-agent`;
+  expect(repository.pullRequest).toMatchObject({ title: 'From the agent', state: 'open', head: branch });
+  expect((await control()).pullRequests).toContainEqual({
+    head: branch,
+    base: 'main',
+    author: 'ada',
+    draft: true,
+  });
+  await disconnect(member, account);
+});

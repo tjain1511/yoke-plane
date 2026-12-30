@@ -294,6 +294,23 @@ sequenceDiagram
 
 When the host refuses a token that git was just given, git tells the helper, and the next request asks for a fresh one. That also renews what the person authorized, or finds out that it ended.
 
+The agent opens a pull request the same way ([ADR 0035](decisions/0035-commands-for-the-agent.md)). `gh`, or `glab`, in front of its PATH is a small program that only passes on its arguments:
+
+```mermaid
+sequenceDiagram
+    participant H as Agent
+    participant R as Runtime
+    participant A as api
+    participant G as Git host
+    H->>R: gh pr create, over a local socket
+    R->>R: read branch, commits and what is pushed
+    R->>A: pull_request.request (turn, text, changes)
+    A->>A: turn, owner, settings, account
+    A->>G: open the pull request as the owner
+    A-->>R: pull_request.result
+    R-->>H: its address
+```
+
 ### Images of a turn
 
 `turn.start` lists the images of the message: ID, name, type and size. A runtime that can fetch them says `images: true` in its `hello`; for an older one the api fails the turn with a sentence instead of leaving them out.

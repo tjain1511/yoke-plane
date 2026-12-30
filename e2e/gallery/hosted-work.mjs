@@ -8,6 +8,7 @@ import { skillsAndConnectors } from './hosted-skills.mjs';
 import { connections } from './hosted-connections.mjs';
 import { remote } from './hosted-remote.mjs';
 import { desktop } from './hosted-desktop.mjs';
+import { repositories } from './hosted-repositories.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
 /** For one turn, with a new machine and its installation before it. */
@@ -888,12 +889,16 @@ export async function steps(names, context) {
     openTerminal,
     ended,
     session: () => id,
+    use: (sessionId) => (id = sessionId),
   };
   const agy = antigravity(context, tools);
   const ways = remote(context, tools);
   const connected = connections(context, tools);
   const screen = desktop(context, tools);
+  const repository = repositories(context, tools);
   const known = {
+    'repo-connect': repository.connect,
+    'repo-cwd': repository.cwd,
     ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,

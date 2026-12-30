@@ -20,6 +20,8 @@ export type CredentialsRequestFrame = Extract<RuntimeFrame, { type: 'credentials
 
 export type GitCredentialsRequestFrame = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 
+export type PullRequestRequestFrame = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
+
 export type SkillRequestFrame = Extract<RuntimeFrame, { type: 'skill.request' }>;
 export type ImageRequestFrame = Extract<RuntimeFrame, { type: 'image.request' }>;
 
@@ -32,6 +34,8 @@ export interface FakeControlPlaneOptions {
   onCredentials?: (frame: CredentialsRequestFrame, plane: FakeControlPlane) => void;
   /** Called when git on the machine wants to sign in. No answer by default. */
   onGitCredentials?: (frame: GitCredentialsRequestFrame, plane: FakeControlPlane) => void;
+  /** Called when the agent asks about its pull request. No answer by default. */
+  onPullRequest?: (frame: PullRequestRequestFrame, plane: FakeControlPlane) => void;
   /** Called when the machine wants a part of an image. No answer by default. */
   onImage?: (frame: ImageRequestFrame, plane: FakeControlPlane) => void;
   /** The same for a part of a skill. */
@@ -49,6 +53,7 @@ export class FakeControlPlane {
   readonly #onEvent: NonNullable<FakeControlPlaneOptions['onEvent']>;
   readonly #onCredentials: FakeControlPlaneOptions['onCredentials'];
   readonly #onGitCredentials: FakeControlPlaneOptions['onGitCredentials'];
+  readonly #onPullRequest: FakeControlPlaneOptions['onPullRequest'];
   readonly #onImage: FakeControlPlaneOptions['onImage'];
   readonly #onSkill: FakeControlPlaneOptions['onSkill'];
   #socket: WebSocket | undefined;
@@ -64,6 +69,7 @@ export class FakeControlPlane {
       });
     this.#onCredentials = options.onCredentials;
     this.#onGitCredentials = options.onGitCredentials;
+    this.#onPullRequest = options.onPullRequest;
     this.#onImage = options.onImage;
     this.#onSkill = options.onSkill;
     server.on('connection', (socket) => {
@@ -200,6 +206,8 @@ export class FakeControlPlane {
         this.#onCredentials?.(frame, this);
       } else if (frame.type === 'git.credentials.request') {
         this.#onGitCredentials?.(frame, this);
+      } else if (frame.type === 'pull_request.request') {
+        this.#onPullRequest?.(frame, this);
       } else if (frame.type === 'image.request') {
         this.#onImage?.(frame, this);
       } else if (frame.type === 'skill.request') {

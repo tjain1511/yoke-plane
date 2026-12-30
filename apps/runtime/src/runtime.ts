@@ -7,6 +7,7 @@ import type {
   ControlFrame,
   CredentialsKind,
   HarnessKind,
+  PullRequestAnswer,
   RepositoryOutcome,
   RepositoryRequest,
   RuntimeFrame,
@@ -14,6 +15,7 @@ import type {
   TurnRepository,
   TurnStart,
 } from '@yoke/contracts';
+import { PullRequestAsk } from '@yoke/contracts';
 import {
   createTurnControl,
   INTERRUPTED,
@@ -23,6 +25,7 @@ import {
 } from '@yoke/harness-adapters';
 import type { Logger } from 'pino';
 import { AccessTunnels } from './access.ts';
+import { AgentCommands, type CommandCall, type CommandResult } from './agent-commands.ts';
 import { Connection } from './connection.ts';
 import { type AwsProfile, writeAwsProfile } from './aws-profile.ts';
 import { type CredentialsAnswer, openCredentialEndpoint } from './credential-endpoint.ts';
@@ -32,6 +35,7 @@ import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
 import { fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import { PortWatch } from './listening-ports.ts';
+import { commandFor, runPullRequestCommand } from './pull-request-command.ts';
 import type { Redactor } from './redactor.ts';
 import { CloneFailedError, SessionRepositoryClone } from './repository.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
@@ -84,6 +88,8 @@ const REMEMBERED_TURNS = 1_000;
 const CREDENTIALS_TIMEOUT_MS = 20_000;
 /** Longer than the control plane takes to renew an account and ask its host. */
 const GIT_CREDENTIALS_TIMEOUT_MS = 45_000;
+/** Longer than the host takes to open one. */
+const PULL_REQUEST_TIMEOUT_MS = 60_000;
 /** For one part of an image. */
 const IMAGE_TIMEOUT_MS = 15_000;
 const SKILL_TIMEOUT_MS = 15_000;
@@ -108,6 +114,11 @@ export class Runtime {
   readonly #asking = new Map<string, (answer: CredentialsAnswer) => void>();
   /** The same for git, which people at a terminal use between turns too. */
   readonly #gitAsking = new Map<string, (answer: GitCredentialsAnswer) => void>();
+  /** Commands of the active turn that wait for the control plane, by request. */
+  readonly #pullRequestAsking = new Map<string, (answer: PullRequestAnswer) => void>();
+  readonly #commands: AgentCommands;
+  /** Whose pull request the commands of the active turn are about. */
+  #commandTurn: { turnId: string; repository: TurnRepository } | undefined;
   /** Parts of images that are on their way. Null: ask again. */
   readonly #imageAsking = new Map<string, (answer: ImageAnswer) => void>();
   /** The same for skills. */
@@ -138,6 +149,9 @@ export class Runtime {
       ask: (ask) => this.#askForGitCredentials(ask),
       log: options.log,
     });
+    this.#commands = new AgentCommands(join(options.workdir, '.yoke', 'git'), (call) =>
+      this.#runCommand(call),
+    );
     this.#tunnels = new AccessTunnels({
       controlPlaneUrl: options.controlPlaneUrl,
       workdir: () => this.#repository.directory,
@@ -240,6 +254,7 @@ export class Runtime {
     await tunnels;
     await this.#options.desktop?.close();
     await this.#repository.close();
+    await this.#commands.close();
     await this.#connection.stop();
     for (const turn of this.#turns.values()) turn.spool.close();
     this.#turns.clear();
@@ -277,6 +292,9 @@ export class Runtime {
         break;
       case 'git.credentials.result':
         this.#gitAsking.get(frame.requestId)?.(frame.result);
+        break;
+      case 'pull_request.result':
+        this.#pullRequestAsking.get(frame.requestId)?.(frame.result);
         break;
       case 'image.result':
         this.#imageAsking.get(frame.requestId)?.(frame.result);
@@ -478,18 +496,79 @@ export class Runtime {
       return 'the repository of the session could not be prepared';
     });
     if (problem !== undefined) return emit({ type: 'turn.failed', error: problem });
+    const known = await this.#introduce(start, start.repository).catch((error: unknown) => {
+      // The turn can do without: it is told less, and git works anyway.
+      log.error({ err: error }, 'could not prepare the commands of the agent');
+      return {};
+    });
     await this.#runWithCredentials({
       ...options,
+      ...known,
       workdir: this.#repository.directory,
       stateDir: options.workdir,
       emit: async (event) => {
         // The control plane takes nothing for a turn after its closing event.
         if (event.type === 'turn.completed' || event.type === 'turn.failed') {
+          this.#commandTurn = undefined;
           for (const change of await this.#repository.afterTurn()) await emit(change);
         }
         await emit(event);
       },
     });
+  }
+
+  /** What the agent finds on the machine for its repository, and what it is told about that. */
+  async #introduce(
+    { turnId, harnessSessionId, input }: TurnStart,
+    repository: TurnRepository,
+  ): Promise<Pick<RunTurnOptions, 'note' | 'toolPath'>> {
+    const canOpen = repository.authenticated && repository.agentPullRequests === true;
+    if (canOpen) {
+      await this.#commands.offer(commandFor(repository.host).command);
+      this.#commandTurn = { turnId, repository };
+    }
+    const note = await this.#repository.noteFor(repository, { harnessSessionId, input });
+    return { ...(note !== undefined && { note }), ...(canOpen && { toolPath: [this.#commands.path] }) };
+  }
+
+  async #runCommand(call: CommandCall): Promise<CommandResult> {
+    const turn = this.#commandTurn;
+    if (!turn) return { other: true, hint: `${call.command}: only the agent can use it, while it works` };
+    const { fullName, cloneUrl } = turn.repository;
+    const target = {
+      ...{ fullName, url: cloneUrl.replace(/\.git$/, '') },
+      changes: () => this.#repository.changes(),
+    };
+    return runPullRequestCommand(call, target, (ask) => this.#askAboutPullRequest(turn.turnId, ask));
+  }
+
+  /** The control plane holds the account, so it asks the host. It decides anew each time. */
+  async #askAboutPullRequest(turnId: string, wanted: PullRequestAsk): Promise<PullRequestAnswer> {
+    // The control plane would end the connection over anything that is not as agreed.
+    const ask = PullRequestAsk.safeParse(wanted);
+    if (!ask.success) {
+      const [issue] = ask.error.issues;
+      return {
+        ok: false,
+        error: `${issue?.path.join('.') ?? 'the request'}: ${issue?.message ?? 'not valid'}`,
+      };
+    }
+    if (!this.#connection.ready) return { ok: false, error: 'the control plane cannot be reached now' };
+    const requestId = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<PullRequestAnswer>((resolve) => {
+      this.#pullRequestAsking.set(requestId, resolve);
+      timer = setTimeout(() => {
+        const error = 'there was no answer in time; look with `view` before you try again';
+        resolve({ ok: false, error });
+      }, PULL_REQUEST_TIMEOUT_MS);
+      const redacted = this.#options.redactor.value(ask.data);
+      const frame: RuntimeFrame = { type: 'pull_request.request', requestId, turnId, ask: redacted };
+      void this.#connection.send(JSON.stringify(frame));
+    });
+    clearTimeout(timer);
+    this.#pullRequestAsking.delete(requestId);
+    return answer;
   }
 
   /** One after the other, in the order in which they were asked for. */
