@@ -94,8 +94,9 @@ remove
 
 echo "== building and starting $project"
 compose build --quiet migrate
+# After it, because the image of the machines is built on the one of the product.
+compose build --quiet worker
 if [ "$browser" = yes ] || [ "$harness" = yes ]; then compose --profile e2e build --quiet browser; fi
-if [ "$harness" = yes ]; then compose build --quiet worker; fi
 compose up -d web worker gateway idp seed
 
 echo "== running the tests"
