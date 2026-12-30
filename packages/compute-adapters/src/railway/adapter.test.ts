@@ -292,7 +292,7 @@ describe('validateProfile and capabilities', () => {
       egressPolicy: false,
       nestedContainers: true,
       privateNetworks: false,
-      desktop: false,
+      desktop: true,
       idempotency: 'unique-name',
       maxCpu: 8,
       maxMemoryMib: 7629,
@@ -315,6 +315,7 @@ describe('validateProfile and capabilities', () => {
       image: 'example/agent:1',
       cpu: 1,
       memoryMib: 1024,
+      desktop: 'always',
       harnesses: [{ kind: 'codex', version: '1.2.3' }],
     };
     expect(Object.keys(RailwayProviderConfig.shape).sort()).toEqual(Object.keys(full).sort());

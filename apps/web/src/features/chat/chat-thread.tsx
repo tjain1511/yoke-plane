@@ -2,7 +2,7 @@ import { AssistantRuntimeProvider, ThreadPrimitive } from '@assistant-ui/react';
 import type { Session, TurnChange } from '@yoke/contracts';
 import { Alert, Button, EmptyState, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, ShieldQuestion } from 'lucide-react';
-import { type Dispatch, useMemo, useRef, useState } from 'react';
+import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useHarnessModels } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
@@ -116,6 +116,8 @@ export interface ChatThreadProps {
   onReconnect: () => void;
   /** The timeline is only what the person just sent; the session's own is on its way. */
   starting?: boolean;
+  /** Takes pictures from elsewhere on the page into the composer. */
+  addImages?: RefObject<((files: readonly File[]) => void) | null>;
 }
 
 export function ChatThread({
@@ -127,6 +129,7 @@ export function ChatThread({
   connection,
   onReconnect,
   starting = false,
+  addImages,
 }: ChatThreadProps) {
   const { api, imageUrl } = useServices();
   const [stoppingTurnId, setStoppingTurnId] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export function ChatThread({
     ...{ draftKey: session.id, org, projectId: session.projectId, view: models, model },
     enabled: blocked === null,
   });
+  useImperativeHandle(addImages, () => images.add);
 
   const post = (key: string, { body, attachments }: Outgoing) => {
     const attachmentIds = attachments.map(({ id }) => id);

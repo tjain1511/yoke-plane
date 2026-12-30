@@ -21,6 +21,7 @@ export type Step =
   | { kind: 'read'; path: string }
   | { kind: 'write'; path: string; text: string }
   | { kind: 'images' }
+  | { kind: 'show'; colour: string }
   /** What the instructions of a skill say, or the names of all. */
   | { kind: 'skill'; name: string }
   | { kind: 'skills' }
@@ -53,6 +54,8 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
       return undefined;
     }
   },
+  shell: (rest) =>
+    rest === '' ? undefined : { kind: 'tool', server: 'fake', tool: 'shell', args: { command: rest } },
   slow: (rest) => (/^\d+(\.\d+)?$/.test(rest) ? { kind: 'slow', seconds: Number(rest) } : undefined),
   fail: (rest) => ({ kind: 'fail', message: rest || 'failed on request' }),
   remember: (rest) => {
@@ -73,6 +76,7 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
   },
   limit: (rest) => (rest === '' ? { kind: 'limit' } : undefined),
   env: (rest) => (/^\w+$/.test(rest) ? { kind: 'env', name: rest } : undefined),
+  show: (rest) => (/^#[0-9a-f]{6}$/.test(rest) ? { kind: 'show', colour: rest } : undefined),
   images: (rest) => (rest === '' ? { kind: 'images' } : undefined),
   skill: (rest) => (/^[a-z0-9-]+$/.test(rest) ? { kind: 'skill', name: rest } : undefined),
   skills: (rest) => (rest === '' ? { kind: 'skills' } : undefined),

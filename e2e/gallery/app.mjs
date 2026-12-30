@@ -1801,6 +1801,38 @@ const PAGES = [
     },
   },
   {
+    name: 'desktop',
+    milestone: 'm16',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+      const desktop = page.getByRole('region', { name: 'Desktop' });
+      await desktop.getByRole('application').locator('canvas').waitFor();
+      return desktop.getByText('Connected', { exact: true });
+    },
+  },
+  {
+    name: 'desktop-installing',
+    milestone: 'm16',
+    path: `${chat(1)}?desktop=installing`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+      return page.getByText('Installing the desktop');
+    },
+  },
+  {
+    name: 'desktop-failed',
+    milestone: 'm16',
+    path: `${chat(1)}?desktop=failed`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+      return page.getByText('This machine cannot show a desktop');
+    },
+  },
+  {
     name: 'ports',
     milestone: 'm7',
     path: chat(1),

@@ -429,7 +429,7 @@ describe('validateProfile and capabilities', () => {
       egressPolicy: false,
       nestedContainers: true,
       privateNetworks: true,
-      desktop: false,
+      desktop: true,
       idempotency: 'key',
       maxCpu: 2,
       maxMemoryMib: 4096,
@@ -450,6 +450,7 @@ describe('validateProfile and capabilities', () => {
       imageId: 'ami-0123456789abcdef0',
       subnetId: 'subnet-0123456789abcdef0',
       volumeGib: 20,
+      desktop: 'always',
       harnesses: [{ kind: 'codex', version: '1.2.3' }],
     };
     expect(Object.keys(AwsEc2ProviderConfig.shape).sort()).toEqual(Object.keys(full).sort());

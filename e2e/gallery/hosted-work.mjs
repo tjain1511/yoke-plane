@@ -6,6 +6,8 @@ import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
 import { skillsAndConnectors } from './hosted-skills.mjs';
 import { connections } from './hosted-connections.mjs';
+import { desktop } from './hosted-desktop.mjs';
+import { repositories } from './hosted-repositories.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
 /** For one turn, with a new machine and its installation before it. */
@@ -886,12 +888,19 @@ export async function steps(names, context) {
     openTerminal,
     ended,
     session: () => id,
+    use: (sessionId) => (id = sessionId),
   };
   const agy = antigravity(context, tools);
   const connected = connections(context, tools);
+  const screen = desktop(context, tools);
+  const repository = repositories(context, tools);
   const known = {
+    'repo-connect': repository.connect,
+    'repo-cwd': repository.cwd,
     ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
+    'desktop-open': screen.open,
+    'desktop-cutoff': screen.cutoff,
     'antigravity-models': agy.models,
     'antigravity-images': agy.images,
     'antigravity-approval': agy.approval,

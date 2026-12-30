@@ -585,7 +585,7 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
         egressPolicy: false,
         nestedContainers: true,
         privateNetworks: true,
-        desktop: false,
+        desktop: true,
         idempotency: 'key',
         // A machine is as large as its type.
         maxCpu: size?.cpu ?? DEFAULT_SIZE.cpu,

@@ -134,7 +134,7 @@ export function createLocalAdapter(options: LocalAdapterOptions = {}): ComputeAd
         egressPolicy: false,
         nestedContainers: false,
         privateNetworks: false,
-        desktop: false,
+        desktop: true,
         idempotency: 'key',
         maxCpu: availableParallelism(),
         maxMemoryMib: Math.floor(totalmem() / 1024 ** 2),

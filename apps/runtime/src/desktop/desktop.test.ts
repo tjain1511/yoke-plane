@@ -1,0 +1,184 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { RfbClient } from '@yoke/testing/rfb-client';
+import { FAKE_PRESSED, FAKE_SCREEN, installFakeDesktop } from '@yoke/testing/vnc-server';
+import pino from 'pino';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Desktop, type DesktopOptions } from './desktop.ts';
+import type { VncConnection } from './rfb.ts';
+
+let root: string;
+const open: { close: () => unknown }[] = [];
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'yoke-desk-'));
+  await mkdir(join(root, 'tmp'));
+  vi.stubEnv('TMPDIR', join(root, 'tmp'));
+  // Without what the image of the tests may have.
+  vi.stubEnv('PATH', `${join(root, 'bin')}:/bin`);
+});
+afterEach(async () => {
+  for (const opened of open.splice(0).reverse()) await opened.close();
+  vi.unstubAllEnvs();
+  await rm(root, { recursive: true, force: true });
+});
+
+function desktop(options: Partial<DesktopOptions> = {}): Desktop {
+  const made = new Desktop({
+    mode: 'on_demand',
+    installerDir: undefined,
+    workdir: () => root,
+    env: () => ({ PATH: process.env['PATH'] ?? '' }),
+    log: pino({ level: 'silent' }),
+    timing: { pollMs: 10, restartMs: 20 },
+    ...options,
+  });
+  open.push(made);
+  return made;
+}
+
+function look({ input, output }: VncConnection): RfbClient {
+  const client = new RfbClient((bytes) => input.write(bytes));
+  output.on('data', (bytes: Buffer) => {
+    client.receive(bytes);
+  });
+  open.push({ close: () => output.destroy() });
+  return client;
+}
+const until = (check: () => boolean | Promise<boolean>) =>
+  vi.waitFor(async () => {
+    expect(await check()).toBe(true);
+  }, 5_000);
+
+const DRIVE = { viewOnly: false, clipboard: true };
+const WATCH = { viewOnly: true, clipboard: false };
+const nothing = () => undefined;
+
+describe('a desktop', () => {
+  it('starts when somebody opens it, only once, and is reached by nobody else', async () => {
+    await installFakeDesktop(join(root, 'bin'));
+    const log = join(root, 'starts');
+    const made = desktop({
+      env: () => ({ PATH: process.env['PATH'] ?? '', YOKE_FAKE_VNC_LOG: log }),
+    });
+    expect(made.isOffered).toBe(true);
+    expect(made.env).toEqual({});
+    const steps: string[] = [];
+    const [first, second] = await Promise.all([
+      made.connect(DRIVE, (step) => steps.push(step)),
+      made.connect(WATCH, nothing),
+    ]);
+    expect(steps).toEqual(['starting']);
+    expect(made.env).toEqual({ DISPLAY: ':7' });
+    const starts = (await readFile(log, 'utf8')).trim().split('\n');
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).toContain('-nolisten tcp -rfbport -1');
+
+    const [directory = ''] = await readdir(join(root, 'tmp'));
+    expect((await stat(join(root, 'tmp', directory))).mode & 0o777).toBe(0o700);
+    expect((await stat(join(root, 'tmp', directory, 'passwords'))).mode & 0o777).toBe(0o600);
+
+    const driver = look(first);
+    const watcher = look(second);
+    await until(() => driver.updates === 1 && watcher.updates === 1);
+    expect([driver.width, driver.height]).toEqual([FAKE_SCREEN.width, FAKE_SCREEN.height]);
+    expect(driver.shareOf(FAKE_SCREEN.colour)).toBe(1);
+
+    // The server holds the second one to watching, whatever the browser sends.
+    watcher.look();
+    watcher.press(0x61);
+    watcher.copy('from the watcher');
+    await sleep(100);
+    expect(watcher.shareOf(FAKE_SCREEN.colour)).toBe(1);
+    expect(watcher.copied).toEqual([]);
+    driver.look();
+    driver.press(0x61);
+    driver.copy('from the driver');
+    await until(() => driver.shareOf(FAKE_PRESSED) === 1 && driver.copied.length === 1);
+  });
+
+  it('has the clipboard only while the last who came may have it', async () => {
+    await installFakeDesktop(join(root, 'bin'));
+    const made = desktop();
+    look(await made.connect(DRIVE, nothing));
+    look(await made.connect({ viewOnly: false, clipboard: false }, nothing));
+    const set = (await readFile(join(root, 'bin/clipboard'), 'utf8')).trim().split('\n');
+    expect(set).toEqual([
+      '-display :7 -set SendCutText=1 -set AcceptCutText=1',
+      '-display :7 -set SendCutText=0 -set AcceptCutText=0',
+    ]);
+  });
+
+  it('is installed first where the machine has an installer', async () => {
+    const installer = join(root, 'installer');
+    await mkdir(installer);
+    await promisify(execFile)('/usr/bin/mkfifo', [join(installer, 'request')]);
+    await writeFile(join(installer, 'state'), 'waiting\n');
+    const made = desktop({ installerDir: installer });
+    expect(made.isOffered).toBe(true);
+    const steps: string[] = [];
+    const connecting = made.connect(DRIVE, (step) => steps.push(step));
+    expect(await readFile(join(installer, 'request'), 'utf8')).toBe('desktop\n');
+    await writeFile(join(installer, 'state'), 'installing\n');
+    await until(() => steps.includes('installing'));
+    await installFakeDesktop(join(root, 'bin'));
+    await writeFile(join(installer, 'state'), 'ready\n');
+    look(await connecting);
+    expect(steps).toEqual(['installing', 'starting']);
+  });
+
+  it('says why there is none, and can be asked again', async () => {
+    const installer = join(root, 'installer');
+    await mkdir(installer);
+    await promisify(execFile)('/usr/bin/mkfifo', [join(installer, 'request')]);
+    await writeFile(join(installer, 'state'), 'waiting\n');
+    const made = desktop({ installerDir: installer });
+    for (const problem of ['no_space', 'install_failed']) {
+      const connecting = made.connect(DRIVE, nothing);
+      const failed = expect(connecting).rejects.toMatchObject({ problem });
+      await readFile(join(installer, 'request'), 'utf8');
+      await writeFile(join(installer, 'state'), 'installing\n');
+      await sleep(30);
+      await writeFile(join(installer, 'state'), `failed ${problem}\n`);
+      await failed;
+    }
+  });
+
+  it('is not offered where there can be none', async () => {
+    expect(desktop().isOffered).toBe(false);
+    const installer = join(root, 'installer');
+    await mkdir(installer);
+    await writeFile(join(installer, 'state'), 'failed unsupported_system\n');
+    expect(desktop({ installerDir: installer }).isOffered).toBe(false);
+    await installFakeDesktop(join(root, 'bin'));
+    expect(desktop({ installerDir: installer }).isOffered).toBe(true);
+    expect(desktop({ mode: 'off' }).isOffered).toBe(false);
+  });
+
+  it('starts with the machine where the profile says so, and leaves nothing behind', async () => {
+    await installFakeDesktop(join(root, 'bin'));
+    const made = desktop({ mode: 'always' });
+    made.startEarly();
+    await until(() => 'DISPLAY' in made.env);
+    await made.close();
+    expect(await readdir(join(root, 'tmp'))).toEqual([]);
+  });
+
+  it('starts again after its display ended', async () => {
+    await installFakeDesktop(join(root, 'bin'));
+    const made = desktop();
+    const { output } = await made.connect(DRIVE, nothing);
+    for (const pid of (await readdir('/proc')).filter((name) => /^\d+$/.test(name))) {
+      const command = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
+      if (command.includes('vnc-server.ts') && command.includes(root)) process.kill(Number(pid), 'SIGKILL');
+    }
+    await until(() => !('DISPLAY' in made.env));
+    output.destroy();
+    const again = look(await made.connect(DRIVE, nothing));
+    await until(() => again.updates === 1);
+  });
+});

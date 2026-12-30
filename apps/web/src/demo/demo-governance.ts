@@ -405,6 +405,39 @@ const REGISTRY: Record<SettingKey, Described> = {
     'Whether input in a terminal counts as activity for the idle timeout. An open terminal without input never does.',
     { ...access, narrows: false, scopes: TO_PROJECT },
   ),
+  'access.desktopEnabled': described(
+    'Desktop',
+    'Whether people may open the desktop of the machines of their sessions in the browser. Turned off, open ones end at once.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'access.desktopControl': described(
+    'Use of the desktop',
+    'Whether people use a desktop with their keyboard and pointer (drive), only watch until they take over (watch first), or never do more than watch (watch only).',
+    {
+      ...{ type: 'choice', options: ['watch_only', 'watch_first', 'drive'], default: 'drive' },
+      ...{ lockable: true, capKind: 'choices', scopes: TO_PROJECT, timing: 'next_action' },
+    },
+  ),
+  'access.desktopClipboard': described(
+    'Clipboard of the desktop',
+    'Whether copied text goes between a desktop and the computer of who uses it, both ways. Turned off, desktops that were opened with it end at once.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'access.desktopWatching': described(
+    'Others may watch the desktop',
+    'Whether everybody who can read a session may also watch the desktop of its machine, without using it. They see what is on it, also in a browser that is signed in somewhere.',
+    { ...access, default: false, narrows: false, scopes: TO_ORGANIZATION },
+  ),
+  'access.desktopIdleSeconds': described(
+    'Unused desktop',
+    'After this time without keyboard or pointer the connection to a desktop is closed. What runs on it goes on.',
+    { ...limit, unit: 'seconds', default: 1_800, scopes: TO_PROJECT, timing: 'next_action' },
+  ),
+  'access.desktopIsActivity': described(
+    'An open desktop keeps a machine awake',
+    'Whether a machine counts as in use while its owner looks at its desktop. Closing it, or leaving it unused for too long, ends that. People who only watch the session of somebody else never keep it awake.',
+    { ...access, narrows: false, scopes: TO_PROJECT },
+  ),
   'api.tokensEnabled': described(
     'API tokens',
     'Whether API tokens work: for the public API and the MCP endpoint. Turned off, existing ones stop at once.',

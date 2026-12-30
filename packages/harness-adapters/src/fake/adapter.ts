@@ -1,9 +1,12 @@
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
 import type { HarnessAdapter, TurnInput } from '../adapter.ts';
+import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, type TurnControl } from '../control.ts';
 import { GATEWAY, NOT_IN_PLAN_MODE } from '../cli/turn-output.ts';
 import { EventQueue } from '../cli/event-queue.ts';
@@ -237,6 +240,7 @@ async function answer(
         | 'fingerprint'
         | 'refresh'
         | 'images'
+        | 'show'
         | 'skills';
     }
   >,
@@ -281,6 +285,8 @@ async function answer(
     }
     case 'images':
       return describeImages(turn);
+    case 'show':
+      return show(step.colour, turn);
     case 'env':
       return Object.hasOwn(turn.secretEnv, step.name) ? 'set' : 'unset';
     case 'fingerprint':
@@ -301,6 +307,29 @@ async function describeImages({ images = [] }: TurnInput): Promise<string> {
     }),
   );
   return `Images: ${String(images.length)} (${seen.join('; ')})`;
+}
+
+/** Starts a program with a window, as an agent does. It outlives the turn. */
+async function show(colour: string, { secretEnv, workdir }: TurnInput): Promise<string> {
+  const display = secretEnv['DISPLAY'];
+  if (display === undefined) return 'There is no desktop';
+  const program = spawn(
+    'xterm',
+    ['-bg', colour, '-fg', 'white', '-geometry', '70x20+60+60', '-title', 'Shown by the agent'],
+    {
+      cwd: workdir,
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'] ?? workdir, DISPLAY: display },
+      stdio: 'ignore',
+      detached: true,
+    },
+  );
+  try {
+    await once(program, 'spawn');
+  } catch {
+    return 'The program did not start';
+  }
+  program.unref();
+  return `Shown in ${colour}`;
 }
 
 /** Tells two values apart without telling either. */
@@ -326,6 +355,27 @@ async function* runSlow(seconds: number, control: TurnControl): AsyncGenerator<H
     yield { type: 'message.delta', text };
   }
   return reply;
+}
+
+/** A command as the agent of a real harness runs one: where the turn works, with its environment. */
+function runShell(
+  command: string,
+  { workdir, toolPath, secretEnv }: TurnInput,
+  signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+  const env = cleanEnv(process.env, secretEnv);
+  env['PATH'] = pathWith(toolPath, env['PATH']);
+  return new Promise((resolve, reject) => {
+    execFile('/bin/sh', ['-c', command], { cwd: workdir, env, signal }, (error, stdout, stderr) => {
+      if (signal.aborted) {
+        reject(error ?? new Error('stopped'));
+        return;
+      }
+      const text = `${stdout}${stderr}`.trim();
+      if (error) resolve({ ok: false, text: `${text}\nexit code ${String(error.code)}`.trim() });
+      else resolve({ ok: true, text });
+    });
+  });
 }
 
 async function* callTool(
@@ -357,6 +407,15 @@ async function* callTool(
     const { ok, text } = await callGatewayTool(turn.gatewayUrl, { name: tool, args }, control.signal);
     yield { type: 'tool.completed', callId, ok, ...(ok ? { text } : { error: text }) };
     return ok ? `${server}/${tool} ran` : `${server}/${tool} failed: ${text}`;
+  }
+  if (server === 'fake' && tool === 'shell') {
+    const { ok, text } = await runShell(
+      String((args as { command?: unknown }).command),
+      turn,
+      control.signal,
+    );
+    yield { type: 'tool.completed', callId, ok, ...(ok ? { text } : { error: text }) };
+    return text;
   }
   const text = `${server}:${tool}:${JSON.stringify(args)}`;
   yield { type: 'tool.completed', callId, ok: true, text };

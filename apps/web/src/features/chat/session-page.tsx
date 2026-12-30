@@ -8,6 +8,7 @@ import { useSession, useSessionConnectors } from '../../api/queries.ts';
 import { sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
+import { DesktopPanel } from '../desktop/desktop-panel.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
 import { StopActivityContext } from './activity-stop.tsx';
@@ -85,6 +86,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   // The conversation names them. Asked for while it loads, so that the names do not change on the screen.
   useSessionConnectors(slug, initial.id);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const addImages = useRef<((files: readonly File[]) => void) | null>(null);
   const details = useDetailsState(me.user.id);
   const detailsId = useId();
   const detailsToggle = useRef<HTMLButtonElement>(null);
@@ -116,7 +119,16 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
         access={access}
         isBusy={isBusy}
         terminalOpen={terminalOpen}
-        onTerminalOpenChange={setTerminalOpen}
+        onTerminalOpenChange={(open) => {
+          setTerminalOpen(open);
+          // There is room for one of them.
+          if (open) setDesktopOpen(false);
+        }}
+        desktopOpen={desktopOpen}
+        onDesktopOpenChange={(open) => {
+          setDesktopOpen(open);
+          if (open) setTerminalOpen(false);
+        }}
         detailsId={detailsId}
         detailsOpen={details.open}
         onDetailsOpenChange={details.setOpen}
@@ -127,8 +139,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
       />
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
-          <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
+          {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
+          <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
             <LoseWorkWarning session={session} />
             {shown.session === null ? (
               connection === 'closed' ? (
@@ -153,6 +165,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                 dispatch={dispatch}
                 connection={connection}
                 onReconnect={reconnect}
+                addImages={addImages}
               />
             )}
           </div>
@@ -163,6 +176,20 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
               onClose={() => {
                 setTerminalOpen(false);
               }}
+            />
+          )}
+          {desktopOpen && (
+            <DesktopPanel
+              org={slug}
+              session={session}
+              onClose={() => {
+                setDesktopOpen(false);
+              }}
+              onPicture={
+                access === 'write' && session.status !== 'archived'
+                  ? (picture) => addImages.current?.([picture])
+                  : null
+              }
             />
           )}
         </div>

@@ -8,7 +8,6 @@ import {
   OpenAccess,
   OpenPage,
   type Session,
-  type SettingKey,
 } from '@yoke/contracts';
 import {
   createAccessGrant,
@@ -24,10 +23,12 @@ import {
   toAccessGrant,
 } from '@yoke/db';
 import {
+  ACCESS_SWITCH,
   ACCESS_TICKET_SECONDS,
   accessExpiry,
   accessRefusal,
   allows,
+  desktopOffer,
   MAX_OPEN_GRANTS,
   type ResolvedSettings,
 } from '@yoke/domain';
@@ -54,11 +55,31 @@ import { refusedBy } from '../settings.ts';
 
 const GrantParams = z.object({ grantId: Id });
 
+interface Wanted {
+  kind: AccessKind;
+  port: number | null;
+  viewOnly?: boolean;
+}
+
+/** For the sentences of a refusal. */
+const SWITCHED_OFF: Record<AccessKind, string> = {
+  terminal: 'the web terminal is',
+  port: 'port forwarding is',
+  page: 'port forwarding is',
+  desktop: 'the desktop is',
+};
+const NOT_SUPPORTED: Record<AccessKind, string> = {
+  terminal: 'this machine cannot offer a terminal',
+  port: 'this machine cannot forward ports',
+  page: 'this machine cannot forward ports',
+  desktop: 'this machine cannot show a desktop',
+};
+
 /** Tells somebody why they may not open access, in words. */
 function refused(
   refusal: AccessRefusal,
   sessionId: string,
-  { kind, port }: { kind: AccessKind; port: number | null },
+  { kind, port, viewOnly }: Wanted,
   settings: ResolvedSettings,
 ): ApiError {
   const denial = {
@@ -73,9 +94,14 @@ function refused(
     case 'not_owner':
       return new ApiError('forbidden', 'only the owner of a session can reach its machine', { denial });
     case 'disabled': {
-      const key: SettingKey = kind === 'terminal' ? 'access.terminalEnabled' : 'access.portForwardingEnabled';
-      const what = kind === 'terminal' ? 'the web terminal is' : 'port forwarding is';
-      return refusedBy('not_allowed_by_policy', `${what} turned off here`, key, settings[key]);
+      const key = ACCESS_SWITCH[kind];
+      if (kind === 'desktop' && !viewOnly && settings[key].value) {
+        const control = 'access.desktopControl';
+        const message = 'the desktop can only be watched here';
+        return refusedBy('not_allowed_by_policy', message, control, settings[control]);
+      }
+      const message = `${SWITCHED_OFF[kind]} turned off here`;
+      return refusedBy('not_allowed_by_policy', message, key, settings[key]);
     }
     case 'port_not_allowed': {
       const key = 'access.allowedPorts';
@@ -89,10 +115,7 @@ function refused(
     case 'machine_not_running':
       return new ApiError('machine_not_running', 'the machine of the session is not running');
     case 'not_supported':
-      return new ApiError(
-        'not_supported_by_machine',
-        kind === 'terminal' ? 'this machine cannot offer a terminal' : 'this machine cannot forward ports',
-      );
+      return new ApiError('not_supported_by_machine', NOT_SUPPORTED[kind]);
     case 'not_configured':
       return new ApiError('not_implemented', 'this installation has no address for pages of a machine');
   }
@@ -129,11 +152,7 @@ interface Allowed {
 }
 
 /** What access needs that the caller may open now. Throws why not. Holds the session's lock. */
-async function allowAccess(
-  call: TenantCall,
-  config: ApiConfig,
-  wanted: { kind: AccessKind; port: number | null },
-): Promise<Allowed> {
+async function allowAccess(call: TenantCall, config: ApiConfig, wanted: Wanted): Promise<Allowed> {
   const { trx, ctx, now, request } = call;
   await stayMember(call);
   // Locked, so that grants are counted one by one.
@@ -148,7 +167,7 @@ async function allowAccess(
   if (open.length >= MAX_OPEN_GRANTS) {
     throw new ApiError(
       'conflict',
-      `this session already has ${String(open.length)} open terminals and ports`,
+      `this session already has ${String(open.length)} open terminals, ports and desktops`,
     );
   }
   const expiresAt = accessExpiry(now, settings['access.maxGrantSeconds'].value, machine.lifetimeDeadlineAt);
@@ -190,6 +209,7 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
         terminal: offer('terminal'),
         port: offer('port'),
         page: offer('page'),
+        desktop: desktopOffer(asked),
         allowedPorts: asked.settings['access.allowedPorts'].value,
         grants: await withUsers(call, await listOpenAccessGrants(trx, ctx, { sessionId: session.id, now })),
       };
@@ -202,13 +222,15 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
       const { trx, ctx, now, request, reply } = call;
       const webSessionId = atBrowser(request);
       const input = parse(OpenAccess, request.body);
-      const wanted = { kind: input.kind, port: input.kind === 'port' ? input.port : null };
-      const { session, machine, expiresAt } = await allowAccess(call, config, wanted);
+      const viewOnly = input.kind === 'desktop' && input.viewOnly;
+      const wanted = { kind: input.kind, port: input.kind === 'port' ? input.port : null, viewOnly };
+      const { session, machine, settings, expiresAt } = await allowAccess(call, config, wanted);
       const { grant, ticket } = await createAccessGrant(trx, ctx, {
         sessionId: session.id,
         machine,
         webSessionId,
         ...wanted,
+        clipboard: input.kind === 'desktop' && !viewOnly && settings['access.desktopClipboard'].value,
         expiresAt,
         ticketExpiresAt: new Date(now.getTime() + ACCESS_TICKET_SECONDS * 1000),
         now,

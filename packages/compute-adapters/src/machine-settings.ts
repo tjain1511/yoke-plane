@@ -52,5 +52,10 @@ export const MACHINE_SETTINGS = {
   harnesses: z
     .array(z.strictObject({ kind: z.enum(['claude-code', 'codex', 'antigravity']), version: Version }))
     .default([]),
+  /**
+   * The desktop (ADR 0040). `on_demand`: installed and started when somebody opens it for the first time.
+   * `always`: with the machine, beside the first turn. `off`: machines have none.
+   */
+  desktop: z.enum(['on_demand', 'always', 'off']).default('on_demand'),
 };
 export type MachineSettings = z.output<z.ZodObject<typeof MACHINE_SETTINGS>>;

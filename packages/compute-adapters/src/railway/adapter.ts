@@ -271,7 +271,7 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
       egressPolicy: false,
       nestedContainers: true,
       privateNetworks: false,
-      desktop: false,
+      desktop: true,
       idempotency: 'unique-name',
       maxCpu: limits.cpu,
       maxMemoryMib: limits.memoryMib,

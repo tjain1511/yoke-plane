@@ -297,6 +297,23 @@ sequenceDiagram
 
 When the host refuses a token that git was just given, git tells the helper, and the next request asks for a fresh one. That also renews what the person authorized, or finds out that it ended.
 
+The agent opens a pull request the same way ([ADR 0035](decisions/0035-commands-for-the-agent.md)). `gh`, or `glab`, in front of its PATH is a small program that only passes on its arguments:
+
+```mermaid
+sequenceDiagram
+    participant H as Agent
+    participant R as Runtime
+    participant A as api
+    participant G as Git host
+    H->>R: gh pr create, over a local socket
+    R->>R: read branch, commits and what is pushed
+    R->>A: pull_request.request (turn, text, changes)
+    A->>A: turn, owner, settings, account
+    A->>G: open the pull request as the owner
+    A-->>R: pull_request.result
+    R-->>H: its address
+```
+
 ### Images of a turn
 
 `turn.start` lists the images of the message: ID, name, type and size. A runtime that can fetch them says `images: true` in its `hello`; for an older one the api fails the turn with a sentence instead of leaving them out.
@@ -403,6 +420,46 @@ sequenceDiagram
 
 - In `apps/web/src/features/terminal`, `terminal-link.ts` is the connection, `prediction.ts` the state machine without a screen, `screen-view.ts` and `prediction-layer.ts` connect it to the emulator, and `terminal-screen.tsx` is the emulator (xterm.js, drawn with WebGL where there is it). All of the emulator is loaded when somebody opens a terminal.
 - The number beside "Connected" is the time to the machine and back: the browser pings the api, and the api adds its own ping to the machine.
+
+### The desktop of a machine
+
+The same relay carries a VNC connection ([ADR 0040](decisions/0040-desktop-of-a-machine.md)). The code of its own is in `apps/runtime/src/desktop`, `apps/web/src/features/desktop`, `packages/domain/src/desktop.ts` and `packages/compute-adapters/src/desktop-install.ts`.
+
+```mermaid
+sequenceDiagram
+    participant B as noVNC in the browser
+    participant A as api
+    participant R as runtime
+    participant I as installer (root)
+    participant X as Xvnc, JWM
+
+    B->>A: POST …/access { kind: desktop, viewOnly }
+    A->>R: access.open(kind, window, viewOnly, clipboard)
+    R->>A: second WebSocket
+    opt the image has no desktop, first time only
+        R->>I: a line into the FIFO
+        R-->>B: preparing(installing)
+        I->>I: apt-get: Xvnc, JWM, xterm
+        I-->>R: state: ready
+        I->>I: Firefox, beside it
+    end
+    opt it is not on
+        R-->>B: preparing(starting)
+        R->>X: start, with two new passwords
+    end
+    R->>X: connect to the Unix socket, sign in to use or to watch
+    R-->>A: opened
+    A-->>B: ready
+    X->>B: pictures, held back beyond 2 MiB that are not drawn
+    B->>X: keys, pointer, clipboard
+    B->>A: active, while somebody uses it
+    Note over A,B: ends like a terminal, and when nobody uses it
+```
+
+- `hello.access` has `desktop` when the programs are there, or an installer that can get them.
+- `Desktop` in the runtime starts one display for all who look, and keeps it until the machine ends. When it dies, the next one who opens it starts another.
+- From the next turn on, the harness has `DISPLAY`, so that what the agent starts is on the desktop.
+- The stand-ins for tests without these programs are `vnc-server.ts` and `rfb-client.ts` in `packages/testing`.
 
 ## Skills of a turn
 
