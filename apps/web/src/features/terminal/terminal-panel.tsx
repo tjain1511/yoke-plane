@@ -233,6 +233,10 @@ function TabStrip({ tabs, active, tabId, onSelect, onClose }: TabStripProps) {
                 'h-7 shrink-0 rounded-md px-2 text-xs whitespace-nowrap transition-colors focus-visible:-outline-offset-2 pointer-coarse:min-h-10',
                 selected ? 'bg-secondary font-medium' : 'text-muted-foreground hover:bg-accent',
               )}
+              // With the mouse, somebody wants to type in the terminal, which gets the focus then.
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
               onClick={() => {
                 onSelect(number);
               }}
