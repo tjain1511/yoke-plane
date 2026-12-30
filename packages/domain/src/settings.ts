@@ -1,5 +1,6 @@
 import {
   ConnectionKind,
+  DesktopControl,
   type EffectiveSessionSettings,
   GitHostKind,
   HarnessKind,
@@ -456,6 +457,64 @@ export const SETTINGS: SettingRegistry = {
     title: 'Typing keeps a machine awake',
     description:
       'Whether input in a terminal counts as activity for the idle timeout. An open terminal without input never does.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'access.desktopEnabled': {
+    ...access,
+    title: 'Desktop',
+    description:
+      'Whether people may open the desktop of the machines of their sessions in the browser. Turned off, open ones end at once.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'access.desktopControl': {
+    ...access,
+    narrows: false,
+    title: 'Use of the desktop',
+    description:
+      'Whether people use a desktop with their keyboard and pointer (drive), only watch until they take over (watch first), or never do more than watch (watch only).',
+    type: 'choice',
+    options: DesktopControl.options.toReversed(),
+    cappedToLast: true,
+    default: 'drive',
+    scopes: DOWN_TO_PROJECT,
+    capKind: 'choices',
+  },
+  'access.desktopClipboard': {
+    ...access,
+    title: 'Clipboard of the desktop',
+    description:
+      'Whether copied text goes between a desktop and the computer of who uses it, both ways. Turned off, desktops that were opened with it end at once.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'access.desktopWatching': {
+    ...access,
+    // Off by default, like the access of admins.
+    narrows: false,
+    title: 'Others may watch the desktop',
+    description:
+      'Whether everybody who can read a session may also watch the desktop of its machine, without using it. They see what is on it, also in a browser that is signed in somewhere.',
+    default: false,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
+  'access.desktopIdleSeconds': {
+    ...limit,
+    title: 'Unused desktop',
+    description:
+      'After this time without keyboard or pointer the connection to a desktop is closed. What runs on it goes on.',
+    unit: 'seconds',
+    default: 1_800,
+    scopes: DOWN_TO_PROJECT,
+    timing: 'next_action',
+  },
+  'access.desktopIsActivity': {
+    ...access,
+    narrows: false,
+    title: 'An open desktop keeps a machine awake',
+    description:
+      'Whether a machine counts as in use while its owner looks at its desktop. Closing it, or leaving it unused for too long, ends that. People who only watch the session of somebody else never keep it awake.',
     default: true,
     scopes: DOWN_TO_PROJECT,
   },

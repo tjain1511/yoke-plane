@@ -8,6 +8,7 @@ const full = {
   cpu: 2,
   memoryMib: 4096,
   diskMib: 8192,
+  desktop: 'always',
   harnesses: [
     { kind: 'claude-code', version: '2.1.0' },
     { kind: 'codex', version: '0.99.0-alpha.1' },

@@ -98,7 +98,8 @@ if [ "$browser" = yes ] || [ "$harness" = yes ]; then
 else
   compose build --quiet migrate
 fi
-if [ "$harness" = yes ]; then compose build --quiet worker; fi
+# After it, because the image of the machines is built on the one of the product.
+compose build --quiet worker
 compose up -d web worker gateway idp seed
 
 echo "== running the tests"

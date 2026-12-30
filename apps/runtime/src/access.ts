@@ -4,6 +4,8 @@ import type { Readable, Writable } from 'node:stream';
 import {
   AccessMachineCommand,
   type AccessMachineFrame,
+  type DesktopProblem,
+  type DesktopStep,
   type MachineAccessKind,
   type AccessOpen,
   MAX_ACCESS_FRAME_BYTES,
@@ -11,12 +13,15 @@ import {
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
 import { runtimeUrl } from './connection.ts';
+import { type Desktop, DesktopError } from './desktop/desktop.ts';
 import { openTerminal, terminalsWork } from './terminal.ts';
 
 export interface TunnelOptions {
   controlPlaneUrl: string;
   /** Where terminals open. */
   workdir: () => string;
+  /** Missing: this machine has none. */
+  desktop?: Desktop | undefined;
   log: Logger;
   /** The socket for a grant could not be opened. */
   onFailed: (grantId: string) => void;
@@ -39,10 +44,15 @@ const LOW_WATER = 128 * 1024;
 const SILENCE_LIMIT_MS = 60_000;
 
 /** What this machine can offer. A terminal needs programs that an image may lack. */
-export async function detectAccess(workdir: string, log: Logger): Promise<MachineAccessKind[]> {
-  if (await terminalsWork(workdir)) return ['terminal', 'port'];
+export async function detectAccess(
+  workdir: string,
+  log: Logger,
+  desktop?: Desktop,
+): Promise<MachineAccessKind[]> {
+  const others: MachineAccessKind[] = desktop?.isOffered ? ['port', 'desktop'] : ['port'];
+  if (await terminalsWork(workdir)) return ['terminal', ...others];
   log.warn('this machine cannot offer a terminal: `script` or `stty` is missing or does not work');
-  return ['port'];
+  return others;
 }
 
 /** The sockets that carry the bytes of access grants, each dialled when the control plane asks for it. */
@@ -115,22 +125,29 @@ export class AccessTunnels {
     const guard = watchdog(socket);
     const lifetime = setTimeout(abandon, request.maxSeconds * 1000);
     let target: Target | undefined;
+    let problem: DesktopProblem | undefined;
     try {
-      socket.pause();
-      target = await this.#target(request).catch((error: unknown) => {
+      // A desktop can take minutes, and has to answer the probes meanwhile. Nothing for it comes before
+      // `opened`.
+      if (request.kind !== 'desktop') socket.pause();
+      target = await this.#target(request, (step) => {
+        if (socket.readyState === WebSocket.OPEN) say(socket, { type: 'preparing', step });
+      }).catch((error: unknown) => {
         log.warn({ err: error }, 'could not open the target of an access grant');
+        if (error instanceof DesktopError) problem = error.problem;
         return undefined;
       });
       socket.resume();
       if (!target) {
-        say(socket, { type: 'failed' });
+        if (socket.readyState === WebSocket.OPEN)
+          say(socket, { type: 'failed', ...(problem && { problem }) });
         socket.close(1000);
         await closed;
         return;
       }
       if (socket.readyState !== WebSocket.OPEN) return;
       log.info('access opened');
-      const window = request.kind === 'terminal' ? request.window : undefined;
+      const window = request.kind === 'port' ? undefined : request.window;
       say(socket, { type: 'opened', ...(window !== undefined && { flow: true }) });
       join(socket, target, window, log);
       await closed;
@@ -142,11 +159,31 @@ export class AccessTunnels {
     }
   }
 
-  #target({ kind, port }: AccessOpen): Promise<Target> {
-    if (kind === 'terminal') return openTerminal(this.#options.workdir());
+  #target(request: AccessOpen, onStep: (step: DesktopStep) => void): Promise<Target> {
+    const { kind, port } = request;
+    const { workdir, desktop } = this.#options;
+    if (kind === 'terminal') return openTerminal(workdir(), undefined, desktop?.env);
+    if (kind === 'desktop') return openDesktop(desktop, request, onStep);
     if (port === null) throw new Error('a port grant has no port');
     return openPort(port);
   }
+}
+
+async function openDesktop(
+  desktop: Desktop | undefined,
+  { desktop: rights = { viewOnly: true, clipboard: false } }: AccessOpen,
+  onStep: (step: DesktopStep) => void,
+): Promise<Target> {
+  if (!desktop?.isOffered) throw new DesktopError('unsupported_system', 'this machine has no desktop');
+  const { input, output } = await desktop.connect(rights, onStep);
+  return {
+    input,
+    output,
+    close: () => {
+      output.destroy();
+      return Promise.resolve();
+    },
+  };
 }
 
 /** Only ever this machine's own loopback address, whatever the request says. */

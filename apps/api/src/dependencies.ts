@@ -22,6 +22,8 @@ export interface Timings {
   accessCheckMs: number;
   /** How long a browser waits for the machine to open its side. */
   accessConnectMs: number;
+  /** The same once a machine said that it is still at work on its desktop, which may have to be installed. */
+  accessPrepareMs: number;
   /** How often both sockets of open access are probed. */
   accessProbeMs: number;
   /** How long the shell of a terminal waits for a browser that lost its connection. */
@@ -42,6 +44,7 @@ export const DEFAULT_TIMINGS: Timings = {
   runtimeProbeMs: 30_000,
   accessCheckMs: 3_000,
   accessConnectMs: 15_000,
+  accessPrepareMs: 420_000,
   accessProbeMs: 10_000,
   accessResumeMs: 60_000,
   accessSweepMs: 30_000,

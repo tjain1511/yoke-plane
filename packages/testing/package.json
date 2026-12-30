@@ -12,9 +12,11 @@
     "./leaks": "./src/leaks.ts",
     "./oauth": "./src/oauth.ts",
     "./report": "./src/report.ts",
+    "./rfb-client": "./src/rfb-client.ts",
     "./slow-network": "./src/slow-network.ts",
     "./sts": "./src/sts.ts",
-    "./vault": "./src/vault.ts"
+    "./vault": "./src/vault.ts",
+    "./vnc-server": "./src/vnc-server.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

@@ -63,6 +63,13 @@ const CommitName = z
 const CommitEmail = z.email().max(200);
 
 /**
+ * What people may do with the desktop of their machine. `drive`: use it. `watch_first`: the same, but it
+ * opens as something to watch, so that nobody disturbs the agent by accident. `watch_only`: nobody uses it.
+ */
+export const DesktopControl = z.enum(['drive', 'watch_first', 'watch_only']);
+export type DesktopControl = z.infer<typeof DesktopControl>;
+
+/**
  * The value of every setting. History and previews show values to everybody who may read settings, so
  * a value is a number, a switch, a fixed word, an id or a text of a form that is checked, never free text:
  * a secret has no place here. The name of a model is an id too, although nobody can check that it exists.
@@ -113,6 +120,12 @@ export const SETTING_VALUES = {
   'access.maxGrantSeconds': seconds(DAY),
   'access.adminsMayOpen': z.boolean(),
   'access.terminalInputIsActivity': z.boolean(),
+  'access.desktopEnabled': z.boolean(),
+  'access.desktopControl': DesktopControl,
+  'access.desktopClipboard': z.boolean(),
+  'access.desktopWatching': z.boolean(),
+  'access.desktopIdleSeconds': z.number().int().min(60).max(DAY),
+  'access.desktopIsActivity': z.boolean(),
   'git.enabledHosts': z.array(GitHostKind).max(GitHostKind.options.length).refine(unique, TWICE),
   'git.allowPersonalTokens': z.boolean(),
   'git.allowPublicUrls': z.boolean(),

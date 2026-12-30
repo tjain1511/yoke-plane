@@ -60,7 +60,7 @@ The transitions live in `packages/domain` as pure functions (`next(state, event)
 Both are computed from values the platform records. Provider timers are ignored except as a backstop.
 
 - **Lifetime deadline** = `machine.created_at + vm.max_lifetime`. Fixed when the machine is requested, from the effective settings at that moment. Nothing extends it: not activity, not resume. When it passes the machine is destroyed whether running or paused.
-- **Idle deadline** = `last_activity_at + vm.idle_timeout`. `last_activity_at` moves on a user message, on an approval answer, on an authorised interactive reconnect, and on every runtime heartbeat that reports `working: true`. A passive connection or keepalive does not move it. No provider's own timer follows this rule.
+- **Idle deadline** = `last_activity_at + vm.idle_timeout`. `last_activity_at` moves on a user message, on an approval answer, on an authorised interactive reconnect, and on every runtime heartbeat that reports `working: true`. A passive connection or keepalive does not move it, with one exception: a desktop that its owner has open and still uses now and then ([ADR 0040](decisions/0040-desktop-of-a-machine.md)). No provider's own timer follows this rule.
 
 The clock loop runs a single indexed query for machines whose deadline has passed and enqueues one keyed job per machine, so several workers cannot double-act.
 

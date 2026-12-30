@@ -86,6 +86,13 @@ const InstalledHarnesses = z
   )
   .max(10);
 
+/**
+ * When machines get their desktop: installed when somebody opens it for the first time, from the start of
+ * each machine on, or never.
+ */
+export const MachineDesktop = z.enum(['on_demand', 'always', 'off']);
+export type MachineDesktop = z.infer<typeof MachineDesktop>;
+
 /** The settings of a Daytona profile that users may choose. The adapter knows the defaults. */
 export const DaytonaProviderConfig = z.strictObject({
   /** A region ID. Without it Daytona chooses. */
@@ -95,6 +102,7 @@ export const DaytonaProviderConfig = z.strictObject({
   memoryMib: z.number().int().positive().optional(),
   diskMib: z.number().int().positive().optional(),
   harnesses: InstalledHarnesses.optional(),
+  desktop: MachineDesktop.optional(),
 });
 export type DaytonaProviderConfig = z.infer<typeof DaytonaProviderConfig>;
 
@@ -118,6 +126,7 @@ export const AwsEc2ProviderConfig = z.strictObject({
     .optional(),
   volumeGib: z.number().int().min(8).max(1000).optional(),
   harnesses: InstalledHarnesses.optional(),
+  desktop: MachineDesktop.optional(),
 });
 export type AwsEc2ProviderConfig = z.infer<typeof AwsEc2ProviderConfig>;
 
@@ -135,6 +144,7 @@ export const RailwayProviderConfig = z.strictObject({
   cpu: z.number().positive().optional(),
   memoryMib: z.number().int().positive().optional(),
   harnesses: InstalledHarnesses.optional(),
+  desktop: MachineDesktop.optional(),
 });
 export type RailwayProviderConfig = z.infer<typeof RailwayProviderConfig>;
 

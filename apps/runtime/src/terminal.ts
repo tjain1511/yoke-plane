@@ -34,7 +34,7 @@ function currentUser(): { name: string; home: string } {
  * The environment of a shell, made from nothing: what the runtime was started with, and what turns get,
  * is not for people at a terminal.
  */
-function shellEnv(shell: string): Record<string, string> & { PATH: string } {
+export function shellEnv(shell = shellPath()): Record<string, string> & { PATH: string } {
   const user = currentUser();
   return {
     PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin',
@@ -75,9 +75,13 @@ function shellCommand(shell: string, path: string): string {
  * and a native module would need a build for each machine image, while `script` and `stty` are part of all of
  * them (ADR 0018). `script` holds the terminal and dies with the runtime, which hangs the shell up.
  */
-export async function openTerminal(cwd: string, size = { cols: 80, rows: 24 }): Promise<Terminal> {
+export async function openTerminal(
+  cwd: string,
+  size = { cols: 80, rows: 24 },
+  extraEnv: Record<string, string> = {},
+): Promise<Terminal> {
   const shell = shellPath();
-  const env = shellEnv(shell);
+  const env = { ...shellEnv(shell), ...extraEnv };
   // Says on descriptor 3 which process and terminal it is, then becomes the shell.
   const start = [
     `stty sane rows ${String(size.rows)} cols ${String(size.cols)}`,
