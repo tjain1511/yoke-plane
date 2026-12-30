@@ -35,6 +35,8 @@ export function AppSidebar({ preferences, onPreferencesChange, onSearch }: AppSi
         <Link
           to="/o/$orgSlug/sessions"
           params={params}
+          // Otherwise it is the current page in every session, too.
+          activeOptions={{ exact: true, includeSearch: false }}
           aria-label={PRODUCT_NAME}
           className="touch-target relative rounded-sm"
         >

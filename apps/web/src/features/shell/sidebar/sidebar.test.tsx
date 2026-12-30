@@ -144,6 +144,15 @@ describe('the sessions', () => {
   });
 });
 
+it('names the open session alone as the current page', async () => {
+  const { user } = open(serverWith([busy, old]));
+  await user.click(await session('Busy'));
+  await waitFor(async () => {
+    const links = (await sidebar()).getAllByRole('link', { current: 'page' });
+    expect(links.map(({ textContent }) => textContent)).toEqual(['Busy']);
+  });
+});
+
 describe('the menu of a session', () => {
   it('pins and unpins, and asks for the lists again', async () => {
     let pinned = false;
