@@ -26,6 +26,7 @@ export const TokenScope = z.enum([
   'approval.answer',
   'harness_account.use',
   'connector.use',
+  'skill.use',
   /** Repositories of the person's git accounts, and sessions that work in them. */
   'git_account.use',
   /** Commits, pushes and pull requests of the person's sessions. */
@@ -47,6 +48,7 @@ export const PROJECT_TOKEN_SCOPES: readonly TokenScope[] = [
   'approval.answer',
   'harness_account.use',
   'connector.use',
+  'skill.use',
   'git_account.use',
   'repository.change',
 ];

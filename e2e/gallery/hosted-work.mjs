@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
+import { skillsAndConnectors } from './hosted-skills.mjs';
 import { connections } from './hosted-connections.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
@@ -889,6 +890,7 @@ export async function steps(names, context) {
   const agy = antigravity(context, tools);
   const connected = connections(context, tools);
   const known = {
+    ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'antigravity-models': agy.models,
     'antigravity-images': agy.images,

@@ -134,7 +134,7 @@ export interface BreadcrumbItemProps {
 
 export function BreadcrumbItem({ children, current = false }: BreadcrumbItemProps) {
   return (
-    <li className="group inline-flex items-center gap-1.5 pointer-coarse:[&>a]:-my-2.5 pointer-coarse:[&>a]:py-2.5 [&>a]:rounded-sm [&>a:hover]:text-foreground">
+    <li className="group inline-flex items-center gap-1.5 pointer-coarse:[&>a]:-mx-1 pointer-coarse:[&>a]:-my-2.5 pointer-coarse:[&>a]:px-1 pointer-coarse:[&>a]:py-2.5 [&>a]:rounded-sm [&>a:hover]:text-foreground">
       {current ? (
         <span aria-current="page" className="font-medium text-foreground">
           {children}

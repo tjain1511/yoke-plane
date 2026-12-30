@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
 import type { HarnessAdapter, TurnContext, TurnInput } from '../adapter.ts';
 import { harnessHome, writeHomeFiles } from '../cli/home.ts';
-import { onlyReads } from '../cli/reading.ts';
+import { filesShown, onlyReads } from '../cli/reading.ts';
+import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
 import { runsUnattended } from '../tool-rules.ts';
 import { fileLogin, missingLogin } from '../cli/login.ts';
@@ -29,6 +30,8 @@ const ASK_ABOUT_ALL = {
   permissions: { ask: [...GOVERNED_TOOLS, 'mcp__yoke'] },
   // Hooks run commands without asking.
   disableAllHooks: true,
+  // A skill can have commands in its text that run when it is opened. Those of a repository too.
+  disableSkillShellExecution: true,
 };
 
 /** How a turn is told what it may do. Nothing asks in `bypassPermissions`, except where a repository says so. */
@@ -62,6 +65,29 @@ const savesPlan =
     return dirname(normalize(textOf(args, 'file_path'))) === plans;
   };
 
+/**
+ * Claude Code replaces parts of the text of a skill: commands in it by what they print, and arguments. Ours
+ * is the same text for every harness, so it is written to come out as it is.
+ */
+const plainText = (text: string): string =>
+  text
+    .replace(/!(?=`)/g, '! ')
+    .replace(/```!/g, '``` !')
+    .replace(/\$(?=ARGUMENTS\b|\d)/g, '\\$');
+
+const SKILLS: SkillFormat = {
+  kind: KIND,
+  directory: '.claude/skills',
+  instructions: plainText,
+  named: ({ tool, args }) => (tool === 'Skill' ? textOf(args, 'skill').replace(/^\//, '') : undefined),
+  reads: ({ tool, args }) =>
+    tool === 'Read'
+      ? [textOf(args, 'file_path')]
+      : tool === 'Bash'
+        ? filesShown(textOf(args, 'command'))
+        : undefined,
+};
+
 /** Built-in tools that change nothing in the project. */
 const reads =
   (turn: TurnContext) =>
@@ -86,14 +112,18 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
     }),
     models: () => CLAUDE_CODE_MODELS,
     version: () => cliVersion(NAME, options),
-    prepare: (turn: TurnContext) =>
-      writeHomeFiles(harnessHome(turn, KIND), [{ path: MCP_CONFIG, content: mcpConfig(turn.gatewayUrl) }]),
+    prepare: async (turn: TurnContext) => {
+      await writeSkills(turn, SKILLS);
+      await writeHomeFiles(harnessHome(turn, KIND), [
+        { path: MCP_CONFIG, content: mcpConfig(turn.gatewayUrl) },
+      ]);
+    },
     run: (turn, control) =>
       runCliTurn(
         turn,
         control,
         options,
-        { kind: KIND, configFile: MCP_CONFIG, reads: reads(turn) },
+        { kind: KIND, configFile: MCP_CONFIG, reads: reads(turn), skills: SKILLS },
         async () => {
           if (!LOGIN_VARIABLES.some((name) => turn.secretEnv[name])) missingLogin(NAME, LOGIN_VARIABLES);
           const content = await contentOf(turn);

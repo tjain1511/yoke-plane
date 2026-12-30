@@ -27,6 +27,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Session defaults | `GET /orgs/:org/session-defaults?projectId=…`: the limits of a new session, the provider profiles it may use, and the one each harness gets without a choice | M1, M9 |
 | Messages | `GET|POST /orgs/:org/sessions/:id/messages` | M1 |
 | Images of messages | `POST /orgs/:org/attachments?name=…&projectId=…` with the image as the body → 201; `DELETE …/attachments/:id` before it is sent; `GET /orgs/:org/sessions/:id/attachments/:attachmentId`; see [below](#send-images) | M11 |
+| Skills | `GET, POST /orgs/:org/skills`; `GET …/skills/templates`; `POST …/skills/read` (an upload) and `…/skills/look` (a repository) show what is there and store nothing; `GET, PATCH, DELETE …/skills/:id`; `PUT …/skills/:id/content` makes a version, `basedOn` the one it changes; `POST …/skills/:id/refresh`; `GET …/skills/:id/versions[/:version]`; `GET, PUT /orgs/:org/sessions/:id/skills`; `skillIds` of a new session, without which it has those that are on by default | M17 |
 | Models and modes | `GET /orgs/:org/harness-models?projectId=…`: for every enabled harness its models, efforts and permission modes, and what the settings leave of them | M9 |
 | Stream | `GET /orgs/:org/sessions/:id/events` (SSE) | M1 |
 | Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt`, `POST …/turns/:turnId/activities/:activityId/stop` | M1, M11 |

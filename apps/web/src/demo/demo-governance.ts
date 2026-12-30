@@ -228,6 +228,25 @@ const REGISTRY: Record<SettingKey, Described> = {
     'What happens to the tools of a connector without a rule. Used when a connector is added; locked, it cannot be changed there. Existing connectors keep theirs.',
     { ...effect, scopes: TO_ORGANIZATION, timing: 'next_action' },
   ),
+  'skill.allowPersonal': described(
+    'Personal skills',
+    'Whether members may add skills of their own and use them in sessions. Turned off, no turn gets one.',
+    { ...access, scopes: TO_ORGANIZATION },
+  ),
+  'skill.allowedSources': described(
+    'Where skills come from',
+    'Whether skills may be written here, uploaded, or imported from a repository. Skills that exist already stay as they are.',
+    {
+      ...access,
+      ...{ type: 'list', options: ['written', 'upload', 'git'], default: ['written', 'upload', 'git'] },
+      scopes: TO_ORGANIZATION,
+    },
+  ),
+  'skill.maxBytes': described(
+    'Largest skill',
+    'How large the instructions and all files of one skill may be together.',
+    { ...limit, unit: 'bytes', default: 1024 * 1024, scopes: TO_ORGANIZATION, timing: 'next_action' },
+  ),
   'connector.allowPersonal': described(
     'Personal connectors',
     'Whether members may add connectors of their own and use them in sessions.',

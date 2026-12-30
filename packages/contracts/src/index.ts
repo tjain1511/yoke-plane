@@ -18,5 +18,6 @@ export * from './runtime.ts';
 export * from './secret-sources.ts';
 export * from './session.ts';
 export * from './settings.ts';
+export * from './skills.ts';
 export * from './turn-usage.ts';
 export * from './usage.ts';
