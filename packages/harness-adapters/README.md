@@ -31,7 +31,7 @@ Each turn starts the unmodified vendor CLI, speaks its protocol over stdio and e
 | Unknown model | the turn fails | sent on, the vendor answers | the turn fails, and the error names the models of the login |
 | What answered | in every answer | in the thread, and when it is rerouted | only in the CLI's own `transcript.jsonl` of the conversation, by step, sometimes a moment later than the step, with the effort: `gemini-helium-high` |
 
-After an upgrade of a CLI, read its list again and change `models.ts` and `testedWith`.
+After an upgrade of a CLI, read its list again and change `models.ts`, its `testedWith` and `SUPPORTED_HARNESS_VERSIONS` (`packages/contracts/src/providers.ts`). A test compares the two versions.
 
 ### Permission modes
 

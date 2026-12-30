@@ -1,5 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { AccessOpened, AccessServerFrame, type ComputeKind, type HarnessKind } from '@yoke/contracts';
+import {
+  AccessOpened,
+  AccessServerFrame,
+  SUPPORTED_HARNESS_VERSIONS,
+  type ComputeKind,
+  type HarnessKind,
+} from '@yoke/contracts';
 import type { Conversation } from '../support/conversation.ts';
 import { until } from '../support/settings.ts';
 
@@ -12,8 +18,8 @@ export const required = (name: string): string => {
 };
 
 const HARNESSES = [
-  { kind: 'claude-code', version: '2.1.358' },
-  { kind: 'codex', version: '0.179.0' },
+  { kind: 'claude-code', version: SUPPORTED_HARNESS_VERSIONS['claude-code'] },
+  { kind: 'codex', version: SUPPORTED_HARNESS_VERSIONS.codex },
 ] as const;
 
 export const harness = required('HOSTED_HARNESS') as HarnessKind;
