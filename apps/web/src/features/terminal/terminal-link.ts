@@ -127,7 +127,10 @@ export class TerminalLink {
       this.#replay = true;
       this.#resumeKey = resume.resumeKey;
       window.addEventListener('online', this.#online);
-      this.#attemptResume();
+      // A page that leaves at once opens no connection.
+      queueMicrotask(() => {
+        if (!this.#over) this.#attemptResume();
+      });
       return;
     }
     this.#options.open().then(
