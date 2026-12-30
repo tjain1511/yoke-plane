@@ -194,9 +194,9 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 
 - M17-01 · review · Skills as records of the platform: scopes, versions, settings, audit, row-level security, API (decision 0041)
 - M17-02 · review · Import from an upload, a zip file or a folder of a git repository, pinned to a commit
-- M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model; not yet with a real model
+- M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model, and with real models on Daytona
 - M17-04 · review · Skills in the web app: settings pages, choice for a new session, section in the details, note in the chat
-- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps `skill` and `connector` for a hosted installation are written (`e2e/gallery/hosted-skills.mjs`) and have not run
+- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs, and on a hosted installation with Daytona and real models (`e2e/gallery/hosted-skills.mjs`)
 
 ## M18 · Connections
 
