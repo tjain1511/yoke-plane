@@ -45,6 +45,7 @@ import { registerSessionDefaultRoutes } from './routes/session-defaults.ts';
 import { registerSessionRepositoryRoutes } from './routes/session-repository.ts';
 import { registerSessionRoutes } from './routes/sessions.ts';
 import { registerPlatformSettingsRoutes, registerSettingsRoutes } from './routes/settings.ts';
+import { registerSkillRoutes } from './routes/skills.ts';
 import { registerTimelineRoutes } from './routes/timeline.ts';
 import { registerPersonalTokenRoutes, registerTokenRoutes } from './routes/tokens.ts';
 import { registerUsageRoutes } from './routes/usage.ts';
@@ -118,6 +119,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerConnectorRoutes(organization, tenant, deps);
           registerConnectorOAuthRoutes(organization, deps, keys);
           registerGitRoutes(organization, tenant, deps, keys, git);
+          registerSkillRoutes(organization, tenant, deps, git);
           registerSecretSourceRoutes(organization, tenant, deps, sources);
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);

@@ -15,6 +15,7 @@ import {
   SettingScope,
   type SettingTiming,
   type SettingValues,
+  SkillSourceKind,
   ToolEffect,
 } from '@yoke/contracts';
 import { coversGitOwner } from './git.ts';
@@ -280,6 +281,33 @@ export const SETTINGS: SettingRegistry = {
     lockable: false,
     capKind: null,
     narrows: true,
+    timing: 'next_action',
+  },
+  'skill.allowPersonal': {
+    ...access,
+    title: 'Personal skills',
+    description:
+      'Whether members may add skills of their own and use them in sessions. Turned off, no turn gets one.',
+    default: true,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
+  'skill.allowedSources': {
+    ...access,
+    title: 'Where skills come from',
+    description:
+      'Whether skills may be written here, uploaded, or imported from a repository. Skills that exist already stay as they are.',
+    type: 'list',
+    options: SkillSourceKind.options,
+    default: SkillSourceKind.options,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
+  'skill.maxBytes': {
+    ...limit,
+    title: 'Largest skill',
+    description: 'How large the instructions and all files of one skill may be together.',
+    unit: 'bytes',
+    default: 1024 * 1024,
+    scopes: DOWN_TO_ORGANIZATION,
     timing: 'next_action',
   },
   'tools.builtinEffect': {

@@ -49,6 +49,8 @@ function NewChat() {
   const choices = useChoices();
   const { settled, failed, missing, harness, provider, project, catalogue, permissionMode } = choices;
   const [connectorIds, setConnectorIds] = useState<string[]>([]);
+  /** Null until somebody chooses: the session then has those that are on by default. */
+  const [skillIds, setSkillIds] = useState<string[] | null>(null);
   const [secretBindingIds, setSecretBindingIds] = useState<string[]>([]);
   const [repository, setRepository] = useState<SessionRepositoryInput | null>(null);
   const [sending, setSending] = useState<Outgoing | null>(null);
@@ -127,7 +129,7 @@ function NewChat() {
             sending,
             choices,
             { project, harness, provider },
-            { connectorIds, secretBindingIds, repository },
+            { connectorIds, skillIds, secretBindingIds, repository },
           ),
         );
       } else {
@@ -143,8 +145,11 @@ function NewChat() {
     pick: (change) => {
       setRefusal(null);
       choices.pick(change);
-      // Other secrets are offered in another project.
-      if (change.projectId) setSecretBindingIds([]);
+      // Other secrets and skills are offered in another project.
+      if (change.projectId) {
+        setSecretBindingIds([]);
+        setSkillIds(null);
+      }
     },
     pickForHarness: (kind, change) => {
       setRefusal(null);
@@ -255,6 +260,11 @@ function NewChat() {
                   setRefusal(null);
                   setConnectorIds(chosen);
                 }}
+                skillIds={skillIds}
+                onSkillsChange={(chosen) => {
+                  setRefusal(null);
+                  setSkillIds(chosen);
+                }}
                 secretBindingIds={secretBindingIds}
                 onSecretsChange={(chosen) => {
                   setRefusal(null);
@@ -341,9 +351,15 @@ function toInput(
   }: { [Name in 'project' | 'harness' | 'provider']: NonNullable<Choices[Name]> },
   {
     connectorIds,
+    skillIds,
     secretBindingIds,
     repository,
-  }: { connectorIds: string[]; secretBindingIds: string[]; repository: SessionRepositoryInput | null },
+  }: {
+    connectorIds: string[];
+    skillIds: string[] | null;
+    secretBindingIds: string[];
+    repository: SessionRepositoryInput | null;
+  },
 ): CreateSession {
   return {
     projectId: project.id,
@@ -355,6 +371,7 @@ function toInput(
     ...(permissionMode !== null && { permissionMode }),
     ...(repository !== null && { repository }),
     ...(connectorIds.length > 0 && { connectorIds }),
+    ...(skillIds !== null && { skillIds }),
     ...(secretBindingIds.length > 0 && { secretBindingIds }),
     ...(body !== '' && { firstMessage: body }),
     ...(attachments.length > 0 && { attachmentIds: attachments.map(({ id }) => id) }),

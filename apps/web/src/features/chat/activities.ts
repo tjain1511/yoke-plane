@@ -103,6 +103,7 @@ export function nowDoing(part: ActivityPart, connectors: ConnectorNames): string
       return isRunning(last.activity) ? `Waits for: ${last.activity.title}` : 'Thinking';
     case 'approval':
     case 'denied':
+    case 'skill':
       return 'Thinking';
   }
 }

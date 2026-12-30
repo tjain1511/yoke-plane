@@ -39,6 +39,9 @@ const OPTION_NAMES: Record<string, string> = {
   ...MODE_NAMES,
   github: 'GitHub',
   gitlab: 'GitLab',
+  written: 'Written here',
+  upload: 'Upload',
+  git: 'Repository',
 };
 export const optionName = (setting: AboutIds, option: string, names: Names) =>
   namesFor(setting, names).get(option) ??
@@ -247,6 +250,7 @@ const GROUP_OF: Record<Area, string> = {
   provider: 'Harnesses and providers',
   model: 'Models',
   connector: 'Connectors',
+  skill: 'Skills',
   git: 'Repositories',
   quota: 'Quotas and budget',
   budget: 'Quotas and budget',

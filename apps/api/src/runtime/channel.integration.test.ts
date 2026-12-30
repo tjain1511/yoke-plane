@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import type { Activity, Approval, HarnessEvent, Message, PermissionMode, TurnView } from '@yoke/contracts';
 import { foldEvents, TurnStart } from '@yoke/contracts';
 import { sql } from 'kysely';
@@ -60,10 +61,10 @@ async function running(firstMessage?: string, permissionMode: PermissionMode = '
 }
 
 /** The same with a bare client that only does what the test tells it to. */
-async function runningRaw(firstMessage?: string) {
+async function runningRaw(firstMessage?: string, offers?: { skills?: true }) {
   const session = await api.createSession(member, firstMessage === undefined ? {} : { firstMessage });
   const { machine, token } = await bootMachine(api, session.id);
-  const client = await RawRuntime.connect(api, token);
+  const client = await RawRuntime.connect(api, token, offers);
   cleanups.push(() => {
     client.drop();
   });
@@ -862,5 +863,71 @@ describe('protocol', () => {
     const { client } = await runningRaw();
     client.sendText('{"type":"mystery"}');
     expect(await client.closed()).toBe(1008);
+  });
+});
+
+describe('skills', () => {
+  const addSkill = async (name: string, instructions: string): Promise<string> => {
+    const answer = await member.post<{ id: string }>('/api/v1/orgs/acme/skills', {
+      ...{ from: 'written', name, scope: 'personal' },
+      content: { description: 'Synthetic', instructions },
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    return answer.body.id;
+  };
+  const choose = async (sessionId: string, skillIds: string[]) => {
+    const answer = await member.call('PUT', path(sessionId, 'skills'), { skillIds });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  };
+
+  it('reach the machine with the next turn, and leave it when they are taken away or disabled', async () => {
+    const { sessionId } = await running();
+    const id = await addSkill('channel-one', `Marker ${'x'.repeat(30_000)}`);
+    const other = await addSkill('channel-two', 'Second.');
+    const say = async (body: string) => {
+      const turnId = await send(sessionId, body);
+      await turnStatus(turnId, 'completed');
+      const answers = (await messagesOf(sessionId)).filter((message) => message.turnId === turnId);
+      return { turnId, text: answers.flatMap(({ role, body: said }) => (role === 'user' ? [] : said)) };
+    };
+    await choose(sessionId, [id, other]);
+    const first = await say('/skills\n/skill channel-one');
+    expect(first.text[0]).toBe('Skills: channel-one, channel-two');
+    expect(first.text[1]).toMatch(/^Marker x+$/);
+    expect(await eventTypes(first.turnId)).toContain('skill.used');
+    await choose(sessionId, [other]);
+    expect((await say('/skills')).text).toEqual(['Skills: channel-two']);
+    await member.call('PATCH', `/api/v1/orgs/acme/skills/${other}`, { status: 'disabled' });
+    expect((await say('/skills')).text).toEqual(['Skills: none']);
+  });
+
+  it('are only read by the machine that has a turn with them', async () => {
+    const { sessionId, client } = await runningRaw(undefined, { skills: true });
+    const id = await addSkill('channel-raw', 'Raw.');
+    await choose(sessionId, [id]);
+    const turnId = await send(sessionId, 'hello');
+    const start = await client.next('turn.start');
+    const [skill] = start.skills ?? [];
+    if (!skill) throw new Error('the turn has no skill');
+    let asked = 0;
+    const ask = async (skillVersionId: string, ofTurn = turnId) => {
+      const requestId = randomUUID();
+      client.send({ type: 'skill.request', requestId, turnId: ofTurn, skillVersionId, offset: 0 });
+      const { result, requestId: answered } = await client.next('skill.result', ++asked);
+      expect(answered).toBe(requestId);
+      return result;
+    };
+    const answer = await ask(skill.id);
+    if (!answer.ok) throw new Error(answer.error);
+    const content = Buffer.from(answer.data, 'base64');
+    expect(content).toHaveLength(skill.bytes);
+    expect(createHash('sha256').update(content).digest('hex')).toBe(skill.digest);
+    const { id: version } = await api.db.owner
+      .selectFrom('skill_versions')
+      .select('id')
+      .where('id', '!=', skill.id)
+      .executeTakeFirstOrThrow();
+    expect(await ask(version)).toMatchObject({ ok: false });
+    expect(await ask(skill.id, randomUUID())).toMatchObject({ ok: false });
   });
 });

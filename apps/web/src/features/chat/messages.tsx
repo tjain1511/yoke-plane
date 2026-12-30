@@ -22,10 +22,12 @@ import {
   type DeniedPart,
   isFinished,
   type TimelineItem,
+  type SkillPart,
   type ToolPart,
 } from './timeline.ts';
 import type { Outgoing } from './drafts.ts';
 import { TokenBreakdown } from './token-breakdown.tsx';
+import { SkillNote } from './skill-note.tsx';
 import { ApprovalCard, DeniedNote, ToolCard } from './tool-card.tsx';
 
 /** Undefined for the empty message the library adds while it waits for an answer. */
@@ -151,6 +153,8 @@ function DeniedPartView({ data }: DataMessagePartProps) {
   return <DeniedNote connector={connector} tool={tool} reason={reason} code={code} />;
 }
 
+const SkillPartView = ({ data }: DataMessagePartProps) => <SkillNote skill={(data as SkillPart).skill} />;
+
 const ActivitiesPartView = ({ data }: DataMessagePartProps) => (
   <ActivityGroup parts={data as ActivityPart[]} />
 );
@@ -158,7 +162,14 @@ const ActivitiesPartView = ({ data }: DataMessagePartProps) => (
 const PARTS = {
   Text: TextPartView,
   tools: { Override: ToolPartView },
-  data: { by_name: { approval: ApprovalPartView, denied: DeniedPartView, activities: ActivitiesPartView } },
+  data: {
+    by_name: {
+      approval: ApprovalPartView,
+      denied: DeniedPartView,
+      skill: SkillPartView,
+      activities: ActivitiesPartView,
+    },
+  },
 };
 
 /** What answered, where something other than the default did or the harness says so. */

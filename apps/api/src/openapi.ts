@@ -257,6 +257,21 @@ export const OPERATIONS: readonly Operation[] = [
     answer: { listOf: c.SessionConnectorView },
   },
   {
+    method: 'get',
+    path: `${SESSION}/skills`,
+    summary: 'List the skills of a session',
+    scope: 'session.read_own',
+    answer: { listOf: c.SessionSkillView },
+  },
+  {
+    method: 'put',
+    path: `${SESSION}/skills`,
+    summary: 'Choose the skills of a session, from its next turn on',
+    scope: 'skill.use',
+    body: c.PutSessionSkills,
+    answer: { listOf: c.SessionSkillView },
+  },
+  {
     method: 'post',
     path: `${SESSION}/pages`,
     summary: 'Open a port of the machine as a page, for this browser only',
@@ -371,6 +386,14 @@ export const OPERATIONS: readonly Operation[] = [
     summary: 'List connectors that a session can use',
     scope: 'connector.use',
     answer: { listOf: c.ConnectorView },
+  },
+  {
+    method: 'get',
+    path: `${ORG}/skills`,
+    summary: 'List skills that a session can use',
+    scope: 'skill.use',
+    query: c.SkillListQuery,
+    answer: { listOf: c.SkillView },
   },
   {
     method: 'get',

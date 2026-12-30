@@ -13,6 +13,8 @@ import {
 } from '@yoke/db';
 import {
   type GitCredential,
+  type HostFiles,
+  type ReadFiles,
   type GitHost,
   type GitHostApp,
   GitHostError,
@@ -179,6 +181,20 @@ export class GitAccounts {
       this.host(account.host).listBranches(token, repository, { startsWith: query, page, limit }),
     );
     return { items, nextCursor: hasMore ? String(page * limit) : null };
+  }
+
+  // ---------------------------------------------------------------- Files
+
+  /** Without an account only what everybody can read. */
+  readFiles(
+    tenant: TenantScope,
+    { host: kind, account }: { host: GitHostKind; account: GitAccount | null },
+    fullName: string,
+    input: ReadFiles,
+  ): Promise<HostFiles> {
+    const host = this.host(kind);
+    if (!account) return host.readFiles(null, fullName, input);
+    return this.#asking(tenant, account, ({ token }) => host.readFiles(token, fullName, input));
   }
 
   // ---------------------------------------------------------------- Pull requests

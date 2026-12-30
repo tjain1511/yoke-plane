@@ -1,7 +1,7 @@
 import { computeAdapters } from '@yoke/compute-adapters';
 import { closeOnSignal } from '@yoke/config';
 import { createOutboundFetch } from '@yoke/config/outbound';
-import { createDb, databaseAttachmentStore, newId } from '@yoke/db';
+import { createDb, databaseAttachmentStore, databaseSkillStore, newId } from '@yoke/db';
 import { systemClock } from '@yoke/domain';
 import { createSecretStore, keyringFrom } from '@yoke/secrets';
 import { loadConfig, machineAddresses } from './config.ts';
@@ -25,6 +25,7 @@ const app = buildServer({
   clock: systemClock,
   secrets: createSecretStore({ keyring: keyringFrom(config), clock: systemClock }),
   attachments: databaseAttachmentStore,
+  skills: databaseSkillStore,
   computeAdapterFor: computeAdapters({
     daytona: provider,
     ec2: provider,

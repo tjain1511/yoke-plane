@@ -82,6 +82,33 @@ export function onlyReads(line: string): boolean {
   return commands.every(harmless);
 }
 
+/**
+ * The files that a command line shows, when it does nothing else. Undefined for everything that this does
+ * not know for sure.
+ */
+export function filesShown(line: string): string[] | undefined {
+  const all = tokens(line);
+  if (!all || all.length === 0) return undefined;
+  const commands: string[][] = [[]];
+  for (const token of all) {
+    if ('operator' in token) commands.push([]);
+    // A pattern stands for names that nobody sees here.
+    else if (!token.quoted && /[*?[~]/.test(token.text)) return undefined;
+    else commands.at(-1)?.push(token.text);
+  }
+  const files: string[] = [];
+  for (const [name, ...args] of commands) {
+    // Only some lines of a file.
+    const rest =
+      name === 'sed' && args[0] === '-n' && /^\d+(,\d+)?p$/.test(args[1] ?? '') ? args.slice(2) : args;
+    if (!['cat', 'ls'].includes(name ?? '') && rest === args) return undefined;
+    const named = rest.filter((arg) => name === 'sed' || !/^-[a-zA-Z0-9]+$/.test(arg));
+    if (named.length === 0) return undefined;
+    files.push(...named);
+  }
+  return files;
+}
+
 /** The command in `/bin/bash -lc '…'`, as Codex reports what it runs. */
 export function unwrapShell(line: string): string | undefined {
   const [, quoted] = /^(?:\S*\/)?(?:ba|z|da)?sh -l?c (.+)$/s.exec(line) ?? [];
