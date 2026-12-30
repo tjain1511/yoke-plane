@@ -38,6 +38,11 @@
     "apps/web/src/features/shell/": { "demo": ["sidebar", "sessions", "settings"], "steps": ["chat"] },
     "apps/web/src/features/terminal/": { "demo": ["terminal"], "steps": ["chat"] },
     "apps/web/src/features/usage/": { "demo": ["usage", "limits", "details"], "steps": ["costs"] },
+    "apps/web/src/features/workspace/": {
+      "demo": ["workspace", "chat-changes", "chat-details"],
+      "steps": ["chat", "repositories"]
+    },
+    "apps/web/src/api/workspace": { "demo": ["workspace"], "steps": ["chat"] },
     "apps/web/src/api/automation": { "demo": ["token", "pool", "webhook", "event"], "steps": ["automation"] },
     "apps/web/src/api/git": {
       "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"],
@@ -61,6 +66,7 @@
     "apps/web/src/demo/demo-models.ts": { "demo": ["model", "new-session"] },
     "apps/web/src/demo/demo-repository.ts": { "demo": ["changes", "pull-request"] },
     "apps/web/src/demo/demo-secrets.ts": { "demo": ["secrets"] },
+    "apps/web/src/demo/demo-workspace.ts": { "demo": ["workspace"] },
     "apps/web/src/demo/demo-terminal.ts": { "demo": ["terminal", "ports"] },
 
     "packages/ui/": { "demo": true, "gallery": true },
