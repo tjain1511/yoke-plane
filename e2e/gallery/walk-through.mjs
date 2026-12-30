@@ -680,11 +680,11 @@ async function secrets(admin, member) {
   await admin.goto(`${WEB_URL}/o/acme/settings/secrets/new`);
   await admin.getByRole('textbox', { name: 'Name' }).fill('Walk-through value');
   await admin.getByRole('textbox', { name: 'Value' }).fill(value);
-  await button(admin, 'Add source').click();
+  await button(admin, 'Add connection').click();
   await admin.getByRole('heading', { level: 1, name: /Walk-through value/ }).waitFor();
   assert.equal((await admin.content()).includes(value) || admin.url().includes(value), false);
   await button(admin, 'Check').click();
-  await admin.getByText('The source works').waitFor();
+  await admin.getByText('The connection works').waitFor();
   await button(admin, 'Give it to sessions').click();
   const giving = admin.getByRole('dialog');
   await giving.getByRole('textbox', { name: 'Variable' }).fill('BROWSER_VALUE');
@@ -699,7 +699,7 @@ async function secrets(admin, member) {
 
   await member.goto(`${WEB_URL}/o/acme/settings/secrets`);
   await member.getByText('BROWSER_VALUE', { exact: true }).waitFor();
-  assert.equal(await member.getByRole('link', { name: 'Add source' }).count(), 0);
+  assert.equal(await member.getByRole('link', { name: 'Add connection' }).count(), 0);
   await startSession(member, '/env BROWSER_VALUE', {
     title: 'With a secret',
     secrets: [/^BROWSER_VALUE/],

@@ -2,13 +2,30 @@ import { createOutboundFetch, type OutboundFetch } from '@yoke/config/outbound';
 import { SecretSourceCredential } from '@yoke/contracts';
 import type { SecretSourceRecord } from '@yoke/db';
 import type { Clock } from '@yoke/domain';
-import { openSource, SourceError, type SecretSource, type SourceUse } from '@yoke/secrets/sources';
+import type { IdentityIssuer } from '@yoke/secrets';
+import {
+  endCredentials,
+  openSource,
+  type SecretSource,
+  SourceError,
+  type SourceUse,
+  type SourceValues,
+} from '@yoke/secrets/sources';
 import type { ApiConfig } from './config.ts';
 
 export type SourceReading =
-  | { ok: true; values: Record<string, string>; expiresAt: Date | null }
+  | ({ ok: true } & SourceValues)
   /** Follows the name of the source in a sentence, without its full stop. */
   | { ok: false; error: string };
+
+/** What one turn wants of one source. */
+export interface SourceRequest {
+  source: SecretSourceRecord;
+  turnId: string;
+  fields: ReadonlySet<string>;
+  /** The longest that what is made for it may work. */
+  maxSeconds: number;
+}
 
 /** For everything that one source needs, a login included. */
 const READ_TIMEOUT_MS = 10_000;
@@ -23,16 +40,20 @@ export class SourceReader {
   readonly #clock: Clock;
   readonly #fetch: OutboundFetch;
   readonly #stsEndpoint: string | undefined;
+  readonly #identity: IdentityIssuer;
   readonly #kept = new Map<string, { reading: SourceReading; until: number }>();
 
   constructor({
     config,
     clock,
+    identity,
   }: {
     config: Pick<ApiConfig, 'YOKE_ALLOW_PRIVATE_SECRET_SOURCES' | 'YOKE_STS_ENDPOINT'>;
     clock: Clock;
+    identity: IdentityIssuer;
   }) {
     this.#clock = clock;
+    this.#identity = identity;
     this.#stsEndpoint = config.YOKE_STS_ENDPOINT;
     this.#fetch = createOutboundFetch({
       allowPrivate: config.YOKE_ALLOW_PRIVATE_SECRET_SOURCES,
@@ -42,49 +63,60 @@ export class SourceReader {
   }
 
   /** What the same turn read from this version of the source a moment ago. */
-  recent(turnId: string, source: SecretSourceRecord): SourceReading | undefined {
-    const kept = this.#kept.get(keyOf(turnId, source));
+  recent(request: SourceRequest): SourceReading | undefined {
+    const kept = this.#kept.get(keyOf(request));
     return kept && this.#clock.now().getTime() < kept.until ? kept.reading : undefined;
   }
 
-  /** Never rejects because of the source. `credential` is what the secret store holds for it. */
-  async read(
-    turnId: string,
-    source: SecretSourceRecord,
-    credential: string,
-    use: SourceUse,
-  ): Promise<SourceReading> {
+  /** Never rejects because of the source. `credential` is what the secret store holds for it, if anything. */
+  async read(request: SourceRequest, credential: string | null, use: SourceUse): Promise<SourceReading> {
+    const { source, fields, maxSeconds } = request;
     const reading = await this.#attempt(async () => {
-      const { values, expiresAt } = await this.#open(source, credential, use).resolve();
-      for (const [field, value] of Object.entries(values)) {
+      const found = await this.#open(source, credential, use, maxSeconds).resolve(fields);
+      for (const [field, value] of Object.entries(found.values)) {
         // Starting a program would fail, with the value in the error.
         if (value.includes('\0')) throw new SourceError(`its field "${field}" is not text`);
         if (Buffer.byteLength(value) > MAX_VALUE_BYTES) {
           throw new SourceError(`its field "${field}" is too long for a variable`);
         }
       }
-      if (expiresAt && expiresAt <= this.#clock.now()) throw new SourceError('its values have expired');
-      return { ok: true, values, expiresAt };
+      if (found.expiresAt && found.expiresAt <= this.#clock.now()) {
+        throw new SourceError('its values have expired');
+      }
+      return { ok: true, ...found };
     });
-    this.#keep(keyOf(turnId, source), reading);
+    this.#keep(keyOf(request), reading);
     return reading;
   }
 
   /** Why the source could not be read, or null. */
-  async check(source: SecretSourceRecord, credential: string, use: SourceUse): Promise<string | null> {
+  async check(source: SecretSourceRecord, credential: string | null, use: SourceUse): Promise<string | null> {
     const reading = await this.#attempt(async () => {
-      await this.#open(source, credential, use).check();
+      await this.#open(source, credential, use, Infinity).check();
       return { ok: true, values: {}, expiresAt: null };
     });
     return reading.ok ? null : reading.error;
   }
 
-  #open(source: SecretSourceRecord, credential: string, use: SourceUse): SecretSource {
-    return openSource(source.config, SecretSourceCredential.parse(JSON.parse(credential)), use, {
+  /** Ends what a reading gave out. Rejects with a `SourceError` when nobody answered. */
+  end(endings: Parameters<typeof endCredentials>[0]): Promise<boolean> {
+    return endCredentials(endings, { fetch: this.#fetch, signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+  }
+
+  #open(
+    source: SecretSourceRecord,
+    credential: string | null,
+    use: SourceUse,
+    maxSeconds: number,
+  ): SecretSource {
+    const parsed = credential === null ? undefined : SecretSourceCredential.parse(JSON.parse(credential));
+    return openSource(source.config, parsed, use, {
       fetch: this.#fetch,
       now: () => this.#clock.now(),
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       stsEndpoint: this.#stsEndpoint,
+      identity: this.#identity,
+      maxSeconds,
     });
   }
 
@@ -108,5 +140,5 @@ export class SourceReader {
   }
 }
 
-const keyOf = (turnId: string, { id, version }: SecretSourceRecord): string =>
-  `${turnId}:${id}:${String(version)}`;
+const keyOf = ({ turnId, source: { id, version }, fields, maxSeconds }: SourceRequest): string =>
+  JSON.stringify([turnId, id, version, maxSeconds, [...fields].sort()]);

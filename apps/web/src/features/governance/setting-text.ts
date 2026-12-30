@@ -42,6 +42,8 @@ const OPTION_NAMES: Record<string, string> = {
   drive: 'Use it',
   watch_first: 'Watch first',
   watch_only: 'Only watch',
+  vault: 'HashiCorp Vault',
+  aws_role: 'AWS role',
 };
 export const optionName = (setting: AboutIds, option: string, names: Names) =>
   namesFor(setting, names).get(option) ??
@@ -250,6 +252,7 @@ const GROUP_OF: Record<Area, string> = {
   provider: 'Harnesses and providers',
   model: 'Models',
   connector: 'Connectors',
+  connections: 'Connections',
   git: 'Repositories',
   quota: 'Quotas and budget',
   budget: 'Quotas and budget',
