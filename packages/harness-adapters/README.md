@@ -147,6 +147,7 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/agent <json>` | A subagent: `{"title", "do"?, "foreground"?, "fail"?}`. `do` is a list of what it does: a text it says, `{"wait": seconds}`, `{"server", "tool", "args"?, "seconds"?}`, `{"agent": …}` or `{"background": …}`. The harness answers again when it is done, unless it was in the `foreground` |
 | `/background <json>` | A command: `{"command", "title"?, "seconds"?, "exit"?}`. Prints a line every 250 ms |
 | `/limit` | The 5-hour limit is reached: `limits.reported` with 100%, then `turn.failed` with `limit` |
+| `/show <#rrggbb>` | Opens a window in that colour on the desktop of the machine, if one is on (ADR 0040) |
 | `/env <NAME>` | Reply `set` or `unset` for that name in the turn's `secretEnv`; never the value |
 | `/fingerprint <NAME>` | First 8 hex digits of the SHA-256 of that variable, or `unset` |
 | `/refresh <NAME>` | The same for the value that the turn's credential endpoint gives now, or `refused: <reason>` |

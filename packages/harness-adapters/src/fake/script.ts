@@ -21,6 +21,7 @@ export type Step =
   | { kind: 'read'; path: string }
   | { kind: 'write'; path: string; text: string }
   | { kind: 'images' }
+  | { kind: 'show'; colour: string }
   | { kind: 'agent'; agent: FakeAgent }
   | { kind: 'background'; command: FakeCommand }
   | { kind: 'invalid'; line: string };
@@ -70,6 +71,7 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
   },
   limit: (rest) => (rest === '' ? { kind: 'limit' } : undefined),
   env: (rest) => (/^\w+$/.test(rest) ? { kind: 'env', name: rest } : undefined),
+  show: (rest) => (/^#[0-9a-f]{6}$/.test(rest) ? { kind: 'show', colour: rest } : undefined),
   images: (rest) => (rest === '' ? { kind: 'images' } : undefined),
   read: (rest) => (rest === '' ? undefined : { kind: 'read', path: rest }),
   write: (rest) => {
