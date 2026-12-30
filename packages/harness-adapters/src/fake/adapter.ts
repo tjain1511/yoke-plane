@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
 import type { HarnessAdapter, TurnInput } from '../adapter.ts';
 import { INTERRUPTED, type TurnControl } from '../control.ts';
@@ -208,6 +210,7 @@ async function answer(
         | 'limits'
         | 'env'
         | 'write'
+        | 'git'
         | 'fingerprint'
         | 'refresh'
         | 'images';
@@ -237,16 +240,18 @@ async function answer(
     case 'limits':
       return `Limits: ${step.used.join('%, ')}%`;
     case 'read':
-      return readFile(join(turn.workdir, step.path), 'utf8').then(
+      return readFile(placeOf(step.path, turn), 'utf8').then(
         (text) => text.trim(),
         () => `no file ${step.path}`,
       );
     case 'write': {
-      const path = join(turn.workdir, step.path);
+      const path = placeOf(step.path, turn);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, `${step.text}\n`);
       return `Wrote ${step.path}`;
     }
+    case 'git':
+      return runGit(step.args, turn.workdir, signal);
     case 'images':
       return describeImages(turn);
     case 'env':
@@ -255,6 +260,26 @@ async function answer(
       return fingerprint(turn.secretEnv[step.name]);
     case 'refresh':
       return refresh(step.name, turn.secretEnv, signal);
+  }
+}
+
+/** From where the turn works. `$YOKE_OUTPUTS/…` is in the directory for outputs, as a shell would have it. */
+const placeOf = (path: string, { workdir, env }: TurnInput): string =>
+  resolve(
+    workdir,
+    path.replace(/^\$(\w+)/, (whole, name: string) => env?.[name] ?? whole),
+  );
+
+/** Commits, branches and the like, as an agent makes them. It gets nothing of the environment. */
+async function runGit(args: readonly string[], cwd: string, signal: AbortSignal): Promise<string> {
+  const env = { PATH: process.env['PATH'], GIT_TERMINAL_PROMPT: '0' };
+  try {
+    await promisify(execFile)('git', args, { cwd, env, signal });
+    return `Ran git ${args.find((arg) => /^[a-z][a-z-]*$/.test(arg)) ?? ''}`.trimEnd();
+  } catch (error) {
+    signal.throwIfAborted();
+    const { stderr = '' } = error as { stderr?: string };
+    return `git failed: ${stderr.trim().slice(0, 500)}`;
   }
 }
 

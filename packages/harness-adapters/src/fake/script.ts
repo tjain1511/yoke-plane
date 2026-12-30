@@ -20,6 +20,7 @@ export type Step =
   | { kind: 'refresh'; name: string }
   | { kind: 'read'; path: string }
   | { kind: 'write'; path: string; text: string }
+  | { kind: 'git'; args: string[] }
   | { kind: 'images' }
   | { kind: 'agent'; agent: FakeAgent }
   | { kind: 'background'; command: FakeCommand }
@@ -75,6 +76,10 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
   write: (rest) => {
     const [, path, text] = /^(\S+)\s+(.+)$/.exec(rest) ?? [];
     return path && text ? { kind: 'write', path, text } : undefined;
+  },
+  git: (rest) => {
+    const args = [...rest.matchAll(/"([^"]*)"|(\S+)/g)].map(([, quoted, plain]) => quoted ?? plain ?? '');
+    return args.length > 0 ? { kind: 'git', args } : undefined;
   },
   agent: (rest) => {
     const agent = FakeAgent.safeParse(json(rest));

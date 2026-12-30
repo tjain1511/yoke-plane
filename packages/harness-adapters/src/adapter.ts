@@ -51,6 +51,8 @@ export interface TurnContext
    * they would be in the way.
    */
   stateDir?: string;
+  /** Variables for the harness and its tools that are no secret. Those of `secretEnv` win. */
+  env?: Readonly<Record<string, string>>;
 }
 
 export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'restore'> {

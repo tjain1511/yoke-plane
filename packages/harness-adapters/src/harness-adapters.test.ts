@@ -148,6 +148,25 @@ const USED = {
 };
 
 describe('fake harness', () => {
+  it('writes files, also into the directory for outputs, and runs git', async () => {
+    const env = { YOKE_OUTPUTS: join(workdir, 'outputs') };
+    const script = [
+      '/git init --quiet',
+      '/write a.txt one',
+      '/write $YOKE_OUTPUTS/report.md two words',
+      '/read outputs/report.md',
+      '/git add a.txt',
+      '/git -c user.name=Fake -c user.email=fake@example.test commit --quiet -m "First one"',
+      '/git switch nowhere',
+    ];
+    const answers = replies(await runTurn(script.join('\n'), { env }));
+    expect(answers.slice(0, 6)).toEqual([
+      ...['Ran git init', 'Wrote a.txt', 'Wrote $YOKE_OUTPUTS/report.md', 'two words'],
+      ...['Ran git add', 'Ran git commit'],
+    ]);
+    expect(answers[6]).toMatch(/^git failed: /);
+  });
+
   it('streams an echo, and gives the same events for the same input', async () => {
     const events = await runTurn('hello big world');
     expect(events).toEqual([

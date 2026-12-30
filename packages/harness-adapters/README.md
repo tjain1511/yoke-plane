@@ -139,7 +139,8 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/restored` | Reply is the text of `restore` that came with this turn, or `nothing restored` |
 | `/model` | Reply `Model: <id>, effort: <effort>`, each `default` when the turn names none |
 | `/read <path>` | Reply is the text of the file, from where the turn works, or `no file <path>` |
-| `/write <path> <text>` | Writes the file, with the text as its only line. Reply `Wrote <path>` |
+| `/write <path> <text>` | Writes the file, with the text as its only line. Reply `Wrote <path>`. `$YOKE_OUTPUTS/report.md` is a file in the directory for outputs |
+| `/git <arguments>` | Runs git where the turn works, with nothing of the environment. Arguments with spaces stand in `"…"`. Reply `Ran git …` or `git failed: …` |
 | `/mode` | Reply `Mode: <permission mode>` |
 | `/usage <input> <output>` | Sets the tokens that the turn reports when it ends |
 | `/using <input> <output>` | The same, and says it at once with `usage.reported`. An interrupted turn has no final report |

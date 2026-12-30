@@ -122,7 +122,10 @@ export async function* runCliTurn(
     await writeHomeFiles(home, files);
 
     const [command, ...leading] = options.command ?? [cli.name.binary];
-    const env = { ...cleanEnv(options.baseEnv ?? process.env, cli.login.env), HOME: home };
+    const env = {
+      ...cleanEnv(options.baseEnv ?? process.env, { ...turn.env, ...cli.login.env }),
+      HOME: home,
+    };
     const started = new CliProcess({
       command,
       args: [...leading, ...cli.args],
