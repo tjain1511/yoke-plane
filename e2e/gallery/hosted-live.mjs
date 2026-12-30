@@ -340,16 +340,17 @@ async function chooseConnector(connector) {
 }
 
 /** A small public one, which is only read. */
-async function chooseRepository() {
-  await button(page, /^Repository:/).click();
+async function chooseRepository(name = REPOSITORY) {
+  // With one chosen there is another button for the next.
+  await button(page, name === REPOSITORY ? /^Repository:/ : 'Repository: Add repository').click();
   const picker = page.getByRole('dialog', { name: 'Repository' });
   // Somebody with a git account searches in the same field.
   await picker
     .getByRole('textbox', { name: /^(Search|Address of a public repository)$/ })
-    .fill(`https://github.com/${REPOSITORY}`);
-  await picker.getByRole('button', { name: new RegExp(REPOSITORY) }).click();
+    .fill(`https://github.com/${name}`);
+  await picker.getByRole('button', { name: new RegExp(name) }).click();
   await page.keyboard.press('Escape');
-  await button(page, `Repository: ${REPOSITORY}`).waitFor();
+  await button(page, `Repository: ${name}`).waitFor();
 }
 
 async function newChat(connector, profile, drawn) {
