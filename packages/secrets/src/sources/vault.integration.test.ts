@@ -25,6 +25,7 @@ const nobody: IdentityIssuer = {
   issuer: 'https://yoke.example.test',
   issue: () => Promise.reject(new Error('no identity in this test')),
   publicKeys: () => Promise.resolve([]),
+  rewrap: () => Promise.resolve(),
 };
 const name = `kv-${String(Date.now())}`;
 const open = (config: object, credential?: SecretSourceCredential, identity = nobody) =>

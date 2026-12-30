@@ -1,4 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPair, type KeyObject, sign } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
   createFirstIdentityKey,
@@ -22,6 +23,11 @@ export interface IdentityIssuer {
   /** A token that works for a few minutes. `claims` cannot replace the registered ones. */
   issue(token: { subject: string; audience: string; claims: object }): Promise<string>;
   publicKeys(): Promise<PublicKey[]>;
+  /**
+   * Moves the keys that exist to the current key-encryption key. Call it when a process starts: the old one
+   * may be gone when somebody needs a token.
+   */
+  rewrap(): Promise<void>;
 }
 
 /** The `sub` of an identity token. What the other side compares to trust this source and no other. */
@@ -34,6 +40,8 @@ export const identitySubject = ({
 }): string => `organization:${organizationId}:connection:${sourceId}`;
 
 const TOKEN_SECONDS = 300;
+const MAKE_ATTEMPTS = 20;
+const MAKE_WAIT_MS = 100;
 /** For clocks that are not quite the same. */
 const BACKDATE_SECONDS = 30;
 /** No organization: the key belongs to the installation. */
@@ -62,15 +70,13 @@ export function createIdentityIssuer({
 
   const load = async (): Promise<IdentityKeyRecord[]> => {
     let keys = await listIdentityKeys(db);
-    if (keys.length === 0) {
+    // Another process may be making it. Then there is nothing to do but to wait for it.
+    for (let attempt = 0; keys.length === 0 && attempt < MAKE_ATTEMPTS; attempt++) {
+      if (attempt > 0) await sleep(MAKE_WAIT_MS);
       await createFirstIdentityKey(db, await makeKey(keyring, clock.now()));
       keys = await listIdentityKeys(db);
-      if (keys.length === 0) throw new Error('another process is making the identity key');
     }
-    for (const { id, sealed } of keys) {
-      if (sealed.keyId === keyring.currentKeyId) continue;
-      await rewrapIdentityKey(db, id, rewrapKey(keyring, addressOf(id), sealed));
-    }
+    if (keys.length === 0) throw new Error('the identity key could not be made');
     return keys;
   };
   /** Kept for as long as the process runs. A failure is not remembered. */
@@ -82,6 +88,12 @@ export function createIdentityIssuer({
 
   return {
     issuer,
+    async rewrap() {
+      for (const { id, sealed } of await listIdentityKeys(db)) {
+        if (sealed.keyId === keyring.currentKeyId) continue;
+        await rewrapIdentityKey(db, id, rewrapKey(keyring, addressOf(id), sealed));
+      }
+    },
     publicKeys: async () => (await all()).map(({ publicJwk }) => publicJwk),
     async issue({ subject, audience, claims }) {
       const [newest] = await all();

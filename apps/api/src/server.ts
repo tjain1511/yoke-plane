@@ -178,6 +178,9 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     runtimes.start();
     access.start();
     leases.start();
+    identity.rewrap().catch((error: unknown) => {
+      app.log.error({ err: error }, 'could not move the identity key to the current key');
+    });
     listener = startListener({
       connectionString: config.DATABASE_URL,
       applicationName: 'yoke-api-listener',

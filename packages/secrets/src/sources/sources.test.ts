@@ -25,6 +25,7 @@ const identity: IdentityIssuer = {
   issuer: 'https://yoke.example.test/api/v1/identity',
   issue: (token) => Promise.resolve(JSON.stringify(token)),
   publicKeys: () => Promise.resolve([]),
+  rewrap: () => Promise.resolve(),
 };
 
 let sts: FakeSts;
