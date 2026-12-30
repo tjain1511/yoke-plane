@@ -118,6 +118,16 @@ People connect their own account of a git host, and their sessions work in one r
 - Tokens from an OAuth sign-in are one secret per person. A sign-in belongs to the browser that started it: another person who follows the link back is refused, so nobody can be made to use an account that is not theirs. The answer must come from the issuer that was asked.
 - Authorization servers are found through addresses that connectors give, so every request to one is limited to public addresses (checked again when connecting), without redirects, in size and in time.
 
+## Skills
+
+A skill is text and files that somebody wrote, and it speaks to the agent. [0041](decisions/0041-skills.md) has the decision.
+
+- Shared skills are added and changed by administrators only. A personal skill is seen by nobody else, also not by administrators.
+- A skill gives no rights: only its name and description get into the front matter, and commands inside of the text are not run. Its scripts need the approval that every command needs.
+- Names and paths are checked in the contract, so that no file is written outside of the skill's folder. A zip file is read in memory, with limits on what comes out of it, and without links.
+- A machine can read the versions of the turn it runs, and nothing else.
+- An import from a private repository uses the git account of the person who asks. The copy can then be read by everybody who can use the skill, which the form says.
+
 ## Secrets shown once
 
 A token, a signing secret or a webhook secret is returned by the request that creates it and by no other. The web app keeps it only in the state of the open dialog: not in the query or mutation cache, the URL or browser storage, and it is dropped when the dialog closes. Requests that return such a value take no `Idempotency-Key`, so the server keeps no copy for a replay.

@@ -39,6 +39,9 @@ const OPTION_NAMES: Record<string, string> = {
   ...MODE_NAMES,
   github: 'GitHub',
   gitlab: 'GitLab',
+  written: 'Written here',
+  upload: 'Upload',
+  git: 'Repository',
   vault: 'HashiCorp Vault',
   aws_role: 'AWS role',
 };
@@ -249,6 +252,7 @@ const GROUP_OF: Record<Area, string> = {
   provider: 'Harnesses and providers',
   model: 'Models',
   connector: 'Connectors',
+  skill: 'Skills',
   connections: 'Connections',
   git: 'Repositories',
   quota: 'Quotas and budget',

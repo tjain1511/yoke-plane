@@ -57,6 +57,30 @@ export interface NewPullRequest {
   draft: boolean;
 }
 
+/** A file of a commit, before it is read. */
+export interface HostFileEntry {
+  /** From the folder that was asked for. */
+  path: string;
+  executable: boolean;
+  /** Null when the host does not say. */
+  bytes: number | null;
+}
+export interface ReadFiles {
+  /** A branch, a tag or a commit. Null: the default branch. */
+  ref: string | null;
+  /** Empty for the whole repository. */
+  path: string;
+  choose: (entries: readonly HostFileEntry[]) => readonly HostFileEntry[];
+  /** Of all chosen files together. More is refused. */
+  maxBytes: number;
+}
+export interface HostFiles {
+  commit: string;
+  files: (HostFileEntry & { content: Uint8Array })[];
+  /** There is more in the folder than the host or this platform lists. */
+  truncated: boolean;
+}
+
 /**
  * One kind of git host. Everything that differs between hosts is behind this: the rest of the platform
  * stores tokens, checks who may have them and gives them to machines in the same way for all.
@@ -125,6 +149,12 @@ export interface GitHost {
     fullName: string,
     query: { startsWith?: string | undefined; page: number; limit: number },
   ) => Promise<{ items: GitBranch[]; hasMore: boolean }>;
+
+  /**
+   * Reads files of one commit: those that `choose` picks of everything below `path`. Without a token only
+   * what everybody can read. Rejects with `no_access` when there is no such commit or folder.
+   */
+  readFiles: (token: string | null, fullName: string, input: ReadFiles) => Promise<HostFiles>;
 
   /**
    * Opens a pull request. When there is an open one for the same branches, that one is returned, so it is

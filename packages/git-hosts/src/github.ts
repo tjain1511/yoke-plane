@@ -12,7 +12,15 @@ import { z } from 'zod';
 import { parseRepositoryAddress } from './address.ts';
 import { GitHostError } from './errors.ts';
 import type { GitCredential, GitHost, GitHostApp, HostPullRequest } from './host.ts';
-import { bearer, createRest, ifVisible, pullRequestNotAllowed, pullRequestRefused } from './rest.ts';
+import {
+  bearer,
+  createRest,
+  ifVisible,
+  noSuchFolder,
+  pullRequestNotAllowed,
+  pullRequestRefused,
+  readChosen,
+} from './rest.ts';
 
 export const GITHUB_URL = 'https://github.com';
 export const GITHUB_API_URL = 'https://api.github.com';
@@ -86,6 +94,20 @@ const InstallationRepositories = z.object({
 });
 const Branch = z.object({ name: z.string(), commit: z.object({ sha: z.string() }) });
 const Ref = z.object({ ref: z.string(), object: z.object({ sha: z.string() }) });
+const Commit = z.object({ sha: z.string() });
+const Tree = z.object({
+  tree: z.array(
+    z.object({
+      path: z.string(),
+      mode: z.string(),
+      type: z.string(),
+      sha: z.string(),
+      size: z.number().nullish(),
+    }),
+  ),
+  truncated: z.boolean().nullish(),
+});
+const Blob = z.object({ content: z.string(), encoding: z.literal('base64') });
 const Pull = z.object({
   number: z.number().int().positive(),
   html_url: z.url({ protocol: /^https?$/ }),
@@ -457,6 +479,44 @@ export function createGitHub({
           .slice(start, start + limit)
           .map(({ ref, object }) => ({ name: ref.replace(/^refs\/heads\//, ''), commit: object.sha }));
         return { items, hasMore: refs.length > start + limit };
+      }),
+
+    readFiles: (token, fullName, { ref, path, ...input }) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const authorization = token === null ? null : bearer(token);
+        const get = async <Schema extends z.ZodType>(where: string, schema: Schema) => {
+          // Status 422: this is not the name of any commit. 409: the repository is empty.
+          const options = { signal, also: [409, 422] };
+          const response = await ifVisible(() =>
+            request(`${repositoryPath(fullName)}${where}`, authorization, options),
+          );
+          if (!response?.ok) throw noSuchFolder(name);
+          return read(response, schema);
+        };
+        // One file of its changes is enough: only the commit is of interest.
+        const { sha: commit } = await get(`/commits/${encodeURIComponent(ref ?? 'HEAD')}?per_page=1`, Commit);
+        let sha = commit;
+        for (const part of path.split('/').filter((name) => name !== '')) {
+          const { tree } = await get(`/git/trees/${sha}`, Tree);
+          const folder = tree.find((entry) => entry.path === part && entry.type === 'tree');
+          if (!folder) throw noSuchFolder(name);
+          sha = folder.sha;
+        }
+        const { tree, truncated } = await get(`/git/trees/${sha}?recursive=1`, Tree);
+        // Without symbolic links and other repositories.
+        const entries = tree
+          .filter(({ type, mode }) => type === 'blob' && mode !== '120000')
+          .map((entry) => ({
+            path: entry.path,
+            executable: entry.mode === '100755',
+            bytes: entry.size ?? null,
+            sha: entry.sha,
+          }));
+        const files = await readChosen(name, entries, input, async (entry) =>
+          Buffer.from((await get(`/git/blobs/${entry.sha}`, Blob)).content, 'base64'),
+        );
+        return { commit, files, truncated: truncated ?? false };
       }),
 
     openPullRequest: (token, fullName, { head, base, title, body, draft }) =>

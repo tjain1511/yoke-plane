@@ -574,6 +574,7 @@ describe('permission modes', () => {
   const everything = {
     permissions: { ask: expect.arrayContaining(['Bash', 'Write', 'mcp__yoke']) as unknown },
     disableAllHooks: true,
+    disableSkillShellExecution: true,
   };
 
   it('claude-code: auto asks nothing, unless a rule holds something back or it runs as root', async () => {

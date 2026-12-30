@@ -98,7 +98,7 @@ export interface AssistantItem {
   parts: readonly AssistantPart[];
 }
 
-export type AssistantPart = TextPart | ToolPart | ApprovalPart | DeniedPart | ActivityPart;
+export type AssistantPart = TextPart | ToolPart | ApprovalPart | DeniedPart | SkillPart | ActivityPart;
 
 export interface TextPart {
   type: 'text';
@@ -148,6 +148,13 @@ export interface DeniedPart {
   tool: string | null;
   reason: string;
   code?: ConnectorDenialCode | undefined;
+}
+
+/** The agent opened one of the skills of the session. */
+export interface SkillPart {
+  type: 'skill';
+  key: string;
+  skill: string;
 }
 
 export type MachinePhase = 'start' | 'pause' | 'resume' | 'end';
@@ -381,6 +388,10 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
             }
           : part,
       );
+    case 'skill.used': {
+      const { turnId, skill, activityId } = event;
+      return appendPart(timeline, turnId, { type: 'skill', key: `skill:${String(seq)}`, skill }, activityId);
+    }
     case 'activity.updated':
       return withActivity(timeline, event.activity);
     case 'activity.message': {

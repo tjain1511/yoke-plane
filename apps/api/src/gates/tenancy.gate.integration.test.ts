@@ -21,7 +21,7 @@ import { pathOf, type ResourceIds, resourceIds } from '../testing/resources.ts';
 
 interface Probe {
   /** For path parameters that are not the foreign ones. */
-  params?: Partial<ResourceIds> & { host?: string };
+  params?: Partial<ResourceIds> & { host?: string; version?: string };
   query?: string;
   body?: object;
   /** Names nothing of the other organization, or only filters by it: may succeed. */
@@ -34,6 +34,7 @@ const plain: Case = () => [{}];
 const open: Case = () => [{ allowed: true }];
 const session = { harness: 'fake' };
 const github = { host: 'github' };
+const skill = { from: 'written', name: 'probe', content: { description: 'Probe', instructions: 'x' } };
 const webhook = { name: 'Probe', harness: 'fake', promptTemplate: 'x' };
 const variables = { type: 'environment', variables: { PROBE: 'value' } };
 const settings = (scopeId: string) => ({
@@ -119,6 +120,28 @@ const CASES: Record<string, Case> = {
     { body: { connectorIds: [] } },
     { params: { sessionId: us.sessionId }, body: { connectorIds: [them.connectorId] } },
   ],
+  'GET /skills': (them) => [{ allowed: true }, { query: `projectId=${them.projectId}`, allowed: true }],
+  'GET /skills/templates': open,
+  'POST /skills': (them) => [
+    { body: { ...skill, scope: 'organization' }, allowed: true },
+    { body: { ...skill, scope: 'project', projectId: them.projectId } },
+  ],
+  'POST /skills/look': (them) => [
+    { body: { ...github, fullName: 'acme/skills', accountId: them.gitAccountId } },
+  ],
+  'POST /skills/read': () => [{ body: { files: [{ path: 'a', content: '' }] }, allowed: true }],
+  'GET /skills/:skillId': plain,
+  'PATCH /skills/:skillId': () => [{ body: { status: 'disabled' } }],
+  'PUT /skills/:skillId/content': () => [{ body: { basedOn: 1, content: skill.content } }],
+  'POST /skills/:skillId/refresh': plain,
+  'DELETE /skills/:skillId': plain,
+  'GET /skills/:skillId/versions': plain,
+  'GET /skills/:skillId/versions/:version': () => [{ params: { version: '1' } }],
+  'GET /sessions/:sessionId/skills': plain,
+  'PUT /sessions/:sessionId/skills': (them, us) => [
+    { body: { skillIds: [] } },
+    { params: { sessionId: us.sessionId }, body: { skillIds: [them.skillId] } },
+  ],
   'PUT /connectors/:connectorId/oauth': () => [{ body: { client: null, scopes: [] } }],
   'POST /connectors/:connectorId/oauth/start': plain,
 
@@ -179,6 +202,7 @@ const CASES: Record<string, Case> = {
     },
     { body: { ...session, projectId: us.projectId, harnessAccountPoolId: them.poolId } },
     { body: { ...session, projectId: us.projectId, connectorIds: [them.connectorId] } },
+    { body: { ...session, projectId: us.projectId, skillIds: [them.skillId] } },
     { body: { ...session, projectId: us.projectId, secretBindingIds: [them.bindingId] } },
   ],
   'GET /sessions/:sessionId': plain,

@@ -2,7 +2,8 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HarnessAdapter, TurnContext } from '../adapter.ts';
 import { harnessHome, removeHomeFiles, writeHomeFiles } from '../cli/home.ts';
-import { onlyReads, unwrapShell } from '../cli/reading.ts';
+import { filesShown, onlyReads, unwrapShell } from '../cli/reading.ts';
+import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
 import { parseObject } from '../cli/json-lines.ts';
 import { fileLogin, missingLogin, without } from '../cli/login.ts';
@@ -48,7 +49,7 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
         turn,
         control,
         options,
-        { kind: KIND, configFile: CONFIG_FILE, identifiers: CODEX_IDENTIFIERS, reads },
+        { kind: KIND, configFile: CONFIG_FILE, identifiers: CODEX_IDENTIFIERS, reads, skills: SKILLS },
         () => ({
           name: NAME,
           args: ['app-server'],
@@ -71,6 +72,7 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
 }
 
 async function prepare(turn: TurnContext): Promise<void> {
+  await writeSkills(turn, SKILLS);
   const home = harnessHome(turn, KIND);
   // The configuration of a repository can allow commands, so it counts only where nothing asks anyway.
   const trusted = runsUnattended(turn);
@@ -89,12 +91,24 @@ async function prepare(turn: TurnContext): Promise<void> {
   ]);
 }
 
+/** What a call runs in the shell, when it is one that can be understood. */
+function commandOf({ tool, args }: ToolCall): string | undefined {
+  if (tool !== 'shell' || typeof args !== 'object' || args === null || !('command' in args)) return undefined;
+  return typeof args.command === 'string' ? unwrapShell(args.command) : undefined;
+}
+
 /** Codex has a plan mode, but it only instructs the model. What it asks about is decided here. */
-function reads({ tool, args }: ToolCall): boolean {
-  if (tool !== 'shell' || typeof args !== 'object' || args === null || !('command' in args)) return false;
-  const line = typeof args.command === 'string' ? unwrapShell(args.command) : undefined;
+function reads(call: ToolCall): boolean {
+  const line = commandOf(call);
   return line !== undefined && onlyReads(line);
 }
+
+/** Codex has no tool for skills: it reads their files with the shell. */
+const SKILLS: SkillFormat = {
+  kind: KIND,
+  directory: '.agents/skills',
+  reads: (call) => filesShown(commandOf(call) ?? ''),
+};
 
 function login(secretEnv: Readonly<Record<string, string>>): Login {
   const env = without(secretEnv, [AUTH_JSON, API_KEY]);
@@ -117,6 +131,8 @@ function config({ gatewayUrl, toolRules }: TurnContext): string {
     // Runs without asking, so anything short of `allow` has to turn it off.
     `web_search = ${JSON.stringify(allowed('web_search') ? 'live' : 'disabled')}`,
     '[features]',
+    // Otherwise the agent only sees the names of skills, and cannot tell when to use one.
+    'omit_skill_descriptions = false',
     // Connectors and plugins of the user's ChatGPT account would bypass the gateway.
     'apps = false',
     'plugins = false',

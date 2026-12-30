@@ -6,6 +6,7 @@ import type {
   ModelChoice,
   PermissionMode,
   PlanLimits,
+  SkillPackage,
   TurnStart,
 } from '@yoke/contracts';
 import type { TurnControl } from './control.ts';
@@ -53,6 +54,8 @@ export interface TurnContext
   stateDir?: string;
   /** Directories with commands of the platform. They go in front of the PATH of all that the agent runs. */
   toolPath?: readonly string[];
+  /** All skills of the turn. Those of an earlier turn that are missing here must be gone from the machine. */
+  skills?: readonly SkillPackage[];
 }
 
 export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'restore'> {

@@ -429,6 +429,55 @@ export async function startGitHostFixture({
   };
 
   /** Pull requests and what belongs to them, as GitHub answers. False for anything else. */
+  /** Files of one commit, as `git ls-tree -r` lists them. */
+  const treeOf = (repository: HostedRepository, at: string, recursive: boolean) =>
+    gitText(repository, 'ls-tree', '-l', '-z', ...(recursive ? ['-r', '-t'] : []), at)
+      .split('\0')
+      .flatMap((line) => {
+        const [, mode = '', type = '', sha = '', size = '', path = ''] =
+          /^(\d+) (\w+) (\w+) +(\S+)\t([\s\S]+)$/.exec(line) ?? [];
+        return path === '' ? [] : [{ mode, type, sha, path, ...(type === 'blob' && { size: Number(size) }) }];
+      });
+  const gitText = ({ directory }: HostedRepository, ...args: string[]): string => {
+    const { status, stdout } = spawnSync('git', args, {
+      cwd: directory,
+      env: GIT_ENVIRONMENT,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return status === 0 ? stdout : '';
+  };
+  const blobOf = ({ directory }: HostedRepository, sha: string) => ({
+    encoding: 'base64',
+    content: spawnSync('git', ['cat-file', 'blob', sha], { cwd: directory, env: GIT_ENVIRONMENT })
+      .stdout.toString('base64')
+      // In lines, as both hosts write it.
+      .replace(/.{60}/g, '$&\n'),
+  });
+  const resolve = (repository: HostedRepository, ref: string): string =>
+    gitText(repository, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`).trim();
+
+  /** What everybody can read, and what the token reaches, of the files of a repository. */
+  const gitHubFiles = (response: ServerResponse, url: URL, path: string[], token: Token | undefined) => {
+    const [root, owner = '', name = '', kind, what = '', id = '', ...rest] = path;
+    const isCommit = kind === 'commits' && id === '';
+    if (root !== 'repos' || !(isCommit || (kind === 'git' && ['trees', 'blobs'].includes(what))))
+      return false;
+    const repository = find(`${owner}/${name}`);
+    if (!repository || !(token ? reaches(token, repository) : !repository.private) || rest.length > 0) {
+      json(response, 404, { message: 'Not Found' });
+    } else if (isCommit) {
+      const sha = resolve(repository, what);
+      if (sha === '') json(response, 422, { message: 'No commit found for SHA' });
+      else json(response, 200, { sha });
+    } else if (what === 'blobs') json(response, 200, blobOf(repository, id));
+    else {
+      const tree = treeOf(repository, id, url.searchParams.has('recursive'));
+      json(response, 200, { sha: id, tree, truncated: false });
+    }
+    return true;
+  };
+
   const gitHubPulls = (
     request: IncomingMessage,
     response: ServerResponse,
@@ -508,11 +557,8 @@ export async function startGitHostFixture({
   const gitLabApi = (request: IncomingMessage, response: ServerResponse, url: URL, body: string) => {
     fixture.counts.apiCalls++;
     const path = url.pathname.slice('/api/v4/'.length).split('/').map(decodeURIComponent);
-    const token = tokenOf(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1]);
-    if (!token) {
-      json(response, 401, { message: '401 Unauthorized' });
-      return;
-    }
+    const value = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+    const token = tokenOf(value);
     const missing = () => {
       json(response, 404, { message: '404 Not Found' });
     };
@@ -522,6 +568,26 @@ export async function startGitHostFixture({
       const next = items.length > page * size ? String(page + 1) : '';
       json(response, 200, items.slice((page - 1) * size, page * size), { 'x-next-page': next });
     };
+    const [, fullName = '', area, what, object = ''] = path;
+    if (area === 'repository' && what !== 'branches' && (token || value === undefined)) {
+      const repository = find(fullName);
+      const sha = repository && what === 'commits' ? resolve(repository, object) : '';
+      if (!repository || !(token ? reaches(token, repository) : !repository.private)) missing();
+      else if (what === 'blobs') json(response, 200, blobOf(repository, object));
+      else if (what === 'commits' && sha !== '') json(response, 200, { id: sha });
+      else if (what === 'tree') {
+        const below = url.searchParams.get('path') ?? '';
+        const entries = treeOf(repository, url.searchParams.get('ref') ?? '', true)
+          .filter((entry) => below === '' || entry.path.startsWith(`${below}/`))
+          .map(({ sha: blob, type, path: at, mode }) => ({ id: blob, type, path: at, mode }));
+        list(entries);
+      } else missing();
+      return;
+    }
+    if (!token) {
+      json(response, 401, { message: '401 Unauthorized' });
+      return;
+    }
     const project = (repository: HostedRepository) => ({
       path_with_namespace: repository.fullName,
       visibility: repository.private ? 'private' : 'public',
@@ -612,6 +678,7 @@ export async function startGitHostFixture({
     }
     const value = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
     const token = tokenOf(value);
+    if ((token || value === undefined) && gitHubFiles(response, url, path, token)) return;
     if (!token) {
       json(response, 401, { message: 'Bad credentials' });
       return;
@@ -839,7 +906,7 @@ export async function startGitHostFixture({
       git(work, 'init', '--quiet', '--initial-branch=main');
       for (const [path, content] of Object.entries({ 'README.md': `# ${fullName}\n`, ...files })) {
         await mkdir(dirname(join(work, path)), { recursive: true });
-        await writeFile(join(work, path), content);
+        await writeFile(join(work, path), content, { mode: content.startsWith('#!') ? 0o755 : 0o644 });
       }
       git(work, 'add', '--all');
       git(work, 'commit', '--quiet', '--message', 'Initial commit');
