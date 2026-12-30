@@ -3,7 +3,8 @@ name: CI
 # The policy, how to force a tier and what it costs: docs/development/testing.md, "Checks in GitHub Actions".
 on:
   push:
-    branches: [develop]
+    # Every branch, and no tags.
+    branches: ['**']
   pull_request:
     branches: [develop]
     types: [opened, synchronize, reopened, labeled]
@@ -19,13 +20,15 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request ends the run of the one before. Every push to develop is checked to the end,
-# because the next one is compared with it. A label other than `full-checks` starts nothing and ends nothing.
+# A new push to a branch or a pull request ends the run of the one before. Every push to develop is checked to
+# the end, because the next one is compared with it. A label other than `full-checks` starts and ends nothing.
 concurrency:
   group: >-
     ci-${{ github.event_name == 'pull_request'
     && (github.event.action != 'labeled' || github.event.label.name == 'full-checks')
-    && github.event.pull_request.number || github.run_id }}
+    && github.event.pull_request.number
+    || github.event_name == 'push' && github.ref != 'refs/heads/develop' && github.ref
+    || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -39,8 +42,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.plan.outputs.runner_code }}
-      tests: ${{ steps.plan.outputs.runner_tests }}
-      stack: ${{ steps.plan.outputs.runner_stack }}
+      unit: ${{ steps.plan.outputs.runner_unit }}
+      integration: ${{ steps.plan.outputs.runner_integration }}
+      e2e: ${{ steps.plan.outputs.runner_e2e }}
+      browser: ${{ steps.plan.outputs.runner_browser }}
       pages: ${{ steps.plan.outputs.runner_pages }}
       hosted: ${{ steps.plan.outputs.runner_hosted }}
       arguments: ${{ steps.plan.outputs.arguments }}
@@ -58,9 +63,11 @@ jobs:
           TIER: >-
             ${{ inputs.tier
             || (contains(github.event.pull_request.labels.*.name, 'full-checks') && 'full')
+            || (contains(github.event.head_commit.message, '[full-checks]') && 'full')
             || 'auto' }}
         run: |
           set -eu
+          # All that a branch changed since it left develop, not only what this push brought.
           base=$(git merge-base origin/develop HEAD)
           head=HEAD
           if [ "$EVENT" = pull_request ]; then
@@ -82,7 +89,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.code != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,10 +100,26 @@ jobs:
           checks: ${{ needs.plan.outputs.code }}
           arguments: ${{ needs.plan.outputs.arguments }}
 
-  tests:
-    name: Tests
+  unit:
+    name: Unit and component tests
     needs: plan
-    if: needs.plan.outputs.tests != ''
+    if: needs.plan.outputs.unit != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: unit
+          checks: ${{ needs.plan.outputs.unit }}
+          arguments: ${{ needs.plan.outputs.arguments }}
+
+  integration:
+    name: Integration tests
+    needs: plan
+    if: needs.plan.outputs.integration != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -105,28 +128,44 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/check
         with:
-          name: tests
-          checks: ${{ needs.plan.outputs.tests }}
+          name: integration
+          checks: ${{ needs.plan.outputs.integration }}
           arguments: ${{ needs.plan.outputs.arguments }}
 
-  stack:
-    name: Real stack
+  e2e:
+    name: End to end
     needs: plan
-    if: needs.plan.outputs.stack != ''
+    if: needs.plan.outputs.e2e != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/check
         with:
-          name: stack
-          checks: ${{ needs.plan.outputs.stack }}
+          name: e2e
+          checks: ${{ needs.plan.outputs.e2e }}
+          arguments: ${{ needs.plan.outputs.arguments }}
+
+  browser:
+    name: Browser, real stack
+    needs: plan
+    if: needs.plan.outputs.browser != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: browser
+          checks: ${{ needs.plan.outputs.browser }}
           arguments: ${{ needs.plan.outputs.arguments }}
 
   pages:
-    name: Pages in a browser
+    name: Browser, demo and components
     needs: plan
     if: needs.plan.outputs.pages != ''
     runs-on: ubuntu-24.04

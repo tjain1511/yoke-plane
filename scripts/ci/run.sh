@@ -37,8 +37,7 @@ case $check in
   demo)
     files='-f compose.yaml -f deploy/compose/no-ports.yaml -f deploy/compose/demo-built.yaml'
     $engine compose $files --profile visual build web-demo visual-app
-    # Without phones in the dark: their layout is that of the light ones, and their colours those of a desktop.
-    visual -e 'VISUAL_ONLY=light,dark desktop' visual-app sh -c "node app.mjs $arguments; code=\$?; tar -cC /tmp/app .; exit \$code"
+    visual -e "VISUAL_AT_ONCE=$(getconf _NPROCESSORS_ONLN)" visual-app sh -c "node app.mjs $arguments; code=\$?; tar -cC /tmp/app .; exit \$code"
     ;;
   gallery)
     $engine compose build migrate visual
