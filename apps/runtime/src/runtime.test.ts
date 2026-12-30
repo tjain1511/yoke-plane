@@ -576,6 +576,28 @@ describe('the workspace', () => {
     expect(reports(plane)).toBe(1);
   });
 
+  it('tells the agent where its outputs go, once, and only when they are kept', async () => {
+    const notes: (string | undefined)[] = [];
+    const plane = await startPlane();
+    const { workdir } = await startRuntime(
+      plane,
+      scripted(async function* ({ note }) {
+        await Promise.resolve();
+        notes.push(note);
+        yield { type: 'turn.completed', ok: true, denied: [] };
+      }),
+    );
+    const workspace = { maxArtifactBytes: 1_000 };
+    plane.startTurn(T1, 'go', { workspace });
+    await plane.turnEnd(T1);
+    plane.startTurn(T2, 'go', { workspace, harnessSessionId: 'known' });
+    await plane.turnEnd(T2);
+    plane.startTurn(T3, 'go', { workspace: { maxArtifactBytes: null } });
+    await plane.turnEnd(T3);
+    expect(notes[0]).toContain(`go into ${join(workdir, 'outputs')};`);
+    expect(notes.slice(1)).toEqual([undefined, undefined]);
+  });
+
   it('sends nothing to a control plane that did not ask, and keeps nothing when told so', async () => {
     const plane = await startPlane();
     await startRuntime(plane, leavesReport);

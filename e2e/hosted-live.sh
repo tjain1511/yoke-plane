@@ -42,7 +42,8 @@
 #                       `conn-vpn` (four, with HOSTED_VPN_PAGE, an http address that only the network leads
 #                       to, and a provider whose machines can join), and one turn to begin with
 #                       `files-view` (two turns), `history-view` and `outputs-view` (one between them) look
-#                       at a public repository, in this order: the last one ends the session
+#                       at two public repositories, in this order: the last one ends the session.
+#                       `outputs-asked` (one turn), alone: where the agent saves a file by itself
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
 #                       two public ones), `repo-scope` (one: git may not sign in for a repository that nobody

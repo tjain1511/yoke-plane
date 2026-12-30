@@ -191,7 +191,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M14-03 · review · Outputs of a session, which stay after its end: branches, pull request, commits not pushed, ports, images and artifacts. After M14-01
 - M14-04 · review · Artifacts: the folder that `YOKE_OUTPUTS` names and the tool `register_artifact`, with copies in the control plane. After M14-03
 - M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01
-- M14-06 · todo · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona. After a deployment
+- M14-06 · review · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona, in a session with two public repositories. `outputs-asked` failed there: a file that somebody simply asked for went into the repository. The agent is now told where outputs go; run that step again after the next deployment
 
 ## M15 · Remote access
 

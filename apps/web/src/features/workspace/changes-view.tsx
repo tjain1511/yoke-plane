@@ -60,7 +60,9 @@ export function ChangesView() {
         />
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
           {chosen.branch ?? 'no branch'}
-          {chosen.base !== null && range !== 'head_to_files' && ` compared with ${chosen.base}`}
+          {chosen.base !== null &&
+            range !== 'head_to_files' &&
+            ` compared with ${chosen.base === chosen.branch ? 'the pushed ' : ''}${chosen.base}`}
         </span>
         <LayoutToggle />
         <WrapToggle />

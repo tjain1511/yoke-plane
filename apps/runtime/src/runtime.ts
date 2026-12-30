@@ -527,9 +527,11 @@ export class Runtime {
     const { start, control, emit, log } = options;
     const { harnessSessionId, repository, gitHosts = [] } = start;
     const repositories = start.repositories ?? (repository ? [repository] : []);
+    const outputs = start.workspace?.maxArtifactBytes ? join(options.workdir, OUTPUTS_DIRECTORY) : undefined;
     await this.#resumed;
     if (repositories.length === 0 && gitHosts.length === 0 && !this.#repositories.isUsed) {
-      return this.#runWithCredentials(options);
+      const note = await this.#repositories.noteFor({ repositories, gitHosts, missing: [], outputs }, start);
+      return this.#runWithCredentials({ ...options, ...(note !== undefined && { note }) });
     }
     const { signal } = control;
     // A commit, a push or a clone that somebody asked for before this turn comes first.
@@ -543,7 +545,7 @@ export class Runtime {
         return 'the repositories of the session could not be prepared';
       });
     if (typeof missing === 'string') return emit({ type: 'turn.failed', error: missing });
-    const known = await this.#introduce(start, { repositories, gitHosts, missing }).catch(
+    const known = await this.#introduce(start, { repositories, gitHosts, missing, outputs }).catch(
       (error: unknown): Introduced => {
         // The turn can do without: it is told less, and git works anyway.
         log.error({ err: error }, 'could not prepare the commands of the agent');
