@@ -442,7 +442,7 @@ async function chat(browser, admin, member) {
       await printed.getByText('abcdefghijklmnopqrstuvwxyz-42', { exact: true }).waitFor({ timeout: 3000 });
     } catch {
       lostTimes++;
-      console.log(
+      console.error(
         `DIAG round ${round} ${JSON.stringify(sentFrames.slice(0, 60))} SCREEN ${JSON.stringify(await printed.innerText())}`,
       );
     }
@@ -450,13 +450,13 @@ async function chat(browser, admin, member) {
     await button(member, 'Close the terminal').click();
     await terminal.waitFor({ state: 'detached' });
   }
-  console.log(`DIAG lost ${lostTimes} of 25`);
+  console.error(`DIAG lost ${lostTimes} of 25`);
   await button(member, 'Terminal').click();
   await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
   await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
   const site =
     '<!doctype html><html lang=en><title>Preview</title><h1>Made on the machine</h1><p id=live></p><script>fetch("/live").then(r=>r.text()).then(t=>live.textContent=t)</script>';
-  const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.log("up-"+6*7))`;
+  const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.error("up-"+6*7))`;
   await member.keyboard.type(`node -e '${program}'`);
   await member.keyboard.press('Enter');
   await printed.getByText('up-42', { exact: true }).waitFor();
@@ -503,12 +503,17 @@ async function chat(browser, admin, member) {
   await look(preview, 'm7-real-port-closed');
   await preview.close();
   // A second shell, and a page that is loaded again.
+  sentFrames.length = 0;
   await button(terminal, 'New terminal').click();
   const second = terminal.getByRole('tab', { name: 'Terminal 2' });
   await second.waitFor();
   await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
   await member.keyboard.type('echo "second-$((40 + 2))"');
   await member.keyboard.press('Enter');
+  await member.waitForTimeout(2000);
+  console.error(
+    `DIAG second ${JSON.stringify(sentFrames)} SCREEN ${JSON.stringify(await printed.allInnerTexts())} FOCUS ${await member.evaluate(() => globalThis.document.activeElement?.outerHTML.slice(0, 200))}`,
+  );
   await printed.getByText('second-42').first().waitFor();
   await look(member, 'm15-real-terminal-tabs');
   await member.reload();
