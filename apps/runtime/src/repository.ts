@@ -279,7 +279,7 @@ export class SessionRepositories {
    * something about it changed. Undefined when it knows.
    */
   async noteFor(
-    { repositories, gitHosts, missing }: Omit<NoteInput, 'directory' | 'clones'>,
+    { repositories, gitHosts, missing, outputs }: Omit<NoteInput, 'directory' | 'clones'>,
     { harnessSessionId, input }: { harnessSessionId: string | null; input: string },
   ): Promise<string | undefined> {
     // A harness only takes its own commands at the start of a message. The next one is as good.
@@ -288,7 +288,7 @@ export class SessionRepositories {
       const cloned = this.#find(repository);
       return cloned ? [{ repository, base: cloned.base, directory: this.#pathOf(cloned) }] : [];
     });
-    const note = repositoryNote({ clones, gitHosts, missing, directory: this.directory });
+    const note = sessionNote({ clones, gitHosts, missing, outputs, directory: this.directory });
     if (note === '' || (harnessSessionId !== null && this.#state.told === note)) return undefined;
     await this.#remember({ told: note });
     return note;
@@ -470,10 +470,13 @@ interface NoteInput {
   clones: readonly { repository: TurnRepository; base: string | null; directory: string }[];
   /** Where the harness works. */
   directory: string;
+  /** The directory whose files are kept for the person. Undefined: nothing is kept. */
+  outputs?: string | undefined;
 }
 
 /** Short, and without anything that depends on the harness. */
-function repositoryNote({ clones, gitHosts, missing, directory }: Omit<NoteInput, 'repositories'>): string {
+function sessionNote(input: Omit<NoteInput, 'repositories'>): string {
+  const { clones, gitHosts, missing, directory, outputs } = input;
   const [first] = clones;
   const lines: string[] = [];
   if (first && clones.length === 1 && first.directory === directory) {
@@ -517,6 +520,11 @@ function repositoryNote({ clones, gitHosts, missing, directory }: Omit<NoteInput
   for (const { url, author } of gitHosts) {
     lines.push(
       `Other repositories at ${url} that the person can reach may be cloned by their https address too; git signs in by itself.${author ? ` Commit there as ${author.name} <${author.email}>.` : ''}`,
+    );
+  }
+  if (outputs !== undefined) {
+    lines.push(
+      `Files made for the person, such as a report, a chart or a result to save, go into ${outputs}; create it if it is missing. They are kept for the person after this machine is gone. What belongs in a repository, or where the person names another place, goes there instead.`,
     );
   }
   return lines.length === 0
