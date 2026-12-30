@@ -206,13 +206,16 @@ function Version({
 
 /** Only what somebody chose. */
 function settingFacts({ kind }: ProviderProfileDetail, { config }: ProviderProfileVersionView): Fact[] {
-  const { settings, harnesses } = toValues(kind, '', config);
+  const { settings, harnesses, latest } = toValues(kind, '', config);
   return [
     ...PROVIDER_FORMS[kind].settings.map(({ name, label, choices }) => {
       const value = settings[name] ?? '';
       return { name: label, value: choices?.[value] ?? value };
     }),
-    ...INSTALLABLE.map((kind) => ({ name: `Installs ${HARNESS_NAMES[kind]}`, value: harnesses[kind] })),
+    ...INSTALLABLE.map((kind) => ({
+      name: `Installs ${HARNESS_NAMES[kind]}`,
+      value: latest[kind] ? 'Always latest' : harnesses[kind],
+    })),
   ].filter(({ value }) => value !== '');
 }
 

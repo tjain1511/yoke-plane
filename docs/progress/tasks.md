@@ -207,6 +207,10 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M18-05 · todo · AWS IAM Identity Center: sign-in from the app, accounts and permission sets. After M18-02
 - M18-06 · todo · Connections of one person, for their own sessions only. After M18-01
 
+## M19 · Harness versions and provider profiles
+
+- M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. Not verified: `latest` on a machine at Daytona, EC2 or Railway (M4-03)
+
 ## M4 onwards
 
 Broken down as each milestone nears. Epics are listed in [../product/roadmap.md](../product/roadmap.md).

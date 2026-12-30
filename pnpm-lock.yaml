@@ -416,6 +416,9 @@ importers:
       '@yoke/config':
         specifier: workspace:*
         version: link:../config
+      '@yoke/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@yoke/domain':
         specifier: workspace:*
         version: link:../domain
@@ -429,9 +432,6 @@ importers:
       '@types/ssh2':
         specifier: 1.15.6
         version: 1.15.6
-      '@yoke/contracts':
-        specifier: workspace:*
-        version: link:../contracts
       '@yoke/testing':
         specifier: workspace:*
         version: link:../testing
