@@ -27,6 +27,10 @@ const ENDED: Partial<Record<AccessEndReason, EndText>> = {
     title: 'The machine was paused',
     explanation: 'Send a message to wake it, then open the desktop again.',
   },
+  machine_stopped: {
+    title: 'The machine was shut down',
+    explanation: 'The next message starts a new one. Then open the desktop again.',
+  },
   signed_out: { title: 'You were signed out', explanation: 'Sign in again to open the desktop.' },
   permission_lost: {
     title: 'You may no longer open the desktop here',
@@ -79,6 +83,7 @@ export const DESKTOP_REFUSALS: Record<AccessRefusal, string | null> = {
   not_owner: null,
   disabled: null,
   port_not_allowed: null,
+  public_not_allowed: null,
   not_configured: null,
   session_ended: 'The session has ended.',
   machine_not_running: 'The machine is not running. Send a message to start or wake it.',

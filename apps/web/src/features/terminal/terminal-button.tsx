@@ -32,7 +32,8 @@ export function TerminalButton({ org, session, open, onOpenChange }: TerminalBut
   if (!terminal) return null;
   const reason = terminal.refusal && REFUSAL_TEXTS[terminal.refusal];
   if (!terminal.available && reason === null && !open) return null;
-  const disabled = !terminal.available && !open;
+  // Without a machine the terminal waits for it.
+  const disabled = !terminal.available && terminal.refusal !== 'machine_not_running' && !open;
   return (
     <>
       <Button

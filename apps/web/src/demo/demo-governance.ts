@@ -390,10 +390,20 @@ const REGISTRY: Record<SettingKey, Described> = {
     'The ports that may be connected to, for example 3000 or 8000-8999.',
     { ...access, type: 'list', unit: 'ports', default: ['1-65535'], scopes: TO_PROJECT },
   ),
+  'access.publicPortsEnabled': described(
+    'Public ports',
+    'Whether people may share a port of a machine with everybody who has its address, without signing in. Turned off, such pages end at once.',
+    { ...access, default: false, narrows: false, scopes: TO_PROJECT },
+  ),
+  'access.sshEnabled': described(
+    'SSH and editors',
+    'Whether people may reach the machines of their sessions with SSH and with an editor on their computer. Needs the web terminal to be allowed too. Turned off, open connections end at once.',
+    { ...access, scopes: TO_PROJECT },
+  ),
   'access.maxGrantSeconds': described(
     'Longest access',
-    'How long a terminal or a connection to a port may stay open before it has to be opened anew.',
-    { ...limit, unit: 'seconds', default: 3_600, scopes: TO_PROJECT, timing: 'next_action' },
+    'How long a terminal, a shared port or an SSH login may stay open before it has to be opened anew.',
+    { ...limit, unit: 'seconds', default: 28_800, scopes: TO_PROJECT, timing: 'next_action' },
   ),
   'access.adminsMayOpen': described(
     'Access for admins',

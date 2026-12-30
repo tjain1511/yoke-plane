@@ -22,6 +22,7 @@
     "@xterm/addon-webgl": "0.19.0",
     "@xterm/xterm": "6.0.0",
     "lucide-react": "catalog:",
+    "qrcode-generator": "2.0.4",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-hook-form": "7.94.0",

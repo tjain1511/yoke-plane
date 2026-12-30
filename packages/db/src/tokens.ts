@@ -26,3 +26,8 @@ export function parseApiToken(token: string): { prefix: string; hash: string } |
   const prefix = API_TOKEN.exec(token)?.[1];
   return prefix === undefined ? undefined : { prefix, hash: hashToken(token) };
 }
+
+const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
+/** Random text of small letters and digits, five bits each, for names in which capitals do not count. */
+export const newNamePart = (length: number): string =>
+  Array.from(randomBytes(length), (byte) => BASE32[byte % 32]).join('');

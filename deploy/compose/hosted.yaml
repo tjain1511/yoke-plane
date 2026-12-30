@@ -1,5 +1,5 @@
-# The hosted control plane on one machine: production images behind Caddy, which has the only published
-# ports. Not an override of compose.yaml. deploy/hosted/install.sh starts it, with the values that
+# The hosted control plane on one machine: production images behind Caddy. It has the published ports,
+# but for the one for SSH, which the api has. Not an override of compose.yaml. deploy/hosted/install.sh starts it, with the values that
 # deploy/hosted/configure.sh made; see docs/development/hosted.md.
 name: yoke-hosted
 
@@ -110,6 +110,10 @@ services:
       # What the worker gives to machines, to check provider profiles against.
       YOKE_CONTROL_PLANE_URL: https://${YOKE_PUBLIC_HOST:?}
       # YOKE_API_INSTANCE_URL is not set: there is one api, so machines dial the public address.
+      # Pages of ports get names below this one (ADR 0038).
+      YOKE_PORTS_URL: https://${YOKE_PORTS_HOST:?}
+      # Where people's own SSH programs and editors connect (ADR 0039).
+      YOKE_SSH_URL: ssh://${YOKE_PUBLIC_HOST:?}:2222
       YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:?}
       YOKE_PLATFORM_ADMINS: ${YOKE_ADMIN_EMAIL:?}
       # Optional: the GitHub App of this installation (docs/product/github.md).
@@ -124,6 +128,8 @@ services:
       YOKE_ALLOW_STORED_SUBSCRIPTIONS: ${YOKE_ALLOW_STORED_SUBSCRIPTIONS:-false}
       YOKE_SIGN_IN_URL: http://sign-in:8082
       YOKE_SIGN_IN_TOKEN: ${YOKE_SIGN_IN_TOKEN:?}
+    ports:
+      - "2222:2222"
     networks: [hosted, sign-in]
     depends_on:
       setup: { condition: service_completed_successfully }
@@ -236,6 +242,7 @@ services:
       net.ipv4.ip_unprivileged_port_start: "0"
     environment:
       YOKE_PUBLIC_HOST: ${YOKE_PUBLIC_HOST:?}
+      YOKE_PORTS_HOST: ${YOKE_PORTS_HOST:?}
       # `acme`, or `internal` for certificates of an authority of its own that nobody trusts.
       YOKE_TLS: ${YOKE_TLS:-acme}
       YOKE_ACME_CA: ${YOKE_ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}

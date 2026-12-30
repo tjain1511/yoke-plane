@@ -1,26 +1,52 @@
-import type { AccessGrant, AccessState, OpenPage, Session } from '@yoke/contracts';
-import { Alert, Button, CopyButton, Field, IconButton, Input, RelativeTime } from '@yoke/ui';
-import { ChevronUp, ExternalLink, Plus, X } from 'lucide-react';
+import type { AccessGrant, AccessState, ListeningPort, OpenPage } from '@yoke/contracts';
+import {
+  Alert,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  CopyButton,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Field,
+  IconButton,
+  Input,
+  RelativeTime,
+} from '@yoke/ui';
+import {
+  ChevronUp,
+  Ellipsis,
+  ExternalLink,
+  Globe,
+  Lock,
+  Plus,
+  QrCode,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
-import { sessionPath } from '../../api/client.ts';
 import { sentence } from '../../lib/format.ts';
 import { DetailsSection } from '../chat/details-section.tsx';
-import { allowedHint, PAGE_REFUSALS, portProblem } from './port-texts.ts';
+import { useMachine } from '../connect/machine-context.ts';
+import { allowedHint, isAllowed, PAGE_REFUSALS, portProblem } from './port-texts.ts';
+import { QrDialog } from './qr-dialog.tsx';
 import type { Pages } from './use-pages.ts';
 
 interface PortsSectionProps {
-  org: string;
-  session: Session;
   ports: Pages;
 }
 
-/** What listens on the machine of a session, opened in tabs of this browser. */
-export function PortsSection({
-  org,
-  session,
-  ports: { access, pages, ended, open, close },
-}: PortsSectionProps) {
+/** What listens on the machine of a session, at addresses of this installation. */
+export function PortsSection({ ports }: PortsSectionProps) {
+  const { access, pages, ended, open, close, change, visit } = ports;
   const [adding, setAdding] = useState(false);
   const formId = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -38,6 +64,14 @@ export function PortsSection({
       </DetailsSection>
     );
   }
+  const { listening, allowedPorts } = access.data;
+  // Those that can be opened, and are not yet.
+  const found =
+    refusal === null
+      ? listening.filter(
+          ({ port }) => isAllowed(port, allowedPorts) && !pages.some((page) => page.port === port),
+        )
+      : [];
   return (
     <DetailsSection title="Ports">
       <div
@@ -47,13 +81,18 @@ export function PortsSection({
         aria-label="Open ports"
         className="grid grid-cols-1 gap-3 outline-none"
       >
-        {pages.length > 0 ? (
+        {pages.length + found.length > 0 ? (
           <ul className="grid grid-cols-1 gap-3">
             {pages.map((page) => (
               <OpenPort
                 key={page.id}
                 page={page}
-                address={`${sessionPath(org, session.id)}/pages/${page.id}/open`}
+                program={listening.find(({ port }) => port === page.port)}
+                mayBePublic={access.data.publicPages}
+                changing={change.isPending && change.variables.id === page.id}
+                onChange={(isPublic) => {
+                  change.mutate({ id: page.id, isPublic });
+                }}
                 closing={close.isPending && close.variables.id === page.id}
                 onClose={() => {
                   // The button goes away with its port.
@@ -61,11 +100,21 @@ export function PortsSection({
                 }}
               />
             ))}
+            {found.map((one) => (
+              <FoundPort
+                key={one.port}
+                found={one}
+                opening={open.isPending && open.variables.port === one.port}
+                onOpen={() => {
+                  visit(one.port);
+                }}
+              />
+            ))}
           </ul>
         ) : (
           refusal === null && (
             <p className="text-muted-foreground">
-              No port is open. Open one to see in this browser what a server on the machine shows.
+              No port is open. A server that starts on the machine shows up here by itself.
             </p>
           )
         )}
@@ -74,7 +123,12 @@ export function PortsSection({
             {why}
           </Alert>
         ))}
-        {close.isError && (
+        {change.isError && (
+          <Alert variant="destructive" title="The port was not changed">
+            {sentence(errorMessage(change.error))}
+          </Alert>
+        )}
+        {close.isError && close.variables.kind === 'page' && (
           <Alert variant="destructive" title="The port was not closed">
             {sentence(errorMessage(close.error))}
           </Alert>
@@ -119,20 +173,59 @@ export function PortsSection({
 const nameOf = ({ port, label }: AccessGrant) =>
   label === null ? `Port ${String(port)}` : `${label} (port ${String(port)})`;
 
+/** A server that nobody opened yet. */
+function FoundPort({
+  found: { port, process },
+  opening,
+  onOpen,
+}: {
+  found: ListeningPort;
+  opening: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <li className="flex min-w-0 arrive items-center gap-2 rounded-md border border-dashed border-border p-3">
+      <span className="mr-auto min-w-0 wrap-anywhere">
+        <span className="font-medium">Port {port}</span>
+        {process !== null && <span className="text-muted-foreground"> {process}</span>}
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`Open port ${String(port)}`}
+        loading={opening}
+        onClick={onOpen}
+      >
+        Open
+      </Button>
+    </li>
+  );
+}
+
 interface OpenPortProps {
   page: AccessGrant;
-  /** On this site. Leads to the page with a new ticket each time. */
-  address: string;
+  /** What listens there now, if anything. */
+  program: ListeningPort | undefined;
+  mayBePublic: boolean;
+  changing: boolean;
+  onChange: (isPublic: boolean) => void;
   closing: boolean;
   onClose: () => void;
 }
 
-function OpenPort({ page, address, closing, onClose }: OpenPortProps) {
+function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onClose }: OpenPortProps) {
+  const { address } = page;
   const name = nameOf(page);
+  const machine = useMachine();
+  const [shown, setShown] = useState<'qr' | 'public' | null>(null);
+  const hide = () => {
+    setShown(null);
+  };
+  const canForward = machine?.ports.access.data?.ssh.available === true && page.port !== null;
   return (
     <li className="grid gap-1 rounded-md border border-border p-3">
       <div className="flex min-w-0 items-center gap-1">
-        {page.openedHere ? (
+        {address !== null ? (
           <a
             href={address}
             target="_blank"
@@ -146,8 +239,56 @@ function OpenPort({ page, address, closing, onClose }: OpenPortProps) {
         ) : (
           <span className="mr-auto min-w-0 font-medium wrap-anywhere">{name}</span>
         )}
-        {page.openedHere && (
-          <CopyButton value={new URL(address, location.href).href} label={`Copy the address of ${name}`} />
+        {address !== null && <CopyButton value={address} label={`Copy the address of ${name}`} />}
+        {address !== null && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={`More for ${name}`} className="size-7" disabled={changing}>
+                <Ellipsis aria-hidden />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onSelect={() => {
+                  setShown('qr');
+                }}
+              >
+                <QrCode aria-hidden />
+                Show a QR code
+              </DropdownMenuItem>
+              {canForward && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    machine.connect({ type: 'port', port: page.port ?? 0 });
+                  }}
+                >
+                  <SquareTerminal aria-hidden />
+                  Use it on your computer…
+                </DropdownMenuItem>
+              )}
+              {page.public ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    onChange(false);
+                  }}
+                >
+                  <Lock aria-hidden />
+                  Make it private
+                </DropdownMenuItem>
+              ) : (
+                mayBePublic && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setShown('public');
+                    }}
+                  >
+                    <Globe aria-hidden />
+                    Make it public…
+                  </DropdownMenuItem>
+                )
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
         <IconButton label={`Close ${name}`} className="size-7" disabled={closing} onClick={onClose}>
           <X aria-hidden />
@@ -155,8 +296,49 @@ function OpenPort({ page, address, closing, onClose }: OpenPortProps) {
       </div>
       <p className="text-xs text-muted-foreground wrap-anywhere">
         Opened by {page.user?.displayName ?? 'a former member'} <RelativeTime value={page.createdAt} />
-        {!page.openedHere && ', in another browser. It can be seen only there.'}
+        {program?.process != null && `. ${program.process} listens there`}
       </p>
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        {page.public ? (
+          <Globe aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
+        ) : (
+          <Lock aria-hidden className="mt-px size-3.5 shrink-0" />
+        )}
+        {page.public
+          ? 'Public: everybody who has the address can use it.'
+          : 'Private: only people who may use this machine, after they sign in.'}
+      </p>
+      {shown === 'qr' && address !== null && (
+        <QrDialog name={name} address={address} isPublic={page.public} onClose={hide} />
+      )}
+      {shown === 'public' && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) hide();
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Make {name} public?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Everybody who has the address can then use what runs there, without signing in, until you make
+                it private again or close it.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep it private</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  onChange(true);
+                }}
+              >
+                Make it public
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </li>
   );
 }
@@ -219,10 +401,7 @@ function OpenForm({ id, access, pending, error, onOpen }: OpenFormProps) {
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        {[
-          allowedHint(access.allowedPorts),
-          'For servers on the machine that speak HTTP. Only this browser can see the page.',
-        ]
+        {[allowedHint(access.allowedPorts), 'For servers on the machine that speak HTTP']
           .filter(Boolean)
           .join('. ')}
       </p>

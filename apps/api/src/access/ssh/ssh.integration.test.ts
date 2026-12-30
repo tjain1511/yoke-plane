@@ -1,0 +1,439 @@
+import { once } from 'node:events';
+import { readFile, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer, type Server } from 'node:net';
+import { join } from 'node:path';
+import type { AccessState, ErrorEnvelope, SshKey, SshOpened } from '@yoke/contracts';
+import ssh2, { type Client, type ClientChannel, type ConnectConfig, type SFTPWrapper } from 'ssh2';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { startTestApi, type TestApi, type TestBrowser, until } from '../../testing/api.ts';
+import { LocalMachines } from '../../testing/machines.ts';
+import { moveMachine } from '../../testing/runtime.ts';
+
+const ORG = '/api/v1/orgs/acme';
+const KEYS = '/api/v1/me/ssh-keys';
+
+let api: TestApi;
+let member: TestBrowser;
+let admin: TestBrowser;
+let machines: LocalMachines;
+let sshPort: number;
+let echo: Server;
+const clients: Client[] = [];
+
+const freePort = async (): Promise<number> => {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+};
+
+beforeAll(async () => {
+  machines = await LocalMachines.create();
+  sshPort = await freePort();
+  api = await startTestApi({
+    env: { YOKE_SSH_URL: `ssh://ssh.example.test:${String(sshPort)}`, YOKE_SSH_PORT: String(sshPort) },
+  });
+  [admin, member] = await Promise.all([
+    api.browser('admin@example.test'),
+    api.browser('member@example.test'),
+  ]);
+  echo = createServer((socket) => socket.on('error', () => undefined).pipe(socket));
+  echo.listen(0, '127.0.0.1');
+  await once(echo, 'listening');
+});
+afterAll(async () => {
+  await api.close();
+  echo.close();
+  await machines.close();
+});
+beforeEach(async () => {
+  await api.db.owner.deleteFrom('settings_values').execute();
+});
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.end();
+  await machines.destroyAll();
+});
+
+/** An agent, so that the client asks for forwarding it. */
+class NoKeys extends ssh2.BaseAgent {
+  getIdentities(callback: (error: undefined, keys: []) => void) {
+    callback(undefined, []);
+  }
+  sign() {
+    throw new Error('has no keys');
+  }
+}
+
+/** Rejects when the server refuses the login. */
+async function connect(config: Partial<ConnectConfig>): Promise<Client & { hostKey?: string }> {
+  const client: Client & { hostKey?: string } = new ssh2.Client();
+  clients.push(client);
+  await new Promise<void>((resolve, reject) => {
+    client.once('ready', resolve).once('error', reject);
+    client.connect({
+      host: '127.0.0.1',
+      port: sshPort,
+      hostHash: 'sha256',
+      hostVerifier: (hash: string) => {
+        client.hostKey = Buffer.from(hash, 'hex').toString('base64').replace(/=+$/, '');
+        return true;
+      },
+      ...config,
+    });
+  });
+  // Being cut off is what many of these are about.
+  client.on('error', () => undefined);
+  return client;
+}
+
+interface Result {
+  out: string;
+  err: string;
+  code: number | null;
+  signal: string | undefined;
+}
+async function resultOf(channel: ClientChannel): Promise<Result> {
+  let [out, err] = ['', ''];
+  let [code, signal]: [number | null, string | undefined] = [null, undefined];
+  channel.on('data', (data: Buffer) => (out += data.toString()));
+  channel.stderr.on('data', (data: Buffer) => (err += data.toString()));
+  channel.on('exit', (exit: number | null, name?: string) => {
+    [code, signal] = [exit, name];
+  });
+  await once(channel, 'close');
+  return { out, err, code, signal };
+}
+const exec = (client: Client, command: string, options: object = {}) =>
+  new Promise<ClientChannel>((resolve, reject) => {
+    client.exec(command, options, (error, channel) => {
+      if (error) reject(error);
+      else resolve(channel);
+    });
+  });
+const run = (client: Client, command: string, options: object = {}) =>
+  new Promise<Result>((resolve, reject) => {
+    client.exec(command, options, (error, channel) => {
+      // At once: everything can have arrived together.
+      if (error) reject(error);
+      else resultOf(channel).then(resolve, reject);
+    });
+  });
+
+const openSsh = async (browser: TestBrowser, sessionId: string) => {
+  const answer = await browser.post<SshOpened>(`${ORG}/sessions/${sessionId}/ssh`);
+  expect(answer.status).toBe(201);
+  return answer.body;
+};
+async function loggedIn() {
+  const at = await machines.start(api, member);
+  const opened = await openSsh(member, at.sessionId);
+  return { ...at, opened, client: await connect({ username: opened.username }) };
+}
+const setOrganization = async (key: string, value: unknown) => {
+  const changes = [{ key, value }];
+  expect((await admin.call('PUT', `${ORG}/settings`, { scope: 'organization', changes })).status).toBe(200);
+};
+const auditOf = async (grantId: string) =>
+  (await api.audit())
+    .filter(({ detail }) => (detail as { grantId?: string }).grantId === grantId)
+    .map(({ action }) => action);
+
+describe('SSH with a name from the product', () => {
+  it('runs commands in the directory of the session, with their output, errors and codes', async () => {
+    const { client, directory, opened, sessionId } = await loggedIn();
+    expect(opened.directory).toBe(directory);
+    expect(`SHA256:${client.hostKey ?? ''}`).toBe(opened.server.hostKey.fingerprint);
+    expect(opened.server).toMatchObject({ host: 'ssh.example.test', port: sshPort });
+    const state = await member.get<AccessState>(`${ORG}/sessions/${sessionId}/access`);
+    expect(state.body).toMatchObject({ ssh: { available: true }, sshServer: opened.server });
+
+    expect(await run(client, 'pwd')).toEqual({ out: `${directory}\n`, err: '', code: 0, signal: undefined });
+    expect(await run(client, 'echo out; echo err >&2; exit 7')).toMatchObject({
+      out: 'out\n',
+      err: 'err\n',
+      code: 7,
+    });
+    expect((await run(client, 'env')).out).not.toMatch(/YOKE_|TOKEN/);
+    // Input until its end, and more than fits into one frame.
+    const large = 'x'.repeat(3 * 1024 * 1024);
+    const count = await exec(client, 'wc -c');
+    count.end(large);
+    expect((await resultOf(count)).out.trim()).toBe(String(large.length));
+    expect((await run(client, 'head -c 3000000 /dev/zero | tr "\\0" y')).out.length).toBe(3_000_000);
+
+    const traces = JSON.stringify(await api.audit()) + api.logs.join('');
+    expect(traces).not.toContain('/dev/zero');
+    expect(traces).not.toContain(opened.username);
+    const grants = JSON.stringify(await api.db.owner.selectFrom('access_grants').selectAll().execute());
+    expect(grants).not.toContain(opened.username);
+  });
+
+  it('gives a terminal that knows its size, and keeps what was typed at once', async () => {
+    const { client, directory } = await loggedIn();
+    const shell = await new Promise<ClientChannel>((resolve, reject) => {
+      client.shell({ cols: 101, rows: 33, term: 'xterm' }, (error, channel) => {
+        if (error) reject(error);
+        else resolve(channel);
+      });
+    });
+    let text = '';
+    shell.on('data', (data: Buffer) => (text += data.toString()));
+    shell.write('stty size; pwd; echo "do""ne"\r');
+    await until(() => text.includes('done'), 'the output', 10_000);
+    expect(text).toContain('33 101');
+    expect(text).toContain(directory);
+    shell.setWindow(40, 120, 0, 0);
+    await until(() => {
+      shell.write('stty size\r');
+      return text.includes('40 120');
+    }, 'the new size');
+    const ended = resultOf(shell);
+    shell.write('exit 3\r');
+    expect((await ended).code).toBe(3);
+  });
+
+  it('transfers files', async () => {
+    const { client, directory } = await loggedIn();
+    const sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
+      client.sftp((error, wrapper) => {
+        if (error) reject(error);
+        else resolve(wrapper);
+      });
+    });
+    const call = <T>(start: (done: (error: Error | undefined | null, result?: T) => void) => void) =>
+      new Promise<T>((resolve, reject) => {
+        start((error, result) => {
+          if (error) reject(error);
+          else resolve(result as T);
+        });
+      });
+    expect(
+      await call<string>((done) => {
+        sftp.realpath('.', done);
+      }),
+    ).toBe(directory);
+    const content = Buffer.alloc(700_000, 'ab');
+    await writeFile(join(machines.baseDir, 'local.bin'), content);
+    await call((done) => {
+      sftp.fastPut(join(machines.baseDir, 'local.bin'), 'there.bin', done);
+    });
+    expect((await readFile(join(directory, 'there.bin'))).equals(content)).toBe(true);
+    await call((done) => {
+      sftp.fastGet('there.bin', join(machines.baseDir, 'back.bin'), done);
+    });
+    expect((await readFile(join(machines.baseDir, 'back.bin'))).equals(content)).toBe(true);
+    await call((done) => {
+      sftp.mkdir('a dir', done);
+    });
+    await call((done) => {
+      sftp.rename('there.bin', 'a dir/moved.bin', done);
+    });
+    // In the order of OpenSSH's client. This one takes the other one with servers that are not OpenSSH.
+    await call((done) => {
+      sftp.symlink('a dir/link', 'moved.bin', done);
+    });
+    const names = await call<{ filename: string }[]>((done) => {
+      sftp.readdir('a dir', done);
+    });
+    expect(names.map(({ filename }) => filename).sort()).toEqual(['link', 'moved.bin']);
+    expect(
+      (
+        await call<{ size: number }>((done) => {
+          sftp.stat('a dir/link', done);
+        })
+      ).size,
+    ).toBe(content.length);
+    await expect(
+      call((done) => {
+        sftp.stat('nothing', done);
+      }),
+    ).rejects.toMatchObject({ code: 2 });
+    await call((done) => {
+      sftp.unlink('a dir/link', done);
+    });
+    await expect(
+      call((done) => {
+        sftp.rmdir('a dir', done);
+      }),
+    ).rejects.toMatchObject({ code: 4 });
+  });
+
+  it('forwards ports of the machine and nothing else', async () => {
+    const { client, opened } = await loggedIn();
+    const { port } = echo.address() as AddressInfo;
+    const forward = (host: string, to: number) =>
+      new Promise<ClientChannel>((resolve, reject) => {
+        client.forwardOut('127.0.0.1', 0, host, to, (error, channel) => {
+          if (error) reject(error);
+          else resolve(channel);
+        });
+      });
+    const channel = await forward('localhost', port);
+    channel.write('hello');
+    expect(String(((await once(channel, 'data')) as [Buffer])[0])).toBe('hello');
+    await expect(forward('localhost', await freePort())).rejects.toThrow();
+    await expect(forward('169.254.169.254', 80)).rejects.toThrow();
+    await expect(
+      new Promise((resolve, reject) => {
+        client.forwardIn('127.0.0.1', 0, (error) => {
+          if (error) reject(error);
+          else resolve(undefined);
+        });
+      }),
+    ).rejects.toThrow();
+    const keys = new NoKeys();
+    const forwarding = await connect({ username: opened.username, agent: keys, agentForward: true });
+    await expect(run(forwarding, 'true', { agentForward: true })).rejects.toThrow(/agent forwarding/);
+    await setOrganization('access.portForwardingEnabled', false);
+    await once(channel, 'close');
+    // The rest goes on.
+    expect((await run(client, 'echo here')).out).toBe('here\n');
+  });
+
+  it('is cut at once when the grant is, and the name is worth nothing then', async () => {
+    const { client, opened, sessionId } = await loggedIn();
+    const busy = await exec(client, 'while :; do echo tick; sleep 0.02; done');
+    await once(busy, 'data');
+    const cut = once(client, 'close');
+    const { status } = await member.call('DELETE', `${ORG}/sessions/${sessionId}/access/${opened.grant.id}`);
+    expect(status).toBe(200);
+    const from = performance.now();
+    await cut;
+    expect(performance.now() - from).toBeLessThan(1_500);
+    await expect(connect({ username: opened.username })).rejects.toThrow(/authentication/i);
+    await until(
+      async () => (await auditOf(opened.grant.id)).includes('access.ended'),
+      'the end in the audit log',
+    );
+    expect(await auditOf(opened.grant.id)).toEqual(
+      expect.arrayContaining(['access.opened', 'access.connected', 'access.revoked', 'access.ended']),
+    );
+  });
+
+  it.each([
+    ['the setting', () => setOrganization('access.sshEnabled', false)],
+    ['the setting for terminals', () => setOrganization('access.terminalEnabled', false)],
+    [
+      'the machine',
+      ({ machine }: Awaited<ReturnType<typeof loggedIn>>) => moveMachine(api, machine, ['idle_deadline']),
+    ],
+  ])('is cut by a change of %s', async (_name, pull) => {
+    const at = await loggedIn();
+    const cut = once(at.client, 'close');
+    await pull(at);
+    await cut;
+  });
+
+  it('ends with the sign-in that asked for it', async () => {
+    const browser = await api.browser('member@example.test');
+    const { sessionId } = await machines.start(api, browser);
+    const { username } = await openSsh(browser, sessionId);
+    const client = await connect({ username });
+    const cut = once(client, 'close');
+    await browser.post('/auth/logout');
+    await cut;
+    await expect(connect({ username })).rejects.toThrow(/authentication/i);
+  });
+
+  it('is refused, and says why', async () => {
+    const { sessionId, machine } = await machines.start(api, member);
+    const refusal = async (browser: TestBrowser) => {
+      const { status, body } = await browser.post(`${ORG}/sessions/${sessionId}/ssh`);
+      return [status, body.error.code];
+    };
+    expect(await refusal(await api.browser('member2@example.test'))).toEqual([404, 'not_found']);
+    expect(await refusal(admin)).toEqual([403, 'forbidden']);
+    await setOrganization('access.sshEnabled', false);
+    expect(await refusal(member)).toEqual([422, 'not_allowed_by_policy']);
+    await setOrganization('access.sshEnabled', true);
+    await moveMachine(api, machine, ['idle_deadline']);
+    expect(await refusal(member)).toEqual([409, 'machine_not_running']);
+    for (const username of ['root', `y-${'a'.repeat(32)}`, sessionId]) {
+      await expect(connect({ username, password: 'x' })).rejects.toThrow(/authentication/i);
+    }
+  });
+});
+
+describe('SSH with a key of the person', () => {
+  const newKey = () => ssh2.utils.generateKeyPairSync('ed25519', { comment: 'laptop' });
+  const add = (browser: TestBrowser, publicKey: string) =>
+    browser.post<SshKey & ErrorEnvelope>(KEYS, { publicKey });
+
+  it('logs in to a session by its ID, until the key is removed', async () => {
+    const { sessionId, directory } = await machines.start(api, member);
+    const key = newKey();
+    const login = () => connect({ username: sessionId, privateKey: key.private });
+    await expect(login()).rejects.toThrow(/authentication/i);
+    const { status, body } = await add(member, key.public);
+    expect([status, body.name, body.type]).toEqual([201, 'laptop', 'ssh-ed25519']);
+    expect((await add(member, key.public)).status).toBe(409);
+
+    const client = await login();
+    expect((await run(client, 'pwd')).out).toBe(`${directory}\n`);
+    // Each connection has a grant of its own, which goes with it.
+    const state = async () =>
+      (await member.get<AccessState>(`${ORG}/sessions/${sessionId}/access`)).body.grants;
+    expect(await state()).toMatchObject([{ kind: 'ssh', openedHere: false }]);
+    client.end();
+    await until(async () => (await state()).length === 0, 'the grant to end');
+
+    const second = await login();
+    const cut = once(second, 'close');
+    expect((await member.call('DELETE', `${KEYS}/${body.id}`)).status).toBe(204);
+    await cut;
+    await expect(login()).rejects.toThrow(/authentication/i);
+    const actions = (await api.audit()).map(({ action }) => action);
+    expect(actions).toEqual(expect.arrayContaining(['ssh_key.added', 'ssh_key.removed']));
+  });
+
+  it('opens nothing to a key without its private half, or for sessions of others', async () => {
+    const { sessionId } = await machines.start(api, member);
+    const [mine, theirs] = [newKey(), newKey()];
+    const stranger = await api.browser('member2@example.test');
+    await add(member, mine.public);
+    await add(stranger, theirs.public);
+    await expect(connect({ username: sessionId, privateKey: theirs.private })).rejects.toThrow(
+      /authentication/i,
+    );
+    // Offers the public half of one key, and signs with another.
+    const agent = new (class extends ssh2.BaseAgent {
+      getIdentities(done: (error: Error | undefined, keys?: ssh2.ParsedKey[]) => void) {
+        done(undefined, [ssh2.utils.parseKey(mine.public) as ssh2.ParsedKey]);
+      }
+      sign(...given: unknown[]) {
+        const done = given.at(-1) as (error: Error | undefined, signature?: Buffer) => void;
+        done(undefined, (ssh2.utils.parseKey(theirs.private) as ssh2.ParsedKey).sign(given[1] as Buffer));
+      }
+    })();
+    await expect(connect({ username: sessionId, agent })).rejects.toThrow(/authentication/i);
+  });
+
+  it('says why there is nothing to see while the machine sleeps', async () => {
+    const { sessionId, machine } = await machines.start(api, member);
+    const key = newKey();
+    await add(member, key.public);
+    await moveMachine(api, machine, ['idle_deadline']);
+    const client = await connect({ username: sessionId, privateKey: key.private });
+    expect(await run(client, 'pwd')).toMatchObject({
+      out: '',
+      err: expect.stringContaining('the machine of the session is not running') as string,
+      code: 255,
+    });
+  });
+
+  it('are public keys of a kind that is good enough', async () => {
+    const refused = async (publicKey: string) => {
+      const { status, body } = await add(member, publicKey);
+      return [status, body.error.message];
+    };
+    expect(await refused('nonsense')).toEqual([400, 'this is not an SSH public key']);
+    expect((await refused(newKey().private))[1]).toMatch(/private key/);
+    const weak = ssh2.utils.generateKeyPairSync('rsa', { bits: 1024 });
+    expect((await refused(weak.public))[1]).toMatch(/2048 bits/);
+    const viewer = await api.browser('member2@example.test');
+    const { body } = await add(member, ssh2.utils.generateKeyPairSync('rsa', { bits: 2048 }).public);
+    expect(body.type).toBe('ssh-rsa');
+    expect((await viewer.call('DELETE', `${KEYS}/${body.id}`)).status).toBe(404);
+  });
+});

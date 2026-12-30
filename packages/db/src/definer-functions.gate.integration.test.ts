@@ -355,6 +355,64 @@ const CASES: Record<string, (world: World) => Promise<void>> = {
     expect(await world.app(find(null, world.later))).toEqual([]);
   },
 
+  'open_shared_grants(p_now timestamp with time zone, p_changed uuid, p_limit integer)': async (world) => {
+    const find = (changed: string | null, at = world.now) =>
+      sql`select * from open_shared_grants(${at}, ${changed}::uuid, 10)`;
+    expect(await world.app(find(null))).toEqual([]);
+    await world.owner(sql`update access_grants set kind = 'ssh', expires_at = ${world.later}`);
+    const rows = await world.app(find(null));
+    expect(organizations(rows)).toEqual(bothOf(world));
+    expect(columns(rows)).toEqual(['id', 'organization_id']);
+    expect(organizations(await world.app(find(world.acme.organizationId)))).toEqual([
+      world.acme.organizationId,
+    ]);
+    expect(await world.app(find(newId()))).toEqual([]);
+    expect(await world.app(find(null, world.later))).toEqual([]);
+  },
+
+  'open_page_named(p_name text, p_now timestamp with time zone)': async (world) => {
+    const find = (name: string, at = world.now) => sql`select * from open_page_named(${name}, ${at})`;
+    await world.owner(
+      sql`update access_grants set kind = 'page', target_port = 3000, expires_at = ${world.later},
+          page_name = 'of-' || organization_id`,
+    );
+    const mine = `of-${world.acme.organizationId}`;
+    const rows = await world.app(find(mine));
+    expect(rows).toHaveLength(1);
+    expect(columns(rows)).toEqual(['id', 'organization_id']);
+    expect(organizations(rows)).toEqual([world.acme.organizationId]);
+    expect(await world.app(find('of-nobody'))).toEqual([]);
+    expect(await world.app(find(mine, world.later))).toEqual([]);
+    await world.owner(sql`update access_grants set ended_at = ${world.now}, end_reason = 'closed'`);
+    expect(await world.app(find(mine))).toEqual([]);
+  },
+
+  'open_ssh_login(p_hash text, p_now timestamp with time zone)': async (world) => {
+    const find = (hash: string, at = world.now) => sql`select * from open_ssh_login(${hash}, ${at})`;
+    await world.owner(
+      sql`update access_grants set expires_at = ${world.later}, ticket_hash = 'of-' || organization_id`,
+    );
+    const mine = `of-${world.acme.organizationId}`;
+    // The hash of a ticket for something else logs nobody in.
+    expect(await world.app(find(mine))).toEqual([]);
+    await world.owner(sql`update access_grants set kind = 'ssh'`);
+    const rows = await world.app(find(mine));
+    expect(columns(rows)).toEqual(['id', 'organization_id']);
+    expect(organizations(rows)).toEqual([world.acme.organizationId]);
+    expect(await world.app(find(mine, world.later))).toEqual([]);
+    await world.owner(sql`update access_grants set ended_at = ${world.now}, end_reason = 'closed'`);
+    expect(await world.app(find(mine))).toEqual([]);
+  },
+
+  'organization_of_session(p_session uuid)': async (world) => {
+    const find = (id: string) => sql`select organization_of_session(${id}::uuid) as found`;
+    const [mine] = await world.owner(
+      sql`select id from sessions where organization_id = ${world.acme.organizationId} limit 1`,
+    );
+    expect(await world.app(find(String(mine?.['id'])))).toEqual([{ found: world.acme.organizationId }]);
+    expect(await world.app(find(newId()))).toEqual([{ found: null }]);
+  },
+
   'claim_jobs(p_worker text, p_now timestamp with time zone, p_lease_seconds integer, p_limit integer)':
     async (world) => {
       await leased(world);

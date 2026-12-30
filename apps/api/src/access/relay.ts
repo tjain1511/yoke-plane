@@ -4,8 +4,10 @@ import {
   type AccessMachineCommand,
   AccessMachineFrame,
   type AccessServerFrame,
+  type AccessStreamQuery,
   DESKTOP_WINDOW_BYTES,
   type DesktopProblem,
+  type ProcessStart,
   TERMINAL_ACK_BYTES,
   TERMINAL_WINDOW_BYTES,
 } from '@yoke/contracts';
@@ -24,8 +26,16 @@ const MAX_MISSED_PROBES = 6;
 /** How long a side may take to answer a close before its connection is dropped. */
 const CLOSE_GRACE_MS = 1_000;
 
-/** How a browser closes a connection that it no longer wants. With other codes the connection broke. */
-const GOODBYES = [1000, 1001, 1005];
+/**
+ * How a browser closes a connection that it no longer wants. With other codes the connection broke, or its
+ * page went away (1001), and may be back in a moment.
+ */
+const GOODBYES = [1000, 1005];
+/** Another page goes on with this terminal. */
+const TAKEN_OVER = 4001;
+const DESKTOP_RESUME_MS = 60_000;
+/** What a page that was loaded again gets to see of a terminal: several screens. */
+const HISTORY_BYTES = 256 * 1024;
 
 /** The part of a WebSocket that a relay uses. The near end of a page's connection has it too. */
 export interface AccessEnd {
@@ -53,6 +63,8 @@ export interface RelayOptions {
   browser: AccessEnd;
   /** It says how much it drew, and may come back when it loses its connection. */
   flows?: boolean;
+  /** What an `exec` runs. Only the machine hears of it. */
+  start?: ProcessStart;
   clock: Clock;
   timings: Timings;
   idleTimeoutMs: number;
@@ -71,6 +83,9 @@ interface Flow {
   readonly kept: Buffer[];
   /** Output before that. */
   drawn: number;
+  /** The newest output, whether it was acknowledged or not, for a page that lost all it had. */
+  readonly history: Buffer[];
+  historyBytes: number;
   /** Hashes of the keys it may come back with. */
   keys: string[];
   /** While it is away. */
@@ -89,6 +104,8 @@ export class AccessRelay {
   readonly #missed = new WeakMap<AccessEnd, number>();
   #browser: AccessEnd | undefined;
   readonly #flow: Flow | undefined;
+  /** Somebody sits at a keyboard, so what arrives says that they are there. */
+  readonly #isTyped: boolean;
   #machine: WebSocket | undefined;
   /** The machine keeps to a window, and has to be told what was drawn. */
   #machineFlows = false;
@@ -116,8 +133,10 @@ export class AccessRelay {
   constructor(options: RelayOptions) {
     this.#options = options;
     const { browser, grant, clock, timings, flows = false } = options;
-    if (flows && (grant.kind === 'terminal' || grant.kind === 'desktop'))
-      this.#flow = { kept: [], drawn: 0, keys: [] };
+    if (flows && (grant.kind === 'terminal' || grant.kind === 'desktop')) {
+      this.#flow = { kept: [], drawn: 0, history: [], historyBytes: 0, keys: [] };
+    }
+    this.#isTyped = grant.kind === 'terminal' || (options.start?.pty ?? null) !== null;
     this.ended = new Promise((resolve) => {
       this.#resolveEnded = resolve;
     });
@@ -169,15 +188,18 @@ export class AccessRelay {
   #browserLost(flow: Flow): void {
     this.#browser = undefined;
     this.#options.log.info('the browser of a terminal lost its connection');
+    const { accessResumeMs } = this.#options.timings;
+    // A page that is loaded again opens another desktop.
+    const resumeMs = this.#isDesktop ? Math.min(accessResumeMs, DESKTOP_RESUME_MS) : accessResumeMs;
     flow.givesUp = setTimeout(() => {
       this.end('closed');
-    }, this.#options.timings.accessResumeMs);
+    }, resumeMs);
   }
 
   /** Whether a browser with this key may take the place of the one before it. */
   mayResume(
     { sessionId, webSessionId }: { sessionId: string; webSessionId: string },
-    { resume, from }: { resume: string; from: number },
+    query: Extract<AccessStreamQuery, { resume: string }>,
   ): boolean {
     const { grant } = this.#options;
     return (
@@ -186,14 +208,15 @@ export class AccessRelay {
       this.#flow !== undefined &&
       grant.sessionId === sessionId &&
       grant.webSessionId === webSessionId &&
-      this.#flow.keys.some((hash) => tokenMatches(resume, hash)) &&
-      from >= this.#flow.drawn &&
-      from <= this.#fromMachine
+      this.#flow.keys.some((hash) => tokenMatches(query.resume, hash)) &&
+      ('replay' in query
+        ? !this.#isDesktop
+        : query.from >= this.#flow.drawn && query.from <= this.#fromMachine)
     );
   }
 
-  /** Goes on with a new connection of the browser, after the output that it has. */
-  resume(browser: AccessEnd, from: number): void {
+  /** Goes on with a new connection of the browser, after the output that it has. Null: it has none. */
+  resume(browser: AccessEnd, has: number | null): void {
     const flow = this.#flow;
     if (!flow || !this.#isOpen()) {
       browser.terminate();
@@ -203,23 +226,26 @@ export class AccessRelay {
     // The api may notice only later that it is dead.
     const before = this.#browser;
     this.#attachBrowser(browser);
-    before?.terminate();
+    if (before) replace(before);
     this.#options.log.info('the browser of a terminal came back');
+    const from = has ?? this.#fromMachine - flow.historyBytes;
+    // What is not in the history any more will never be drawn.
     this.#drawn(flow, from);
-    this.#sayReady();
-    for (const data of flow.kept) browser.send(data, { binary: true }, () => undefined);
+    this.#sayReady(has === null ? from : undefined);
+    for (const data of has === null ? flow.history : flow.kept)
+      browser.send(data, { binary: true }, () => undefined);
     // Rights may have changed meanwhile.
     this.recheck();
   }
 
-  #sayReady(): void {
+  #sayReady(from?: number): void {
     const { grant } = this.#options;
     const frame: AccessServerFrame = { type: 'ready', expiresAt: grant.expiresAt.toISOString() };
     if (this.#flow) {
       const resumeKey = newToken();
       // The one before stays good until the browser shows that it got this one.
       this.#flow.keys = [hashToken(resumeKey), ...this.#flow.keys.slice(0, 1)];
-      frame.flow = { resumeKey, received: this.#toMachine };
+      frame.flow = { resumeKey, received: this.#toMachine, ...(from !== undefined && { from }) };
     }
     this.#tell(frame);
   }
@@ -275,6 +301,8 @@ export class AccessRelay {
     this.#watch(machine, (code) => {
       this.end(code === 1000 && this.#connected ? 'closed' : 'machine_unreachable');
     });
+    const { start } = this.#options;
+    if (start) machine.send(JSON.stringify(start satisfies AccessMachineCommand));
     machine.on('message', (data, isBinary) => {
       if (this.#reason === undefined) this.#fromMachineSide(data as Buffer, isBinary);
     });
@@ -331,7 +359,7 @@ export class AccessRelay {
       // While a desktop is prepared, the browser is read only to notice that it leaves.
       if (!this.#connected) return;
       this.#toMachine += data.length;
-      if (this.#options.grant.kind === 'terminal' && !isTerminalReply(data.toString('latin1', 0, 300))) {
+      if (this.#isTyped && !isTerminalReply(data.toString('latin1', 0, 300))) {
         this.#typedAt = this.#options.clock.now();
       }
       this.#pass(data, browser, machine);
@@ -343,7 +371,10 @@ export class AccessRelay {
     else if (frame.type === 'close') this.end('closed');
     else if (frame.type === 'resize') machine.send(JSON.stringify(frame));
     else if (frame.type === 'active') this.#usedAt = performance.now();
-    else if (frame.type === 'ping') {
+    else if (frame.type === 'eof') {
+      // Everything else would not know what to do with it.
+      if (this.#options.start) machine.send(JSON.stringify(frame));
+    } else if (frame.type === 'ping') {
       this.#tell({ type: 'pong', id: frame.id, received: this.#toMachine, machineMs: this.#machineMs });
       this.#pingMachine();
     } else if (this.#flow) this.#drawn(this.#flow, frame.bytes);
@@ -363,6 +394,8 @@ export class AccessRelay {
     if (frame?.type === 'failed') {
       this.#problem = frame.problem;
       this.end('refused_by_machine');
+    } else if (frame?.type === 'exit' && this.#connected) {
+      this.#tell(frame);
     } else if (frame?.type === 'preparing' && this.#isDesktop && !this.#connected) {
       clearTimeout(this.#connectLimit);
       this.#connectLimit = this.#limitConnecting(this.#options.timings.accessPrepareMs);
@@ -390,6 +423,8 @@ export class AccessRelay {
   #keepAndPass(data: Buffer, machine: WebSocket, flow: Flow): void {
     this.#movedAt = performance.now();
     flow.kept.push(data);
+    // Old pictures are of no use.
+    if (!this.#isDesktop) remember(flow, data);
     if (this.#isWindowFull(flow)) {
       machine.pause();
       // An answer that has to wait here says nothing about the distance.
@@ -483,6 +518,31 @@ export class AccessRelay {
   #isOpen(): boolean {
     return this.#reason === undefined;
   }
+}
+
+function remember(flow: Flow, data: Buffer): void {
+  flow.history.push(data);
+  flow.historyBytes += data.length;
+  while (flow.historyBytes > HISTORY_BYTES) {
+    const [oldest] = flow.history;
+    if (!oldest) return;
+    const extra = flow.historyBytes - HISTORY_BYTES;
+    // From the start of a line, so that it does not begin inside a character or a colour.
+    const line = oldest.indexOf(0x0a, extra) + 1;
+    const cut = line > 0 && extra < oldest.length ? line : oldest.length;
+    if (cut === oldest.length) flow.history.shift();
+    else flow.history[0] = oldest.subarray(cut);
+    flow.historyBytes -= cut;
+  }
+}
+
+/** Tells the one before that it is no longer wanted, if it is still there to hear it. */
+function replace(socket: AccessEnd): void {
+  if (socket.isPaused) socket.resume();
+  socket.close(TAKEN_OVER);
+  setTimeout(() => {
+    socket.terminate();
+  }, CLOSE_GRACE_MS).unref();
 }
 
 function hangUp(socket: AccessEnd, { flush }: { flush: boolean }): void {

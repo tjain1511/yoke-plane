@@ -91,7 +91,8 @@ async function openSession(offer: DesktopOffer = DRIVER) {
     .on(`GET ${path}/connectors`, () => page([]))
     .on(`GET ${path}/access`, () =>
       Response.json({
-        ...{ terminal: NO, port: NO, page: NO, desktop: offer, allowedPorts: [], grants: [] },
+        ...{ terminal: NO, port: NO, page: NO, ssh: NO, desktop: offer, allowedPorts: [], grants: [] },
+        ...{ publicPages: false, listening: [], sshServer: null },
       } satisfies AccessState),
     )
     .on(OPEN, async ({ body }) => {
