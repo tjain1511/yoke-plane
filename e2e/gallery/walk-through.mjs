@@ -178,6 +178,7 @@ const chosen = (process.env.WALK_STEPS ?? '').split(' ').filter(Boolean);
 const STEPS = {
   'first-seconds': ({ browser }) => logoFromTheStart(browser),
   chat: ({ browser, admin, member }) => chat(browser, admin, member),
+  desktop: ({ member }) => desktopOfMachine(member),
   connectors: async ({ admin, member }) => {
     await connectors(admin, member);
     await signInToConnector(admin, member);
@@ -1180,6 +1181,46 @@ async function nextToTheAgent(page) {
     .getByRole('button', { name: /^Background task: pnpm start.*Ended for the next message/ })
     .waitFor();
   await button(page, 'Stop').waitFor({ state: 'detached' });
+}
+
+/** The screen of a machine: a program of the agent is seen on it, and a picture of it is sent. */
+async function desktopOfMachine(page) {
+  await startSession(page, 'hello', { title: 'A desktop' });
+  await log(page).getByText('Echo: hello').waitFor({ timeout: START });
+  await button(page, 'Desktop').click();
+  const desktop = page.getByRole('region', { name: 'Desktop' });
+  await desktop.getByText('Connected', { exact: true }).waitFor({ timeout: START });
+  const screen = desktop.getByRole('application').locator('canvas').first();
+  await screen.waitFor();
+  await send(page, '/show #336699');
+  await log(page).getByText('Shown in #336699').waitFor({ timeout: START });
+  /** The share of the picture that has the colour of the window. */
+  const blue = async () => {
+    const { data } = await sharp(await screen.screenshot())
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let found = 0;
+    for (let at = 0; at < data.length; at += 3) {
+      const isBlue = [0x33, 0x66, 0x99].every((value, part) => Math.abs(data[at + part] - value) <= 8);
+      if (isBlue) found += 1;
+    }
+    return (found * 3) / data.length;
+  };
+  for (let tries = 0; (await blue()) < 0.05; tries++) {
+    assert.ok(tries < 40, 'the window of the agent did not show');
+    await page.waitForTimeout(250);
+  }
+  await look(page, 'm16-real-desktop');
+  await button(page, 'Add a picture to your message').click();
+  await button(page, /^Remove desktop-/).waitFor();
+  await send(page, '/images');
+  await log(page)
+    .getByText(/^Images: 1 \(image\/png/)
+    .waitFor({ timeout: START });
+  await button(page, 'Close the desktop').click();
+  await desktop.waitFor({ state: 'detached' });
+  done('a program of the agent was seen on the desktop, and a picture of it arrived with a message');
 }
 
 /** A session with more events than a snapshot carries: each of these calls is at least two. */
