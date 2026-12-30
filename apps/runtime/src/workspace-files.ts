@@ -81,6 +81,9 @@ export class WorkspaceFiles {
   async find(path: string): Promise<Place> {
     const root = await this.root();
     const wanted = isAbsolute(path) ? path : join(root, path);
+    // Its own name, also when nothing is there. One that starts outside may still lead inside.
+    const own = relative(root, wanted);
+    if (isPrivate(own)) throw outside();
     let real: string;
     try {
       real = await realpath(wanted);
@@ -93,9 +96,6 @@ export class WorkspaceFiles {
       throw error;
     }
     if (!within(root, real) || isPrivate(relative(root, real))) throw outside();
-    // Its own name, unless that is one that only a link outside could have.
-    const own = relative(root, wanted);
-    if (isPrivate(own)) throw outside();
     return { path: own.startsWith('..') ? relative(root, real) : own, real };
   }
 
