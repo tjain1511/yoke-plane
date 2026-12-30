@@ -75,7 +75,9 @@ export function desktop(context, tools) {
   async function open() {
     page.on('response', (response) => {
       if (response.status() < 400) return;
-      note(`refused: ${response.request().method()} ${new globalThis.URL(response.url()).pathname} ${response.status()}`);
+      note(
+        `refused: ${response.request().method()} ${new globalThis.URL(response.url()).pathname} ${response.status()}`,
+      );
     });
     await check('the first turn is answered, on a machine without a desktop', async () => {
       await start(() => page.keyboard.type('Answer with the word ready only.'));
