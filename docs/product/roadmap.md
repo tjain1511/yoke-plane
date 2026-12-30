@@ -66,4 +66,4 @@ Sessions that work in people's own repositories: GitHub first, then working with
 
 ## Not planned
 
-VPN profiles are in the product brief and untested. They are kept out of the milestones until it is known what each provider allows; see [../progress/blockers.md](../progress/blockers.md).
+Private networks for machines of Daytona and Railway, until it is known what their sandboxes allow; see [../progress/blockers.md](../progress/blockers.md). Machines of AWS EC2 have them (M18-04).

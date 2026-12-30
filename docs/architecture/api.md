@@ -97,10 +97,13 @@ The web app calls `POST …/oauth/start` and opens `authorizationUrl` in the sam
 | `config.kind` | `config` | `credential` | Fields it gives |
 | --- | --- | --- | --- |
 | `static` | nothing else | `{ value }` | `value` |
-| `vault` | `address`, `auth` (`token` or `approle`), `engine` (`kv2` or `dynamic`), `path`; optional `namespace`, `mount` (`secret`), `authMount` (`approle`) | `{ token }` or `{ roleId, secretId }` | what is stored there, such as `username` and `password` |
+| `vault` | `address`, `auth` (`token` or `approle`), `engine` (`kv2` or `dynamic`), `path`; optional `namespace`, `mount` (`secret`), `authMount` (`approle`), `caCertificate` (PEM) | `{ token }` or `{ roleId, secretId }` | what is stored there, such as `username` and `password` |
 | `aws_role` | `region`, `roleArn`; optional `externalId`, `sessionName` (`yoke-{sessionId}`), `durationSeconds` (3600) | `{ accessKeyId, secretAccessKey }` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` |
+| `vpn_wireguard` | `endpoint` (`<host>:<port>`), `serverPublicKey`, `routes` (private IPv4 ranges), `firstAddress`; optional `machines` (10, at most 64), `dnsServers`, `dnsDomains` | nothing, or `{ presharedKey }` | none: machines join it |
 
 `POST …/secret-bindings` with `{ sourceId, projectId?, mode, delivery }`. `delivery` is `{ "type": "environment", "variables": { "DB_PASSWORD": "password" } }`, or `{ "type": "aws_container" }` for a role whose keys AWS SDKs shall fetch themselves. `mode` is `always`, or `optional` for sessions that name the binding in `secretBindingIds` when they are created or in `PUT …/sessions/:id/secret-bindings` later. Changes count from the next turn.
+
+A `vpn_wireguard` source takes only the delivery `{ "type": "private_network", "required": false }`. `GET …/secret-sources/:id/peers` has the public key of each machine for the server. `GET …/sessions/:id/networks` says how joining went (`joining`, `connected` or `failed` with a `problem`), and `POST …/sessions/:id/networks/join` tries again. With `required` a turn waits for the network, and fails when the machine could not join.
 
 Routes that take a credential take no `Idempotency-Key`. API tokens cannot use any of these routes.
 

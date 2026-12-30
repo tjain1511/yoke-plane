@@ -8,7 +8,7 @@ Nothing here stops work. Each entry is a question for the owner with the default
 | B2 | Subscription logins: which modes may a deployment store? | Personal deployment may enable stored subscriptions; shared deployments default to API keys only (ADR 0008). | M2 |
 | B3 | Resolved 2026-12-29 by a live run: Daytona accepts a timer that reaches past 24 hours after creation, but each call can set at most 24 hours from now. | The worker re-arms the provider timer (`vm.rearm_backstop`) at 75% of what remains. No sandbox has actually been kept past 24 hours. | closed |
 | B4 | No latency or cost targets were set. | Record measurements; no pass or fail. | M4 |
-| B5 | VPN profiles are in the brief and untested on every provider. | Left out of milestones until it is tried on a provider. | M3 |
+| B5 | VPN profiles are in the brief and untested on every provider. | Built for AWS EC2 (decision 0043). Daytona and Railway stay without it until somebody tries whether their sandboxes allow a network interface. | M3 |
 | B6 | `master` holds only the initial brief. | Work integrates on `develop`; nothing is merged to `master` or pushed. | any release |
 | B7 | OAuth-based connectors need two real test accounts. | Build the OAuth flow against a local test authorisation server; mark real-provider OAuth unverified. | M3 |
 | B9 | Budgets for money (M9-05): when to warn, what to do with turns that run, and with subscriptions? | Warn at 80%, fixed. Running turns end normally, so a month can end above its budget. Subscriptions never count and are never refused, and neither are turns without a price stopped (ADR 0027). | real API keys are used |

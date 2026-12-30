@@ -65,6 +65,7 @@ _Last updated: 2026-12-30._
 - **Models of Antigravity (M9-11 done):** model and effort can be chosen for Antigravity as for the others, with settings of its own (`model.antigravity.*`). The adapter passes them to the CLI and reads the model that answered from the CLI's own transcript, so the name stands under the answer and its tokens have a model and a price. Decision 0033, code in `packages/harness-adapters/src/antigravity/models.ts` and `transcript.ts`.
 - **Antigravity like the others (M2-14 done):** the adapter speaks the Agent Client Protocol (`agy acp`) instead of print mode, with the abilities in the table under "Verified". Decision 0034, code in `packages/harness-adapters/src/antigravity/`.
 - **Connections (M18-01 to M18-03, in review):** secret sources are "Connections" in the web app. The api is an OpenID Connect issuer (`packages/secrets/src/identity.ts`, `/api/v1/identity`), so AWS roles and Vaults can trust one connection instead of a stored key. What a source made for a turn is in `secret_leases` (migration 0165) and ended by `apps/api/src/secret-leases.ts`. AWS programs get a profile for the turn from `apps/runtime/src/aws-profile.ts`. Decision 0042.
+- **Private networks (M18-04, in review):** a connection can be a WireGuard server. The worker joins the machine before its runtime starts and after every wake (`apps/worker/src/controller/networks.ts`), with an address and a key that it borrows from a fixed set (`network_peers`). Session details show the state. Machines of AWS EC2 only. Decision 0043.
 
 ## Branches
 
@@ -80,7 +81,7 @@ _Last updated: 2026-12-30._
 
 ## Verified
 
-Connections (2026-12-30): sign-in with an identity token, tokens for sessions, and revocation at the end of a turn and when a connection is disabled ran against a real Vault in development mode. AWS ran only against a stand-in for STS, which checks the signature of the identity token. The full set of checks passed in GitHub Actions. **Not verified:** real AWS, a Vault on the internet, and the steps `conn-aws-role`, `conn-vault` and `conn-leak` of `HOSTED_STEPS`, which nobody has run yet.
+Connections (2026-12-30): sign-in with an identity token, tokens for sessions, and revocation at the end of a turn and when a connection is disabled ran against a real Vault in development mode. AWS ran only against a stand-in for STS, which checks the signature of the identity token. The full set of checks passed in GitHub Actions. Private networks ran against the WireGuard of a real kernel, in containers: a page behind the server is reached only while the machine has joined. **Not verified:** a machine of AWS EC2 in a private network, real AWS (the owner of an account has to do the two steps in `docs/development/setup.md` first), a Vault on the internet, and the steps `conn-aws-role`, `conn-vault`, `conn-vpn` and `conn-leak` of `HOSTED_STEPS`, which nobody has run yet.
 
 On `feat/antigravity-parity` (2026-12-30, run by the agent of M2-14): **the full set was not run, by the owner's decision of 2026-12-30** — no gate, no end-to-end tests, no browser and no demo pass. What ran are the unit tests of the adapters, the runtime, and of settings, models, attachments and the demo in the web app, with type check and lint of the adapters, the runtime and the hosted steps. Of the integration tests only those of the api whose expectations changed ran (`attachments`, `harness-accounts`, `harness-models`).
 
@@ -255,7 +256,7 @@ On `build/ci` (M12-09, 2026-12-30): the full set passed in every job in GitHub A
 - Live limits of Codex: its access token is not renewed, so live numbers end when it runs out, until the login is replaced. For Claude Code limits are as old as the last turn. Claude Code names no plan, and the weekly limit of a single model only when it is nearly used up. Those of Antigravity are as old as its last turn where the sign-in service does not run.
 - `audit_log.organization_id` is required, so events with no organization (a failed sign-in) cannot be recorded yet.
 - Parallel agents must use `-p yoke-<task>`, `YOKE_IMAGE_TAG=<task>` and `-f deploy/compose/no-ports.yaml`.
-- VPN, live Vault and live AWS IAM are untested.
+- Private networks on a real EC2 machine, a Vault on the internet and real AWS IAM are untested.
 - Antigravity ran with a real Google account on Daytona only (M2-13). Not verified: a turn on EC2 or Railway, and what Google does with a login that its page says was used from a server.
 - Antigravity's list of models is the same for every login, and one may offer less: then the turn fails and names what the login has. Not verified: every model but Helium and Hydrogen with a real login (decision 0033).
 - The sign-in service reads the words that `agy` 1.6.6 prints. A new version has to be tried first (`packages/harness-adapters/README.md`).
