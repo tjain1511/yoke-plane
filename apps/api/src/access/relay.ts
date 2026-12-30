@@ -487,6 +487,8 @@ export class AccessRelay {
     while (this.#checkDue && this.#isOpen()) {
       this.#checkDue = false;
       try {
+        // What arrives while it looks may be judged only by a later look: the settings may have changed.
+        const typedBefore = this.#typedAt;
         const { end, inputIsActivity, desktopIdleMs = Infinity } = await check();
         this.#verifiedAt = performance.now();
         this.#desktopIdleMs = desktopIdleMs;
@@ -494,9 +496,9 @@ export class AccessRelay {
           this.end(end);
           break;
         }
-        const typedAt = this.#isDesktop ? this.#openNow() : this.#typedAt;
-        this.#typedAt = undefined;
-        if (typedAt && inputIsActivity) await onActivity(typedAt);
+        const activeAt = this.#isDesktop ? this.#openNow() : typedBefore;
+        if (this.#typedAt === typedBefore) this.#typedAt = undefined;
+        if (activeAt && inputIsActivity) await onActivity(activeAt);
       } catch (error) {
         // The next one tries again, until too much time has passed.
         log.warn({ err: error }, 'could not check an access grant');

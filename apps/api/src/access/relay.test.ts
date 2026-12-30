@@ -199,6 +199,38 @@ describe('AccessRelay', () => {
     expect(typed).toEqual([at]);
     expect(machine.frames).toEqual([{ type: 'resize', cols: 80, rows: 24 }]);
   });
+
+  it('judges what was typed by the settings of a check that began after it', async () => {
+    const answers: ((standing: Standing) => void)[] = [];
+    const { relay, browser, typed, join } = setUp({
+      check: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    join();
+    // This check has read the settings already. Then they change, and somebody types.
+    relay.recheck();
+    browser.receive(Buffer.from('x'));
+    answers[0]?.({ end: null, inputIsActivity: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typed).toEqual([]);
+    answers[1]?.({ end: null, inputIsActivity: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(typed).toEqual([]);
+  });
+
+  it('forgets nothing that was typed when a check fails', async () => {
+    let works = false;
+    const { browser, typed, join } = setUp({
+      check: () =>
+        works ? Promise.resolve({ end: null, inputIsActivity: true }) : Promise.reject(new Error('away')),
+    });
+    join();
+    const at = new Date();
+    browser.receive(Buffer.from('l'));
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
+    works = true;
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs);
+    expect(typed).toEqual([at]);
+  });
 });
 
 describe('a terminal whose browser says what it drew', () => {
