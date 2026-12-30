@@ -27,9 +27,9 @@ import { SourceForm } from './source-form.tsx';
 import { NEW_SOURCE } from './source-values.ts';
 
 export function NewSecretSourcePage() {
-  useDocumentTitle('Add a secret source');
+  useDocumentTitle('Add a connection');
   const { access } = useOrg();
-  if (!access.manageSecrets) return <NoPermission need="the admin role to add secret sources" />;
+  if (!access.manageSecrets) return <NoPermission need="the admin role to add connections" />;
   return <NewSource />;
 }
 
@@ -51,13 +51,13 @@ function NewSource() {
       <Breadcrumb className="mb-3">
         <BreadcrumbItem>
           <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
-            Secrets
+            Connections
           </Link>
         </BreadcrumbItem>
-        <BreadcrumbItem current>Add a source</BreadcrumbItem>
+        <BreadcrumbItem current>Add a connection</BreadcrumbItem>
       </Breadcrumb>
       <PageHeader
-        title="Add a secret source"
+        title="Add a connection"
         description="Where values come from. Which sessions get them is the next step."
       />
       <div className="grid max-w-2xl grid-cols-1 gap-6">
@@ -65,8 +65,8 @@ function NewSource() {
         <SourceForm
           initial={NEW_SOURCE}
           exists={false}
-          submitLabel="Add source"
-          failure="The source was not added"
+          submitLabel="Add connection"
+          failure="The connection was not added"
           error={create.error}
           explained={taken !== null}
           isPending={create.isPending}

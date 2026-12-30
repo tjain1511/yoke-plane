@@ -39,3 +39,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0033](0033-models-of-antigravity.md) | Antigravity's models are a list of ours, and its own records say which one answered |
 | [0034](0034-antigravity-over-acp.md) | Antigravity runs over the Agent Client Protocol: images, approvals, subagents, limits |
 | [0037](0037-workspace-viewers.md) | Files, history and outputs: bounded questions to the machine, copies of artifacts in the control plane |
+| [0042](0042-connections.md) | Connections: sessions reach AWS and Vault by the identity of the installation, and what a turn got ends with it |

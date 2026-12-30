@@ -21,7 +21,7 @@ import {
   Input,
   PageHeader,
   RelativeTime,
-  Spinner,
+  LoadingLine,
   toast,
 } from '@yoke/ui';
 import { LockKeyhole } from 'lucide-react';
@@ -45,14 +45,15 @@ import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
+import { IdentitySetup } from './identity-setup.tsx';
 import { SOURCE_NAMES } from './secrets.ts';
 import { SourceForm } from './source-form.tsx';
 import { sourceValues } from './source-values.ts';
 
 export function SecretSourcePage() {
-  useDocumentTitle('Secret source');
+  useDocumentTitle('Connection');
   const { access } = useOrg();
-  if (!access.manageSecrets) return <NoPermission need="the admin role to manage secret sources" />;
+  if (!access.manageSecrets) return <NoPermission need="the admin role to manage connections" />;
   return <LoadSource />;
 }
 
@@ -65,12 +66,12 @@ function LoadSource() {
       <EmptyState
         headingAs="h1"
         icon={LockKeyhole}
-        title="Secret source not found"
+        title="Connection not found"
         description="It may have been deleted."
         action={
           <Button asChild variant="outline">
             <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
-              All secrets
+              All connections
             </Link>
           </Button>
         }
@@ -78,7 +79,7 @@ function LoadSource() {
     );
   }
   return (
-    <Loaded query={source} failure="The secret source could not be loaded" headingAs="h1">
+    <Loaded query={source} failure="The connection could not be loaded" headingAs="h1">
       {(data) => <Source source={data} />}
     </Loaded>
   );
@@ -101,7 +102,7 @@ function Source({ source }: { source: SecretSourceView }) {
         onError: (error) => {
           toast({
             variant: 'destructive',
-            title: 'The source was not enabled',
+            title: 'The connection was not enabled',
             description: errorMessage(error),
           });
         },
@@ -113,7 +114,7 @@ function Source({ source }: { source: SecretSourceView }) {
       <Breadcrumb className="mb-3">
         <BreadcrumbItem>
           <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
-            Secrets
+            Connections
           </Link>
         </BreadcrumbItem>
         <BreadcrumbItem current>{name}</BreadcrumbItem>
@@ -161,7 +162,7 @@ function Source({ source }: { source: SecretSourceView }) {
       />
       <div className="grid grid-cols-1 gap-6">
         {status === 'disabled' && (
-          <Alert variant="warning" title="This source is disabled">
+          <Alert variant="warning" title="This connection is disabled">
             {source.bindings === 0
               ? 'No session gets anything from it.'
               : 'Turns of sessions that need it fail before the agent starts.'}
@@ -182,6 +183,7 @@ function Source({ source }: { source: SecretSourceView }) {
                 setReplacing(true);
               }}
             />
+            <IdentitySetup source={source} />
             <GivenTo source={source} />
           </>
         )}
@@ -217,23 +219,33 @@ function settingFacts({ config }: SecretSourceView): Fact[] {
       {
         name: 'Reads',
         value:
-          config.engine === 'kv2' ? (
+          config.engine === 'none' ? (
+            'Nothing: sessions get a token'
+          ) : config.engine === 'kv2' ? (
             <>
-              The newest version of {code(config.path)} in {code(config.mount)}
+              The newest version of {code(config.path ?? '')} in {code(config.mount)}
             </>
           ) : (
-            <>New credentials from {code(config.path)}</>
+            <>New credentials from {code(config.path ?? '')}</>
           ),
       },
       {
         name: 'Signs in with',
-        value: config.auth === 'token' ? 'A token that nobody renews' : `AppRole at ${config.authMount}`,
+        value: {
+          token: 'A token that nobody renews',
+          approle: `AppRole at ${config.authMount}`,
+          jwt: `The identity of this installation, at ${config.authMount}`,
+        }[config.auth],
       },
     ];
   }
   return [
     { name: 'Role', value: code(config.roleArn) },
     { name: 'Region', value: config.region },
+    {
+      name: 'Signs in with',
+      value: config.auth === 'web_identity' ? 'The identity of this installation' : 'An access key',
+    },
     ...(config.externalId === undefined ? [] : [{ name: 'External ID', value: code(config.externalId) }]),
     { name: 'Session name', value: code(config.sessionName) },
     { name: 'Keys work for', value: formatDuration(config.durationSeconds) },
@@ -243,7 +255,7 @@ function settingFacts({ config }: SecretSourceView): Fact[] {
 function About({ source, onReplace }: { source: SecretSourceView; onReplace: () => void }) {
   const { slug } = useOrg();
   const projects = useProjects(slug);
-  const { config, projectId, credential } = source;
+  const { config, projectId, credential, identity } = source;
   return (
     <Card>
       <CardHeader>
@@ -266,9 +278,9 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
             {
               // Of the record that is stored, so for a fixed value it is not the hash of the value.
               name: 'Stored credential',
-              value: <Fingerprint credential={credential} />,
+              value: identity ? 'None is needed' : <Fingerprint credential={credential} />,
             },
-            { name: 'Last used', value: <LastUsed at={credential?.lastUsedAt} /> },
+            { name: 'Last used', value: <LastUsed at={source.lastUsedAt} /> },
           ]}
         />
         <Check source={source} onReplace={onReplace} />
@@ -286,18 +298,15 @@ function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () 
   return (
     <div className="grid grid-cols-1 gap-4">
       {check.isPending ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner label={null} />
-          Reading the source. This can take a moment.
-        </p>
+        <LoadingLine>Reading the source. This can take a moment.</LoadingLine>
       ) : (
         checkedAt !== null &&
         (problem === null ? (
-          <Alert variant="success" title="The source works">
+          <Alert variant="success" title="The connection works">
             It was read once, as a turn would do it. The values were dropped.
           </Alert>
         ) : (
-          <Alert variant="destructive" title="The source cannot be used">
+          <Alert variant="destructive" title="The connection cannot be used">
             <span className="wrap-anywhere">{sentence(problem)}</span>
           </Alert>
         ))
@@ -345,7 +354,9 @@ function Replace({ source, onClose }: { source: SecretSourceView; onClose: () =>
         <CardDescription>
           {isStatic
             ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
-            : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
+            : source.identity
+              ? 'Turns that start from now on use the new settings.'
+              : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -353,7 +364,7 @@ function Replace({ source, onClose }: { source: SecretSourceView; onClose: () =>
           initial={sourceValues(source.config)}
           exists
           submitLabel="Replace"
-          failure="The source was not changed"
+          failure="The connection was not changed"
           error={configure.error}
           isPending={configure.isPending}
           leave={

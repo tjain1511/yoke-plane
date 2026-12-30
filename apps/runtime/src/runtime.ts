@@ -27,6 +27,7 @@ import type { Logger } from 'pino';
 import { AccessTunnels } from './access.ts';
 import { type ArtifactChannel, OUTPUTS_DIRECTORY, OUTPUTS_VARIABLE } from './artifacts.ts';
 import { Connection } from './connection.ts';
+import { type AwsProfile, writeAwsProfile } from './aws-profile.ts';
 import { type CredentialsAnswer, openCredentialEndpoint } from './credential-endpoint.ts';
 import { watchForFreeze } from './freeze-watch.ts';
 import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
@@ -185,6 +186,7 @@ export class Runtime {
     // Left by a runtime process that crashed; its turns are lost.
     rmSync(this.#spoolDir, { recursive: true, force: true });
     rmSync(this.#imagesDir, { recursive: true, force: true });
+    rmSync(this.#awsDir, { recursive: true, force: true });
     this.#resumed = this.#repository.resume();
     this.#connection.start();
     this.#heartbeat = setInterval(() => {
@@ -211,6 +213,10 @@ export class Runtime {
 
   get #imagesDir(): string {
     return join(this.#options.workdir, '.yoke', 'images');
+  }
+
+  get #awsDir(): string {
+    return join(this.#options.workdir, '.yoke', 'aws');
   }
 
   async #stop(reason: string): Promise<void> {
@@ -531,7 +537,7 @@ export class Runtime {
   async #runWithCredentials(options: RunTurnOptions): Promise<void> {
     const { start } = options;
     if (!start.credentials) return runTurn(options);
-    const { aws } = start.credentials;
+    const { aws, awsRegion } = start.credentials;
     const endpoint = await openCredentialEndpoint({
       aws,
       ask: (kind) => this.#askForCredentials(start.turnId, kind),
@@ -542,11 +548,25 @@ export class Runtime {
       return options.emit({ type: 'turn.failed', error: 'the credentials of the session cannot be served' });
     }
     this.#options.redactor.add(start.turnId, [endpoint.token]);
+    let profile: AwsProfile | undefined;
     try {
-      const secretEnv = { ...start.secretEnv, ...endpoint.env };
+      if (aws) {
+        // SDKs find the endpoint without it.
+        profile = await writeAwsProfile(join(this.#awsDir, start.turnId), { region: awsRegion }).catch(
+          (error: unknown) => {
+            options.log.error({ err: error }, 'could not write the AWS profile');
+            return undefined;
+          },
+        );
+      }
+      // What somebody bound to the session goes before the region of the role.
+      const secretEnv = { ...profile?.env, ...start.secretEnv, ...endpoint.env };
       await runTurn({ ...options, start: { ...start, secretEnv } });
     } finally {
       endpoint.close();
+      await profile?.remove().catch((error: unknown) => {
+        options.log.warn({ err: error }, 'could not remove the AWS profile');
+      });
     }
   }
 

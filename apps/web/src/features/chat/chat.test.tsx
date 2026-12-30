@@ -651,7 +651,7 @@ describe('the secrets of a session', () => {
   it('are listed by name, and the owner chooses the optional ones for the next turn', async () => {
     wide();
     const { server, user } = await openChat({ secrets: [given] });
-    const panel = await section('Secrets');
+    const panel = await section('Connections');
     const every = within(panel).getByRole('list', { name: 'Given to every session here' });
     expect(every).toHaveTextContent('DEPLOY_TOKENFrom Deploy token');
     expect(panel).toHaveTextContent(/read anew for every turn/);
@@ -682,7 +682,7 @@ describe('the secrets of a session', () => {
   it('are only listed for somebody else', async () => {
     wide();
     const { server } = await openChat({ role: 'viewer', secrets: [{ ...optional, chosen: true }] });
-    const panel = await section('Secrets');
+    const panel = await section('Connections');
     expect(within(panel).getByRole('list', { name: 'Chosen for this session' })).toHaveTextContent('PGUSER');
     expect(within(panel).queryByRole('checkbox')).toBeNull();
     expect(server.callsTo(BINDINGS)).toEqual([]);
@@ -690,7 +690,7 @@ describe('the secrets of a session', () => {
   });
 
   it('are named when one stopped a turn before the agent started', async () => {
-    const error = 'The secret source "Production database" cannot be used: Vault refused the credential.';
+    const error = 'The connection "Production database" cannot be used: Vault refused the credential.';
     const { stream } = await openChat({ messages: [message(1, 'user', 'Hi')] });
     stream.send(started, { v: 1, type: 'turn.failed', turnId: TURN, error });
     const alert = (await screen.findByText('A secret could not be read')).closest('[role=alert]');
@@ -1490,11 +1490,11 @@ describe('the details of a session', () => {
     );
     expect(await within(environment).findByText('Shop')).toBeInTheDocument();
     await section('Connectors');
-    await section('Secrets');
+    await section('Connections');
     await section('Usage');
     const headings = within(details()).getAllByRole('heading', { level: 2 });
     expect(headings.map(({ textContent }) => textContent)).toEqual(
-      expect.arrayContaining(['Environment', 'Connectors', 'Secrets', 'Usage']),
+      expect.arrayContaining(['Environment', 'Connectors', 'Connections', 'Usage']),
     );
     expect(await axeViolations(container)).toEqual([]);
   });

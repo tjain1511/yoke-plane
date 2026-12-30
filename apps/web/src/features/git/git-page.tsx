@@ -17,6 +17,7 @@ import {
   DialogTitle,
   EmptyState,
   Field,
+  LoadingLine,
   PageHeader,
   RelativeTime,
   SecretInput,
@@ -26,6 +27,7 @@ import { ExternalLink, FolderGit2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import {
+  useCheckGitAccount,
   useConnectGitToken,
   useGitAccounts,
   useGitHosts,
@@ -33,7 +35,7 @@ import {
   useStartGitConnect,
 } from '../../api/git-queries.ts';
 import { formatDateTime } from '../../lib/format.ts';
-import { connectResult, describeConnect, gitProblem } from '../../lib/git-connect.ts';
+import { connectResult, describeConnect, gitProblem, permissionList } from '../../lib/git-connect.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
@@ -42,7 +44,7 @@ import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { ConnectedPeople, GitAppCard } from './git-admin.tsx';
-import { TOKEN_STEPS } from './repositories.ts';
+import { counted, TOKEN_STEPS } from './repositories.ts';
 
 export function GitPage() {
   useDocumentTitle('Git accounts');
@@ -116,6 +118,8 @@ function HostCard({ host }: { host: GitHostView }) {
   const { leaveTo } = useServices();
   const start = useStartGitConnect(slug);
   const [pasting, setPasting] = useState(false);
+  // Its permissions are looked at right away, before a session finds out.
+  const [added, setAdded] = useState<string | null>(null);
   const [removing, setRemoving] = useState<GitAccountView | null>(null);
   const { appSupported, appAvailable, personalTokensAllowed, installUrl, name } = host;
   const connect = () => {
@@ -150,8 +154,10 @@ function HostCard({ host }: { host: GitHostView }) {
                 )}
                 {own.map((account) => (
                   <Account
-                    key={account.id}
+                    // A new token starts over.
+                    key={`${account.id} ${account.createdAt}`}
                     account={account}
+                    isNew={account.id === added}
                     canReconnect={account.auth === 'app' ? appAvailable : personalTokensAllowed}
                     onReconnect={() => {
                       again(account);
@@ -220,6 +226,7 @@ function HostCard({ host }: { host: GitHostView }) {
       {pasting && (
         <TokenDialog
           host={host}
+          onConnected={setAdded}
           onClose={() => {
             setPasting(false);
           }}
@@ -254,18 +261,33 @@ function accountFacts({ auth, displayName, expiresAt, createdAt }: GitAccountVie
   ];
 }
 
+/** So that nobody finds out in the middle of their work. */
+const ENDS_SOON_MS = 7 * 24 * 60 * 60_000;
+
 function Account({
   account,
+  isNew,
   canReconnect,
   onReconnect,
   onDisconnect,
 }: {
   account: GitAccountView;
+  /** Connected on this page a moment ago. */
+  isNew: boolean;
   canReconnect: boolean;
   onReconnect: () => void;
   onDisconnect: () => void;
 }) {
-  const { login, status } = account;
+  const { slug } = useOrg();
+  const { login, status, auth, expiresAt } = account;
+  const check = useCheckGitAccount(slug, account.id);
+  const { mutate } = check;
+  useEffect(() => {
+    if (isNew) mutate();
+  }, [isNew, mutate]);
+  const [endsSoon] = useState(
+    () => auth === 'token' && expiresAt !== null && Date.parse(expiresAt) - Date.now() < ENDS_SOON_MS,
+  );
   return (
     <section aria-label={login} className="grid grid-cols-1 gap-3 rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -280,10 +302,38 @@ function Account({
           The git host does not accept it any more. Until then, sessions can neither clone nor push with it.
         </Alert>
       )}
+      {status === 'connected' && endsSoon && (
+        <Alert variant="warning" title="This token ends soon">
+          Make another one at the git host and use “Replace token”. Sessions that work with this account go on
+          with the new one.
+        </Alert>
+      )}
+      <CheckResult account={account} check={check} />
       <div className="flex flex-wrap gap-2">
         {status === 'reconnect_required' && canReconnect && (
           <Button size="sm" onClick={onReconnect} aria-label={`Reconnect ${login}`}>
             Reconnect
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          loading={check.isPending}
+          aria-label={`Check ${login}`}
+          onClick={() => {
+            mutate();
+          }}
+        >
+          Check
+        </Button>
+        {status === 'connected' && auth === 'token' && canReconnect && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={`Replace the token of ${login}`}
+            onClick={onReconnect}
+          >
+            Replace token
           </Button>
         )}
         <Button
@@ -300,7 +350,50 @@ function Account({
   );
 }
 
-function TokenDialog({ host, onClose }: { host: GitHostView; onClose: () => void }) {
+/** What trying the account said. Nothing before somebody asked. */
+function CheckResult({
+  account: { auth },
+  check,
+}: {
+  account: GitAccountView;
+  check: ReturnType<typeof useCheckGitAccount>;
+}) {
+  if (check.isPending) return <LoadingLine>Asking the git host what this account may do</LoadingLine>;
+  if (check.isError) {
+    const problem = gitProblem(check.error);
+    return (
+      <Alert variant="destructive" title={problem?.title ?? 'The account could not be checked'}>
+        {problem?.description ?? errorMessage(check.error)}
+      </Alert>
+    );
+  }
+  if (!check.data) return null;
+  const { missing, repository, repositories } = check.data;
+  const reach = `It reaches ${counted(repositories.total, 'repository')}${repositories.truncated ? ' or more' : ''}, ${String(repositories.private)} of them private.`;
+  if (missing.length > 0) {
+    return (
+      <Alert variant="warning" title={`${auth === 'app' ? 'The App' : 'The token'} lacks a permission`}>
+        For cloning, pushing and pull requests it also needs {permissionList(missing)}. {reach}
+      </Alert>
+    );
+  }
+  return (
+    <Alert variant="success" title="The account works">
+      {reach}
+      {repository !== null && ` Tried on ${repository}, without changing anything there.`}
+    </Alert>
+  );
+}
+
+function TokenDialog({
+  host,
+  onConnected,
+  onClose,
+}: {
+  host: GitHostView;
+  onConnected: (accountId: string) => void;
+  onClose: () => void;
+}) {
   const { slug } = useOrg();
   const steps = TOKEN_STEPS[host.host];
   const connect = useConnectGitToken(slug);
@@ -316,7 +409,8 @@ function TokenDialog({ host, onClose }: { host: GitHostView; onClose: () => void
     void connect.run(
       { host: host.host, token: value },
       {
-        onSuccess: ({ login }) => {
+        onSuccess: ({ id, login }) => {
+          onConnected(id);
           toast({ variant: 'success', title: `${login} is connected` });
           onClose();
         },

@@ -1,6 +1,15 @@
 import type { AccountLimits, LiveLimitsOutcome } from '@yoke/contracts';
-import { Badge, cn, Popover, PopoverContent, PopoverTrigger, RelativeTime } from '@yoke/ui';
-import { Gauge, LoaderCircle } from 'lucide-react';
+import {
+  Badge,
+  BusyMark,
+  cn,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  RelativeTime,
+  StatusText,
+} from '@yoke/ui';
+import { Gauge } from 'lucide-react';
 import { useAccountLimits, useLiveLimits } from '../../api/governance-queries.ts';
 import { formatDateTime } from '../../lib/format.ts';
 import { useNow } from '../../lib/use-now.ts';
@@ -132,8 +141,8 @@ function LiveLimitsView({ limits, isOwn }: { limits: AccountLimits; isOwn: boole
       <div role="status" className="grid gap-1.5 text-xs text-muted-foreground">
         {isFetching ? (
           <p className="flex items-center gap-1.5">
-            <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
-            Refreshing…
+            <BusyMark className="size-3.5" />
+            <StatusText>Refreshing…</StatusText>
           </p>
         ) : (
           <>

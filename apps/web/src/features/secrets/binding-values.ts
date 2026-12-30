@@ -1,6 +1,7 @@
 import {
   CreateSecretBinding,
   type SecretBindingMode,
+  type SecretDelivery,
   type SecretSourceKind,
   type SecretSourceView,
   SessionVariable,
@@ -19,7 +20,7 @@ export interface BindingValues {
   /** Empty for every project. */
   projectId: string;
   mode: SecretBindingMode;
-  delivery: 'environment' | 'aws_container';
+  delivery: SecretDelivery['type'];
   rows: VariableRow[];
 }
 
@@ -33,7 +34,9 @@ export const newBinding = (source: SecretSourceView | undefined): BindingValues 
   sourceId: source?.id ?? '',
   projectId: source?.projectId ?? '',
   mode: 'always',
-  delivery: 'environment',
+  // Such a Vault gives nothing else.
+  delivery:
+    source?.config.kind === 'vault' && source.config.engine === 'none' ? 'vault_token' : 'environment',
   rows: rowsFor(source?.config.kind ?? 'static'),
 });
 
@@ -75,7 +78,7 @@ export function checkBinding({ sourceId, projectId, mode, delivery, rows }: Bind
       ...(projectId !== '' && { projectId }),
       mode,
       delivery:
-        delivery === 'aws_container'
+        delivery !== 'environment'
           ? { type: delivery }
           : {
               type: delivery,

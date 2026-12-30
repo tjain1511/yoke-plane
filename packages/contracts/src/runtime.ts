@@ -85,7 +85,7 @@ export const TurnStart = z.object({
    * processes of this turn. `aws` when one of them is for AWS SDKs. A control plane that sends this
    * understands `credentials.request`.
    */
-  credentials: z.object({ aws: z.boolean() }).optional(),
+  credentials: z.object({ aws: z.boolean(), awsRegion: z.string().optional() }).optional(),
   /** Where the turn works, from a control plane that understands `git.credentials.request`. */
   repository: TurnRepository.optional(),
   /**

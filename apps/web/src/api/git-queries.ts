@@ -97,6 +97,15 @@ export function useRemoveGitAccount(org: string) {
   });
 }
 
+/** Tries an account at its host. It may be another one afterwards: accepted again, or with another end. */
+export function useCheckGitAccount(org: string, accountId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.checkGitAccount(org, accountId),
+    onSettled: useReadAgain(org),
+  });
+}
+
 /** The host answers these, so they are not asked for again at every look at the page. */
 const FRESH_MS = 60_000;
 

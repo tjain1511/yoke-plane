@@ -1,5 +1,5 @@
 import type { PullRequest, RepositoryChanges, Session, SessionRepositoryView } from '@yoke/contracts';
-import { Alert, Button, IconButton, Skeleton } from '@yoke/ui';
+import { Alert, BusyMark, Button, IconButton, Skeleton } from '@yoke/ui';
 import { ArrowUpFromLine, Files, GitCommitHorizontal, GitPullRequest, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
@@ -122,7 +122,7 @@ function Work({ org, sessionId, view, canChange, isBusy, isRunning }: WorkProps)
               run('refresh');
             }}
           >
-            <RefreshCw aria-hidden className={doing === 'refresh' ? 'animate-spin' : undefined} />
+            {doing === 'refresh' ? <BusyMark /> : <RefreshCw aria-hidden />}
           </IconButton>
         )}
       </div>

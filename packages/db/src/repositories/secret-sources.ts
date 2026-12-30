@@ -12,13 +12,16 @@ export interface SecretSourceRecord {
   projectId: string | null;
   name: string;
   config: SecretSourceConfig;
-  credentialSecretId: string;
+  /** Null when it signs in with an identity token of the installation. */
+  credentialSecretId: string | null;
   /** Grows with every configuration. */
   version: number;
   checkedAt: Date | null;
   problem: string | null;
   createdAt: Date;
   disabledAt: Date | null;
+  /** When a turn read it for the last time. */
+  lastUsedAt: Date | null;
 }
 
 const toSource = (row: Selectable<Database['secret_sources']>): SecretSourceRecord => ({
@@ -32,6 +35,7 @@ const toSource = (row: Selectable<Database['secret_sources']>): SecretSourceReco
   problem: row.problem,
   createdAt: row.created_at,
   disabledAt: row.disabled_at,
+  lastUsedAt: row.last_used_at,
 });
 
 /** Sources and bindings of one organization change one at a time, so that checks between them hold. */
@@ -48,7 +52,7 @@ export async function createSecretSource(
     projectId: string | null;
     name: string;
     config: SecretSourceConfig;
-    credentialSecretId: string;
+    credentialSecretId: string | null;
     now: Date;
   },
 ): Promise<Result<string, 'name_taken'>> {
@@ -126,7 +130,7 @@ export async function updateSecretSource(
 export async function replaceSecretSourceConfig(
   trx: Trx,
   tenant: TenantScope,
-  input: { id: string; config: SecretSourceConfig; credentialSecretId: string },
+  input: { id: string; config: SecretSourceConfig; credentialSecretId: string | null },
 ): Promise<void> {
   await trx
     .updateTable('secret_sources')
@@ -154,6 +158,21 @@ export async function recordSecretSourceCheck(
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', input.id)
     .where('version', '=', input.version)
+    .execute();
+}
+
+/** A turn got what it gives. */
+export async function recordSecretSourceUse(
+  trx: Trx,
+  tenant: TenantScope,
+  { ids, now }: { ids: readonly string[]; now: Date },
+): Promise<void> {
+  if (ids.length === 0) return;
+  await trx
+    .updateTable('secret_sources')
+    .set({ last_used_at: now })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', 'in', ids)
     .execute();
 }
 

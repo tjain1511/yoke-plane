@@ -28,6 +28,8 @@ export interface Timings {
   accessResumeMs: number;
   /** How often grants that nobody ended are looked for. */
   accessSweepMs: number;
+  /** How often credentials that should have ended with their turn are looked for. */
+  leaseSweepMs: number;
   /** How long requests may take to finish at shutdown. Within the limit of `closeOnSignal`. */
   shutdownGraceMs: number;
 }
@@ -43,6 +45,7 @@ export const DEFAULT_TIMINGS: Timings = {
   accessProbeMs: 10_000,
   accessResumeMs: 60_000,
   accessSweepMs: 30_000,
+  leaseSweepMs: 10_000,
   shutdownGraceMs: 3_000,
 };
 

@@ -1,6 +1,11 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { connect } from 'node:net';
-import { networkInterfaces } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
+import { writeAwsProfile } from './aws-profile.ts';
 import {
   type CredentialEndpoint,
   type CredentialEndpointOptions,
@@ -41,6 +46,31 @@ describe('the credential endpoint', () => {
       status: 200,
       body: { AccessKeyId: 'id', SecretAccessKey: 'key', Token: 'session', Expiration: EXPIRES },
     });
+  });
+
+  it('serves AWS programs that only read a profile, which is gone afterwards', async () => {
+    const opened = await open();
+    const directory = join(await mkdtemp(join(tmpdir(), 'yoke "aws" ')), 'turn');
+    const profile = await writeAwsProfile(directory, { region: 'eu-west-1' });
+    const config = await readFile(profile.env['AWS_CONFIG_FILE'] ?? '', 'utf8');
+    expect(config).toMatch(/^\[default\]\nregion = eu-west-1\n[^]*\[profile yoke\]\nregion = eu-west-1\n/);
+    const files = await Promise.all(
+      (await readdir(directory)).map((name) => readFile(join(directory, name), 'utf8')),
+    );
+    expect(files.join('')).not.toContain(opened.token);
+    // As the AWS CLI runs it.
+    const command = /^credential_process = (.*)$/m.exec(config)?.[1] ?? '';
+    const run = (env: object) => promisify(execFile)('sh', ['-c', command], { env: { ...env } });
+    expect(JSON.parse((await run(opened.env)).stdout)).toEqual({
+      Version: 1,
+      AccessKeyId: 'id',
+      SecretAccessKey: 'key',
+      SessionToken: 'session',
+      Expiration: EXPIRES,
+    });
+    await expect(run({})).rejects.toThrow(/AWS keys are only there during a turn/);
+    await profile.remove();
+    await expect(readdir(directory)).rejects.toThrow(/ENOENT/);
   });
 
   it('refuses whoever does not have the token of this turn', async () => {

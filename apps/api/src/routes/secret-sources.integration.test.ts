@@ -157,6 +157,49 @@ describe('secret sources', () => {
   });
 });
 
+describe('sources without a stored credential', () => {
+  const ROLE = { kind: 'aws_role', region: 'eu-west-1', roleArn: 'arn:aws:iam::111122223333:role/agents' };
+
+  it('take none, and lose the old one when they come to it', async () => {
+    const credential = { accessKeyId: 'AKIASYNTHETIC', secretAccessKey: `${MARK}-key` };
+    const trusting = { ...ROLE, auth: 'web_identity' };
+    expect(await outcome(admin, 'POST', '/secret-sources', fixed({ config: trusting, credential }))).toBe(
+      '400 validation_failed',
+    );
+    const source = await create(fixed({ config: ROLE, credential }));
+    expect(source.identity).toBeNull();
+    const path = `/secret-sources/${source.id}/configuration`;
+    expect(await outcome(admin, 'PUT', path, { config: ROLE })).toBe('400 validation_failed');
+    const changed = await ask(admin, 'PUT', path, { config: trusting });
+    expect(changed.body).toMatchObject({ credential: null, identity: { audience: 'sts.amazonaws.com' } });
+    const left = await api.db.owner
+      .selectFrom('secrets')
+      .select('id')
+      .where('name', '=', source.name)
+      .where('revoked_at', 'is', null)
+      .execute();
+    expect(left).toEqual([]);
+  });
+
+  it('publish only the public half of their key', async () => {
+    const { body } = await admin.get<{ keys: object[] }>('/api/v1/identity/keys');
+    expect(body.keys.map((key) => Object.keys(key).sort())).toEqual([['alg', 'e', 'kid', 'kty', 'n', 'use']]);
+  });
+
+  it('give a token of Vault only where there is one', async () => {
+    const [plain, tokens] = [await create(), await create(vault({ engine: 'none', path: undefined }))];
+    const delivery = { type: 'vault_token' };
+    const give = (sourceId: string, how: object) =>
+      outcome(admin, 'POST', '/secret-bindings', { sourceId, mode: 'optional', delivery: how });
+    expect(await give(plain.id, delivery)).toBe('400 validation_failed');
+    expect(await give(tokens.id, environment('APP_TOKEN'))).toBe('400 validation_failed');
+    expect(await give(tokens.id, { type: 'environment', variables: { APP: '@token' } })).toBe(
+      '400 validation_failed',
+    );
+    expect(await give(tokens.id, delivery)).toBe('ok');
+  });
+});
+
 describe('secret bindings', () => {
   it('say without doubt which source sets a variable', async () => {
     const [first, second] = [await create(), await create()];
