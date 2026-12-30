@@ -180,8 +180,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M13-04 · todo · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
 - M13-05 · todo · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
 - M13-06 · todo · Adding and removing a repository while a session runs. After M13-04
-- M13-07 · todo · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
-- M13-08 · todo · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
+- M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
+- M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
 - M13-09 · todo · How far a clone is, as git reports it, and trying again after a failure
 
 ## M18 · Connections

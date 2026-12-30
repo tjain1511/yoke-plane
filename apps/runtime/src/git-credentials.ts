@@ -1,10 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { once } from 'node:events';
-import { createServer, type Server, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GitCredentialsResult } from '@yoke/contracts';
 import { z } from 'zod';
+import { type LineServer, openLineServer, quoted } from './line-server.ts';
 
 export type GitCredentialsAnswer = GitCredentialsResult['result'];
 type Refusal = Extract<GitCredentialsAnswer, { ok: false }>;
@@ -75,9 +73,6 @@ socket.on('end', () => {
 });
 `;
 
-/** A value for a shell, which git uses to run helpers. */
-const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
-
 /**
  * Lets git on this machine sign in with credentials that the control plane gives out for each use. They
  * pass through this process and the helper, and are written nowhere.
@@ -87,11 +82,10 @@ export class GitCredentials {
   readonly helper: string;
   readonly #directory: string;
   readonly #ask: (ask: GitAsk) => Promise<GitCredentialsAnswer>;
-  readonly #sockets = new Set<Socket>();
   /** What git was refused with, by address, until the next request for it. */
   readonly #refused = new Set<string>();
   readonly #asking = new Map<string, Promise<GitCredentialsAnswer>>();
-  #opening: Promise<{ server: Server; address: string }> | undefined;
+  #opening: Promise<LineServer> | undefined;
   #lastRefusal: Refusal | undefined;
   #erased = false;
 
@@ -110,11 +104,7 @@ export class GitCredentials {
   }
 
   async close(): Promise<void> {
-    const opened = await this.#opening?.catch(() => undefined);
-    if (!opened) return;
-    opened.server.close();
-    for (const socket of this.#sockets) socket.destroy();
-    await rm(opened.address, { recursive: true, force: true });
+    await (await this.#opening?.catch(() => undefined))?.close();
   }
 
   /** What happened since the last `forget`, to explain why git failed. */
@@ -130,35 +120,12 @@ export class GitCredentials {
     this.#erased = false;
   }
 
-  async #open(): Promise<{ server: Server; address: string }> {
+  async #open(): Promise<LineServer> {
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
-    // Only its owner can enter this directory. The address of a socket has to be short.
-    const directory = await mkdtemp(join(tmpdir(), 'yoke-git-'));
-    const socketPath = join(directory, 's');
-    const server = createServer((socket) => {
-      this.#serve(socket);
-    });
-    server.listen(socketPath);
-    await once(server, 'listening');
+    const server = await openLineServer((line) => this.#answer(line), MAX_REQUEST);
     await writeFile(join(this.#directory, 'helper.mjs'), HELPER, { mode: 0o600 });
-    await writeFile(join(this.#directory, 'address'), socketPath, { mode: 0o600 });
-    return { server, address: directory };
-  }
-
-  #serve(socket: Socket): void {
-    this.#sockets.add(socket);
-    socket.on('close', () => this.#sockets.delete(socket));
-    socket.on('error', () => undefined);
-    socket.setEncoding('utf8');
-    let text = '';
-    const onData = (chunk: string) => {
-      text += chunk;
-      if (text.length > MAX_REQUEST) socket.destroy();
-      if (!text.includes('\n')) return;
-      socket.off('data', onData);
-      void this.#answer(text).then((answer) => socket.end(JSON.stringify(answer)));
-    };
-    socket.on('data', onData);
+    await writeFile(join(this.#directory, 'address'), server.address, { mode: 0o600 });
+    return server;
   }
 
   async #answer(line: string): Promise<GitCredentialsAnswer> {

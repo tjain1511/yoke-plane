@@ -20,6 +20,8 @@ export type CredentialsRequestFrame = Extract<RuntimeFrame, { type: 'credentials
 
 export type GitCredentialsRequestFrame = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 
+export type PullRequestRequestFrame = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
+
 export type ImageRequestFrame = Extract<RuntimeFrame, { type: 'image.request' }>;
 
 export interface FakeControlPlaneOptions {
@@ -31,6 +33,8 @@ export interface FakeControlPlaneOptions {
   onCredentials?: (frame: CredentialsRequestFrame, plane: FakeControlPlane) => void;
   /** Called when git on the machine wants to sign in. No answer by default. */
   onGitCredentials?: (frame: GitCredentialsRequestFrame, plane: FakeControlPlane) => void;
+  /** Called when the agent asks about its pull request. No answer by default. */
+  onPullRequest?: (frame: PullRequestRequestFrame, plane: FakeControlPlane) => void;
   /** Called when the machine wants a part of an image. No answer by default. */
   onImage?: (frame: ImageRequestFrame, plane: FakeControlPlane) => void;
 }
@@ -46,6 +50,7 @@ export class FakeControlPlane {
   readonly #onEvent: NonNullable<FakeControlPlaneOptions['onEvent']>;
   readonly #onCredentials: FakeControlPlaneOptions['onCredentials'];
   readonly #onGitCredentials: FakeControlPlaneOptions['onGitCredentials'];
+  readonly #onPullRequest: FakeControlPlaneOptions['onPullRequest'];
   readonly #onImage: FakeControlPlaneOptions['onImage'];
   #socket: WebSocket | undefined;
   #connections = 0;
@@ -60,6 +65,7 @@ export class FakeControlPlane {
       });
     this.#onCredentials = options.onCredentials;
     this.#onGitCredentials = options.onGitCredentials;
+    this.#onPullRequest = options.onPullRequest;
     this.#onImage = options.onImage;
     server.on('connection', (socket) => {
       this.#accept(socket);
@@ -195,6 +201,8 @@ export class FakeControlPlane {
         this.#onCredentials?.(frame, this);
       } else if (frame.type === 'git.credentials.request') {
         this.#onGitCredentials?.(frame, this);
+      } else if (frame.type === 'pull_request.request') {
+        this.#onPullRequest?.(frame, this);
       } else if (frame.type === 'image.request') {
         this.#onImage?.(frame, this);
       }

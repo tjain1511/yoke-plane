@@ -39,6 +39,12 @@ The transcript says what happens: "Cloned: acme/web at main in 8 s." If it fails
 - The clone leaves out the content of old versions. Git fetches it when a command needs it.
 - Not possible yet: private submodules from other repositories, pushing changes to `.github/workflows`, and Git LFS with private files (not tested).
 
+### What the agent can do by itself
+
+The agent and the terminal start in the repository: `~/work/<name>`, or `<name>-2` when something else has that name on the machine. That holds for every harness, after a pause, and after a move to another provider.
+
+You can ask the agent to commit, push and open the pull request. `git push` signs in by itself. For the pull request there is a command under the name that agents know, `gh pr create` (`glab mr create` at GitLab), although neither program is installed and nothing is signed in on the machine. The pull request is opened with your account, and is the same one that you see in the details. The command also shows how it stands. It cannot merge, comment, or set labels and reviewers.
+
 ### From a change to a pull request
 
 A session with a git account works on a new branch, for example `yoke/1f0c9a3e-fix-the-login`, made from the branch that you chose. A public repository by address stays on the branch that was cloned, because nobody could push from there. If the agent makes a branch of its own there, its work can be committed; the button to push stays off and says that a git account is missing.

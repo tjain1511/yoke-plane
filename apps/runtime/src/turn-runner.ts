@@ -7,6 +7,10 @@ export interface RunTurnOptions {
   workdir: string;
   /** Where the harness keeps what is its own, when that is not `workdir`. */
   stateDir?: string;
+  /** Commands of the platform for the agent. */
+  toolPath?: readonly string[];
+  /** What the agent is told in front of the message. */
+  note?: string;
   /** The images of the message, in files. */
   images?: readonly TurnImage[];
   control: TurnControl;
@@ -23,7 +27,7 @@ export interface RunTurnOptions {
  * because of the adapter.
  */
 export async function runTurn(options: RunTurnOptions): Promise<void> {
-  const { start, workdir, stateDir = workdir, images, control, getAdapter } = options;
+  const { start, workdir, stateDir = workdir, toolPath, note, images, control, getAdapter } = options;
   const { emit, interruptGraceMs, log } = options;
   let graceTimer: NodeJS.Timeout | undefined;
   const overdue = new Promise<never>((_, reject) => {
@@ -49,11 +53,12 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     const context = {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir },
+      ...(toolPath && { toolPath }),
     };
     await Promise.race([adapter.prepare(context), overdue]);
     control.signal.throwIfAborted();
     const turn = {
-      ...{ ...context, input, restore, ...(images && { images }) },
+      ...{ ...context, input, restore, ...(images && { images }), ...(note !== undefined && { note }) },
       ...(backgroundSeconds !== undefined && { backgroundMs: backgroundSeconds * 1_000 }),
     };
     events = adapter.run(turn, control)[Symbol.asyncIterator]();

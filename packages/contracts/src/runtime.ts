@@ -7,6 +7,8 @@ import { HarnessEvent } from './events.ts';
 import {
   CommitAuthor,
   GitCloneProblem,
+  PullRequestAnswer,
+  PullRequestAsk,
   RepositoryAction,
   RepositoryEvent,
   RepositoryOutcome,
@@ -135,6 +137,14 @@ export const GitCredentialsResult = z.object({
 });
 export type GitCredentialsResult = z.infer<typeof GitCredentialsResult>;
 
+/** Answers one `pull_request.request`. */
+export const PullRequestResult = z.object({
+  type: z.literal('pull_request.result'),
+  requestId: Id,
+  result: PullRequestAnswer,
+});
+export type PullRequestResult = z.infer<typeof PullRequestResult>;
+
 /** The most of an image that travels in one frame. */
 export const IMAGE_CHUNK_BYTES = 512 * 1024;
 
@@ -226,6 +236,7 @@ export const ControlFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
   CredentialsResult,
   GitCredentialsResult,
+  PullRequestResult,
   ImageResult,
   AccessOpen,
   RepositoryRequest,
@@ -275,6 +286,16 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     path: z.string().max(1_000),
     /** The host refused the last one: do not give the same again. */
     fresh: z.boolean(),
+  }),
+  /**
+   * The agent of the running turn wants to open the pull request of its branch, or to know how it stands.
+   * Only sent when the turn came with `agentPullRequests`.
+   */
+  z.object({
+    type: z.literal('pull_request.request'),
+    requestId: Id,
+    turnId: Id,
+    ask: PullRequestAsk,
   }),
   /** Wants a part of an image of the turn it was given. Refused for any other image. */
   z.object({

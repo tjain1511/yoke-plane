@@ -38,4 +38,5 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0032](0032-harness-sign-in.md) | Subscriptions are connected by running the vendor's own sign-in in a service of its own |
 | [0033](0033-models-of-antigravity.md) | Antigravity's models are a list of ours, and its own records say which one answered |
 | [0034](0034-antigravity-over-acp.md) | Antigravity runs over the Agent Client Protocol: images, approvals, subagents, limits |
+| [0035](0035-commands-for-the-agent.md) | `gh pr create` works in a machine without the program: the control plane opens the pull request |
 | [0042](0042-connections.md) | Connections: sessions reach AWS and Vault by the identity of the installation, and what a turn got ends with it |
