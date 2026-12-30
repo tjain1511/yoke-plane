@@ -202,11 +202,13 @@ describe('ports that the machine reports', () => {
   /** The new tab of the browser. */
   const tabs = () => {
     const replace = vi.fn();
+    const page = document.implementation.createHTMLDocument();
     const open = vi.spyOn(window, 'open').mockReturnValue({
       location: { replace },
       close: vi.fn(),
+      document: page,
     } as unknown as Window);
-    return { open, replace };
+    return { open, replace, page };
   };
   afterEach(() => {
     vi.restoreAllMocks();
@@ -215,7 +217,7 @@ describe('ports that the machine reports', () => {
   it('are listed when they may be opened, and open with one click', async () => {
     const { user, server, has, show } = await openPanel({ listening, allowedPorts: ['5000-5999'] });
     const panel = await show();
-    const { open, replace } = tabs();
+    const { open, replace, page } = tabs();
     const opened = grant({ port: 5173, label: null });
     server.on(OPEN, () => {
       has([opened]);
@@ -227,6 +229,13 @@ describe('ports that the machine reports', () => {
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith(ADDRESS);
     });
+    expect(page.title).toBe('Opening port 5173');
+    await waitFor(
+      () => {
+        expect(page.body.textContent).toContain('A new address gets a certificate of its own first.');
+      },
+      { timeout: 2_000 },
+    );
     // Before the answer came, or the browser would block it.
     expect(open).toHaveBeenCalledWith('about:blank', '_blank');
     expect(server.callsTo(OPEN)[0]?.body).toEqual({ port: 5173 });
