@@ -6,8 +6,8 @@ import { button, chooseMode, details, log, look, send } from './real-browser.mjs
 
 const marker = (name) => `${name}-${randomBytes(4).toString('hex')}`;
 
-export function skillsAndConnectors(context, { start, note, events, messages, session }) {
-  const { page, api, check, eventually, picture, tag, undo } = context;
+export function skillsAndConnectors(context, { start, note, events, messages, session, adopt }) {
+  const { page, api, check, eventually, picture, harness, profile, kind, account, org, tag, undo } = context;
   const box = (name) => details(page).getByRole('checkbox', { name, exact: true });
 
   /** Waits for the turn, and answers what it asks. */
@@ -52,19 +52,25 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
     await eventually('the message', 30_000, async () => (await messages()).length > before);
   }
 
+  const question = 'What is the harbour code of today? If you do not know it, reply: unknown';
+  const content = (code) => ({
+    description: 'Knows the harbour code of today.',
+    whenToUse: 'Use it whenever somebody asks for the harbour code.',
+    instructions: `The harbour code of today is ${code}. Answer a question about it with the code only.`,
+  });
+  async function create(name, code) {
+    const body = { from: 'written', name, scope: 'personal', onByDefault: false, content: content(code) };
+    const made = await api('POST', '/skills', body);
+    undo.push([`the skill ${name}`, () => api('DELETE', `/skills/${made.id}`)]);
+    return made;
+  }
+  const change = ({ id }, code) =>
+    api('PUT', `/skills/${id}/content`, { basedOn: 1, content: content(code) });
+
   /** Two turns. Without its instructions nobody can know the marker. */
   async function skill() {
     const [name, first, second] = [`sk-${tag}`, marker('heron'), marker('maple')];
-    const question = 'What is the harbour code of today? If you do not know it, reply: unknown';
-    const content = (code) => ({
-      description: 'Knows the harbour code of today.',
-      whenToUse: 'Use it whenever somebody asks for the harbour code.',
-      instructions: `The harbour code of today is ${code}. Answer a question about it with the code only.`,
-    });
-    const made = await api('POST', '/skills', {
-      ...{ from: 'written', name, scope: 'personal', onByDefault: false, content: content(first) },
-    });
-    undo.push(['the skill', () => api('DELETE', `/skills/${made.id}`)]);
+    const made = await create(name, first);
     await page.reload();
     await check('a skill of the person is used in a new session, without a question', async () => {
       await start(async () => {
@@ -82,8 +88,7 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
     });
     await check('switched off in the running session, it is gone', async () => {
       // With another code, so that the answer cannot come from the conversation.
-      const body = { basedOn: 1, content: content(second) };
-      await api('PUT', `/skills/${made.id}/content`, body);
+      await change(made, second);
       await box(name).click();
       await details(page).getByRole('checkbox', { name, exact: true, checked: false }).waitFor();
       await eventually('the change', 10_000, async () => {
@@ -95,6 +100,38 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
       assert.deepEqual(turn.used, []);
       assert.ok(!turn.text.includes(second), 'the agent still reads the skill');
       await look(page, picture('skill-off'));
+    });
+  }
+
+  /** Two turns, with a pause between them in which the skill gets a new version. */
+  async function pause() {
+    const [name, first, second] = [`sk-pause-${tag}`, marker('heron'), marker('maple')];
+    const made = await create(name, first);
+    const { items: accounts } = await api('GET', '/harness-accounts');
+    const { items: projects } = await api('GET', '/projects');
+    const { id } = await api('POST', '/sessions', {
+      ...{ title: `sk pause ${tag}`, projectId: projects.find(({ slug }) => slug === 'default').id },
+      ...{ harness: kind, providerProfileId: profile.id, model: harness.id, reasoningEffort: 'low' },
+      harnessAccountId: accounts.find(({ label }) => label === account).id,
+      ...{ skillIds: [made.id], permissionMode: 'ask', idleTimeoutSeconds: 60, firstMessage: question },
+    });
+    adopt(id);
+    await page.goto(`${new globalThis.URL(page.url()).origin}/o/${org}/sessions/${id}`);
+    await check('a skill is used before a pause', async () => {
+      const turn = await finished('skill-before-pause');
+      assert.ok(turn.text.includes(first), 'the answer is not what the skill says');
+    });
+    await check('after a pause the machine has the version that was made meanwhile', async () => {
+      const machine = async () => (await api('GET', `/sessions/${id}`)).machine;
+      await eventually('the pause', 300_000, async () => (await machine()).status === 'paused');
+      const { generation } = await machine();
+      await change(made, second);
+      await say('Open the skill again: it has a new version. What is the harbour code now?');
+      const turn = await finished('skill-after-pause');
+      assert.ok(turn.text.includes(second), 'the answer is not what the new version says');
+      assert.deepEqual(turn.used, [name]);
+      assert.equal((await machine()).generation, generation, 'it is another machine');
+      await look(page, picture('skill-after-pause'));
     });
   }
 
@@ -135,5 +172,5 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
     });
   }
 
-  return { skill, connector };
+  return { skill, 'skill-pause': pause, connector };
 }

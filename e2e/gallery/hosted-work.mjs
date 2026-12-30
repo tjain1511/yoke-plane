@@ -886,6 +886,12 @@ export async function steps(names, context) {
     openTerminal,
     ended,
     session: () => id,
+    /** Goes on with a session that was started without the page for it. */
+    adopt: (sessionId) => {
+      id = sessionId;
+      undo.push([`session ${id}`, () => end(id)]);
+      note(`session ${id}`);
+    },
   };
   const agy = antigravity(context, tools);
   const connected = connections(context, tools);
