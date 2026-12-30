@@ -107,6 +107,17 @@ erDiagram
 
 `webhook_endpoints.repository` holds what the sessions of a webhook work in, as the API takes it.
 
+### Files and outputs (M14)
+
+| Table | Purpose | Notable columns |
+| --- | --- | --- |
+| `workspace_requests` | Questions to a machine and their answers, for seconds. Unlogged, because answers can have contents of files | `session_id`, `session_vm_id`, `task`, `expires_at`, `sent_at`, `outcome` |
+| `workspace_overviews` | Repositories, branches and commits not pushed, as the machine last told. One row for a session | `session_id`, `overview`, `reported_at` |
+| `artifacts` | Files that a session produced, without their bytes. One for each path | `session_id`, `path`, `title`, `file_kind`, `media_type`, `bytes`, `sha256`, `deleted_at` |
+| `artifact_contents` | The bytes, behind `ArtifactStore` | `artifact_id`, `content` |
+
+`session_vms.runtime_workspace` is the version of the questions that the runtime of a machine answers; null is none. Decision [0037](decisions/0037-workspace-viewers.md).
+
 ### Connectors (M3)
 
 | Table | Purpose | Key columns |

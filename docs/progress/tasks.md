@@ -170,6 +170,15 @@ Hardening found during M1 (with M1-40)
 - M12-08 · review · The scripted harness does not exist outside of development: no list, setting or form of a hosted installation has it, and no session can be started with it, unless `YOKE_ENABLED_HARNESSES` names it. Old sessions stay readable (owner's request of 2026-12-30) — the full set was not run, by the owner's decision of 2026-12-30
 - M12-09 · review · Checks in GitHub Actions in two tiers: what a change affects, or the full set for changes to several areas; the policy is in `docs/development/testing.md` (owner's decision of 2026-12-30) — every branch is checked when it is pushed; the full set passed in every job
 
+## M14 · Workspace viewers
+
+- M14-01 · review · Files of a session in the browser: a tree that loads folder by folder, search, file view with previews, limits as settings (owner's request of 2026-12-30). Decision 0037
+- M14-02 · review · Commits and changes: history of a branch or a file, a commit, and the files compared with the base or the last commit, unified or side by side. After M14-01
+- M14-03 · review · Outputs of a session, which stay after its end: branches, pull request, commits not pushed, ports, images and artifacts. After M14-01
+- M14-04 · review · Artifacts: the folder that `YOKE_OUTPUTS` names and the tool `register_artifact`, with copies in the control plane. After M14-03
+- M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01
+- M14-06 · todo · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona. After a deployment
+
 ## M18 · Connections
 
 - M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)
