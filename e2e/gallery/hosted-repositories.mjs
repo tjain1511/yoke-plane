@@ -39,8 +39,8 @@ export function repositories(context, tools) {
     `Run exactly this with your command tool, once, and reply with nothing but its output:\n${command}`;
 
   /** A session of this check in these repositories, and what its first command said. */
-  async function start(names, command) {
-    const { id: accountId } = await account();
+  async function start(names, command, withAccount = true) {
+    const accountId = withAccount ? (await account()).id : undefined;
     const { items: accounts } = await api('GET', '/harness-accounts');
     const { items: projects } = await api('GET', '/projects');
     const made = await api('POST', '/sessions', {
@@ -53,7 +53,9 @@ export function repositories(context, tools) {
       },
       harnessAccountId: accounts.find(({ label }) => label === context.account).id,
       ...{ maxLifetimeSeconds: 1_800, idleTimeoutSeconds: 900 },
-      repositories: names.map((fullName) => ({ host: 'github', fullName, accountId })),
+      repositories: names.map((fullName) =>
+        accountId ? { host: 'github', fullName, accountId } : { url: `https://github.com/${fullName}` },
+      ),
       firstMessage: ask(command),
     });
     adopt(made.id);
@@ -77,7 +79,7 @@ export function repositories(context, tools) {
       assert.equal(first.match(new RegExp(`/${name}\\s`, 'g'))?.length, 2, first);
       assert.match(first, /\/\.yoke\/git\/bin\/gh/);
       const second = await run('gh pr view; echo "code $?"');
-      assert.match(second, /there is no pull request yet/);
+      assert.match(second, /no pull request yet/);
       assert.match(second, /code 1/);
       assert.ok(!(await events()).some(({ type }) => type === 'repository.pushed'));
     });
@@ -175,5 +177,6 @@ export function repositories(context, tools) {
       await confirm.waitFor({ state: 'detached' });
       assert.match(await run(`test -e ../${name} && echo there || echo gone`), /gone/);
     });
-  return { connect, cwd, several, scope, picker, addLater };
+  const startIn = (command, withAccount) => start([REPOSITORY], command, withAccount);
+  return { startIn, connect, cwd, several, scope, picker, addLater };
 }

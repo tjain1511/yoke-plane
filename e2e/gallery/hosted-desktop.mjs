@@ -183,5 +183,5 @@ export function desktop(context, tools) {
     });
   }
 
-  return { open, cutoff };
+  return { open, cutoff, openPanel };
 }
