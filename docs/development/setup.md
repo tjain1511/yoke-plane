@@ -125,7 +125,7 @@ To change the key without an interruption:
 
 ## Secrets for sessions
 
-An admin adds a source under **Settings → Secrets**, checks it, and says which sessions get it and under which names. Members see the names there, never a value. They choose the optional ones under **Secrets**, below the composer when they start a session, or in its details. The same through the API ([fields](../architecture/api.md#give-secrets-to-sessions)), with `POST …/secret-sources`:
+An admin adds a connection under **Settings → Connections**, checks it, and says which sessions get it and under which names. Members see the names there, never a value. They choose the optional ones under **Secrets**, below the composer when they start a session, or in its details. The same through the API ([fields](../architecture/api.md#give-secrets-to-sessions)), with `POST …/secret-sources`:
 
 ```json
 {
@@ -143,7 +143,10 @@ An admin adds a source under **Settings → Secrets**, checks it, and says which
 
 **Check** on the page of the source, or `POST …/secret-sources/<id>/validate`, checks the login and the right to read, and makes no database users. For an AWS role it does ask for keys, for 15 minutes, which nobody gets.
 
-- **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns fail until you enter another one. Every turn that reads a dynamic path makes new credentials that end with their lease, so keep leases short.
+- **Without a stored credential.** Choose **Trust this installation**. The page of the connection then shows what to run or paste at AWS or Vault. They fetch the public keys from `<YOKE_PUBLIC_URL>/api/v1/identity`, so that address must be public and https (Vault can also be in the same network).
+- **AWS programs** in the machine find the region and the keys by themselves when the connection is given as "Fetched by AWS programs", also as the profile `yoke`: `aws --profile yoke s3 ls`.
+- **A token for Vault** is given as `VAULT_ADDR`, `VAULT_TOKEN` and `VAULT_NAMESPACE`, and revoked when the turn ends. With AppRole or the identity of the installation the login has to be as short as the setting `connections.maxCredentialSeconds` allows (one hour by default), or be allowed to create tokens.
+- **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns fail until you enter another one. Every turn that reads a dynamic path makes new credentials, which are revoked after it. A token that you entered needs `update` on `sys/leases/revoke` for that.
 - **AWS.** Make an IAM user that can do nothing but `sts:AssumeRole` on this role. `durationSeconds` must not be more than the role allows. With `aws_container` AWS SDKs and the AWS CLI get new keys during long turns. Keys that are bound as variables end while the turn runs.
 - **In the machine** a program can read the current values during a turn:
 

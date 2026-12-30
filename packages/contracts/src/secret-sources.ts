@@ -3,11 +3,14 @@ import { Id, Timestamp } from './common.ts';
 import { CredentialView } from './providers.ts';
 
 /**
- * Where values come from that sessions get as environment variables. A source is set up once and read
- * again for every turn, so a machine that slept gets new values.
+ * What gives sessions access to something outside: a connection, as people see it (ADR 0042). It is set up
+ * once and asked again for every turn, so a machine that slept gets new values.
  */
 export const SecretSourceKind = z.enum(['static', 'vault', 'aws_role']);
 export type SecretSourceKind = z.infer<typeof SecretSourceKind>;
+/** Those that an organization can turn off. A typed-in value is none: it is only stored here. */
+export const ConnectionKind = SecretSourceKind.exclude(['static']);
+export type ConnectionKind = z.infer<typeof ConnectionKind>;
 
 const line = (max: number) =>
   z
@@ -26,23 +29,58 @@ const VaultPath = z
     error: 'must be a path such as team/app, without a leading slash',
   });
 
-const VaultConfig = z.strictObject({
-  kind: z.literal('vault'),
-  address: z.url({ protocol: /^https?$/, error: 'must be an http(s) URL' }).max(500),
-  namespace: VaultPath.optional(),
-  /** AppRole logs in for every read. A token is used as it is, and nobody renews it. */
-  auth: z.enum(['token', 'approle']),
-  /** Where the AppRole method is mounted. */
-  authMount: VaultPath.default('approle'),
-  /** `kv2` reads the newest version of a secret. `dynamic` makes new credentials for every read. */
-  engine: z.enum(['kv2', 'dynamic']),
-  /** Only for `kv2`: the mount of the engine. */
-  mount: VaultPath.default('secret'),
-  /** Below the mount for `kv2`, such as `team/app`. The whole path otherwise: `database/creds/app`. */
-  path: VaultPath,
-});
+/** Whom an identity token of this installation is meant for. The other side compares it. */
+const Audience = line(200).regex(/^[\x21-\x7e]+$/, { error: 'must be one word' });
+
+const VaultConfig = z
+  .strictObject({
+    kind: z.literal('vault'),
+    address: z.url({ protocol: /^https?$/, error: 'must be an http(s) URL' }).max(500),
+    namespace: VaultPath.optional(),
+    /**
+     * `jwt` signs in with an identity token of this installation, so nothing is stored. AppRole logs in for
+     * every read. A token is used as it is, and nobody renews it.
+     */
+    auth: z.enum(['token', 'approle', 'jwt']),
+    /** Where the method is mounted. For `jwt` usually `jwt`. */
+    authMount: VaultPath.default('approle'),
+    /** Only for `jwt`: the role to sign in to, and the audience that it expects. */
+    role: line(200).optional(),
+    audience: Audience.default('vault'),
+    /**
+     * `kv2` reads the newest version of a secret. `dynamic` makes new credentials for every read. `none`
+     * reads nothing: sessions only get a token for Vault itself.
+     */
+    engine: z.enum(['kv2', 'dynamic', 'none']),
+    /** Only for `kv2`: the mount of the engine. */
+    mount: VaultPath.default('secret'),
+    /** Below the mount for `kv2`, such as `team/app`. The whole path otherwise: `database/creds/app`. */
+    path: VaultPath.optional(),
+    /**
+     * For sessions that get a token. With `auth: token` the token is always a new one below the stored one.
+     * Named policies narrow it further; without them it has those of the login.
+     */
+    tokenPolicies: z.array(line(200)).max(20).default([]),
+    tokenSeconds: z.number().int().min(60).max(43_200).default(3_600),
+  })
+  .refine(({ engine, path }) => engine === 'none' || path !== undefined, {
+    path: ['path'],
+    error: 'needed to read something',
+  })
+  .refine(({ auth, role }) => auth !== 'jwt' || role !== undefined, {
+    path: ['role'],
+    error: 'needed to sign in with an identity token',
+  });
 
 const SESSION_NAME_PARTS = /\{sessionId\}|\{userId\}/g;
+const isPolicy = (text: string): boolean => {
+  try {
+    const policy: unknown = JSON.parse(text);
+    return typeof policy === 'object' && policy !== null && 'Statement' in policy;
+  } catch {
+    return false;
+  }
+};
 const AwsRoleConfig = z.strictObject({
   kind: z.literal('aws_role'),
   region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, { error: 'must be a region such as eu-west-1' }),
@@ -62,6 +100,23 @@ const AwsRoleConfig = z.strictObject({
       error: 'letters, digits and +=,.@_- only, and at most 64 characters with the IDs filled in',
     }),
   durationSeconds: z.number().int().min(900).max(43_200).default(3_600),
+  /**
+   * `web_identity` shows AWS an identity token of this installation, so no key of AWS is stored.
+   * `access_key` signs with the stored key of a user that may only assume the role.
+   */
+  auth: z.enum(['access_key', 'web_identity']).default('access_key'),
+  audience: Audience.default('sts.amazonaws.com'),
+  /**
+   * Marks the keys with organization, user and session, for CloudTrail and for policies. The role has to
+   * allow `sts:TagSession`.
+   */
+  sessionTags: z.boolean().default(true),
+  /** Keys can do only what both the role and this policy allow. */
+  sessionPolicy: z
+    .string()
+    .max(2_048)
+    .refine(isPolicy, { error: 'must be an IAM policy in JSON' })
+    .optional(),
 });
 
 const StaticConfig = z.strictObject({ kind: z.literal('static') });
@@ -79,8 +134,18 @@ export const SecretSourceCredential = z.union([
 ]);
 export type SecretSourceCredential = z.infer<typeof SecretSourceCredential>;
 
-/** The credential that this configuration takes. */
-export const credentialFits = (config: SecretSourceConfig, credential: SecretSourceCredential): boolean => {
+/** Whether it signs in with an identity token of this installation instead of a stored credential. */
+export const usesIdentity = (config: SecretSourceConfig): boolean =>
+  (config.kind === 'aws_role' && config.auth === 'web_identity') ||
+  (config.kind === 'vault' && config.auth === 'jwt');
+
+/** Whether this is the credential that the configuration takes, or none where it takes none. */
+export const credentialFits = (
+  config: SecretSourceConfig,
+  credential: SecretSourceCredential | undefined,
+): boolean => {
+  if (usesIdentity(config)) return credential === undefined;
+  if (credential === undefined) return false;
   if (config.kind === 'static') return 'value' in credential;
   if (config.kind === 'aws_role') return 'accessKeyId' in credential;
   return config.auth === 'token' ? 'token' in credential : 'roleId' in credential;
@@ -90,7 +155,11 @@ export const credentialFits = (config: SecretSourceConfig, credential: SecretSou
  * Replaces the configuration, of the same kind, and its credential together, so that a stored credential is never sent to
  * an address that somebody entered later.
  */
-const Configuration = z.strictObject({ config: SecretSourceConfig, credential: SecretSourceCredential });
+const Configuration = z.strictObject({
+  config: SecretSourceConfig,
+  /** Left out when the source signs in with an identity token. */
+  credential: SecretSourceCredential.optional(),
+});
 const FITS = { error: 'does not belong to this kind of source', path: ['credential'] };
 const fits = (input: z.infer<typeof Configuration>) => credentialFits(input.config, input.credential);
 export const PutSecretSourceConfiguration = Configuration.refine(fits, FITS);
@@ -111,6 +180,17 @@ export const UpdateSecretSource = z.strictObject({
 });
 export type UpdateSecretSource = z.infer<typeof UpdateSecretSource>;
 
+/** What the other side has to trust, so that this source can sign in there without a stored credential. */
+export const SourceIdentity = z.object({
+  issuer: z.string(),
+  /** Belongs to this source of this organization alone. A rule that does not compare it trusts everybody here. */
+  subject: z.string(),
+  audience: z.string(),
+  /** False when the other side cannot reach the issuer, which must have a public https address. */
+  reachable: z.boolean(),
+});
+export type SourceIdentity = z.infer<typeof SourceIdentity>;
+
 export const SecretSourceView = z.object({
   id: Id,
   name: z.string(),
@@ -120,6 +200,10 @@ export const SecretSourceView = z.object({
   /** Grows with every new configuration. */
   version: z.number().int().positive(),
   credential: CredentialView.nullable(),
+  /** Null when it signs in with a stored credential. */
+  identity: SourceIdentity.nullable(),
+  /** The last time that a turn read it. */
+  lastUsedAt: Timestamp.nullable(),
   /** The last check of the current version. `checkedAt` is null when there was none. */
   validation: z.object({ checkedAt: Timestamp.nullable(), problem: z.string().nullable() }),
   bindings: z.number().int().nonnegative(),
@@ -143,7 +227,7 @@ export const SessionVariable = z
   });
 
 /** The fields of a source: `value` of a static one, else what the source answers. */
-const SourceField = line(200);
+const SourceField = line(200).refine((field) => !field.startsWith('@'), { error: 'must not begin with @' });
 
 export const SecretDelivery = z.discriminatedUnion('type', [
   z.strictObject({
@@ -160,8 +244,28 @@ export const SecretDelivery = z.discriminatedUnion('type', [
    * they outlive the keys the turn began with.
    */
   z.strictObject({ type: z.literal('aws_container') }),
+  /**
+   * Only for `vault`: a short-lived token of Vault for programs that speak to it themselves, as
+   * `VAULT_ADDR`, `VAULT_TOKEN` and `VAULT_NAMESPACE`. It is revoked when the turn ends.
+   */
+  z.strictObject({ type: z.literal('vault_token') }),
 ]);
 export type SecretDelivery = z.infer<typeof SecretDelivery>;
+
+/** The fields of every Vault source that are not in what it reads. */
+export const VAULT_FIELDS = { address: '@address', token: '@token', namespace: '@namespace' } as const;
+const VAULT_VARIABLES = {
+  VAULT_ADDR: VAULT_FIELDS.address,
+  VAULT_TOKEN: VAULT_FIELDS.token,
+  VAULT_NAMESPACE: VAULT_FIELDS.namespace,
+};
+/** The field for each variable that a delivery sets. */
+export const deliveredVariables = (delivery: SecretDelivery): Record<string, string> =>
+  delivery.type === 'environment'
+    ? delivery.variables
+    : delivery.type === 'vault_token'
+      ? VAULT_VARIABLES
+      : {};
 
 /** `always` counts for every session of the scope. `optional` only where a session chooses it. */
 export const SecretBindingMode = z.enum(['always', 'optional']);

@@ -1165,7 +1165,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('list', { name: 'What sessions get' }).waitFor();
-      return page.getByRole('list', { name: 'Secret sources' });
+      return page.getByRole('list', { name: 'Connections' });
     },
   },
   {
@@ -1203,7 +1203,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('textbox', { name: 'Name' }).fill('Package registry');
-      await page.getByRole('button', { name: 'Add source' }).click();
+      await page.getByRole('button', { name: 'Add connection' }).click();
       return page.getByText('Enter the value.');
     },
   },
@@ -1230,6 +1230,13 @@ const PAGES = [
       await key.scrollIntoViewIfNeeded();
       return key;
     },
+  },
+  {
+    name: 'connections-trust',
+    milestone: 'm18',
+    path: `/o/acme/settings/secrets/${demoId('020', 5)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('heading', { name: 'Let it in on the other side' }),
   },
   {
     name: 'secrets-give',
@@ -1262,7 +1269,7 @@ const PAGES = [
     scope: '[role=dialog]',
     mobile: true,
     ready: async (page) => {
-      await control(page, 'Secrets').click();
+      await control(page, 'Connections').click();
       const database = page.getByRole('checkbox', { name: /^PGPASSWORD/ });
       await database.click();
       await database.scrollIntoViewIfNeeded();
@@ -1964,6 +1971,11 @@ for (const colorScheme of ['light', 'dark']) {
     }
   }
 }
+
+// One part of all pages, such as "2/3", for several computers.
+const [part, parts] = (process.env.VISUAL_PART || '1/1').split('/').map(Number);
+jobs.splice(0, jobs.length, ...jobs.filter((_, index) => index % parts === part - 1));
+console.error(`${jobs.length} pages, part ${part} of ${parts}`);
 
 if (process.env.VISUAL_TABLET) mkdirSync(`${OUT}/tablet`, { recursive: true });
 const browser = await chromium.launch();

@@ -1,4 +1,10 @@
-import type { SecretBindingView, SecretDelivery, SecretSourceKind, SecretSourceView } from '@yoke/contracts';
+import {
+  deliveredVariables,
+  type SecretBindingView,
+  type SecretDelivery,
+  type SecretSourceKind,
+  type SecretSourceView,
+} from '@yoke/contracts';
 
 export const SOURCE_NAMES: Record<SecretSourceKind, string> = {
   static: 'Fixed value',
@@ -8,7 +14,7 @@ export const SOURCE_NAMES: Record<SecretSourceKind, string> = {
 
 export const SOURCE_DESCRIPTIONS: Record<SecretSourceKind, string> = {
   static: 'One value that you enter here, such as a token.',
-  vault: 'Read from your Vault for every turn, from KV or as new credentials.',
+  vault: 'Secrets and new credentials from your Vault, or a short-lived token for it.',
   aws_role: 'Temporary keys of a role in your AWS account, made for every turn.',
 };
 
@@ -26,7 +32,7 @@ export function fieldsOf(kind: SecretSourceKind): readonly string[] | null {
 
 /** The names of the variables, or null when AWS programs fetch the keys themselves. */
 export const variablesOf = (delivery: SecretDelivery): string[] | null =>
-  delivery.type === 'environment' ? Object.keys(delivery.variables).sort() : null;
+  delivery.type === 'aws_container' ? null : Object.keys(deliveredVariables(delivery)).sort();
 
 export const deliveryText = (delivery: SecretDelivery): string =>
   variablesOf(delivery)?.join(', ') ?? 'Keys for AWS programs';
@@ -36,12 +42,17 @@ export const bindingProblem = ({ source }: Pick<SecretBindingView, 'source'>): s
   source.status === 'disabled' ? 'the source is disabled' : null;
 
 export function sourcePlace({ config }: Pick<SecretSourceView, 'config'>): string | null {
-  if (config.kind === 'vault') return `${config.engine === 'kv2' ? `${config.mount}/` : ''}${config.path}`;
+  if (config.kind === 'vault') {
+    const { engine, mount, path, address } = config;
+    return path === undefined || engine === 'none'
+      ? address
+      : `${engine === 'kv2' ? `${mount}/` : ''}${path}`;
+  }
   return config.kind === 'aws_role' ? config.roleArn : null;
 }
 
 /** The API has no code for this, so the sentence that it puts into a failed turn is recognised. */
-const FAILED_SOURCE = /^The secret source "(.+)" cannot be used: ([\s\S]+)$/;
+const FAILED_SOURCE = /^The connection "(.+)" cannot be used: ([\s\S]+)$/;
 export function failedSource(error: string): { name: string; why: string } | null {
   const [, name, why] = FAILED_SOURCE.exec(error) ?? [];
   return name === undefined || why === undefined ? null : { name, why };
