@@ -24,7 +24,8 @@ async function connect(member: Browser): Promise<GitAccountView> {
 }
 
 it('shows the files, the history and the outputs of a session, and keeps the outputs after its end', async () => {
-  const member = await Browser.signIn('member');
+  // Not the one of the scenarios about repositories, who disconnects the account while this one works.
+  const member = await Browser.signIn('member2');
   const account = await connect(member);
   const conversation = await Conversation.start(
     member,
@@ -75,7 +76,7 @@ it('shows the files, the history and the outputs of a session, and keeps the out
   const refusal = (body: object, browser = member) => browser.refusal(queries, post(body));
   expect(await refusal({ kind: 'file', path: '../../etc/passwd' })).toBe('400 validation_failed');
   expect(await refusal({ kind: 'list', path: '.yoke' })).toBe('422 workspace_failed');
-  expect(await refusal({ kind: 'overview' }, await Browser.signIn('member2'))).toBe('404 not_found');
+  expect(await refusal({ kind: 'overview' }, await Browser.signIn('member'))).toBe('404 not_found');
   expect(await refusal({ kind: 'overview' }, await Browser.signIn('admin'))).toMatch(/^403 /);
 
   // The outputs are there when the machine is not.
