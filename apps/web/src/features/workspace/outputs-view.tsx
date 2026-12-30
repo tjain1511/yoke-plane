@@ -5,7 +5,7 @@ import { type ReactNode, useId } from 'react';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { PullRequestLine } from '../git/changes-section.tsx';
-import { counted } from '../git/repositories.ts';
+import { counted, repositoriesOf } from '../git/repositories.ts';
 import { useMachine } from '../connect/machine-context.ts';
 import { ArtifactView } from './artifact-view.tsx';
 import { CommitRow } from './history-view.tsx';
@@ -29,15 +29,19 @@ export function OutputsView() {
   if (place.artifact !== undefined) {
     return <ArtifactView id={place.artifact} artifact={artifacts.find(({ id }) => id === place.artifact)} />;
   }
-  const pullRequest = session.repository?.pullRequest ?? null;
+  const pullRequests = repositoriesOf(session).flatMap(({ pullRequest }) => pullRequest ?? []);
   const repositories = overview?.repositories ?? [];
   const branches = repositories.filter((one) => one.branches.length > 0);
   const unpushed = repositories.filter((one) => one.unpushed.length > 0);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      {pullRequest && (
+      {pullRequests.length > 0 && (
         <Group title="Pull requests">
-          <PullRequestLine pullRequest={pullRequest} />
+          <div className="grid gap-2">
+            {pullRequests.map((pullRequest) => (
+              <PullRequestLine key={pullRequest.url} pullRequest={pullRequest} />
+            ))}
+          </div>
         </Group>
       )}
       <Group

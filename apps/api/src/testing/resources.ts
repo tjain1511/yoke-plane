@@ -19,6 +19,7 @@ const PARAMETERS = {
   approvalId: 'approvals',
   grantId: 'access_grants',
   operationId: 'repository_operations',
+  repositoryId: 'session_repositories',
   turnId: 'turns',
   activityId: 'session_activities',
   invitationId: 'invitations',

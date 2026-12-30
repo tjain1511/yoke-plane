@@ -94,9 +94,11 @@ it('brings an account back when the same person at the host connects again, and 
       accountId: account.id,
       requestedRef: 'main',
     } as const;
-    return (await createSession(trx, acme, { ...sessionInput(acme, now), repository })).session;
+    return (await createSession(trx, acme, { ...sessionInput(acme, now), repositories: [repository] }))
+      .session;
   });
   expect(session.repository).toEqual({
+    id: expect.any(String) as string,
     host: 'github',
     fullName: 'acme/web',
     url: 'https://github.com/acme/web',
@@ -104,6 +106,7 @@ it('brings an account back when the same person at the host connects again, and 
     requestedRef: 'main',
     branch: null,
     commit: null,
+    directory: null,
     status: 'pending',
     problem: null,
     baseBranch: null,
@@ -116,7 +119,7 @@ it('brings an account back when the same person at the host connects again, and 
   expect(await inAcme((trx) => lockGitAccount(trx, acme, account.id))).toBeUndefined();
   expect((await inAcme((trx) => getSession(trx, acme, session.id)))?.repository?.accountId).toBeNull();
   const held = await inAcme((trx) => getSessionRepositories(trx, acme, [session.id]));
-  expect(held.get(session.id)?.usesAccount).toBe(true);
+  expect(held.get(session.id)?.[0]?.usesAccount).toBe(true);
 
   // A new name, but the same person there.
   const again = await connect('ada-lovelace', '7', later);
@@ -145,12 +148,12 @@ it('keeps what the machine said about the repository of a session', async () => 
     requestedRef: null,
   } as const;
   const { session } = await inAcme((trx) =>
-    createSession(trx, acme, { ...sessionInput(acme, now), repository }),
+    createSession(trx, acme, { ...sessionInput(acme, now), repositories: [repository] }),
   );
   const update = (change: Parameters<typeof updateSessionRepository>[3]) =>
     inAcme(async (trx) => {
-      await updateSessionRepository(trx, acme, session.id, change);
-      return (await getSessionRepositories(trx, acme, [session.id])).get(session.id);
+      await updateSessionRepository(trx, acme, session.repository?.id ?? '', change);
+      return (await getSessionRepositories(trx, acme, [session.id])).get(session.id)?.[0];
     });
   expect(await update({ status: 'failed', problem: 'unreachable', now })).toMatchObject({
     status: 'failed',
@@ -176,10 +179,24 @@ const newSession = async (repository: object = {}) =>
       createSession(trx, acme, {
         ...sessionInput(acme, now),
         title: 'Fix the login',
-        repository: { ...REPOSITORY, ...repository },
+        repositories: [{ ...REPOSITORY, ...repository }],
       }),
     )
   ).session;
+
+it('keeps several repositories of a session apart, in their order, and each only once', async () => {
+  const api = { ...REPOSITORY, fullName: 'a/api', url: 'https://github.com/a/api' };
+  const create = (...repositories: (typeof api | typeof REPOSITORY)[]) =>
+    inAcme((trx) => createSession(trx, acme, { ...sessionInput(acme, now), repositories }));
+  const { session } = await create(REPOSITORY, api);
+  expect(session.repositories?.map(({ fullName }) => fullName)).toEqual(['a/b', 'a/api']);
+  expect(session.repository).toEqual(session.repositories?.[0]);
+  const second = session.repositories?.[1]?.id ?? '';
+  await inAcme((trx) => updateSessionRepository(trx, acme, second, { directory: 'api', now }));
+  const after = await inAcme((trx) => getSession(trx, acme, session.id));
+  expect(after?.repositories?.map(({ directory }) => directory)).toEqual([null, 'api']);
+  await expect(create(api, { ...api, fullName: 'A/API' })).rejects.toThrow('session_repositories_name');
+});
 
 it('names the branch of a session when it is created, where one is wanted', async () => {
   const session = await newSession({ branchPattern: 'yoke/{id}-{title}' });
@@ -188,7 +205,8 @@ it('names the branch of a session when it is created, where one is wanted', asyn
 });
 
 it('keeps the last report, and lets one request at a time open a pull request', async () => {
-  const { id } = await newSession();
+  const { id: sessionId, repository } = await newSession();
+  const id = repository?.id ?? '';
   expect(await inAcme((trx) => getRepositoryChanges(trx, acme, id))).toBeUndefined();
   const changes: RepositoryChanges = {
     branch: 'work',
@@ -201,7 +219,9 @@ it('keeps the last report, and lets one request at a time open a pull request', 
   };
   await inAcme((trx) => setRepositoryChanges(trx, acme, id, { changes, now }));
   expect(await inAcme((trx) => getRepositoryChanges(trx, acme, id))).toEqual({ changes, at: now });
-  expect((await inAcme((trx) => getSession(trx, acme, id)))?.repository).toMatchObject({ branch: 'work' });
+  expect((await inAcme((trx) => getSession(trx, acme, sessionId)))?.repository).toMatchObject({
+    branch: 'work',
+  });
 
   await inAcme((trx) => clearRepositoryChanges(trx, acme, id));
   expect(await inAcme((trx) => getRepositoryChanges(trx, acme, id))).toBeUndefined();
@@ -216,7 +236,8 @@ it('keeps the last report, and lets one request at a time open a pull request', 
 });
 
 it('asks a machine once, takes one answer from it, and forgets diffs', async () => {
-  const { id: sessionId } = await newSession();
+  const { id: sessionId, repository } = await newSession();
+  const repositoryId = repository?.id ?? '';
   const machine = await inAcme((trx) =>
     createMachineGeneration(trx, acme, { sessionId, profileVersionId: acme.profileVersionId, now }),
   );
@@ -226,8 +247,7 @@ it('asks a machine once, takes one answer from it, and forgets diffs', async () 
   const ask = (action: RepositoryAction, at = now) =>
     inAcme((trx) =>
       createRepositoryOperation(trx, acme, {
-        sessionId,
-        machineId,
+        ...{ sessionId, repositoryId, machineId },
         via: null,
         action,
         author: null,

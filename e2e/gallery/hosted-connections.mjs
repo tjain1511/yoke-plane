@@ -98,6 +98,13 @@ export function connections(context, tools) {
           note('the machine does not reach Vault itself, so its token was not tried there');
         else assert.ok(Number(ttl) <= source.config.tokenSeconds, answer);
       });
+      if (source.config.engine === 'kv2' && process.env.HOSTED_VAULT_FIELD) {
+        const variables = { CX_VALUE: process.env.HOSTED_VAULT_FIELD };
+        await given(source, { type: 'environment', variables }, async () => {
+          const answer = await ask(run('echo "length ${#CX_VALUE}"'), 'with a stored value');
+          assert.match(answer, /length [1-9]/);
+        });
+      }
       await eventually('the end of the token in the audit log', START, async () => {
         const { items } = await api('GET', '/audit?limit=50');
         return items.some(
@@ -117,14 +124,11 @@ export function connections(context, tools) {
         assert.match(await ask(run(REACH), 'with the network'), /page 200/);
         const [joined] = await networks();
         assert.equal(joined?.state, 'connected');
-        const keys = await ask(
-          run(
-            'sudo -n wg show all private-key 2>&1 | head -c 60; wg show all private-key 2>&1 | head -c 60; echo end',
-          ),
-          'looking for the key',
-        );
-        note(`asking for the key of the network says ${JSON.stringify(keys)}`);
-        assert.doesNotMatch(keys, /[A-Za-z0-9+/]{43}=/);
+        // Whether it could be read. The key itself must not get into the conversation.
+        const readable = `if wg show all private-key >/dev/null 2>&1; then echo readable; else echo closed; fi`;
+        const root = `if sudo -n true 2>/dev/null; then echo root; else echo "no root"; fi`;
+        const answer = await ask(run(`${readable}; ${root}`), 'whether the key is closed');
+        assert.match(answer, /closed\s+no root/);
       });
       await eventually(
         'the machine to leave the network',

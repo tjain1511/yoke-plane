@@ -20,6 +20,7 @@ async function call(line: string[], pullRequest: PullRequest | null = open) {
     { command, args, cwd: '/', stdin: null },
     {
       fullName: 'acme/web',
+      names: ['acme/web'],
       url: 'https://git.example.test/acme/web',
       changes: () => Promise.resolve(changes),
     },

@@ -6,6 +6,7 @@ import {
   HarnessKind,
   PermissionMode,
   ReasoningEffort,
+  RepositoryAccess,
   type ResolvedSetting,
   SETTING_VALUES,
   type SettingCap,
@@ -574,6 +575,20 @@ export const SETTINGS: SettingRegistry = {
     scopes: DOWN_TO_PROJECT,
     covers: coversGitOwner,
     emptyMeansAll: true,
+  },
+  'git.repositoryAccess': {
+    title: 'Repositories that a session reaches',
+    description:
+      'What git in a session may sign in to: the repositories that were chosen for it (selected), or every one that the git account of its owner reaches (account). The owners of repositories that are allowed count either way.',
+    schemaVersion: 1,
+    type: 'choice',
+    options: RepositoryAccess.options,
+    default: 'selected',
+    scopes: DOWN_TO_USER,
+    lockable: true,
+    capKind: 'choices',
+    narrows: false,
+    timing: 'next_action',
   },
   'git.branchPerSession': {
     ...gitWork,

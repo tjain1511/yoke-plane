@@ -1,4 +1,4 @@
-import { Id, PullRequestText, RepositoryAction } from '@yoke/contracts';
+import { Id, PullRequestText, RepositoryAction, SessionRepositoryQuery } from '@yoke/contracts';
 import { getRepositoryOperation } from '@yoke/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -29,7 +29,10 @@ type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config'>;
 const Slug = z.object({ orgSlug: z.string() });
 const OperationParams = z.object({ operationId: Id });
 
-/** What a session does in its repository: its changes, commits, pushes and pull request. */
+/**
+ * What a session does in its repositories: its changes, commits, pushes and pull requests. `?repositoryId=`
+ * names one of several; without it, a request is about the first.
+ */
 export function registerSessionRepositoryRoutes(
   app: FastifyInstance,
   tenant: TenantRoutes,
@@ -39,7 +42,10 @@ export function registerSessionRepositoryRoutes(
   const { config } = deps;
   const view = async (call: TenantCall) => {
     const session = await readableSession(call, sessionIdOf(call.request));
-    return repositoryView(call, config, session, orgSlugOf(call.request));
+    return repositoryView(call, config, session, {
+      orgSlug: orgSlugOf(call.request),
+      repositoryId: repositoryIdOf(call.request),
+    });
   };
 
   app.get('/sessions/:sessionId/repository', tenant(view));
@@ -53,8 +59,9 @@ export function registerSessionRepositoryRoutes(
       const session = await writableSession(call, sessionIdOf(call.request), 'repository.change');
       const action = parse(RepositoryAction, call.request.body);
       call.reply.code(202);
-      return idempotent(call, action, async () => ({
-        ...(await askRepository(call, config, session, action)),
+      const asked = { action, repositoryId: repositoryIdOf(call.request) };
+      return idempotent(call, asked, async () => ({
+        ...(await askRepository(call, config, session, asked)),
       }));
     }),
   );
@@ -81,7 +88,7 @@ export function registerSessionRepositoryRoutes(
         return work(call, await writableSession(call, sessionIdOf(request), 'repository.change'));
       });
     const text = await inSession(() => Promise.resolve(parse(PullRequestText, request.body)));
-    await openPullRequest({ config, git }, inSession, text);
+    await openPullRequest({ config, git }, inSession, text, { repositoryId: repositoryIdOf(request) });
     return runInTenant(deps, request, reply, view);
   });
 
@@ -90,9 +97,11 @@ export function registerSessionRepositoryRoutes(
       const session = await writableSession(call, sessionIdOf(request), 'repository.change');
       return { ctx: call.ctx, sessionId: session.id };
     });
-    await refreshPullRequest({ ...deps, git }, ctx, sessionId);
+    await refreshPullRequest({ ...deps, git }, ctx, { sessionId, repositoryId: repositoryIdOf(request) });
     return runInTenant(deps, request, reply, view);
   });
 }
 
 const orgSlugOf = (request: FastifyRequest): string => parse(Slug, request.params).orgSlug;
+const repositoryIdOf = (request: FastifyRequest): string | undefined =>
+  parse(SessionRepositoryQuery, request.query).repositoryId;

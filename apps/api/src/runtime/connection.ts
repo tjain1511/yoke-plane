@@ -226,9 +226,13 @@ export class RuntimeConnection {
     const { db, clock } = this.#deps;
     const due = await withTenant(db, binding, (trx) => takeRepositoryOperations(trx, binding, clock.now()));
     for (const operation of due) {
-      const { id: requestId, action, author } = operation;
-      const maxSeconds = secondsFor(operation);
-      await this.#send({ type: 'repository.request', requestId, action, author, maxSeconds });
+      const { id: requestId, repositoryId, action, author } = operation;
+      await this.#send({
+        type: 'repository.request',
+        requestId,
+        ...(repositoryId !== null && { repositoryId }),
+        ...{ action, author, maxSeconds: secondsFor(operation) },
+      });
     }
   }
 
@@ -274,7 +278,8 @@ export class RuntimeConnection {
     }
     // Its checks start over. Not awaited: events must not wait for the host.
     if (finished.operation.action.kind !== 'push' || !result.outcome.ok || !finished.pullRequest) return;
-    refreshPullRequest(this.#deps, binding, binding.sessionId, { force: true }).catch((error: unknown) => {
+    const place = { sessionId: binding.sessionId, repositoryId: finished.operation.repositoryId };
+    refreshPullRequest(this.#deps, binding, place, { force: true }).catch((error: unknown) => {
       this.#log.warn({ err: error }, 'could not look at the pull request after a push');
     });
   }

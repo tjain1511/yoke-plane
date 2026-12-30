@@ -261,7 +261,10 @@ const CASES: Record<string, Case> = {
     { params: { sessionId: us.sessionId }, body: { public: true } },
   ],
   'POST /sessions/:sessionId/ssh': plain,
-  'GET /sessions/:sessionId/repository': plain,
+  'GET /sessions/:sessionId/repository': (them, us) => [
+    {},
+    { params: { sessionId: us.sessionId }, query: `repositoryId=${them.repositoryId}` },
+  ],
   'POST /sessions/:sessionId/repository/operations': () => [
     { body: { kind: 'refresh' } },
     { body: { kind: 'commit', message: 'probe' } },

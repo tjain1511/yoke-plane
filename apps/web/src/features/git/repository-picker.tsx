@@ -33,13 +33,15 @@ import { gitProblem } from '../../lib/git-connect.ts';
 import { useDebounced } from '../../lib/use-debounced.ts';
 import { choiceButtonClassName } from '../models/choice-button.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { repositoryName } from './repositories.ts';
+import { isSameChoice, repositoryName } from './repositories.ts';
 
 export interface RepositoryPickerProps {
   value: Repository | null;
   onChange: (repository: Repository | null) => void;
   /** Offers to add one while there is none, instead of saying that there is none. */
   adds?: boolean;
+  /** The session has these already. */
+  taken?: readonly Repository[];
   /** Of the button, so that it can look like a field or like a chip. */
   className?: string;
   disabled?: boolean;
@@ -56,6 +58,7 @@ export function RepositoryPicker({
   value,
   onChange,
   adds = false,
+  taken = [],
   className,
   disabled = false,
   invalid = false,
@@ -134,6 +137,7 @@ export function RepositoryPicker({
               key={host.host}
               host={host}
               accounts={accounts.data.items.filter((account) => isAtGitHost(account, host.host))}
+              taken={taken}
               onChange={onChange}
             />
           </div>
@@ -167,6 +171,9 @@ interface ChoiceProps {
   accounts: GitAccountView[];
   onChange: (repository: Repository | null) => void;
 }
+interface Taken {
+  taken: readonly Repository[];
+}
 
 // ---------------------------------------------------------------- Which repository
 
@@ -174,7 +181,7 @@ interface ChoiceProps {
 const looksLikeAddress = (text: string, { webUrl }: GitHostView) =>
   /^https?:\/\//i.test(text) || text.toLowerCase().startsWith(`${new URL(webUrl).host}/`);
 
-function Repositories({ host, accounts, onChange }: ChoiceProps & { host: GitHostView }) {
+function Repositories({ host, accounts, taken, onChange }: ChoiceProps & Taken & { host: GitHostView }) {
   const [accountId, setAccountId] = useState('');
   const [text, setText] = useState('');
   const search = text.trim();
@@ -221,9 +228,9 @@ function Repositories({ host, accounts, onChange }: ChoiceProps & { host: GitHos
         </Field>
       )}
       {host.publicUrlsAllowed && (isAddress || (!account && search !== '')) ? (
-        <Address host={host} text={search} onChange={onChange} />
+        <Address host={host} text={search} taken={taken} onChange={onChange} />
       ) : (
-        account && <Found account={account} query={search} onChange={onChange} />
+        account && <Found account={account} query={search} taken={taken} onChange={onChange} />
       )}
       {!account && <Connect name={host.name} expired={expired !== undefined} />}
       {account?.auth === 'app' && host.installUrl !== null && (
@@ -261,8 +268,9 @@ function Connect({ name, expired }: { name: string; expired: boolean }) {
 function Address({
   host,
   text,
+  taken,
   onChange,
-}: {
+}: Taken & {
   host: GitHostView;
   text: string;
   onChange: ChoiceProps['onChange'];
@@ -278,6 +286,7 @@ function Address({
       icon={<Globe aria-hidden />}
       title={repositoryName(parsed.data)}
       detail="Cloned without an account. It has to be public."
+      taken={taken.some((one) => isSameChoice(one, parsed.data))}
       onSelect={() => {
         onChange(parsed.data);
       }}
@@ -288,8 +297,9 @@ function Address({
 function Found({
   account,
   query,
+  taken,
   onChange,
-}: {
+}: Taken & {
   account: GitAccountView;
   query: string;
   onChange: ChoiceProps['onChange'];
@@ -316,6 +326,7 @@ function Found({
             icon={isPrivate ? <Lock aria-label="Private" /> : <Globe aria-label="Public" />}
             title={fullName}
             detail={description ?? defaultBranch}
+            taken={taken.some((one) => isSameChoice(one, { host: account.host, fullName }))}
             onSelect={() => {
               onChange({ host: account.host, fullName, accountId: account.id });
             }}
@@ -378,20 +389,25 @@ interface RowProps {
   title: string;
   detail?: string | undefined;
   selected?: boolean;
+  /** Is there already, so it cannot be chosen again. */
+  taken?: boolean;
   onSelect: () => void;
 }
 
-const Row = ({ icon, title, detail, selected, onSelect }: RowProps) => (
+const Row = ({ icon, title, detail, selected, taken = false, onSelect }: RowProps) => (
   <button
     type="button"
     aria-pressed={selected}
+    disabled={taken}
     onClick={onSelect}
-    className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground"
+    className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left enabled:hover:bg-accent disabled:opacity-60 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground"
   >
     {icon}
     <span className="grid min-w-0 flex-1 gap-0.5">
       <span className="truncate">{title}</span>
-      {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
+      {(taken || detail) && (
+        <span className="truncate text-xs text-muted-foreground">{taken ? 'Chosen already' : detail}</span>
+      )}
     </span>
     {selected && <Check aria-hidden />}
   </button>

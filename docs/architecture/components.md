@@ -295,6 +295,8 @@ sequenceDiagram
     end
 ```
 
+A session can have several repositories, cloned side by side ([ADR 0036](decisions/0036-several-repositories.md)). `git.repositoryAccess` decides what "allowed" means in the diagram: only a repository of the session (`selected`), or whatever the account of its owner reaches at its host (`account`). The api reads the setting at every request, so a change counts at once and for every machine.
+
 When the host refuses a token that git was just given, git tells the helper, and the next request asks for a fresh one. That also renews what the person authorized, or finds out that it ended.
 
 The agent opens a pull request the same way ([ADR 0035](decisions/0035-commands-for-the-agent.md)). `gh`, or `glab`, in front of its PATH is a small program that only passes on its arguments:

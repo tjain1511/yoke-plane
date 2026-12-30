@@ -102,8 +102,11 @@ async function openPorts(page, typed) {
 const workspace = (page) =>
   page.getByRole('region', { name: 'Workspace' }).or(page.getByRole('dialog', { name: 'Workspace' }));
 
-/** What a session did in its repository, which is one section of its details. */
-const openChanges = async (page) => (await openDetails(page)).getByRole('region', { name: 'Changes' });
+/** What a session did in the first of its repositories, which is a part of its details. */
+const openChanges = async (page) =>
+  (await openDetails(page))
+    .getByRole('region', { name: 'Changes' })
+    .getByRole('region', { name: 'acme/web' });
 
 /** The whole way there: a commit, a push and a draft. */
 async function openPullRequest(page) {
@@ -397,6 +400,22 @@ const PAGES = [
     ready: async (page) => {
       await control(page, 'Repository').click();
       return page.getByRole('button', { name: /acme\/web/ });
+    },
+  },
+  {
+    name: 'new-session-repositories',
+    milestone: 'm13',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      for (const name of [/acme\/web/, /acme\/api/]) {
+        await page.getByRole('button', { name: 'Repository: Add repository' }).click();
+        await page.getByRole('dialog', { name: 'Repository' }).getByRole('button', { name }).click();
+        await page.getByRole('button', { name: /^Default branch/ }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog', { name: 'Repository' }).waitFor({ state: 'detached' });
+      }
+      return page.getByRole('button', { name: 'Repository: acme/api' });
     },
   },
   {

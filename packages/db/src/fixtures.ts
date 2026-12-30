@@ -335,7 +335,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       expiresAt: null,
       now,
     });
-    await insertSessionRepository(trx, tenant, {
+    const repositoryId = await insertSessionRepository(trx, tenant, {
       session: { id: sessionId, title: 'synthetic' },
       repository: {
         host: 'github',
@@ -348,6 +348,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     });
     await createRepositoryOperation(trx, tenant, {
       sessionId,
+      repositoryId,
       machineId: machine.id,
       via: null,
       action: { kind: 'refresh' },
