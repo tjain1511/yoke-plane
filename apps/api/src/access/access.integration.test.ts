@@ -432,7 +432,9 @@ describe('a connection that breaks', () => {
     const network = await SlowNetwork.start({ port: Number(new URL(api.url).port), oneWayMs: 5 });
     const first = watchFlow(network.url, body);
     await first.ready();
-    first.type('n=0; while sleep 0.01; do n=$((n+1)); echo "tick-$n."; done\r');
+    // One job with a trap. A loop of the shell itself starts one program after the other, and goes on when
+    // an interrupt meets one that is just over: about 2 of 100 were lost so, also without the platform.
+    first.type('(trap "exit 130" INT; n=0; while sleep 0.01; do n=$((n+1)); echo "tick-$n."; done)\r');
     await until(() => first.text.includes('tick-5.'), 'output');
     network.cut();
     await until(() => first.closed, 'the break');
