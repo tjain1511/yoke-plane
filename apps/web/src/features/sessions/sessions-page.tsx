@@ -23,6 +23,7 @@ import { useCursorPages } from '../../lib/use-cursor-pages.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { PullRequestBadge } from '../git/pull-request-badge.tsx';
+import { repositoriesOf } from '../git/repositories.ts';
 import { NewChatButton } from '../new-chat/new-chat-button.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
@@ -190,6 +191,9 @@ interface SessionRowProps {
 function SessionRow({ session, now, showOwner }: SessionRowProps) {
   const { slug, me } = useOrg();
   const { machine } = session;
+  const pullRequests = repositoriesOf(session).flatMap(({ pullRequest }) => pullRequest ?? []);
+  // There is room for one: the one that still wants something.
+  const pullRequest = pullRequests.find(({ state }) => state === 'open') ?? pullRequests[0];
   const statusId = useId();
   const status = statusOf(session, session.state, session.turnFailure);
   // Without a name they have left the organization.
@@ -230,7 +234,7 @@ function SessionRow({ session, now, showOwner }: SessionRowProps) {
             )}
           </span>
         </div>
-        {session.repository?.pullRequest && <PullRequestBadge pullRequest={session.repository.pullRequest} />}
+        {pullRequest && <PullRequestBadge pullRequest={pullRequest} />}
       </div>
       {/* The status, and right after it whether its machine ends soon. */}
       <div className="flex min-h-7 items-center gap-1.5 lg:w-44">

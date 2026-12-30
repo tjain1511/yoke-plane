@@ -186,6 +186,13 @@ describe('get, list and destroy', () => {
     expect((await list(open('other'))).map(({ ref }) => ref.machineKey)).toEqual(['other:1']);
   });
 
+  it('does not take a part of the list for all of it', async () => {
+    railway.pageSize = 1;
+    for (const key of ['s:1', 's:2']) await create(context(), key);
+    railway.losesCursor = true;
+    await expect(list()).rejects.toThrow(ComputeTimeoutError);
+  });
+
   it('returns once the sandbox is gone, more than once', async () => {
     const ref = await create();
     railway.failNext('sandboxDestroy', 'lose-answer');

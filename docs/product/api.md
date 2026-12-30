@@ -80,7 +80,7 @@ Images are PNG, JPEG, WebP or GIF, up to 5 MB each and 6 for a message, unless t
 
 Moving needs `session.message` and works while no turn is queued or running (`409 session_busy` otherwise). The machine at the old provider is destroyed at once, with every file on it. The next message starts one at the new provider, and the agent gets the conversation as text: all of it while it is short, otherwise the newest messages and an extract of the older requests. In the web app it is **Move to another provider** in the menu of the session.
 
-Name a provider profile with `providerProfileId` when several can run the session and the organization has set no default. `GET $API/session-defaults?projectId=…` says which one each harness gets.
+Name a provider profile with `providerProfileId` when several can run the session and the organization has set no default. `GET $API/session-defaults?projectId=…` says which one each harness gets. A profile that an admin deleted answers `404 not_found`; its old sessions can still be read, and moved to another provider.
 
 Errors look like `{"error": {"code": "…", "message": "…", "details": {…}}}`.
 

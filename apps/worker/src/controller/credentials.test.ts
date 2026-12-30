@@ -12,6 +12,7 @@ const profile = (
   name: 'Daytona',
   projectId: null,
   disabled: false,
+  removed: false,
   currentVersion: 1,
   versionId: 'v1',
   version: 1,

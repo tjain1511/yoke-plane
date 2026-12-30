@@ -306,11 +306,15 @@ export function useSecretCommand<Input, T>(send: (input: Input) => Promise<T>, s
   return { ...state, run };
 }
 
+/** The worker cleans up on its own, and the list has no event stream. */
+const REMOVAL_REFRESH_MS = 10_000;
+
 export function useProviderProfiles(org: string) {
   const { api } = useServices();
   return useQuery({
     queryKey: queryKeys.providerProfiles(org),
     queryFn: ({ signal }) => api.providerProfiles(org, signal),
+    refetchInterval: ({ state }) => (state.data?.removing.length ? REMOVAL_REFRESH_MS : false),
   });
 }
 
@@ -367,6 +371,29 @@ export function useDisableProviderProfile(org: string, profileId: string) {
   return useMutation({
     mutationFn: () => api.disableProviderProfile(org, profileId),
     onSuccess: useStoreProfile(org),
+  });
+}
+
+/** The profile itself is not read again: its page is still open, and it would answer "not found". */
+function useForgetProfile(org: string) {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: queryKeys.providerProfiles(org), exact: true });
+}
+
+export function useDeleteProviderProfile(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.deleteProviderProfile(org, profileId),
+    onSuccess: useForgetProfile(org),
+  });
+}
+
+export function useRemoveProviderProfileNow(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.removeProviderProfileNow(org, profileId),
+    // Also after a refusal: the cleanup may have finished in the meantime.
+    onSettled: useForgetProfile(org),
   });
 }
 

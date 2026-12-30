@@ -24,6 +24,7 @@ import {
 import { type ReactNode, useId, useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import { useOpenPullRequest, useRepositoryAction } from '../../api/git-queries.ts';
+import type { RepositoryPlace } from '../../api/git.ts';
 import { sentence } from '../../lib/format.ts';
 import { gitProblem } from '../../lib/git-connect.ts';
 import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
@@ -117,19 +118,19 @@ function FormDialog({ title, description, action, isPending, onSubmit, onClose, 
 
 interface ChangeDialogProps {
   org: string;
-  sessionId: string;
+  place: RepositoryPlace;
   view: SessionRepositoryView;
   onClose: () => void;
 }
 
 export function CommitDialog({
   org,
-  sessionId,
+  place,
   view,
   changes,
   onClose,
 }: ChangeDialogProps & { changes: RepositoryChanges }) {
-  const action = useRepositoryAction(org, sessionId);
+  const action = useRepositoryAction(org, place);
   const idempotencyKey = useIdempotencyKey();
   const [message, setMessage] = useState(view.suggestion.commitMessage);
   const [invalid, setInvalid] = useState(false);
@@ -177,9 +178,9 @@ export function CommitDialog({
   );
 }
 
-export function PullRequestDialog({ org, sessionId, view, onClose }: ChangeDialogProps) {
+export function PullRequestDialog({ org, place, view, onClose }: ChangeDialogProps) {
   const { pullRequestName: name, suggestion, repository } = view;
-  const open = useOpenPullRequest(org, sessionId);
+  const open = useOpenPullRequest(org, place);
   const [text, setText] = useState(suggestion.pullRequest);
   const [invalid, setInvalid] = useState<string[]>([]);
   const draftId = useId();

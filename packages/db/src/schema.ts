@@ -170,6 +170,11 @@ export interface Database {
     current_version: Generated<number>;
     created_at: Generated<Date>;
     disabled_at: Date | null;
+    /** Set once somebody deleted it. It stays until its provider was cleaned up. */
+    removing_at: Date | null;
+    /** Only history shows it from then on. */
+    removed_at: Date | null;
+    removal_error: string | null;
   };
   provider_profile_versions: {
     id: string;
@@ -536,6 +541,7 @@ export interface Database {
     expires_at: Date;
   };
   session_repositories: {
+    id: string;
     session_id: string;
     organization_id: string;
     host: GitHostKind;
@@ -555,11 +561,14 @@ export interface Database {
     changes_at: Date | null;
     pull_request: Json<PullRequest | null>;
     pull_request_asked_at: Date | null;
+    position: Generated<number>;
+    directory: string | null;
   };
   repository_operations: {
     id: string;
     organization_id: string;
     session_id: string;
+    repository_id: string | null;
     session_vm_id: string;
     requested_by: string;
     via: Json<{ kind: 'api_token' | 'webhook'; id: string } | null>;

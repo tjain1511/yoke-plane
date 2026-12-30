@@ -13,10 +13,24 @@ import {
   type StoredSessionEvent,
 } from '@yoke/contracts';
 import { SESSION_IDS, timestamps } from './demo-data.ts';
+import { repositoriesOf } from '../features/git/repositories.ts';
 import { GIT_ACCOUNT_IDS } from './demo-git.ts';
 
 const COMMIT = '8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d';
 const BRANCH = 'yoke/1f0c2a9b-csv-export';
+
+/** Those of the demo session that has two. */
+export const REPOSITORY_IDS = {
+  web: '0193f3a0-0000-7000-8000-0000000d0001',
+  api: '0193f3a0-0000-7000-8000-0000000d0002',
+};
+const apiRepository = (): SessionRepository =>
+  workRepository({
+    id: REPOSITORY_IDS.api,
+    fullName: 'acme/api',
+    url: 'https://github.com/acme/api',
+    directory: 'api',
+  });
 
 export const workRepository = (change: Partial<SessionRepository> = {}): SessionRepository => ({
   host: 'github',
@@ -74,6 +88,7 @@ export const repositoryView = (
   now: number,
   change: Partial<SessionRepositoryView> = {},
 ): SessionRepositoryView => ({
+  access: 'selected',
   repository: workRepository(),
   changes: repositoryChanges(),
   changesAt: timestamps(now)(-60_000),
@@ -112,25 +127,40 @@ type Send = (event: StoredSessionEvent) => void;
 
 /** The work of sessions in repositories. One session of the demo has some; others begin without. */
 export function createDemoRepositories(now: number) {
-  const works = new Map<string, RepositoryChanges>([[SESSION_IDS.expiring, repositoryChanges()]]);
+  /** By the ID of the repository. */
+  const works = new Map<string, RepositoryChanges>([
+    [REPOSITORY_IDS.web, repositoryChanges()],
+    [
+      REPOSITORY_IDS.api,
+      repositoryChanges({
+        published: true,
+        counts: { files: 1, additions: 18, deletions: 2, uncommitted: 0, ahead: 1, behind: 0, unpushed: 0 },
+        files: [file('routes/export.ts', 'modified', [18, 2], 'pushed')],
+        commits: [{ commit: COMMIT, subject: 'Serve the export' }],
+      }),
+    ],
+  ]);
   const operations = new Map<string, RepositoryOperation>();
 
-  /** Gives a session of the demo its repository. */
-  const withWork = (session: Session): Session =>
-    works.has(session.id) ? { ...session, repository: workRepository() } : session;
+  /** Gives a session of the demo its repositories. */
+  const withWork = (session: Session): Session => {
+    if (session.id !== SESSION_IDS.expiring) return session;
+    const repository = workRepository({ id: REPOSITORY_IDS.web, directory: 'web' });
+    return { ...session, repository, repositories: [repository, apiRepository()] };
+  };
 
-  const viewOf = ({ id, title }: Session, repository: SessionRepository): SessionRepositoryView => {
-    const changes = works.get(id) ?? null;
+  const viewOf = ({ title }: Session, repository: SessionRepository): SessionRepositoryView => {
+    const changes = works.get(repository.id ?? '') ?? null;
     const view = repositoryView(now, { repository, changes, changesAt: changes && timestamps(now)(0) });
     const { body } = view.suggestion.pullRequest;
     return { ...view, suggestion: { commitMessage: title, pullRequest: { title, body, draft: true } } };
   };
 
-  function carryOut(session: Session, action: RepositoryAction, send: Send): RepositoryOutcome {
-    const { repository } = session;
-    const changes = works.get(session.id) ?? null;
+  function carryOut(repository: SessionRepository, action: RepositoryAction, send: Send): RepositoryOutcome {
+    const id = repository.id ?? '';
+    const changes = works.get(id) ?? null;
     const done = { ok: true, changes, diff: null, commit: null, pushed: null } as const;
-    if (action.kind === 'refresh' || !changes || !repository) return done;
+    if (action.kind === 'refresh' || !changes) return done;
     if (action.kind === 'diff') return { ...done, changes: null, diff: fileDiff(action.path) };
     const { counts, files, commits } = changes;
     if (action.kind === 'commit') {
@@ -141,7 +171,7 @@ export function createDemoRepositories(now: number) {
         files: files.map((one) => (one.state === 'uncommitted' ? { ...one, state: 'committed' } : one)),
         commits: [commit, ...commits],
       };
-      works.set(session.id, next);
+      works.set(id, next);
       send({ v: 1, type: 'repository.committed', commit, repository });
       return { ...done, changes: next, commit };
     }
@@ -151,27 +181,32 @@ export function createDemoRepositories(now: number) {
       counts: { ...counts, unpushed: 0 },
       files: files.map((one) => (one.state === 'committed' ? { ...one, state: 'pushed' } : one)),
     };
-    works.set(session.id, next);
+    works.set(id, next);
     const branch = changes.branch ?? BRANCH;
     send({ v: 1, type: 'repository.pushed', branch, commits: counts.unpushed, repository });
     return { ...done, changes: next, pushed: counts.unpushed };
   }
 
-  /** `setRepository` keeps what became of it in the session. */
+  /** `setRepositories` keeps what became of them in the session. */
   function route(
     session: Session,
-    method: string,
-    [resource, id]: string[],
-    body: unknown,
-    { send, setRepository }: { send: Send; setRepository: (repository: SessionRepository) => void },
+    {
+      method,
+      repositoryId,
+      path: [resource, id],
+      body,
+    }: { method: string; repositoryId?: string | undefined; path: string[]; body: unknown },
+    { send, setRepositories }: { send: Send; setRepositories: (repositories: SessionRepository[]) => void },
   ): unknown {
-    const { repository } = session;
+    const all = repositoriesOf(session);
+    const repository = all.find((one) => repositoryId === undefined || one.id === repositoryId);
     if (!repository) return undefined;
     if (resource === 'operations') {
       if (method === 'GET') return operations.get(id ?? '');
       const action = RepositoryAction.parse(body);
       const operation: RepositoryOperation = {
         id: crypto.randomUUID(),
+        repositoryId: repository.id ?? null,
         action,
         outcome: null,
         createdAt: new Date().toISOString(),
@@ -179,7 +214,7 @@ export function createDemoRepositories(now: number) {
       };
       operations.set(operation.id, operation);
       setTimeout(() => {
-        operations.set(operation.id, { ...operation, outcome: carryOut(session, action, send) });
+        operations.set(operation.id, { ...operation, outcome: carryOut(repository, action, send) });
       }, 500);
       return operation;
     }
@@ -187,7 +222,7 @@ export function createDemoRepositories(now: number) {
       const { title, draft = true } = PullRequestText.parse(body);
       const pullRequest = demoPullRequest(Date.now(), { title, draft });
       const next = { ...repository, pullRequest };
-      setRepository(next);
+      setRepositories(all.map((one) => (one === repository ? next : one)));
       send({ v: 1, type: 'repository.pull_request', before: null, repository: next });
       return viewOf(session, next);
     }

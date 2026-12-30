@@ -1,16 +1,23 @@
-import type { PullRequest, RepositoryChanges, Session, SessionRepositoryView } from '@yoke/contracts';
+import type {
+  PullRequest,
+  RepositoryChanges,
+  Session,
+  SessionRepository,
+  SessionRepositoryView,
+} from '@yoke/contracts';
 import { Alert, BusyMark, Button, IconButton, Skeleton } from '@yoke/ui';
-import { ArrowUpFromLine, GitCommitHorizontal, GitPullRequest, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowUpFromLine, FolderGit2, GitCommitHorizontal, GitPullRequest, RefreshCw } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useRefreshPullRequest, useRepositoryAction, useSessionRepository } from '../../api/git-queries.ts';
+import type { RepositoryPlace } from '../../api/git.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { sentence } from '../../lib/format.ts';
 import { DetailsSection } from '../chat/details-section.tsx';
 import { ChangedFiles } from './changed-files.tsx';
 import { CommitDialog, OutcomeAlert, PullRequestDialog } from './change-dialogs.tsx';
 import { CHECKS, PullRequestBadge } from './pull-request-badge.tsx';
-import { counted } from './repositories.ts';
+import { counted, repositoriesOf } from './repositories.ts';
 
 interface ChangesSectionProps {
   org: string;
@@ -22,61 +29,88 @@ interface ChangesSectionProps {
   repositorySeq: number;
 }
 
-/** What the session changed in its repository, and for its owner the way from there to a pull request. */
+/** What the session changed in its repositories, and for its owner the way from there to pull requests. */
 export function ChangesSection(props: ChangesSectionProps) {
-  if (props.session.repository?.status !== 'ready') return null;
-  return <Section {...props} />;
+  const repositories = repositoriesOf(props.session);
+  const ready = repositories.filter(({ status }) => status === 'ready');
+  if (ready.length === 0) return null;
+  return (
+    <DetailsSection title="Changes">
+      {repositories.length === 1
+        ? ready.map((repository) => (
+            <Repository key={repository.fullName} {...props} repository={repository} />
+          ))
+        : ready.map((repository) => (
+            <NamedRepository key={repository.id ?? repository.fullName} {...props} repository={repository} />
+          ))}
+    </DetailsSection>
+  );
 }
 
-function Section({ org, session, access, isBusy, repositorySeq }: ChangesSectionProps) {
-  const { repository, machine } = session;
-  const work = useSessionRepository(org, session.id, repositorySeq);
+interface RepositoryProps extends ChangesSectionProps {
+  repository: SessionRepository;
+}
+
+function NamedRepository(props: RepositoryProps) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="grid grid-cols-1 gap-3 not-last:pb-2">
+      <h3 id={headingId} className="flex items-start gap-2 font-medium">
+        <FolderGit2 aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 wrap-anywhere">{props.repository.fullName}</span>
+      </h3>
+      <Repository {...props} />
+    </section>
+  );
+}
+
+function Repository({ org, session, access, isBusy, repositorySeq, repository }: RepositoryProps) {
+  const { machine } = session;
+  const sessionId = session.id;
+  const repositoryId = repository.id;
+  const work = useSessionRepository(org, { sessionId, repositoryId }, repositorySeq);
   const canChange = access === 'write' && session.status === 'open';
-  const { mutate: refreshPullRequest } = useRefreshPullRequest(org, session.id);
-  const isOpen = repository?.pullRequest?.state === 'open';
+  const { mutate: refreshPullRequest } = useRefreshPullRequest(org, { sessionId, repositoryId });
+  const isOpen = repository.pullRequest?.state === 'open';
   // When the page opens and after each turn. The API asks the host at most every few seconds.
   useEffect(() => {
     if (canChange && isOpen && !isBusy) refreshPullRequest();
   }, [canChange, isOpen, isBusy, refreshPullRequest]);
 
-  return (
-    <DetailsSection title="Changes">
-      {work.data ? (
-        <Work
-          org={org}
-          sessionId={session.id}
-          view={work.data}
-          canChange={canChange}
-          isBusy={isBusy}
-          isRunning={machine?.status === 'running'}
-        />
-      ) : work.isError ? (
-        <Alert variant="destructive" title="The changes could not be loaded">
-          {errorMessage(work.error)}
-        </Alert>
-      ) : (
-        <div role="status" className="grid gap-2">
-          <span className="sr-only">Loading the changes</span>
-          <Skeleton className="w-2/3" />
-          <Skeleton className="w-1/2" />
-        </div>
-      )}
-    </DetailsSection>
+  return work.data ? (
+    <Work
+      org={org}
+      place={{ sessionId, repositoryId }}
+      view={work.data}
+      canChange={canChange}
+      isBusy={isBusy}
+      isRunning={machine?.status === 'running'}
+    />
+  ) : work.isError ? (
+    <Alert variant="destructive" title="The changes could not be loaded">
+      {errorMessage(work.error)}
+    </Alert>
+  ) : (
+    <div role="status" className="grid gap-2">
+      <span className="sr-only">Loading the changes</span>
+      <Skeleton className="w-2/3" />
+      <Skeleton className="w-1/2" />
+    </div>
   );
 }
 
 interface WorkProps {
   org: string;
-  sessionId: string;
+  place: RepositoryPlace;
   view: SessionRepositoryView;
   canChange: boolean;
   isBusy: boolean;
   isRunning: boolean;
 }
 
-function Work({ org, sessionId, view, canChange, isBusy, isRunning }: WorkProps) {
+function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
   const { changes, repository, pullRequestName } = view;
-  const action = useRepositoryAction(org, sessionId);
+  const action = useRepositoryAction(org, place);
   const [dialog, setDialog] = useState<'commit' | 'pull_request' | null>(null);
   const pullRequest = repository.pullRequest ?? null;
   const next = changes && nextSteps(changes, pullRequest);
@@ -125,7 +159,7 @@ function Work({ org, sessionId, view, canChange, isBusy, isRunning }: WorkProps)
         )}
       </div>
       {changes && changes.files.length > 0 && (
-        <ChangedFiles org={org} sessionId={sessionId} changes={changes} canLook={canChange && isRunning} />
+        <ChangedFiles org={org} place={place} changes={changes} canLook={canChange && isRunning} />
       )}
       {pullRequest && <PullRequestLine pullRequest={pullRequest} />}
       {canChange && next && (next.commit || next.push || next.pullRequest) && (
@@ -184,11 +218,9 @@ function Work({ org, sessionId, view, canChange, isBusy, isRunning }: WorkProps)
       )}
       <OutcomeAlert title="This did not work" outcome={action.data} error={action.error} />
       {dialog === 'commit' && changes && (
-        <CommitDialog org={org} sessionId={sessionId} view={view} changes={changes} onClose={close} />
+        <CommitDialog org={org} place={place} view={view} changes={changes} onClose={close} />
       )}
-      {dialog === 'pull_request' && (
-        <PullRequestDialog org={org} sessionId={sessionId} view={view} onClose={close} />
-      )}
+      {dialog === 'pull_request' && <PullRequestDialog org={org} place={place} view={view} onClose={close} />}
     </>
   );
 }

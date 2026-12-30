@@ -36,7 +36,7 @@ erDiagram
     provider_profiles ||--o{ session_vms : launches
     users ||--o{ harness_accounts : connects
     users ||--o{ git_accounts : connects
-    sessions ||--o| session_repositories : "works in"
+    sessions ||--o{ session_repositories : "works in"
     connectors ||--o{ connector_grants : "granted to"
     organizations ||--o{ settings_values : overrides
     organizations ||--o{ audit_log : records
@@ -63,7 +63,7 @@ erDiagram
 | Table | Purpose | Key columns |
 | --- | --- | --- |
 | `secrets` | Envelope-encrypted values | `organization_id`, `owner_user_id` nullable, `kind`, `ciphertext`, `key_id`, `nonce`, `version`, `rotated_at`. Never selected by ordinary repositories. |
-| `provider_profiles` | A connected compute provider | `organization_id`, `project_id` nullable, `kind`, `name`, `current_version`, `disabled_at` |
+| `provider_profiles` | A connected compute provider | `organization_id`, `project_id` nullable, `kind`, `name`, `current_version`, `disabled_at`, `removing_at` (deleted, its provider is being cleaned up), `removed_at` (only history shows it), `removal_error`, unique (`organization_id`,`name`) where not removed |
 | `provider_profile_versions` | Immutable configuration snapshot | `profile_id`, `version`, `config jsonb`, `credential_secret_id`, `validated_at`, `capabilities jsonb` |
 | `secret_sources` | Where secrets of sessions come from (M3) | `project_id` nullable, `kind` (`static|vault|aws_role|vpn_wireguard`), `config jsonb` without secrets, `credential_secret_id` (null when it signs in with an identity token), `last_used_at`, `version`, `checked_at`, `problem`, `disabled_at`, `removed_at` |
 | `secret_bindings` | Which sessions get a source, as which variables. Never changed, only removed | `source_id`, `project_id` nullable, `mode` (`always|optional`), `delivery jsonb`, `removed_at` |
@@ -109,7 +109,7 @@ erDiagram
 | `git_apps` | The App of an organization at a host. Without a row, the one of the installation | (`organization_id`,`host`), `slug`, `client_id`, `client_secret_id` |
 | `git_accounts` | One identity of a person at a host. Connecting it again brings the same row back | `user_id`, `host`, `host_user_id`, `login`, `auth` (`app|token`), `secret_id`, `expires_at`, `reconnect_required_at`, `revoked_at` |
 | `git_oauth_states` | A connection whose browser has not come back. Read once, by `claim_git_oauth_state` | `state_hash`, `user_id`, `host`, `client_id`, `expires_at` |
-| `session_repositories` | What a session works in, and where it is | `session_id`, `host`, `full_name`, `account_id`, `requested_ref`, `branch`, `commit_sha`, `status` (`pending|cloning|ready|failed`), `problem`, `generation`, `base_branch`, `work_branch`, `changes` (the last report), `pull_request` |
+| `session_repositories` | What a session works in, one row for each repository, and where it is | `id`, `session_id`, `position` (the first is where the agent starts), `directory`, `host`, `full_name`, `account_id`, `requested_ref`, `branch`, `commit_sha`, `status` (`pending|cloning|ready|failed`), `problem`, `generation`, `base_branch`, `work_branch`, `changes` (the last report), `pull_request` |
 | `repository_operations` | What somebody asked of the repository on a machine, and what came of it | `session_id`, `session_vm_id`, `requested_by`, `action`, `expires_at`, `sent_at`, `outcome` |
 
 `webhook_endpoints.repository` holds what the sessions of a webhook work in, as the API takes it.
@@ -205,4 +205,5 @@ The partial unique index on `session_vms` is what makes "two sessions never shar
 ## Migrations and seed
 
 - `pnpm --filter @yoke/db migrate` applies pending files and records them in `schema_migrations`. In Compose it runs as a one-shot service that the api and worker wait for.
+- The migration that adds removal of provider profiles contracts in the same release: it replaces the unique constraint on the names of provider profiles. An api or development seed of the previous release cannot create a provider profile after it, so stop the old services first, as the hosted installer does.
 - `seed` is idempotent and development-only: one organization (`acme`), a second one (`globex`) to make tenancy visible, a project in each, and memberships for the three local identity-provider users.

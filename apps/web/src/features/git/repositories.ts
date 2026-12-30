@@ -1,7 +1,9 @@
+import { isAtGitHost } from '@yoke/contracts';
 import type {
   GitCloneProblem,
   GitHostKind,
   RepositoryProblem,
+  Session,
   SessionRepository,
   SessionRepositoryInput,
 } from '@yoke/contracts';
@@ -15,6 +17,17 @@ export function nameOfAddress(url: string): string {
 
 export const repositoryName = ({ fullName, url }: SessionRepositoryInput) =>
   fullName ?? nameOfAddress(url ?? '');
+
+/** All that a session works in. One stored before there could be several has only the first. */
+export const repositoriesOf = ({
+  repository,
+  repositories,
+}: Pick<Session, 'repository' | 'repositories'>): SessionRepository[] =>
+  repositories ?? (repository ? [repository] : []);
+
+/** Whether both are the same repository, however it was named. */
+export const isSameChoice = (a: SessionRepositoryInput, b: SessionRepositoryInput) =>
+  isAtGitHost(a, b.host) && repositoryName(a).toLowerCase() === repositoryName(b).toLowerCase();
 
 /** What is checked out, as short as possible. */
 export const checkedOut = ({ branch, commit, requestedRef }: SessionRepository) =>

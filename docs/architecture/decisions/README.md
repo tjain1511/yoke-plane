@@ -39,6 +39,7 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0033](0033-models-of-antigravity.md) | Antigravity's models are a list of ours, and its own records say which one answered |
 | [0034](0034-antigravity-over-acp.md) | Antigravity runs over the Agent Client Protocol: images, approvals, subagents, limits |
 | [0035](0035-commands-for-the-agent.md) | `gh pr create` works in a machine without the program: the control plane opens the pull request |
+| [0036](0036-several-repositories.md) | A session has a list of repositories, and a setting says whether git reaches only those |
 | [0038](0038-ports-in-one-click.md) | Ports are found by the runtime, opened in one click, and shared by a name; certificates at the first visit |
 | [0039](0039-ssh-through-the-control-plane.md) | SSH ends at the control plane; the runtime runs the processes, files and ports |
 | [0040](0040-desktop-of-a-machine.md) | The desktop of a machine: VNC over the runtime's own connection, installed when somebody opens it |
@@ -46,3 +47,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0042](0042-connections.md) | Connections: sessions reach AWS and Vault by the identity of the installation, and what a turn got ends with it |
 | [0043](0043-private-networks.md) | Private networks: machines borrow an address of a WireGuard server while they are awake |
 | [0045](0045-harness-versions.md) | A harness version of a provider profile is an exact one or the latest |
+| [0046](0046-removing-provider-profiles.md) | A deleted provider profile is removed after its provider was cleaned up |

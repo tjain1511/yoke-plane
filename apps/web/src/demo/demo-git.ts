@@ -150,6 +150,7 @@ export function createDemoGit(now: number) {
   }: SessionRepositoryInput): SessionRepository => {
     const name = fullName ?? nameOfAddress(url ?? '');
     return {
+      id: crypto.randomUUID(),
       host,
       fullName: name,
       url: `${HOST}/${name}`,
@@ -157,6 +158,7 @@ export function createDemoGit(now: number) {
       requestedRef: ref ?? null,
       branch: ref ?? 'main',
       commit: COMMIT,
+      directory: name.split('/').at(-1) ?? name,
       status: 'ready',
       problem: null,
       baseBranch: ref ?? 'main',

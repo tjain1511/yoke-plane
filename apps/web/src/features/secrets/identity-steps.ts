@@ -40,7 +40,7 @@ export function setupSteps({ config, identity }: Pick<SecretSourceView, 'config'
       },
     ];
   }
-  const { authMount, role = '', tokenPolicies } = config;
+  const { authMount, role = '', tokenPolicies, tokenSeconds } = config;
   return [
     {
       title: 'Turn on the JWT method',
@@ -58,7 +58,7 @@ export function setupSteps({ config, identity }: Pick<SecretSourceView, 'config'
         '  role_type=jwt user_claim=session_id',
         `  bound_audiences=${quoted(audience)}`,
         `  bound_subject=${quoted(subject)}`,
-        `  token_policies=${quoted(tokenPolicies.join(',') || 'your-policy')} token_ttl=1h`,
+        `  token_policies=${quoted(tokenPolicies.join(',') || 'your-policy')} token_ttl=${String(tokenSeconds)}s`,
       ].join(' \\\n'),
     },
   ];

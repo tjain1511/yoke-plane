@@ -59,6 +59,19 @@ export const SessionRepositoryInput = z
   });
 export type SessionRepositoryInput = z.infer<typeof SessionRepositoryInput>;
 
+/** A session with more than this is better split. Each is cloned one after the other. */
+export const MAX_SESSION_REPOSITORIES = 10;
+
+/** All repositories of a session, the first of which is where its agent starts. */
+export const SessionRepositoryInputs = z.array(SessionRepositoryInput).max(MAX_SESSION_REPOSITORIES);
+
+/**
+ * What git on a session's machine may sign in to: the repositories of the session, or everything that the
+ * git account of its owner reaches.
+ */
+export const RepositoryAccess = z.enum(['selected', 'account']);
+export type RepositoryAccess = z.infer<typeof RepositoryAccess>;
+
 /** Why a repository could not be cloned. */
 export const GitCloneProblem = z.enum([
   /** It does not exist, or the account may not read it. Hosts do not say which. */
@@ -97,6 +110,8 @@ export const PullRequest = z.object({
 export type PullRequest = z.infer<typeof PullRequest>;
 
 export const SessionRepository = z.object({
+  /** Tells the repositories of a session apart. Missing in older events. */
+  id: Id.optional(),
   host: GitHostKind,
   fullName: z.string(),
   /** Its page at the host. */
@@ -108,6 +123,8 @@ export const SessionRepository = z.object({
   /** The branch that is checked out, as of the last turn. Null before the clone, and on no branch. */
   branch: z.string().nullable(),
   commit: z.string().nullable(),
+  /** The name of its directory on the machine. Null before the clone. Missing in older events. */
+  directory: z.string().nullable().optional(),
   /** `pending`: cloned with the first turn, or again with the next one after a failure. */
   status: z.enum(['pending', 'cloning', 'ready', 'failed']),
   problem: GitCloneProblem.nullable(),
@@ -260,6 +277,8 @@ export type RepositoryOutcome = z.infer<typeof RepositoryOutcome>;
 /** An action, which the machine carries out within seconds. Ask again until `outcome` is there. */
 export const RepositoryOperation = z.object({
   id: Id,
+  /** Null for one from before a session could have several. */
+  repositoryId: Id.nullable(),
   action: RepositoryAction,
   /** Null: not done yet. */
   outcome: RepositoryOutcome.nullable(),
@@ -302,6 +321,8 @@ export type PullRequestAnswer = z.infer<typeof PullRequestAnswer>;
 
 /** The repository of a session with everything that is known about the work in it. */
 export const SessionRepositoryView = z.object({
+  /** What the settings allow the session now. */
+  access: RepositoryAccess,
   repository: SessionRepository,
   /** As of the last turn or action. Null: nobody looked yet. */
   changes: RepositoryChanges.nullable(),
@@ -316,10 +337,18 @@ export const SessionRepositoryView = z.object({
 });
 export type SessionRepositoryView = z.infer<typeof SessionRepositoryView>;
 
-/** What the runtime says about the repository of a turn. The api adds the rest from the database. */
+/** Which repository of a session a request is about. Left out: the first. */
+export const SessionRepositoryQuery = z.object({ repositoryId: Id.optional() });
+export type SessionRepositoryQuery = z.infer<typeof SessionRepositoryQuery>;
+
+/** Missing from a runtime of before a session could have several: the first. */
+const which = { repositoryId: Id.optional() };
+
+/** What the runtime says about a repository of a turn. The api adds the rest from the database. */
 export const RepositoryEvent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('repository.cloning') }),
+  z.object({ ...which, type: z.literal('repository.cloning') }),
   z.object({
+    ...which,
     type: z.literal('repository.cloned'),
     branch: z.string().max(255).nullable(),
     /** Null when the repository is empty. */
@@ -329,21 +358,26 @@ export const RepositoryEvent = z.discriminatedUnion('type', [
     missingRef: z.string().max(255).nullable(),
     /** What the work is compared with. Missing from a runtime of before this field. */
     baseBranch: z.string().max(255).nullable().optional(),
+    /** Below the working directory of the session. Missing from an earlier runtime too. */
+    directory: z.string().max(300).optional(),
   }),
-  z.object({ type: z.literal('repository.clone_failed'), problem: GitCloneProblem }),
+  z.object({ ...which, type: z.literal('repository.clone_failed'), problem: GitCloneProblem }),
   /** The turn left another branch or commit checked out. */
   z.object({
+    ...which,
     type: z.literal('repository.moved'),
     branch: z.string().max(255).nullable(),
     commit: GitCommit.nullable(),
   }),
   /** What the turn left behind, when that is something else than before. */
-  z.object({ type: z.literal('repository.changes'), changes: RepositoryChanges }),
+  z.object({ ...which, type: z.literal('repository.changes'), changes: RepositoryChanges }),
 ]);
 export type RepositoryEvent = z.infer<typeof RepositoryEvent>;
 
 /** What a turn needs to have its repository. Holds no credential: git asks for one when it needs it. */
 export const TurnRepository = z.object({
+  /** Missing from a control plane of before a session could have several. */
+  id: Id.optional(),
   host: GitHostKind,
   fullName: z.string(),
   /** Without any credential in it. */
@@ -364,6 +398,15 @@ export const TurnRepository = z.object({
   agentPullRequests: z.boolean().optional(),
 });
 export type TurnRepository = z.infer<typeof TurnRepository>;
+
+/** Where git may also ask for a credential outside the clones of the session: `account` of the setting. */
+export const TurnGitHost = z.object({
+  /** For example `https://github.com`. */
+  url: z.url({ protocol: /^https?$/ }),
+  /** Whom commits there are attributed to. */
+  author: CommitAuthor.nullable(),
+});
+export type TurnGitHost = z.infer<typeof TurnGitHost>;
 
 /**
  * `app`: the person authorized the App of the installation. `token`: they pasted a personal access token.

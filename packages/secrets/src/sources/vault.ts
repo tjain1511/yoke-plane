@@ -9,7 +9,11 @@ type VaultConfig = Extract<SecretSourceConfig, { kind: 'vault' }>;
 type VaultCredential = { token: string } | { roleId: string; secretId: string };
 
 const Login = z.object({
-  auth: z.object({ client_token: z.string().min(1), lease_duration: z.number().nonnegative() }),
+  auth: z.object({
+    client_token: z.string().min(1),
+    lease_duration: z.number().nonnegative(),
+    policies: z.array(z.string()).nullish(),
+  }),
 });
 const Data = z.record(z.string(), z.unknown());
 const Kv2 = z.object({ data: z.object({ data: Data }) });
@@ -27,6 +31,8 @@ interface VaultToken {
   expiresAt: Date | null;
   /** Made for this reading, so nobody else needs it. The one that was entered is not. */
   own: boolean;
+  /** All that it has. Undefined when Vault did not say. */
+  policies?: readonly string[] | undefined;
 }
 
 /**
@@ -86,7 +92,8 @@ export function createVaultSource(
           }),
         };
     const { auth } = await ask('the login', `auth/${encoded(config.authMount)}/login`, Login, { body });
-    return { token: auth.client_token, expiresAt: inSeconds(auth.lease_duration), own: true };
+    const expiresAt = inSeconds(auth.lease_duration);
+    return { token: auth.client_token, expiresAt, own: true, policies: auth.policies ?? undefined };
   }
 
   const ending = (token: string, leaseId?: string): VaultEnding => ({
@@ -107,7 +114,10 @@ export function createVaultSource(
     const policies = config.tokenPolicies;
     const seconds = Math.min(config.tokenSeconds, maxSeconds);
     const left = by.expiresAt ? (by.expiresAt.getTime() - now().getTime()) / 1000 : Infinity;
-    if (by.own && policies.length === 0 && left <= seconds) return by;
+    // Vault gives `default` to every token, also to a new one.
+    const allowed = new Set([...policies, 'default']);
+    const isNarrow = policies.length === 0 || (by.policies?.every((name) => allowed.has(name)) ?? false);
+    if (by.own && isNarrow && left <= seconds) return by;
     const body = {
       ...(policies.length > 0 && { policies }),
       ttl: `${String(seconds)}s`,
@@ -122,7 +132,8 @@ export function createVaultSource(
     }).catch((error: unknown) => {
       if (!(error instanceof SourceError) || !by.own) throw error;
       throw new SourceError(
-        `${error.message}: let the login create tokens, or make its own end within ${String(seconds)} seconds`,
+        `${error.message}: let the login create tokens, or let its own ` +
+          `${isNarrow ? '' : 'have only the policies named here and '}end within ${String(seconds)} seconds`,
       );
     });
     return { token: auth.client_token, expiresAt: inSeconds(auth.lease_duration), own: true };

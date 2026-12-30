@@ -192,8 +192,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M13-01 · review · One set of components for every wait in `packages/ui` (`LoadingLine`, `LoadingRows`, `BusyMark`, and `cloning` for `StatusGlyph`), used in the whole web app, with a test that refuses any other way to draw one
 - M13-02 · review · A connection that explains itself: the exact permission that a token lacks, single sign-on, renamed repositories, classic tokens, trying an account, replacing its token, and one endpoint that finds a repository by anything that somebody pastes. Verified against the fixture of a git host, not against GitHub itself
 - M13-03 · todo · One dialog to add repositories, for a new chat, a webhook and a running session: search, several at once, account and branch, keyboard and phone. After M13-02
-- M13-04 · todo · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
-- M13-05 · todo · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
+- M13-04 · review · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
+- M13-05 · review · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
 - M13-06 · todo · Adding and removing a repository while a session runs. After M13-04
 - M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
 - M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
@@ -211,14 +211,15 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 
 - M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)
 - M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature. Real AWS is not verified: it needs an administrator of the AWS account to do the two steps that the page of the connection shows (`docs/development/setup.md`, "An AWS role without a stored key")
-- M18-03 · review · Vault: sign-in with the installation's identity, a short-lived token for the session, and revocation when the turn ends or the connection is turned off. After M18-01 — against a real Vault in development mode
-- M18-04 · review · Private networks over WireGuard, joined when a machine starts and left when it sleeps. Decision 0043. After M18-01 — against the WireGuard of a real kernel in containers; machines of AWS EC2 only, and not yet tried there
+- M18-03 · review · Vault: sign-in with the installation's identity, a short-lived token for the session, and revocation when the turn ends or the connection is turned off. After M18-01 — against a real Vault, also from the hosted installation
+- M18-04 · review · Private networks over WireGuard, joined when a machine starts and left when it sleeps. Decision 0043. After M18-01 — against the WireGuard of a real kernel in containers, and on the hosted installation with a machine of AWS EC2, the only provider whose machines can join
 - M18-05 · todo · AWS IAM Identity Center: sign-in from the app, accounts and permission sets. After M18-02
 - M18-06 · todo · Connections of one person, for their own sessions only. After M18-01
 
 ## M19 · Harness versions and provider profiles
 
 - M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. Not verified: `latest` on a machine at Daytona, EC2 or Railway (M4-03)
+- M19-02 · review · Delete provider profiles: refused while a machine, turn, webhook or setting needs one, leftover machines destroyed before its credentials are revoked, and **Remove anyway** to skip that. Decision 0046 (owner's request of 2026-12-30) — checked with the integration tests of the database, the api and the worker that belong to it, and the settings pages in jsdom. Not verified: the full gate, `e2e/run.sh`, a browser, and any live provider
 
 ## M4 onwards
 

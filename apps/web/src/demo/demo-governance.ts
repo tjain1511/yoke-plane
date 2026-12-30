@@ -4,6 +4,7 @@ import {
   CreateInvitation,
   type EditableSettingScope,
   GitHostKind,
+  RepositoryAccess,
   type Invitation,
   type HarnessKind,
   type Me,
@@ -293,6 +294,17 @@ const REGISTRY: Record<SettingKey, Described> = {
     'Owners of repositories',
     'The people and organizations whose repositories may be used, for example github/acme. Empty: all of them.',
     { ...access, type: 'list', unit: 'git_owners', default: [], scopes: TO_PROJECT },
+  ),
+  'git.repositoryAccess': described(
+    'Repositories that a session reaches',
+    'What git in a session may sign in to: the repositories that were chosen for it (selected), or every one that the git account of its owner reaches (account). The owners of repositories that are allowed count either way.',
+    {
+      ...gitWork,
+      type: 'choice',
+      options: RepositoryAccess.options,
+      default: 'selected',
+      capKind: 'choices',
+    },
   ),
   'git.branchPerSession': described(
     'A branch for each session',

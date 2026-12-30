@@ -122,6 +122,9 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     current_version: 'int4',
     created_at: 'timestamptz',
     disabled_at: 'timestamptz?',
+    removing_at: 'timestamptz?',
+    removed_at: 'timestamptz?',
+    removal_error: 'text?',
   },
   provider_profile_versions: {
     id: 'uuid',
@@ -513,6 +516,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     expires_at: 'timestamptz',
   },
   session_repositories: {
+    id: 'uuid',
     session_id: 'uuid',
     organization_id: 'uuid',
     host: 'text',
@@ -532,11 +536,14 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     changes_at: 'timestamptz?',
     pull_request: 'jsonb?',
     pull_request_asked_at: 'timestamptz?',
+    position: 'int4',
+    directory: 'text?',
   },
   repository_operations: {
     id: 'uuid',
     organization_id: 'uuid',
     session_id: 'uuid',
+    repository_id: 'uuid?',
     session_vm_id: 'uuid',
     requested_by: 'uuid',
     via: 'jsonb?',

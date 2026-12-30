@@ -7,19 +7,21 @@ import {
   RepositoryOperation,
   SessionRepositoryView,
 } from '@yoke/contracts';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 import { until } from '../support/settings.ts';
 
 const CONTROL = 'http://git-host:8722';
+const PullRequests = z.array(
+  z.object({ head: z.string(), base: z.string(), author: z.string(), draft: z.boolean() }),
+);
 const Control = z.object({
   counts: z.object({ refreshes: z.number() }),
   gitRequests: z.array(z.string()),
-  pullRequests: z.array(
-    z.object({ head: z.string(), base: z.string(), author: z.string(), draft: z.boolean() }),
-  ),
+  pullRequests: PullRequests,
+  pullRequestsOfApi: PullRequests,
 });
 const control = async (path = '') => Control.parse(await (await fetch(`${CONTROL}/${path}`)).json());
 
@@ -166,5 +168,63 @@ it('lets the agent push and open the pull request, on a machine without the prog
     author: 'ada',
     draft: true,
   });
+  await disconnect(member, account);
+});
+
+it('works in two repositories, and signs in for those only unless the settings give the whole account', async () => {
+  const member = await Browser.signIn('member');
+  const account = await connect(member);
+  const conversation = await Conversation.start(member, '/shell pwd && cat README.md ../api/README.md', {
+    title: 'In both',
+    repositories: [
+      { host: 'github', fullName: 'acme/web' },
+      { host: 'github', fullName: 'acme/api' },
+    ],
+  });
+  const first = await conversation.answer(await conversation.firstTurn());
+  expect(first).toMatch(/\/web$/m);
+  expect(first).toContain('the readme of acme/web\nthe readme of acme/api');
+  const { repositories = [], repository } = await conversation.session();
+  expect(repositories.map(({ fullName, directory }) => [fullName, directory])).toEqual([
+    ['acme/web', 'web'],
+    ['acme/api', 'api'],
+  ]);
+  expect(repository?.id).toBe(repositories[0]?.id);
+
+  // Each has its own changes and its own pull request.
+  const work = 'echo x > api.txt && git add . && git commit -qm "Add a file" && git push -q -u origin HEAD';
+  expect(
+    await conversation.ask(`/shell cd ../api && ${work} && gh pr create --title "Of the api" --body "Done"`),
+  ).toContain('Opened the draft pull request');
+  const view = (id = '') =>
+    member.get(`${conversation.path}/repository?repositoryId=${id}`, SessionRepositoryView);
+  const [web, api] = await Promise.all(repositories.map(({ id }) => view(id)));
+  expect(web).toMatchObject({ access: 'selected', repository: { fullName: 'acme/web', pullRequest: null } });
+  // Nothing happened there since the clone.
+  expect(web?.changes).toBeNull();
+  expect(api).toMatchObject({
+    repository: { fullName: 'acme/api', pullRequest: { title: 'Of the api', state: 'open' } },
+    changes: { counts: { files: 1, ahead: 1 } },
+  });
+  const branch = `yoke/${conversation.id.slice(-8)}-in-both`;
+  expect((await control()).pullRequestsOfApi).toContainEqual({
+    ...{ head: branch, base: 'main', author: 'ada', draft: true },
+  });
+
+  // The account could read this one too, but nobody chose it.
+  const plans = `${String(repository?.url).replace('acme/web', 'acme/plans')}.git`;
+  const read = `/shell git ls-remote ${plans} main || echo refused`;
+  expect(await conversation.ask(read)).toContain('refused');
+  expect((await control()).gitRequests).not.toContain('ada git-upload-pack acme/plans');
+  const change = async (of: object) => {
+    const body = { scope: 'user', changes: [{ key: 'git.repositoryAccess', ...of }] };
+    expect(await member.refusal(`${ORG}/settings`, { method: 'PUT', body })).toBe('ok');
+  };
+  onTestFinished(() => change({ clear: true }));
+  await change({ value: 'account' });
+  const allowed = await conversation.ask(read);
+  expect(allowed).toContain('refs/heads/main');
+  expect(allowed).not.toContain('refused');
+  expect((await view(repository?.id)).access).toBe('account');
   await disconnect(member, account);
 });

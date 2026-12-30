@@ -32,13 +32,20 @@ export interface GitSearch {
   cursor?: string | undefined;
 }
 
+/** One of the repositories of a session. Without its ID: the first. */
+export interface RepositoryPlace {
+  sessionId: string;
+  repositoryId?: string | undefined;
+}
+
 /** Git accounts and what they reach. Part of the client in `client.ts`. */
 export function gitApi(send: Send) {
   const id = encodeURIComponent;
   const git = (org: string) => `/api/v1/orgs/${id(org)}/git`;
   const account = (org: string, accountId: string) => `${git(org)}/accounts/${id(accountId)}`;
-  const work = (org: string, sessionId: string) =>
-    `/api/v1/orgs/${id(org)}/sessions/${id(sessionId)}/repository`;
+  const work = (org: string, { sessionId, repositoryId }: RepositoryPlace, path = '') =>
+    `/api/v1/orgs/${id(org)}/sessions/${id(sessionId)}/repository${path}` +
+    (repositoryId === undefined ? '' : `?repositoryId=${id(repositoryId)}`);
   const search = ({ query, cursor }: GitSearch, more: Record<string, string> = {}) =>
     new URLSearchParams({
       ...more,
@@ -89,23 +96,23 @@ export function gitApi(send: Send) {
       }),
 
     /** The changes of a session in its repository, and its pull request. */
-    sessionRepository: (org: string, sessionId: string, signal?: AbortSignal) =>
-      send('GET', work(org, sessionId), { schema: SessionRepositoryView, signal }),
+    sessionRepository: (org: string, place: RepositoryPlace, signal?: AbortSignal) =>
+      send('GET', work(org, place), { schema: SessionRepositoryView, signal }),
     /** The machine does it. `repositoryOperation` says what came of it. */
-    askRepository: (org: string, sessionId: string, body: RepositoryAction, idempotencyKey: string) =>
-      send('POST', `${work(org, sessionId)}/operations`, {
+    askRepository: (org: string, place: RepositoryPlace, body: RepositoryAction, idempotencyKey: string) =>
+      send('POST', work(org, place, '/operations'), {
         schema: RepositoryOperation,
         body,
         idempotencyKey,
       }),
     repositoryOperation: (org: string, sessionId: string, operationId: string, signal?: AbortSignal) =>
-      send('GET', `${work(org, sessionId)}/operations/${id(operationId)}`, {
+      send('GET', work(org, { sessionId }, `/operations/${id(operationId)}`), {
         schema: RepositoryOperation,
         signal,
       }),
-    openPullRequest: (org: string, sessionId: string, body: PullRequestText) =>
-      send('POST', `${work(org, sessionId)}/pull-request`, { schema: SessionRepositoryView, body }),
-    refreshPullRequest: (org: string, sessionId: string) =>
-      send('POST', `${work(org, sessionId)}/pull-request/refresh`, { schema: SessionRepositoryView }),
+    openPullRequest: (org: string, place: RepositoryPlace, body: PullRequestText) =>
+      send('POST', work(org, place, '/pull-request'), { schema: SessionRepositoryView, body }),
+    refreshPullRequest: (org: string, place: RepositoryPlace) =>
+      send('POST', work(org, place, '/pull-request/refresh'), { schema: SessionRepositoryView }),
   };
 }
