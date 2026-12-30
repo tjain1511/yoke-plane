@@ -229,15 +229,14 @@ function reach(path, map) {
   return { demo: true, steps: true, e2e: true, gallery: true, hosted: true };
 }
 
-/**
- * The checks that share a runner in GitHub Actions. Every runner builds the image again and is paid by the
- * started minute, so those that need the same images go together. The full set has the tests on their own.
- */
-export function runners({ tier, jobs }) {
+/** The checks that share a runner in GitHub Actions: short ones that need the same images. */
+export function runners({ jobs }) {
   const groups = {
-    code: tier === 'full' ? ['static', 'build'] : ['static', 'unit', 'integration', 'build'],
-    tests: tier === 'full' ? ['unit', 'integration'] : [],
-    stack: ['e2e', 'browser'],
+    code: ['static', 'build'],
+    unit: ['unit'],
+    integration: ['integration'],
+    e2e: ['e2e'],
+    browser: ['browser'],
     pages: ['demo', 'gallery'],
     hosted: ['hosted'],
   };
