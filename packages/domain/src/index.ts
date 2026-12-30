@@ -5,6 +5,7 @@ export * from './clocks.ts';
 export * from './compatibility.ts';
 export * from './connectors.ts';
 export * from './event-delivery.ts';
+export * from './files.ts';
 export * from './git.ts';
 export * from './id.ts';
 export * from './images.ts';

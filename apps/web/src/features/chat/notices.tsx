@@ -11,6 +11,7 @@ import {
   GitPullRequest,
   Info,
   type LucideIcon,
+  PackageCheck,
   Pause,
   Play,
   Power,
@@ -20,7 +21,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { describeEnd } from '../../lib/end-reasons.ts';
-import { formatDateTime, sentence } from '../../lib/format.ts';
+import { formatBytes, formatDateTime, sentence } from '../../lib/format.ts';
 import { checkedOut, CLONE_PROBLEMS, counted, needsAccount } from '../git/repositories.ts';
 import { choiceLabel } from '../models/models.ts';
 import { MODE_NAMES } from '../models/modes.ts';
@@ -103,6 +104,12 @@ export function NoticeView({ notice }: { notice: Notice }) {
       );
     case 'pull_request':
       return <PullRequestNotice {...notice} />;
+    case 'artifact':
+      return (
+        <Line
+          icon={PackageCheck}
+        >{`Kept ${notice.artifact.title} (${formatBytes(notice.artifact.bytes)}).`}</Line>
+      );
     case 'system':
       return <Line icon={Info}>{notice.text}</Line>;
   }
