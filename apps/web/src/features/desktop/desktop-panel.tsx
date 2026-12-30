@@ -1,5 +1,5 @@
 import type { Session } from '@yoke/contracts';
-import { Button, cn, IconButton, Spinner, StatusGlyph, StatusText, toast } from '@yoke/ui';
+import { BusyMark, Button, cn, IconButton, StatusGlyph, StatusText, toast } from '@yoke/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Camera,
@@ -231,6 +231,7 @@ function Waiting({ state, onReconnect }: { state: DesktopState; onReconnect: () 
       </Middle>
     );
   }
+  const isInstalling = state.status === 'preparing' && state.step === 'installing';
   const { title, explanation } =
     state.status === 'preparing'
       ? STEP_TEXTS[state.step]
@@ -240,7 +241,7 @@ function Waiting({ state, onReconnect }: { state: DesktopState; onReconnect: () 
         };
   return (
     <Middle>
-      <StatusGlyph state="starting" size="md" />
+      <StatusGlyph state={isInstalling ? 'cloning' : 'starting'} size="md" />
       <div className="grid gap-1 text-sm">
         <p className="font-medium">
           <StatusText>{title}</StatusText>
@@ -266,13 +267,20 @@ function Status({ state, viewOnly }: { state: DesktopState; viewOnly: boolean })
     ended: 'Ended',
   }[state.status];
   const away = state.status === 'reconnecting';
+  const waits = away || state.status === 'connecting' || state.status === 'preparing';
   return (
     <span
       role="status"
       className={cn('flex items-center gap-1.5 text-xs', away ? 'text-warning' : 'text-muted-foreground')}
     >
-      {away && <Spinner label={null} />}
-      {text}
+      {waits ? (
+        <>
+          <BusyMark className="size-3.5" />
+          <StatusText>{text}</StatusText>
+        </>
+      ) : (
+        text
+      )}
     </span>
   );
 }
