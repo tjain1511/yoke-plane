@@ -458,6 +458,29 @@ describe('the terminal', () => {
     expect((await socket(3)).path).toContain('resume=key-2&from=12');
   });
 
+  it('opens no connection for a page that leaves at once', async () => {
+    const openSocket = vi.fn((path: string) => new FakeAccessSocket(path));
+    const start = () => {
+      const link = new TerminalLink({
+        open: answerOpen,
+        openSocket,
+        endReason: () => Promise.resolve(null),
+        abandon: () => undefined,
+        onOutput: () => undefined,
+        onState: () => undefined,
+        onLatency: () => undefined,
+        resume: { grantId: GRANT, path: `${path}/access/${GRANT}/stream`, resumeKey: 'key-1' },
+      });
+      link.start();
+      return link;
+    };
+    start().detach();
+    const stays = start();
+    await Promise.resolve();
+    expect(openSocket).toHaveBeenCalledTimes(1);
+    stays.detach();
+  });
+
   it('notices a connection that died without a word, and does not say goodbye on it', async () => {
     vi.useFakeTimers();
     try {
