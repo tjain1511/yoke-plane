@@ -72,6 +72,8 @@ export interface DispatchContext {
   takesImages: boolean;
   /** It reports activities, can stop one, and can be told to finish. */
   hasActivities: boolean;
+  /** It reports its repositories, and hands over artifacts. */
+  hasWorkspace: boolean;
   now: () => Date;
   /** Resolves to false when the frame did not leave this process. */
   send: (frame: ControlFrame) => Promise<boolean>;
@@ -265,7 +267,8 @@ async function buildTurnStart(
     ? (await listMessages(trx, binding, { sessionId })).filter((m) => !m.turnId || !waiting.has(m.turnId))
     : [];
 
-  const gatewayUrl = await gatewayFor(trx, binding, config, machine, turn.id);
+  const keeps = context.hasWorkspace && settings['workspace.artifactsEnabled'].value;
+  const gatewayUrl = await gatewayFor(trx, binding, config, machine, { turnId: turn.id, keeps });
   const repository = await turnRepository(trx, binding, config, settings, sessionId);
   const permissionMode = modeOf(turn);
   const held = heldSetting(session.effective, 'tools.builtinEffect');
@@ -290,6 +293,9 @@ async function buildTurnStart(
     ...(bound && { credentials: { aws: bound.aws !== null } }),
     ...(repository && { repository }),
     ...(images && { images }),
+    ...(context.hasWorkspace && {
+      workspace: { maxArtifactBytes: keeps ? settings['workspace.maxArtifactBytes'].value : null },
+    }),
     // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.
     backgroundSeconds: session.effective.idleTimeoutSeconds,
     ...(turn.requestId !== null && { requestId: turn.requestId }),
@@ -313,7 +319,8 @@ async function restoreFrom(
 }
 
 /**
- * The address of the session's connectors for one turn, or null when it has none. The token is part
+ * The address of the session's tools for one turn, or null when it has none: no connector, and no artifacts
+ * to keep (`keeps`). The token is part
  * of the address, because that is all that every harness can be configured with. A turn that is sent
  * again gets a second token, and the first one keeps working.
  */
@@ -322,10 +329,9 @@ async function gatewayFor(
   { organizationId, sessionId, generation, machineId }: RuntimeBinding,
   config: DispatchContext['config'],
   machine: Machine,
-  turnId: string,
+  { turnId, keeps }: { turnId: string; keeps: boolean },
 ): Promise<string | null> {
-  const connectors = await listSessionConnectors(trx, { organizationId }, sessionId);
-  if (connectors.length === 0) return null;
+  if (!keeps && (await listSessionConnectors(trx, { organizationId }, sessionId)).length === 0) return null;
   const token = await mintGatewayToken(
     trx,
     { organizationId, sessionId, generation, machineId, turnId },

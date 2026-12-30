@@ -7,6 +7,8 @@ import {
   RUNTIME_CONNECTIONS_CHANNEL,
   SESSION_EVENTS_CHANNEL,
   startListener,
+  WORKSPACE_ANSWERS_CHANNEL,
+  WorkspaceAnswers,
 } from '@yoke/db';
 import Fastify, { type FastifyInstance, LogController } from 'fastify';
 import { AccessHub } from './access/hub.ts';
@@ -49,6 +51,7 @@ import { registerTimelineRoutes } from './routes/timeline.ts';
 import { registerPersonalTokenRoutes, registerTokenRoutes } from './routes/tokens.ts';
 import { registerUsageRoutes } from './routes/usage.ts';
 import { registerWebhookRoutes } from './routes/webhooks.ts';
+import { registerWorkspaceRoutes } from './routes/workspace.ts';
 import { RuntimeHub } from './runtime/hub.ts';
 import { refuseUpgrade } from './sockets.ts';
 import { SourceReader } from './source-reader.ts';
@@ -76,6 +79,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
   const streams = new SessionStreams();
   const sources = new SourceReader(deps);
   const git = new GitAccounts(deps);
+  const answers = new WorkspaceAnswers();
   const runtimes = new RuntimeHub({ ...deps, sources, git }, app.log);
   const access = new AccessHub({ ...deps, parseCookies: (header) => app.parseCookie(header) }, app.log);
   const pages = new PageFront(deps, access, app.log);
@@ -121,6 +125,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerSecretSourceRoutes(organization, tenant, deps, sources);
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);
+          registerWorkspaceRoutes(organization, tenant, { ...deps, answers });
           registerSessionDefaultRoutes(organization, tenant, config);
           registerAccessRoutes(organization, tenant, config);
           registerConversationRoutes(organization, tenant, deps);
@@ -183,6 +188,9 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
         },
         [RUNTIME_CONTROL_CHANNEL]: (payload) => {
           runtimes.controlNotified(payload);
+        },
+        [WORKSPACE_ANSWERS_CHANNEL]: (payload) => {
+          answers.notified(payload);
         },
         [RUNTIME_CONNECTIONS_CHANNEL]: (payload) => {
           runtimes.connectionNotified(payload);

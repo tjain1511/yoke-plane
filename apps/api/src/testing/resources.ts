@@ -14,6 +14,7 @@ const PARAMETERS = {
   bindingId: 'secret_bindings',
   sessionId: 'sessions',
   attachmentId: 'attachments',
+  artifactId: 'artifacts',
   approvalId: 'approvals',
   grantId: 'access_grants',
   operationId: 'repository_operations',
