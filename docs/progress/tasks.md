@@ -175,7 +175,7 @@ Hardening found during M1 (with M1-40)
 - M16-01 · review · The desktop of a machine in the browser: installed and started when somebody opens it, relayed like a terminal, with watching, clipboard, governance, audit and the idle clock. Decision 0040 (owner's request of 2026-12-30)
 - M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01
 - M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
-- M16-04 · todo · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, and on EC2, with the times of the installation. After M16-01
+- M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
 ## M13 · Repositories
 
 Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
