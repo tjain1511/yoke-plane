@@ -12,13 +12,13 @@ import {
   createWebhookEndpoint,
   getHarnessAccount,
   getProject,
-  getProviderProfile,
   listAccountPools,
   listConnectors,
   listUserRefs,
   listWebhookDeliveries,
   listWebhookEndpoints,
   lockWebhookEndpoint,
+  shareProviderProfile,
   updateWebhookEndpoint,
   type WebhookEndpoint,
 } from '@yoke/db';
@@ -88,7 +88,9 @@ async function checkConfig(
   } else if (requiresAccount(config, harness)) {
     throw new ApiError('harness_account_required', `name an account or a pool for the ${harness} harness`);
   }
-  if (input.providerProfileId !== null && !(await getProviderProfile(trx, ctx, input.providerProfileId))) {
+  const { providerProfileId } = input;
+  // Until the webhook is written, the profile cannot be deleted.
+  if (providerProfileId !== null && !(await shareProviderProfile(trx, ctx, providerProfileId))) {
     throw notFound('provider profile');
   }
   const connectors = new Set((await listConnectors(trx, ctx)).map(({ id }) => id));

@@ -188,6 +188,10 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
   ),
 };
 
+/** The credentials in the middle of a sentence: "API key", but "access key". */
+export const credentialWords = (kind: ComputeKind): string =>
+  PROVIDER_FORMS[kind].credentialName.replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase());
+
 /** Every field as the text that is in it. The contract judges the result. */
 export interface ProviderFormValues {
   name: string;

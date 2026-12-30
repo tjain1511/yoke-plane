@@ -6,7 +6,14 @@ import {
 } from '@yoke/compute-adapters';
 import { FakeComputeAdapter } from '@yoke/compute-adapters/testing';
 import { RUNTIME_CONTROL_CHANNEL } from '@yoke/contracts';
-import { consumeRuntimeToken, mintRuntimeToken, updateSession } from '@yoke/db';
+import {
+  beginProfileRemoval,
+  consumeRuntimeToken,
+  finishProfileRemoval,
+  lockProviderProfileForRemoval,
+  mintRuntimeToken,
+  updateSession,
+} from '@yoke/db';
 import {
   createMigratedDatabase,
   listenForTest,
@@ -168,6 +175,56 @@ describe('turn.dispatch without a machine (M1-24)', () => {
     await h.in((trx) => updateSession(trx, acme, sessionId, { status: 'archived' }));
     await h.drain();
     expect(await h.turn(turnId)).toMatchObject({ status: 'cancelled', error: 'user_ended' });
+    expect(await countMachines()).toEqual([]);
+  });
+});
+
+describe('turn.dispatch of a session whose provider profile was deleted', () => {
+  const error =
+    "Could not start a machine: the session's compute provider was removed. Move the session to another one";
+
+  it.each<[string, (...args: Parameters<typeof beginProfileRemoval>) => Promise<unknown>]>([
+    ['is being removed', beginProfileRemoval],
+    ['was removed', finishProfileRemoval],
+  ])('fails the turn when the profile %s', async (_state, remove) => {
+    const tenant = await harness().profile();
+    const h = new Harness(db.app, tenant);
+    const { sessionId, turnId } = await h.session();
+    await h.in((trx) => remove(trx, tenant, { profileId: tenant.profileId, now: h.clock.now() }));
+    await h.drain();
+    expect(await h.turn(turnId)).toMatchObject({ status: 'failed', error });
+    expect(await h.events(sessionId)).toContainEqual({ v: 1, type: 'turn.failed', turnId, error });
+    expect(await countMachines()).toEqual([]);
+    expect(h.calls('create')).toBe(0);
+  });
+
+  it('waits for a delete that runs at the same time', async () => {
+    const tenant = await harness().profile();
+    const { profileId } = tenant;
+    const h = new Harness(db.app, tenant);
+    const payload = { ...(await h.session()), bootAttempt: 1 };
+    const { dispatched } = await h.in(async (trx) => {
+      await lockProviderProfileForRemoval(trx, tenant, profileId);
+      const pending = dispatchTurn(h.deps, tenant, payload);
+      await vi.waitFor(
+        async () => {
+          const waiting = await db.owner
+            .$extendTables<{ pg_stat_activity: { pid: number; datname: string; wait_event_type: string } }>()
+            .selectFrom('pg_stat_activity')
+            .select('pid')
+            .where((eb) => eb('datname', '=', eb.fn<string>('current_database')))
+            .where('wait_event_type', '=', 'Lock')
+            .execute();
+          expect(waiting).toHaveLength(1);
+        },
+        { timeout: 10_000 },
+      );
+      await beginProfileRemoval(trx, tenant, { profileId, now: h.clock.now() });
+      // In an object, so that the transaction does not wait for it.
+      return { dispatched: pending };
+    });
+    await dispatched;
+    expect(await h.turn(payload.turnId)).toMatchObject({ status: 'failed', error });
     expect(await countMachines()).toEqual([]);
   });
 });

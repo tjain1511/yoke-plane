@@ -63,6 +63,8 @@ const CASES: Record<string, Case> = {
   'POST /provider-profiles/:profileId/validate': () => [{ body: {} }],
   'POST /provider-profiles/:profileId/enable': () => [{ body: {} }],
   'POST /provider-profiles/:profileId/disable': () => [{ body: {} }],
+  'DELETE /provider-profiles/:profileId': plain,
+  'POST /provider-profiles/:profileId/remove-now': plain,
 
   'GET /harnesses': open,
   'GET /harness-models': (them) => [{ query: `projectId=${them.projectId}` }],
