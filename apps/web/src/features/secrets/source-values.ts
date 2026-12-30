@@ -27,6 +27,13 @@ export interface SourceValues {
   sessionPolicy: string;
   mount: string;
   path: string;
+  /** Of AWS IAM Identity Center. */
+  startUrl: string;
+  ssoRegion: string;
+  /** Chosen on the page of the connection, after signing in. */
+  accountId: string;
+  accountName: string;
+  roleName: string;
   region: string;
   roleArn: string;
   externalId: string;
@@ -76,6 +83,11 @@ export const NEW_SOURCE: SourceValues = {
   sessionPolicy: '',
   mount: 'secret',
   path: '',
+  startUrl: '',
+  ssoRegion: '',
+  accountId: '',
+  accountName: '',
+  roleName: '',
   region: '',
   roleArn: '',
   externalId: '',
@@ -102,6 +114,10 @@ export function sourceValues(config: SecretSourceConfig): SourceValues {
       dnsServers: config.dnsServers.join(', '),
       dnsDomains: config.dnsDomains.join(', '),
     };
+  }
+  if (config.kind === 'aws_sso') {
+    const { accountId = '', accountName = '', roleName = '', ...portal } = config;
+    return { ...NEW_SOURCE, ...portal, accountId, accountName, roleName };
   }
   if (config.kind === 'vault') {
     const { tokenSeconds, tokenPolicies, audience, ...vault } = config;
@@ -133,6 +149,7 @@ export function sourceValues(config: SecretSourceConfig): SourceValues {
 export function credentialFields({ kind, auth, awsAuth }: SourceValues): (keyof CredentialValues)[] {
   if (kind === 'static') return ['value'];
   if (kind === 'vpn_wireguard') return ['presharedKey'];
+  if (kind === 'aws_sso') return [];
   if (kind === 'aws_role') return awsAuth === 'web_identity' ? [] : ['accessKeyId', 'secretAccessKey'];
   if (auth === 'jwt') return [];
   return auth === 'token' ? ['token'] : ['roleId', 'secretId'];
@@ -175,6 +192,17 @@ function configOf(values: SourceValues): unknown {
       tokenSeconds: secondsOf(values.tokenMinutes),
     };
   }
+  if (kind === 'aws_sso') {
+    return {
+      kind,
+      startUrl: values.startUrl.trim(),
+      ssoRegion: values.ssoRegion.trim(),
+      region: values.region.trim(),
+      ...optional('accountId', values.accountId),
+      ...optional('accountName', values.accountName),
+      ...optional('roleName', values.roleName),
+    };
+  }
   return {
     kind,
     region: values.region.trim(),
@@ -194,6 +222,8 @@ const EMPTY: Partial<Record<SourceField, string>> = {
   address: 'Enter the address of the Vault.',
   path: 'Enter the path of the secret.',
   region: 'Enter a region.',
+  startUrl: 'Enter the address of the access portal.',
+  ssoRegion: 'Enter a region.',
   roleArn: 'Enter the ARN of the role.',
   role: 'Enter the role in Vault.',
   value: 'Enter the value.',

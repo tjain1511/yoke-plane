@@ -21,7 +21,8 @@ const signedInAs = (role: Role): Me => ({
 });
 const examples = secretSources(Date.now());
 const [deploy, database, reports, registry] = examples;
-if (!deploy || !database || !reports || !registry) throw new Error('no examples');
+const own = examples.find(({ scope }) => scope === 'personal');
+if (!deploy || !database || !reports || !registry || !own) throw new Error('no examples');
 
 function open(
   path = '',
@@ -65,6 +66,7 @@ describe('the overview', () => {
       ),
       expect.stringMatching(/^Keys for AWS programsFrom Reports bucket.*Platform: sessions/),
       expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
+      expect.stringMatching(/^NPM_TOKENFrom My package registry.*all your sessions\.Only yoursAlwaysRemove/),
       expect.stringMatching(/^A private networkFrom Office network \(Private network\)/),
     ]);
     expect(items('Connections')).toEqual([
@@ -76,6 +78,8 @@ describe('the overview', () => {
       expect.stringMatching(/^Old registry key.*Disabled/),
       expect.stringMatching(/^Staging accountAWS roleWorksEnabled/),
       expect.stringMatching(/^Office networkPrivate networkWorksEnabled.*vpn\.example\.test:51820/),
+      expect.stringMatching(/^Sandbox accountAWS Identity CenterWorksEnabled.*Sandbox \/ Developer/),
+      expect.stringMatching(/^My package registryOnly yoursFixed valueWorksEnabledForYour sessions/),
     ]);
     // What everybody has to know who gives a value away.
     expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();
@@ -100,24 +104,36 @@ describe('the overview', () => {
     expect(await screen.findByRole('list', { name: 'Connections' })).toBeInTheDocument();
   });
 
-  it('shows members only what their sessions get', async () => {
-    const { server, container } = open('', { role: 'member' });
+  it('lets members change only their own', async () => {
+    const { container } = open('', { role: 'member', sources: [own] });
     await screen.findByRole('list', { name: 'What sessions get' });
-    expect(items('What sessions get')).toHaveLength(5);
-    expect(screen.queryByRole('button', { name: /Remove|Give/ })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Add connection' })).toBeNull();
-    expect(server.callsTo(`GET ${SOURCES}`)).toEqual([]);
+    expect(items('What sessions get')).toHaveLength(6);
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
+    expect(button('Remove NPM_TOKEN from My package registry')).toBeInTheDocument();
+    expect(items('Your connections')).toEqual([expect.stringMatching(/^My package registryOnly yours/)]);
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('tells members without one what theirs would be', async () => {
+    open('', { role: 'member', sources: [] });
+    expect(await screen.findByText(/^You have none of your own\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Give sessions a secret' })).toBeNull();
   });
 
   it.each([
     ['', 'viewer'],
-    ['/new', 'member'],
-    [`/${deploy.id}`, 'member'],
+    ['/new', 'viewer'],
+    [`/${deploy.id}`, 'viewer'],
   ] as const)('is closed at %s to a %s', async (path, role) => {
     const { server } = open(path, { role });
     expect(await heading("You don't have permission")).toBeInTheDocument();
     expect(server.calls.filter(({ route }) => route.includes('secret'))).toEqual([]);
+  });
+
+  it('keeps members from those of the organization', async () => {
+    const { server } = open(`/${deploy.id}`, { role: 'member' });
+    server.on(`GET ${SOURCES}/${deploy.id}`, () => apiError(403, 'forbidden'));
+    expect(await heading("You don't have permission")).toBeInTheDocument();
   });
 });
 
@@ -153,11 +169,30 @@ describe('a new source', () => {
     expect(router.state.location.pathname).toBe(`${PAGES}/${deploy.id}`);
     expect(server.callsTo(`POST ${SOURCES}`).at(-1)?.body).toEqual({
       name: 'Deploy token',
+      scope: 'organization',
       config: { kind: 'static' },
       credential: { value: SECRET },
     });
     expect(kept(queryClient)).not.toContain(SECRET);
     expect(router.state.location.href).not.toContain(SECRET);
+  });
+
+  it('of a member is only for them, and of a kind that they may add', async () => {
+    const { server, user, container } = open('/new', { role: 'member', sources: [own] });
+    await heading('Add a connection');
+    expect(screen.queryByRole('combobox', { name: 'Can be used by' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'AWS role' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'HashiCorp Vault' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Private network' })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+    server.on(`POST ${SOURCES}`, () => Response.json(own, { status: 201 }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'My package registry');
+    await user.type(screen.getByLabelText(/^Value/), SECRET);
+    await user.click(button('Add connection'));
+    await heading(/^My package registry/);
+    expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toMatchObject({ scope: 'personal' });
+    await user.click(button('Give it to sessions'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/Programs in your sessions can read/);
   });
 
   it('asks for what the kind needs, and shows a refusal of the API', async () => {
@@ -221,6 +256,7 @@ describe('a private network', () => {
     const body = server.callsTo(`POST ${SOURCES}`).at(-1)?.body as { config: object };
     expect(body).toEqual({
       name: 'Office',
+      scope: 'organization',
       config: {
         kind: 'vpn_wireguard',
         endpoint: 'vpn.example.test:51820',
@@ -255,6 +291,115 @@ describe('a private network', () => {
         delivery: { type: 'private_network', required: true },
       });
     });
+  });
+});
+
+describe('a sign-in to AWS', () => {
+  const portal = examples.find(({ config }) => config.kind === 'aws_sso');
+  if (portal?.config.kind !== 'aws_sso' || !portal.signIn) throw new Error('no example portal');
+  const { signIn, config } = portal;
+  const SIGN_IN = `${SOURCES}/${portal.id}/aws-sign-in`;
+  const { accountId, accountName, roleName, ...unchosen } = config;
+  const pending: SecretSourceView = {
+    ...portal,
+    config: unchosen,
+    signIn: {
+      ...signIn,
+      status: 'pending',
+      userCode: 'ABCD-EFGH',
+      verificationUri: 'https://device.example.test/?user_code=ABCD-EFGH',
+      codeExpiresAt: '2026-01-01T00:10:00.000Z',
+      pollSeconds: 1,
+      signedInAt: null,
+    },
+  };
+
+  it('starts with where the access portal is', async () => {
+    const { server, user, container } = open('/new', { role: 'member', sources: [] });
+    await heading('Add a connection');
+    await user.click(screen.getByRole('radio', { name: 'AWS Identity Center' }));
+    expect(await axeViolations(container)).toEqual([]);
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Sandbox');
+    await user.type(screen.getByRole('textbox', { name: 'AWS access portal' }), config.startUrl);
+    await user.type(screen.getByRole('textbox', { name: 'Region of the Identity Center' }), 'Ireland');
+    await user.type(screen.getByRole('textbox', { name: 'Region' }), 'eu-west-1');
+    await user.click(button('Add connection'));
+    const region = screen.getByRole('textbox', { name: 'Region of the Identity Center' });
+    expect(region).toHaveAccessibleDescription(/Must be a region such as eu-west-1/);
+    await user.clear(region);
+    await user.type(region, 'eu-west-1');
+    server.on(`POST ${SOURCES}`, () =>
+      apiError(409, 'conflict', 'a connection with this name already exists'),
+    );
+    await user.click(button('Add connection'));
+    await waitFor(() => {
+      expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toEqual({
+        name: 'Sandbox',
+        scope: 'personal',
+        config: unchosen,
+      });
+    });
+  });
+
+  it('shows the code of AWS, and notices when it was confirmed', async () => {
+    const { server, user, container } = open(`/${portal.id}`, {
+      sources: [{ ...portal, config: unchosen, signIn: null }],
+    });
+    await heading(/^Sandbox account/);
+    let checked = pending;
+    server
+      .on(`POST ${SIGN_IN}`, () => Response.json(pending, { status: 201 }))
+      .on(`POST ${SIGN_IN}/check`, () => Response.json(checked))
+      .on(`GET ${SOURCES}/${portal.id}/aws-accounts`, () => page([{ id: accountId, name: accountName }]));
+    await user.click(button('Sign in to AWS'));
+    expect(await screen.findByText('ABCD-EFGH')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Open AWS' });
+    expect(link).toHaveAttribute('href', pending.signIn?.verificationUri);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(await axeViolations(container)).toEqual([]);
+    checked = { ...pending, signIn };
+    expect(await screen.findByRole('combobox', { name: 'Account' }, { timeout: 4_000 })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Permission set' })).toBeDisabled();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('chooses an account and a permission set of the person', async () => {
+    const { server, user } = open(`/${portal.id}`);
+    const ACCOUNTS = `GET ${SOURCES}/${portal.id}/aws-accounts`;
+    const PUT = `PUT ${SOURCES}/${portal.id}/configuration`;
+    server
+      .on(ACCOUNTS, () => page([{ id: accountId, name: accountName }]))
+      .on(`${ACCOUNTS}/${String(accountId)}/roles`, () => page([{ name: roleName }, { name: 'ReadOnly' }]))
+      .on(PUT, () => Response.json({ ...portal, version: 2 }));
+    const choice = await screen.findByRole('combobox', { name: 'Permission set' });
+    await waitFor(() => {
+      expect(choice).toBeEnabled();
+    });
+    await user.click(choice);
+    await user.click(await screen.findByRole('option', { name: 'ReadOnly' }));
+    await user.click(button('Use this permission set'));
+    await waitFor(() => {
+      expect(server.callsTo(PUT)[0]?.body).toEqual({ config: { ...config, roleName: 'ReadOnly' } });
+    });
+  });
+
+  it('of somebody else is not to choose from, and an ended one says so', async () => {
+    const other = {
+      id: '01900000-0000-7000-8000-000000000999',
+      displayName: 'Grace',
+      email: 'grace@example.test',
+    };
+    const theirs = { ...portal, signIn: { ...signIn, user: other } };
+    const { server, user } = open(`/${portal.id}`, { sources: [theirs] });
+    expect(await screen.findByText(/^Only they can choose another account/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Account' })).toBeNull();
+    const ended = { ...signIn, status: 'ended' as const, problem: 'AWS ended the sign-in' };
+    server.on(`DELETE ${SIGN_IN}`, () => Response.json({ ...portal, signIn: ended }));
+    await user.click(button('Sign out of AWS'));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }),
+    );
+    expect(await screen.findByText('Nobody is signed in any more')).toBeInTheDocument();
   });
 });
 

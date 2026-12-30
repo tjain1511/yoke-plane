@@ -3,6 +3,7 @@ export * from './accounts.ts';
 export * from './activities.ts';
 export * from './attachments.ts';
 export * from './automation.ts';
+export * from './aws-sign-ins.ts';
 export * from './common.ts';
 export * from './connectors.ts';
 export * from './events.ts';

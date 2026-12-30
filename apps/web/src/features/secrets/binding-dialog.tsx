@@ -36,7 +36,7 @@ import {
   rowOf,
   type VariableRow,
 } from './binding-values.ts';
-import { deliveryText, fieldsOf, SOURCE_NAMES } from './secrets.ts';
+import { deliveryText, fieldsOf, givesAwsKeys, SOURCE_NAMES } from './secrets.ts';
 
 const EVERY_PROJECT = 'all';
 const NO_PROBLEMS: BindingProblems = { rows: {} };
@@ -63,7 +63,9 @@ export function BindingDialog({ sources, onClose }: BindingDialogProps) {
           <DialogDescription>
             {isNetwork
               ? 'Everybody who runs a session with it reaches what the network lets its machine reach. Machines join when they start or wake.'
-              : 'Everybody who runs a session with it can read the value. It counts from the next turn on.'}
+              : sources.every(({ scope }) => scope === 'personal')
+                ? 'Programs in your sessions can read the value. It counts from the next turn on.'
+                : 'Everybody who runs a session with it can read the value. It counts from the next turn on.'}
           </DialogDescription>
         </DialogHeader>
         <BindingForm sources={sources} onClose={onClose} />
@@ -82,6 +84,7 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
   const form = useFocusProblem(attempt ?? create.error);
   const source = sources.find(({ id }) => id === values.sourceId);
   const kind = source?.config.kind;
+  const personal = source?.scope === 'personal';
 
   // The conflict names the variable that another source of the same rank sets already.
   const conflict = hasCode(create.error, 'conflict') ? errorMessage(create.error) : null;
@@ -179,15 +182,23 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
             change({ mode: mode as BindingValues['mode'] });
           }}
         >
-          <RadioGroupItem value="always" label="All" description="They get it without being asked." />
+          <RadioGroupItem
+            value="always"
+            label={personal ? 'All of mine' : 'All'}
+            description="They get it without being asked."
+          />
           <RadioGroupItem
             value="optional"
             label="Those that choose it"
-            description="Members choose it for a session. Then it wins over one for all."
+            description={
+              personal
+                ? 'You choose it for a session. What administrators set for the same variable still wins.'
+                : 'Members choose it for a session. Then it wins over one for all.'
+            }
           />
         </RadioGroup>
       </Field>
-      {kind === 'aws_role' && (
+      {givesAwsKeys(kind) && (
         <Field label="How">
           <RadioGroup
             value={values.delivery}
@@ -198,7 +209,7 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
             <RadioGroupItem
               value="environment"
               label="As environment variables"
-              description="They stop working after the time set in the source, even in the middle of a turn."
+              description="They stop working after a while, even in the middle of a turn."
             />
             <RadioGroupItem
               value="aws_container"

@@ -188,7 +188,7 @@ it('recognises a turn that failed because of a source', () => {
 });
 
 it('knows which bindings make a turn fail', () => {
-  const source = { id: '1', name: 'A', kind: 'static' as const, status: 'disabled' as const };
+  const source = { id: '1', name: 'A', kind: 'static', status: 'disabled', scope: 'personal' } as const;
   expect(bindingProblem({ source })).toBe('the source is disabled');
   expect(bindingProblem({ source: { ...source, status: 'active' } })).toBeNull();
 });

@@ -720,7 +720,9 @@ async function secrets(admin, member) {
 
   await member.goto(`${WEB_URL}/o/acme/settings/secrets`);
   await member.getByText('BROWSER_VALUE', { exact: true }).waitFor();
-  assert.equal(await member.getByRole('link', { name: 'Add connection' }).count(), 0);
+  // They can add their own, and not open that of the organization.
+  await member.getByRole('link', { name: 'Add connection' }).first().waitFor();
+  assert.equal(await member.getByRole('link', { name: /Walk-through value/ }).count(), 0);
   await startSession(member, '/env BROWSER_VALUE', {
     title: 'With a secret',
     secrets: [/^BROWSER_VALUE/],

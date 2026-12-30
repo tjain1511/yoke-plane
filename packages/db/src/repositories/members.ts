@@ -2,7 +2,9 @@ import type { Member, Role, UserRef } from '@yoke/contracts';
 import { sql } from 'kysely';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { isoOrNull } from '../values.ts';
+import { removeAwsSignIns } from './aws-sign-ins.ts';
 import { removeConnector } from './connectors.ts';
+import { removePersonalSecretSources } from './secret-sources.ts';
 import { databaseSkillStore, removeSkill } from './skills.ts';
 import { idCursor, type Page } from './page.ts';
 import { notifyRightsChange } from './rights-changes.ts';
@@ -162,7 +164,10 @@ export async function revokePersonalAccess(
     .where('user_id', '=', userId)
     .where('revoked_at', 'is', null)
     .execute();
-  const secretIds: string[] = [];
+  const secretIds = [
+    ...(await removeAwsSignIns(trx, tenant, { userId })),
+    ...(await removePersonalSecretSources(trx, tenant, { userId, now })),
+  ];
   for (const { id } of connectors) {
     secretIds.push(...(await removeConnector(trx, tenant, { connectorId: id, now })));
   }
