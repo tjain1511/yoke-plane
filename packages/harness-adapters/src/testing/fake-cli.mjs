@@ -49,6 +49,7 @@ const record = {
   pid: process.pid,
   args,
   cwd: process.cwd(),
+  path: process.env.PATH ?? '',
   // Names only, as a real secret would be here. `__CF…` is added by macOS.
   envNames: Object.keys(process.env)
     .filter((name) => !name.startsWith('__CF'))

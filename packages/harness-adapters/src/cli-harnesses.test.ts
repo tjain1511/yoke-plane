@@ -1060,6 +1060,37 @@ describe('failures', () => {
   });
 });
 
+describe('a turn in a repository', () => {
+  it.each([
+    { ...claude, transcript: 'claude-code-plain' },
+    { ...codex, transcript: 'codex-plain' },
+    { ...agy, transcript: 'antigravity-stream' },
+  ])(
+    '$transcript starts there, knows about it, and finds the commands of the platform',
+    async ({ transcript, ...harness }) => {
+      const stateDir = await mkdtemp(join(tmpdir(), 'yoke-state-'));
+      try {
+        const { cli, workdir } = await run(harness, {
+          ...{ transcript, stateDir, toolPath: ["/work/it's/bin"], note: 'The repository is here.' },
+          repository: { 'README.md': 'The web shop' },
+        });
+        expect(cli.cwd.endsWith(workdir)).toBe(true);
+        expect(cli.path.split(':')[0]).toBe("/work/it's/bin");
+        // Nothing of the platform or the harness lands between the files of the repository.
+        expect(await readdir(workdir)).toEqual(['README.md']);
+        const profile = cli.files['.profile'];
+        expect(profile?.content).toBe(`PATH='/work/it'\\''s/bin':"$PATH"\nexport PATH\n`);
+        const received = JSON.stringify(cli.received);
+        expect(received).toContain(JSON.stringify('The repository is here.\n\nthe message').slice(1, -1));
+        // Where the protocol names a directory of its own, it is the same one.
+        for (const [, named] of received.matchAll(/"cwd":"([^"]*)"/g)) expect(named).toBe(workdir);
+      } finally {
+        await rm(stateDir, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe('isolation', () => {
   it.each([
     { ...claude, transcript: 'claude-code-plain', passed: ['CLAUDE_CODE_OAUTH_TOKEN', 'MCP_TOOL_TIMEOUT'] },

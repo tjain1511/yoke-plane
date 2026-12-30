@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import type { HarnessEvent } from '@yoke/contracts';
 import type { TurnInput } from '../adapter.ts';
-import { cleanEnv } from '../clean-env.ts';
+import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, TurnInterruptedError, type TurnControl } from '../control.ts';
 import { ChildCommands } from './child-commands.ts';
 import { EventQueue } from './event-queue.ts';
@@ -75,9 +75,20 @@ export interface CliTurn {
   connect(io: TurnIo): TurnProtocol;
 }
 
-/** The message for the harness. Restored history goes in front of a new harness session's first one. */
-export const turnText = ({ input, restore, harnessSessionId }: TurnInput): string =>
-  restore && harnessSessionId === null ? `${restore.text}\n\n${input}` : input;
+/**
+ * The message for the harness. Restored history goes in front of a new harness session's first one, and
+ * what the agent should know about its machine right before the message.
+ */
+export const turnText = ({ input, note, restore, harnessSessionId }: TurnInput): string =>
+  [restore && harnessSessionId === null ? restore.text : undefined, note, input]
+    .filter((part) => part !== undefined)
+    .join('\n\n');
+
+/** A harness may run commands in a login shell, which makes its PATH anew and then reads this. */
+const profileWith = (toolPath: readonly string[]): HomeFile => {
+  const quoted = toolPath.map((path) => `'${path.replaceAll("'", `'\\''`)}'`).join(':');
+  return { path: '.profile', content: `PATH=${quoted}:"$PATH"\nexport PATH\n` };
+};
 
 /**
  * Runs one turn of a vendor CLI. The last event is always its only `turn.completed` or `turn.failed`,
@@ -119,10 +130,15 @@ export async function* runCliTurn(
     control.signal.throwIfAborted();
     const cli = await prepareTurn();
     files = cli.login.files;
-    await writeHomeFiles(home, files);
+    const { toolPath = [] } = turn;
+    await writeHomeFiles(home, toolPath.length > 0 ? [...files, profileWith(toolPath)] : files);
 
     const [command, ...leading] = options.command ?? [cli.name.binary];
-    const env = { ...cleanEnv(options.baseEnv ?? process.env, cli.login.env), HOME: home };
+    const env: Record<string, string> = {
+      ...cleanEnv(options.baseEnv ?? process.env, cli.login.env),
+      HOME: home,
+    };
+    if (toolPath.length > 0) env['PATH'] = pathWith(toolPath, env['PATH']);
     const started = new CliProcess({
       command,
       args: [...leading, ...cli.args],

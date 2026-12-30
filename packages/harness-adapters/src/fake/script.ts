@@ -50,6 +50,8 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
       return undefined;
     }
   },
+  shell: (rest) =>
+    rest === '' ? undefined : { kind: 'tool', server: 'fake', tool: 'shell', args: { command: rest } },
   slow: (rest) => (/^\d+(\.\d+)?$/.test(rest) ? { kind: 'slow', seconds: Number(rest) } : undefined),
   fail: (rest) => ({ kind: 'fail', message: rest || 'failed on request' }),
   remember: (rest) => {
