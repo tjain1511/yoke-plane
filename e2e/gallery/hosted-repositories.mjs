@@ -8,8 +8,8 @@ const SECOND = process.env.HOSTED_SECOND_REPOSITORY || 'octocat/Spoon-Knife';
 const START = 90_000;
 
 export function repositories(context, tools) {
-  const { api, check, eventually, undo, end, tag, profile, harness } = context;
-  const { note, ended, lastTurn, use, session, events, openTerminal } = tools;
+  const { api, check, eventually, tag, profile, harness } = context;
+  const { note, ended, lastTurn, adopt, session, events, openTerminal } = tools;
 
   async function account() {
     const { items } = await api('GET', '/git/accounts');
@@ -56,8 +56,7 @@ export function repositories(context, tools) {
       repositories: names.map((fullName) => ({ host: 'github', fullName, accountId })),
       firstMessage: ask(command),
     });
-    use(made.id);
-    undo.push([`session ${made.id}`, () => end(made.id)]);
+    adopt(made.id);
     return (await ended(await lastTurn(), 'the first command')).answers.join('\n');
   }
 
