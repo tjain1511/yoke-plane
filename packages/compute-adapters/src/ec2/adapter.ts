@@ -53,6 +53,7 @@ import { codeOf, ec2Client, mapError } from './client.ts';
 import { Ec2Config, Ec2Credentials } from './config.ts';
 import { type MachineAccessKeys, machineKeyPair, type SshKey } from './keys.ts';
 import { connect, type SshConnection, SshRefusedError } from './ssh.ts';
+import { joinPrivateNetworks } from '../private-networks.ts';
 import { BACKSTOP_FILE, START_BACKSTOP, userData } from './user-data.ts';
 
 export interface Ec2AdapterOptions {
@@ -583,6 +584,7 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
         maxLifetimeSeconds: null,
         egressPolicy: false,
         nestedContainers: true,
+        privateNetworks: true,
         desktop: false,
         idempotency: 'key',
         // A machine is as large as its type.
@@ -786,6 +788,14 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
         const report = await installRuntime(shell, bundle, session.config, boot);
         return report.started ? { ...report, timings: { access, ...report.timings } } : report;
       });
+    },
+
+    async joinNetworks(ctx, ref, networks) {
+      const session = open(ctx);
+      const instance = await find(session, ref.providerId);
+      if (!instance || observedState(instance.State?.Name) === null) throw new MachineNotFoundError(ref);
+      if (instance.State?.Name !== 'running') throw new MachineNotRunningError(ref);
+      return withAccess(session, ref, instance, ({ shell }) => joinPrivateNetworks(shell, networks));
     },
   };
 }

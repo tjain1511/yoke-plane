@@ -1,0 +1,9 @@
+# For the integration tests of private networks (ADR 0043) only: a Linux with what an EC2 machine has after
+# it joined one, and a way for the tests to run commands in it as root. Compose starts it twice, as the
+# WireGuard server and as the machine of a session.
+FROM docker.io/library/node:22.24.0-trixie-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl iproute2 nftables wireguard-tools \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/containers/vpn-test-shell.mjs /opt/shell.mjs
+CMD ["node", "/opt/shell.mjs"]

@@ -227,6 +227,7 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
       maxLifetimeSeconds: limits.sandbox_timeout?.max_seconds ?? DEFAULT_LIMITS.timeoutSeconds,
       egressPolicy: true,
       nestedContainers: true,
+      privateNetworks: false,
       desktop: true,
       idempotency: 'key',
       maxCpu: limits.sandbox_resources?.max_cores ?? DEFAULT_LIMITS.cores,

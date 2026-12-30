@@ -317,6 +317,25 @@ services:
       <<: *healthcheck
       test: ["CMD", "vault", "status"]
 
+  # A WireGuard server and a machine for the integration tests of private networks (ADR 0043). They may
+  # change their own network and nothing else of the host.
+  vpn-server: &vpn-test
+    build:
+      context: .
+      dockerfile: deploy/containers/Containerfile.vpn-test
+    image: localhost/yoke-plane-vpn-test:${YOKE_IMAGE_TAG:-dev}
+    profiles: [gate]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt:
+      - no-new-privileges:true
+    networks: [product]
+    init: true
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8099/"]
+  vpn-machine: *vpn-test
+
   # Quality gate: format, lint, types, unit and integration tests, build. Uses the sources in
   # the image, not mounts, so always pass --build.
   gate:
@@ -335,11 +354,15 @@ services:
       TEST_DEX_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:-yoke-dev-only-client-secret}
       TEST_VAULT_ADDR: http://vault:8200
       TEST_VAULT_TOKEN: yoke-test-only-vault-root
+      TEST_VPN_SERVER: http://vpn-server:8099
+      TEST_VPN_MACHINE: http://vpn-machine:8099
     networks: [product]
     depends_on:
       postgres: { condition: service_healthy }
       idp: { condition: service_healthy }
       vault: { condition: service_healthy }
+      vpn-server: { condition: service_healthy }
+      vpn-machine: { condition: service_healthy }
 
   # The walk-through against the real services, over HTTP. Start it with e2e/run.sh, which adds the
   # short timers it needs. Like the gate it uses the sources in the image.

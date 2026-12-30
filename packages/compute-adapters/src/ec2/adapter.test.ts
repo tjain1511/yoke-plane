@@ -428,6 +428,7 @@ describe('validateProfile and capabilities', () => {
       maxLifetimeSeconds: null,
       egressPolicy: false,
       nestedContainers: true,
+      privateNetworks: true,
       desktop: false,
       idempotency: 'key',
       maxCpu: 2,
