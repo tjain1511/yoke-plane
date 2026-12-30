@@ -10,6 +10,7 @@ import {
   type ProviderProfileList,
   type ProviderProfileVersionView,
   ProviderProfileView,
+  type RemovingProfile,
   HarnessSignInAnswer,
   type RefreshedLimits,
   RotateHarnessAccount,
@@ -29,6 +30,7 @@ export const PROFILE_IDS = {
   local: demoId('010', 3),
   aws: demoId('010', 4),
   railway: demoId('010', 5),
+  removing: demoId('010', 6),
 } as const;
 export const ACCOUNT_IDS = { own: demoId('011', 1), shared: demoId('011', 2) } as const;
 
@@ -182,6 +184,7 @@ function detail(
   return {
     disabled: false,
     projectId: null,
+    credentialsReplaced: false,
     ...profile,
     version,
     capabilities,
@@ -191,10 +194,24 @@ function detail(
   };
 }
 
-export const listProfiles = (details: ProviderProfileDetail[]): ProviderProfileList => ({
+/** Deleted, but its provider refuses the key that the cleanup needs. */
+export const removingProfile = (now: number): RemovingProfile => ({
+  id: PROFILE_IDS.removing,
+  kind: 'daytona',
+  name: 'team-us',
+  credentialsReplaced: false,
+  error: 'Daytona refused the API key',
+  requestedAt: timestamps(now)(-2 * HOUR),
+});
+
+export const listProfiles = (
+  details: ProviderProfileDetail[],
+  removing: RemovingProfile[] = [],
+): ProviderProfileList => ({
   items: details.map((profile) => ProviderProfileView.parse(profile)),
   nextCursor: null,
   offeredKinds: ['daytona', 'aws-ec2', 'railway', 'local'],
+  removing,
 });
 
 export function harnessAccounts(now: number): HarnessAccountView[] {
@@ -345,6 +362,7 @@ const refuse = (status: number, code: string, message: string) => json({ error: 
 /** The part of the demo backend behind the settings pages. Secrets go nowhere. */
 export function createDemoSettings(now: number) {
   let profiles = providerDetails(now);
+  let removing = [removingProfile(now)];
   let accounts = harnessAccounts(now);
   const refreshed = new Map<string, AccountLimits>();
   let signIn: { id: string; input: StartHarnessSignIn } | undefined;
@@ -376,6 +394,19 @@ export function createDemoSettings(now: number) {
     credential,
     createdAt: new Date().toISOString(),
   });
+
+  /** What nobody needs goes at once; what had machines is cleaned up for a moment first. */
+  function deleteProfile({ id, kind, name, credentialsReplaced, validation }: ProviderProfileDetail) {
+    if (Object.values(SESSION_DEFAULTS.provider.defaultProfileIds).includes(id)) {
+      const message = 'the provider profile is still in use (settings: provider.defaultProfileId)';
+      return refuse(409, 'conflict', message);
+    }
+    profiles = profiles.filter((profile) => profile.id !== id);
+    if (validation.state !== 'valid') return json({ state: 'removed' });
+    const requestedAt = new Date().toISOString();
+    removing = [...removing, { id, kind, name, credentialsReplaced, error: null, requestedAt }];
+    return json({ state: 'removing' });
+  }
 
   function changeProfile(profile: ProviderProfileDetail, action: string | undefined, body: unknown) {
     const { versions, disabled } = profile;
@@ -470,12 +501,22 @@ export function createDemoSettings(now: number) {
     if (resource === 'session-defaults') return json(SESSION_DEFAULTS);
     if (resource === 'harness-models') return json({ items: harnessModels(), nextCursor: null });
     if (resource === 'provider-profiles') {
+      const cleanedUp = Date.now() - 15_000;
+      removing = removing.filter((item) => item.error !== null || Date.parse(item.requestedAt) > cleanedUp);
+      if (id !== undefined && action === 'remove-now') {
+        if (!removing.some((item) => item.id === id)) {
+          return refuse(404, 'not_found', 'There is no such provider profile.');
+        }
+        removing = removing.filter((item) => item.id !== id);
+        return json({ state: 'removed' });
+      }
       if (id !== undefined) {
         const profile = profiles.find((item) => item.id === id);
         if (!profile) return refuse(404, 'not_found', 'There is no such provider profile.');
+        if (method === 'DELETE') return deleteProfile(profile);
         return method === 'GET' ? json(profile) : changeProfile(profile, action, body);
       }
-      if (method === 'GET') return json(listProfiles(profiles));
+      if (method === 'GET') return json(listProfiles(profiles, removing));
       const { kind, name, ...input } = CreateProviderProfile.parse(body);
       if (profiles.some((profile) => profile.name === name)) {
         return refuse(409, 'conflict', 'a provider profile with this name already exists');

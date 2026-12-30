@@ -14,6 +14,7 @@ import {
   SessionProvider,
   TurnStatus,
 } from './session.ts';
+import { Artifact } from './workspace.ts';
 import { LimitHit, PlanLimits, TurnCost, TurnUsage } from './turn-usage.ts';
 import { BudgetLevel, BudgetScope } from './usage.ts';
 
@@ -213,7 +214,7 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     /** Missing in events stored before this field existed. */
     code: ConnectorDenialCode.optional(),
   }),
-  /** What happens to the repository of the session. `repository` is how it is afterwards. */
+  /** What happens to a repository of the session. `repository` is how it is afterwards. */
   z.object({
     ...turn,
     type: z.literal('repository.status'),
@@ -227,12 +228,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     /** Where the machine before was, which was never pushed. */
     missingRef: z.string().optional(),
   }),
-  /** What the session changed in its repository, by the numbers. Ask for the report itself. */
+  /** What the session changed in a repository, by the numbers. Ask for the report itself. */
   z.object({
     ...base,
     type: z.literal('repository.changes'),
     /** Null: somebody asked for it between turns. */
     turnId: Id.nullable(),
+    /** Missing in events of before a session could have several. */
+    repositoryId: Id.optional(),
     counts: RepositoryChangeCounts,
   }),
   /** The next three were asked for by a person, not by the agent. `repository` is how it is afterwards. */
@@ -256,6 +259,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     /** Null when it is new here. */
     before: PullRequestState.nullable(),
     repository: SessionRepository,
+  }),
+  /** The control plane has a copy of a file that the session produced, or a newer one. */
+  z.object({
+    ...base,
+    type: z.literal('artifact.saved'),
+    /** Null: it was kept between turns. */
+    turnId: Id.nullable(),
+    artifact: Artifact,
   }),
   /** The next turns use another model or effort. */
   z.object({

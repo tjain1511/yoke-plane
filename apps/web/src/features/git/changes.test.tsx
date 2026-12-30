@@ -33,6 +33,7 @@ const OPERATIONS = `POST ${path}/repository/operations`;
 const PULL_REQUEST = `POST ${path}/repository/pull-request`;
 const REFRESH = `${PULL_REQUEST}/refresh`;
 const ID = '0193f3a0-0000-7000-8000-00000000000a';
+const OTHER = '0193f3a0-0000-7000-8000-00000000000b';
 
 beforeEach(() => {
   setWindowWidth(1440);
@@ -53,6 +54,7 @@ async function openPanel({
   let asked: RepositoryAction | undefined;
   const operation = (done: RepositoryOutcome | null): RepositoryOperation => ({
     id: ID,
+    repositoryId: null,
     action: asked ?? { kind: 'refresh' },
     outcome: done,
     createdAt: new Date(now).toISOString(),
@@ -262,6 +264,24 @@ describe('the changes of a session', () => {
     expect(await panel.findByRole('button', { name: 'Push' })).toBeDisabled();
     expect(panel.getByText(/^Pushing needs a git account, and this session has none\./)).toBeVisible();
     expect(panel.getByRole('button', { name: 'Commit' })).toBeEnabled();
+  });
+
+  it('has a part for each of several repositories, and acts on the one of the button', async () => {
+    const web = workRepository({ id: ID, directory: 'web' });
+    const api = workRepository({ id: OTHER, fullName: 'acme/api', directory: 'api' });
+    const shown = { ...session, repository: web, repositories: [web, api] };
+    const { panel, user, server, section } = await openPanel({ shown });
+    const part = within(await panel.findByRole('region', { name: 'acme/api' }));
+    expect(panel.getByRole('region', { name: 'acme/web' })).toBeInTheDocument();
+    await user.click(await part.findByRole('button', { name: 'Push' }));
+    await waitFor(() => {
+      expect(server.callsTo(OPERATIONS)).toHaveLength(1);
+    });
+    expect(server.callsTo(OPERATIONS)[0]?.query.get('repositoryId')).toBe(OTHER);
+    expect(await axeViolations(section)).toEqual([]);
+    const environment = within(await screen.findByRole('region', { name: 'Environment' }));
+    expect(environment.getByRole('link', { name: 'acme/api' })).toBeInTheDocument();
+    expect(await environment.findByText('Git reaches these repositories only')).toBeInTheDocument();
   });
 
   it('has nothing to do on the base branch', async () => {

@@ -3,6 +3,7 @@ import {
   ControlFrame,
   type HarnessKind,
   RUNTIME_PROTOCOL_VERSION,
+  WORKSPACE_VERSION,
   type RuntimeFrame,
 } from '@yoke/contracts';
 import type { Logger } from 'pino';
@@ -82,6 +83,7 @@ export class Connection {
         access,
         images: true,
         activities: true,
+        workspace: WORKSPACE_VERSION,
         skills: true,
       };
       socket.send(JSON.stringify(hello));

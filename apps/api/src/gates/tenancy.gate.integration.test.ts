@@ -63,6 +63,8 @@ const CASES: Record<string, Case> = {
   'POST /provider-profiles/:profileId/validate': () => [{ body: {} }],
   'POST /provider-profiles/:profileId/enable': () => [{ body: {} }],
   'POST /provider-profiles/:profileId/disable': () => [{ body: {} }],
+  'DELETE /provider-profiles/:profileId': plain,
+  'POST /provider-profiles/:profileId/remove-now': plain,
 
   'GET /harnesses': open,
   'GET /harness-models': (them) => [{ query: `projectId=${them.projectId}` }],
@@ -266,7 +268,10 @@ const CASES: Record<string, Case> = {
     { params: { sessionId: us.sessionId }, body: { public: true } },
   ],
   'POST /sessions/:sessionId/ssh': plain,
-  'GET /sessions/:sessionId/repository': plain,
+  'GET /sessions/:sessionId/repository': (them, us) => [
+    {},
+    { params: { sessionId: us.sessionId }, query: `repositoryId=${them.repositoryId}` },
+  ],
   'POST /sessions/:sessionId/repository/operations': () => [
     { body: { kind: 'refresh' } },
     { body: { kind: 'commit', message: 'probe' } },
@@ -277,6 +282,24 @@ const CASES: Record<string, Case> = {
   ],
   'POST /sessions/:sessionId/repository/pull-request': () => [{ body: { title: 'Probe', body: '' } }],
   'POST /sessions/:sessionId/repository/pull-request/refresh': plain,
+  'POST /sessions/:sessionId/workspace/query': () => [
+    { body: { kind: 'overview' } },
+    { body: { kind: 'file', path: 'README.md' } },
+  ],
+  'GET /sessions/:sessionId/workspace/file': () => [
+    { query: 'path=README.md' },
+    { query: 'path=README.md&download=1' },
+  ],
+  'GET /sessions/:sessionId/outputs': plain,
+  'GET /sessions/:sessionId/artifacts/:artifactId': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+    { params: { sessionId: us.sessionId }, query: 'download=1' },
+  ],
+  'DELETE /sessions/:sessionId/artifacts/:artifactId': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+  ],
   'PUT /sessions/:sessionId/pin': plain,
   'DELETE /sessions/:sessionId/pin': plain,
   'PUT /sessions/:sessionId/seen': plain,

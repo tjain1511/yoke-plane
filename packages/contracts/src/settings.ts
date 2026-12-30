@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { PortRange } from './access.ts';
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from './attachments.ts';
-import { GitHostKind, GitOwner, GitRef } from './git.ts';
+import { GitHostKind, GitOwner, GitRef, RepositoryAccess } from './git.ts';
 import { HarnessKind, Id, PageQuery, Timestamp, ToolEffect, UserRef } from './common.ts';
 import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
 import { MAX_SKILL_BYTES, SkillSourceKind } from './skills.ts';
 import { ConnectionKind } from './secret-sources.ts';
+import { MAX_ARTIFACT_BYTES, MAX_DOWNLOAD_BYTES, MAX_VIEW_BYTES } from './workspace.ts';
 
 /** Where a value can be set, broadest first. The most specific one that is allowed to wins. */
 export const SettingScope = z.enum(['platform', 'organization', 'project', 'user', 'session']);
@@ -132,6 +133,7 @@ export const SETTING_VALUES = {
   'git.allowPersonalTokens': z.boolean(),
   'git.allowPublicUrls': z.boolean(),
   'git.allowedOwners': z.array(GitOwner).max(100).refine(unique, TWICE),
+  'git.repositoryAccess': RepositoryAccess,
   'git.branchPerSession': z.boolean(),
   'git.branchPattern': BranchPattern,
   'git.commitName': CommitName.nullable(),
@@ -146,6 +148,12 @@ export const SETTING_VALUES = {
   'chat.images.enabled': z.boolean(),
   'chat.images.maxBytes': z.number().int().min(1024).max(MAX_IMAGE_BYTES),
   'chat.images.maxPerMessage': z.number().int().min(1).max(MAX_IMAGES_PER_MESSAGE),
+  'workspace.filesEnabled': z.boolean(),
+  'workspace.maxViewBytes': z.number().int().min(1024).max(MAX_VIEW_BYTES),
+  'workspace.maxDownloadBytes': z.number().int().min(1024).max(MAX_DOWNLOAD_BYTES),
+  'workspace.artifactsEnabled': z.boolean(),
+  'workspace.maxArtifactBytes': z.number().int().min(1024).max(MAX_ARTIFACT_BYTES),
+  'workspace.maxArtifactBytesPerSession': z.number().int().min(1024).max(MAX_DOWNLOAD_BYTES),
   'restore.budgetChars': z.number().int().min(1_000).max(1_000_000),
   'restore.summaryChars': z.number().int().min(0).max(100_000),
   /** Millionths of a currency unit for an hour of a running machine, by provider profile. */

@@ -49,6 +49,8 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-chart-rest: var(--chart-rest);
+  --color-terminal-magenta: var(--terminal-magenta);
+  --color-terminal-cyan: var(--terminal-cyan);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

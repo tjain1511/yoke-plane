@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type ArtifactReply,
   type ControlFrame,
   type CredentialsResult,
   type GitCredentialsResult,
@@ -13,6 +14,7 @@ import {
 } from '@yoke/contracts';
 import {
   announceRuntimeConnection,
+  answerWorkspaceRequest,
   appendAudit,
   consumeRuntimeToken,
   describeRuntimeToken,
@@ -22,8 +24,10 @@ import {
   mintRuntimeToken,
   type RuntimeBinding,
   setTenant,
+  setWorkspaceOverview,
   takeAccessRequests,
   takeRepositoryOperations,
+  takeWorkspaceRequests,
   updateMachine,
   withTenant,
 } from '@yoke/db';
@@ -36,6 +40,8 @@ import type { GitAccounts } from '../git-accounts.ts';
 import { finishOperation, refreshPullRequest, secondsFor } from '../session-repository.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
+import { secondsToAnswer } from '../workspace.ts';
+import { ArtifactReceiver } from './artifacts.ts';
 import { answerCredentialsRequest } from './credentials.ts';
 import { type DispatchCause, sendDue } from './dispatch.ts';
 import { answerGitCredentialsRequest } from './git-credentials.ts';
@@ -52,6 +58,7 @@ type GitCredentialsRequest = Extract<RuntimeFrame, { type: 'git.credentials.requ
 type RepositoryResult = Extract<RuntimeFrame, { type: 'repository.result' }>;
 type PullRequestRequest = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
 type ImageRequest = Extract<RuntimeFrame, { type: 'image.request' }>;
+type ArtifactFrame = Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>;
 type SkillRequest = Extract<RuntimeFrame, { type: 'skill.request' }>;
 type RejectReason = Extract<ControlFrame, { type: 'rejected' }>['reason'];
 
@@ -67,7 +74,7 @@ const MAX_WAITING_REQUESTS = 4;
 
 export interface RuntimeDeps extends Pick<
   ApiDependencies,
-  'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'skills' | 'timings'
+  'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'artifacts' | 'skills' | 'timings'
 > {
   sources: SourceReader;
   leases: SecretLeases;
@@ -109,6 +116,10 @@ export class RuntimeConnection {
   /** Said in the hello. A runtime that cannot fetch images gets no turn that has any. */
   #takesImages = false;
   #hasActivities = false;
+  /** It answers questions about its files, and hands over artifacts. */
+  #hasWorkspace = false;
+  #artifacts: ArtifactReceiver | undefined;
+  #receiving: Promise<void> = Promise.resolve();
   #skillRequests = 0;
   /** Said in the hello. A runtime from before there were skills gets its turns without them. */
   #takesSkills = false;
@@ -215,10 +226,48 @@ export class RuntimeConnection {
     const { db, clock } = this.#deps;
     const due = await withTenant(db, binding, (trx) => takeRepositoryOperations(trx, binding, clock.now()));
     for (const operation of due) {
-      const { id: requestId, action, author } = operation;
-      const maxSeconds = secondsFor(operation);
-      await this.#send({ type: 'repository.request', requestId, action, author, maxSeconds });
+      const { id: requestId, repositoryId, action, author } = operation;
+      await this.#send({
+        type: 'repository.request',
+        requestId,
+        ...(repositoryId !== null && { repositoryId }),
+        ...{ action, author, maxSeconds: secondsFor(operation) },
+      });
     }
+  }
+
+  /** Tells the runtime what somebody wants to know about its files. */
+  askWorkspace(): void {
+    const binding = this.#binding;
+    if (!binding || !this.#hasWorkspace) return;
+    this.#sendWorkspaceRequests(binding).catch((error: unknown) => {
+      this.#log.error({ err: error }, 'could not ask the runtime about its files');
+    });
+  }
+
+  async #sendWorkspaceRequests(binding: RuntimeBinding): Promise<void> {
+    const { db, clock } = this.#deps;
+    const now = clock.now();
+    const due = await withTenant(db, binding, (trx) => takeWorkspaceRequests(trx, binding, now));
+    for (const { id: requestId, task, expiresAt } of due) {
+      const maxSeconds = secondsToAnswer(expiresAt, now);
+      await this.#send({ type: 'workspace.request', requestId, task, maxSeconds });
+    }
+  }
+
+  /** In a line of its own: events do not wait while a file is stored. */
+  #receive(receiver: ArtifactReceiver, frame: ArtifactFrame): void {
+    const { requestId } = frame;
+    this.#receiving = this.#receiving.then(async () => {
+      if (!this.#isOpen) return;
+      const reply = await (
+        frame.type === 'artifact.offer' ? receiver.offer(frame) : receiver.part(frame)
+      ).catch((error: unknown): ArtifactReply => {
+        this.#log.error({ err: error }, 'could not keep an artifact');
+        return { ok: false, problem: 'failed', error: 'the control plane could not store the file' };
+      });
+      await this.#send({ type: 'artifact.reply', requestId, reply });
+    });
   }
 
   async #repositoryAnswered(binding: RuntimeBinding, result: RepositoryResult): Promise<void> {
@@ -229,7 +278,8 @@ export class RuntimeConnection {
     }
     // Its checks start over. Not awaited: events must not wait for the host.
     if (finished.operation.action.kind !== 'push' || !result.outcome.ok || !finished.pullRequest) return;
-    refreshPullRequest(this.#deps, binding, binding.sessionId, { force: true }).catch((error: unknown) => {
+    const place = { sessionId: binding.sessionId, repositoryId: finished.operation.repositoryId };
+    refreshPullRequest(this.#deps, binding, place, { force: true }).catch((error: unknown) => {
       this.#log.warn({ err: error }, 'could not look at the pull request after a push');
     });
   }
@@ -374,6 +424,30 @@ export class RuntimeConnection {
       return;
     }
 
+    if (frame.data.type === 'workspace.result') {
+      const { requestId: id, outcome } = frame.data;
+      const binding = this.#binding;
+      // Whoever asked may have given up, which is no problem.
+      await withTenant(this.#deps.db, binding, (trx) =>
+        answerWorkspaceRequest(trx, binding, { id, outcome }),
+      );
+      return;
+    }
+
+    if (frame.data.type === 'workspace.report') {
+      const { overview } = frame.data;
+      const binding = this.#binding;
+      await withTenant(this.#deps.db, binding, (trx) =>
+        setWorkspaceOverview(trx, binding, binding.sessionId, { overview, now: this.#deps.clock.now() }),
+      );
+      return;
+    }
+
+    if (frame.data.type === 'artifact.offer' || frame.data.type === 'artifact.part') {
+      this.#receive((this.#artifacts ??= new ArtifactReceiver(this.#deps, this.#binding)), frame.data);
+      return;
+    }
+
     const { turnId } = frame.data;
     const now = this.#deps.clock.now();
     const result = await ingestTurnEvent(this.#deps.db, this.#binding, frame.data, now);
@@ -504,7 +578,8 @@ export class RuntimeConnection {
       await setTenant(trx, binding);
       await lockSession(trx, binding, binding.sessionId);
       const { machine } = await markRuntimeConnected(trx, binding, now);
-      await updateMachine(trx, binding, machine.id, { access: hello.access ?? [] });
+      const abilities = { access: hello.access ?? [], workspace: hello.workspace ?? null };
+      await updateMachine(trx, binding, machine.id, abilities);
       const expiresAt = new Date(
         Math.min(machine.lifetimeDeadlineAt.getTime(), now.getTime() + RESUME_TOKEN_MAX_MS),
       );
@@ -544,6 +619,7 @@ export class RuntimeConnection {
     this.#binding = binding;
     this.#takesImages = hello.images ?? false;
     this.#hasActivities = hello.activities ?? false;
+    this.#hasWorkspace = hello.workspace !== undefined;
     this.#takesSkills = hello.skills ?? false;
     this.#order = order;
     this.#log = this.#log.child({
@@ -562,6 +638,7 @@ export class RuntimeConnection {
     });
     this.openAccess();
     this.workOnRepository();
+    this.askWorkspace();
     this.dispatch({ reconnected: true, awake: true });
   }
 
@@ -590,6 +667,7 @@ export class RuntimeConnection {
             binding,
             takesImages: this.#takesImages,
             hasActivities: this.#hasActivities,
+            hasWorkspace: this.#hasWorkspace,
             takesSkills: this.#takesSkills,
             now: () => clock.now(),
             send: async (frame) => {
@@ -620,6 +698,7 @@ export class RuntimeConnection {
     clearTimeout(this.#handshakeTimer);
     clearInterval(this.#probeTimer);
     this.#hooks.onClosed(this);
+    void this.#receiving.then(() => this.#artifacts?.close());
     if (!this.#binding) return;
     const reason = this.#closeReason ?? 'closed by the runtime';
     this.#log.info({ code, reason }, 'runtime disconnected');

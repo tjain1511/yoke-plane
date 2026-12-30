@@ -35,6 +35,7 @@ import {
   type PostMessage,
   PostMessageAccepted,
   Project,
+  ProfileDeletion,
   ProviderProfileDetail,
   ProviderProfileList,
   type PutConnectorOAuth,
@@ -53,6 +54,7 @@ import { gitApi } from './git.ts';
 import { governanceCalls } from './governance.ts';
 import { automationApi } from './automation.ts';
 import { secretsApi } from './secrets.ts';
+import { workspaceApi } from './workspace.ts';
 import { skillsApi } from './skills.ts';
 import { readableEvents } from './stored-events.ts';
 
@@ -303,6 +305,12 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
       }),
     disableProviderProfile: (org: string, profileId: string) =>
       authenticated('POST', `${profilePath(org, profileId)}/disable`, { schema: ProviderProfileDetail }),
+    /** Refused while something needs it. The message says what. */
+    deleteProviderProfile: (org: string, profileId: string) =>
+      authenticated('DELETE', profilePath(org, profileId), { schema: ProfileDeletion }),
+    /** Ends the removal of a deleted profile without the cleanup at its provider. */
+    removeProviderProfileNow: (org: string, profileId: string) =>
+      authenticated('POST', `${profilePath(org, profileId)}/remove-now`, { schema: ProfileDeletion }),
 
     harnesses: (org: string, signal?: AbortSignal) =>
       authenticated('GET', `${orgPath(org)}/harnesses`, { schema: HarnessPage, signal }),
@@ -412,5 +420,6 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     ...secretsApi(authenticated),
     ...skillsApi(authenticated),
     ...gitApi(authenticated),
+    ...workspaceApi(authenticated),
   };
 }

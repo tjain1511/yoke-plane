@@ -112,6 +112,14 @@ People connect their own account of a git host, and their sessions work in one r
 - **On the machine:** the runtime gets the images of the turn it works on, over its own connection, and no address. The files are deleted after the turn. The harness may keep its own copy with the conversation, as it does with everything it read (Claude Code does).
 - **What an image says is data.** Text on a picture can mislead an agent like text on a page. The same rules and approvals hold.
 
+## Files of a session in the browser
+
+- **Who:** only the owner of a session reads files (`workspace.read`); admins see the outputs, as they see the conversation. Downloads are in the audit log with their path. `workspace.filesEnabled` turns it off.
+- **Where:** the machine resolves every path, links included, and refuses what is outside of the workspace, the folder of the runtime (`.yoke`, with the logins of harnesses) and what is in a `.git` folder. The answer is the same whether something is there or not.
+- **What:** values of secrets that the session has now are masked in text. One that it no longer has is not known, and a file that an agent wrote in another encoding is not recognised.
+- **How it is shown:** the machine is not trusted, so the api decides by the bytes what a file is. Text is drawn as text, Markdown without HTML, SVG only as an image. HTML is never opened in the app's origin; it is a download, with `nosniff` and a policy that allows nothing.
+- **Where it stays:** answers are in an unlogged table until they are read. Only artifacts are copied to the control plane, with limits for a file and a session.
+
 ## Connector safety
 
 - Tool metadata from MCP servers is untrusted text. It is shown to users as data and never interpreted as instructions by the platform.

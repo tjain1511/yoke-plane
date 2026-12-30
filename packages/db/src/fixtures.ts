@@ -26,7 +26,11 @@ import {
   createMachineGeneration,
   createSession,
   createUpload,
+  createWorkspaceRequest,
+  databaseArtifactStore,
   databaseAttachmentStore,
+  saveArtifact,
+  setWorkspaceOverview,
   createSkill,
   databaseSkillStore,
   giveTurnSkills,
@@ -332,7 +336,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       expiresAt: null,
       now,
     });
-    await insertSessionRepository(trx, tenant, {
+    const repositoryId = await insertSessionRepository(trx, tenant, {
       session: { id: sessionId, title: 'synthetic' },
       repository: {
         host: 'github',
@@ -345,12 +349,24 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     });
     await createRepositoryOperation(trx, tenant, {
       sessionId,
+      repositoryId,
       machineId: machine.id,
       via: null,
       action: { kind: 'refresh' },
       author: null,
       expiresAt,
       now,
+    });
+    await createWorkspaceRequest(trx, tenant, {
+      ...{ sessionId, machineId: machine.id, expiresAt, now },
+      task: { kind: 'overview' },
+    });
+    const overview = { directory: '/workspace', repositories: [] };
+    await setWorkspaceOverview(trx, tenant, sessionId, { overview, now });
+    await saveArtifact(trx, tenant, databaseArtifactStore, {
+      ...{ sessionId, path: 'outputs/report.md', title: 'Report', now },
+      ...{ fileKind: 'markdown', mediaType: 'text/markdown', sha256: 'a'.repeat(64) },
+      content: Buffer.from('# Report'),
     });
     const source = await createSecretSource(trx, tenant, {
       projectId: null,

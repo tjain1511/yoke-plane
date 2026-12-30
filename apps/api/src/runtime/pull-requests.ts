@@ -31,10 +31,11 @@ const refusal = (message: string) => new ApiError('forbidden', message);
 export async function answerPullRequestRequest(
   deps: Deps,
   binding: RuntimeBinding,
-  { turnId, ask }: { turnId: string; ask: PullRequestAsk },
+  { turnId, repositoryId, ask }: { turnId: string; repositoryId?: string | undefined; ask: PullRequestAsk },
 ): Promise<PullRequestAnswer> {
   const { db, clock, config } = deps;
   const { sessionId, organizationId, generation, machineId } = binding;
+  const place = { sessionId, repositoryId };
   const organizationOf = async (trx: Trx, userId: string) =>
     (await listUserOrganizations(trx, userId)).find(({ id }) => id === organizationId);
   const inSession: InSession = (work) =>
@@ -59,11 +60,11 @@ export async function answerPullRequestRequest(
     let created = false;
     if (ask.kind === 'create') {
       const text = await inSession(async ({ trx, ctx, now }, session) => {
-        const held = await repositoryOf(trx, ctx, session.id);
+        const held = await repositoryOf(trx, ctx, place);
         if (held.status !== 'ready' || held.generation !== generation) {
           throw refusal('the repository is not on this machine');
         }
-        await setRepositoryChanges(trx, ctx, session.id, { changes: ask.changes, now });
+        await setRepositoryChanges(trx, ctx, held.id, { changes: ask.changes, now });
         const slug = (await organizationOf(trx, ctx.userId))?.slug ?? '';
         const offered = suggestedText(config, session, ask.changes, slug);
         return { title: ask.title ?? offered.title, body: ask.body ?? offered.body, draft: ask.draft };
@@ -71,15 +72,16 @@ export async function answerPullRequestRequest(
       const { title, body, draft } = text;
       const input = { title, body, ...(draft !== undefined && { draft }) };
       ({ created } = await openPullRequest(deps, inSession, input, {
+        repositoryId,
         base: ask.base,
         detail: { by: 'agent', turnId },
       }));
     } else {
       await inSession(() => Promise.resolve());
-      await refreshPullRequest(deps, binding, sessionId, { force: true });
+      await refreshPullRequest(deps, binding, place, { force: true });
     }
     const pullRequest = await inSession(
-      async ({ trx, ctx }) => (await repositoryOf(trx, ctx, sessionId)).pullRequest ?? null,
+      async ({ trx, ctx }) => (await repositoryOf(trx, ctx, place)).pullRequest ?? null,
     );
     return { ok: true, pullRequest, created };
   } catch (error) {

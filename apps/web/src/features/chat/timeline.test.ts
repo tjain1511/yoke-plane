@@ -144,6 +144,15 @@ const WORK: StoredSessionEvent[] = [
   { v: 1, type: 'repository.pull_request', before: null, repository: withPullRequest },
 ];
 
+const artifactSaved: StoredSessionEvent = {
+  ...{ v: 1, type: 'artifact.saved', turnId: TURN },
+  artifact: {
+    ...{ id: uuid(70), title: 'Report', path: 'outputs/report.md', bytes: 12, sha256: 'a'.repeat(64) },
+    ...{ fileKind: 'markdown', mediaType: 'text/markdown' },
+    ...{ createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() },
+  },
+};
+
 const modeChanged: StoredSessionEvent = {
   ...{ v: 1, type: 'session.mode_changed', permissionMode: 'plan', previous: null, reason: 'user' },
 };
@@ -253,6 +262,7 @@ it('has a rule for every event type of the contract', () => {
     moved,
     repositoryStatus('cloning'),
     ...WORK,
+    artifactSaved,
     portOpened,
     { v: 1, type: 'session.updated', session: { ...session, title: 'Renamed' } },
   ];
@@ -323,6 +333,26 @@ it('says once per clone how far it is, and follows the branch without a word', (
   });
   expect(outline(again)).toEqual(['repository', 'repository', 'turn_interrupted']);
   expect(again.items[1]).toMatchObject({ notice: { state: 'stopped', replaced: true } });
+});
+
+it('keeps several repositories apart', () => {
+  const api = { ...repository, id: OTHER_TURN, fullName: 'acme/api' };
+  const ofApi = { ...repositoryStatus('cloning'), repository: api } as StoredSessionEvent;
+  const both = receive(start(repositoryStatus('cloning')), ofApi, repositoryStatus('cloned'));
+  expect(both.items).toMatchObject([
+    { notice: { state: 'cloned', repository: { fullName: 'acme/web' } } },
+    { notice: { state: 'cloning', repository: { fullName: 'acme/api' } } },
+  ]);
+  const pushed: StoredSessionEvent = {
+    ...{ v: 1, type: 'repository.pushed', branch: 'work', commits: 1 },
+    repository: { ...api, branch: 'work' },
+  };
+  const { session } = receive(both, pushed);
+  expect(session?.repositories?.map(({ fullName, branch }) => [fullName, branch])).toEqual([
+    ['acme/web', 'main'],
+    ['acme/api', 'work'],
+  ]);
+  expect(session?.repository?.fullName).toBe('acme/web');
 });
 
 it('shows the events of a snapshot and continues with later ones', () => {
@@ -642,6 +672,7 @@ describe('live and after a reload', () => {
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
     { v: 1, type: 'connector.denied', turnId: null, connector: 'github', tool: null, reason: 'policy' },
     ...WORK,
+    artifactSaved,
     modelChanged,
     modeChanged,
     { v: 1, type: 'turn.started', turnId: OTHER_TURN, model: 'sonnet', reasoningEffort: 'high' },

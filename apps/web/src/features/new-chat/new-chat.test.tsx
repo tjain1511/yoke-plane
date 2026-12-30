@@ -706,7 +706,9 @@ describe('what is missing is solved in place', () => {
     ['member', false],
   ] as const)('a provider: a %s can enable one: %s', async (role, canManage) => {
     const { server, user } = open(
-      serverFor(role).on(PROFILES, () => Response.json({ items: [], nextCursor: null, offeredKinds: [] })),
+      serverFor(role).on(PROFILES, () =>
+        Response.json({ items: [], nextCursor: null, offeredKinds: [], removing: [] }),
+      ),
     );
     expect(await screen.findByText('No compute provider is enabled')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Compute providers' }) !== null).toBe(canManage);

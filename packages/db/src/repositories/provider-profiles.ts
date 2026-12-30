@@ -1,5 +1,5 @@
 import type { ComputeKind, SessionProvider } from '@yoke/contracts';
-import { err, ok, type Result } from '@yoke/domain';
+import { err, ok, type RemovalFacts, type Result, SETTINGS } from '@yoke/domain';
 import { sql } from 'kysely';
 import type { Db } from '../client.ts';
 import type { JsonObject } from '../schema.ts';
@@ -20,6 +20,8 @@ export interface ProviderProfile {
   name: string;
   projectId: string | null;
   disabled: boolean;
+  /** Deleted, also while its provider is still being cleaned up. */
+  removed: boolean;
   /** The version that new sessions get. */
   currentVersion: number;
   versionId: string;
@@ -35,6 +37,7 @@ export interface ProviderProfile {
   problems: string[];
 }
 
+/** History included: every version of every profile, also of those that were deleted. */
 const select = (trx: Trx, tenant: TenantScope) =>
   trx
     .selectFrom('provider_profiles as p')
@@ -56,14 +59,27 @@ const select = (trx: Trx, tenant: TenantScope) =>
       'v.problems',
     ])
     .select((eb) => eb('p.disabled_at', 'is not', null).$castTo<boolean>().as('disabled'))
+    .select((eb) =>
+      eb
+        .or([eb('p.removing_at', 'is not', null), eb('p.removed_at', 'is not', null)])
+        .$castTo<boolean>()
+        .as('removed'),
+    )
     .where('p.organization_id', '=', tenant.organizationId);
 
-/** Every profile at its current version, disabled ones included. */
+/** Those that nobody deleted. */
+const selectActive = (trx: Trx, tenant: TenantScope) =>
+  select(trx, tenant).where('p.removing_at', 'is', null).where('p.removed_at', 'is', null);
+
+/** Every profile at its current version, disabled ones included, deleted ones not. */
 export function listProviderProfiles(trx: Trx, tenant: TenantScope): Promise<ProviderProfile[]> {
-  return select(trx, tenant).whereRef('v.version', '=', 'p.current_version').orderBy('p.name').execute();
+  return selectActive(trx, tenant)
+    .whereRef('v.version', '=', 'p.current_version')
+    .orderBy('p.name')
+    .execute();
 }
 
-/** What a session shows of its profile, by profile ID. */
+/** What a session shows of its profile, by profile ID. Also of a deleted one. */
 export async function getProviderRefs(
   trx: Trx,
   tenant: TenantScope,
@@ -79,28 +95,28 @@ export async function getProviderRefs(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-/** One profile at its current version. */
+/** One profile at its current version. Undefined when it was deleted. */
 export function getProviderProfile(
   trx: Trx,
   tenant: TenantScope,
   profileId: string,
 ): Promise<ProviderProfile | undefined> {
-  return select(trx, tenant)
+  return selectActive(trx, tenant)
     .whereRef('v.version', '=', 'p.current_version')
     .where('p.id', '=', profileId)
     .executeTakeFirst();
 }
 
-/** One profile at each of its versions, newest first. Empty when it does not exist. */
+/** One profile at each of its versions, newest first. Empty when it does not exist or was deleted. */
 export function listProviderProfileVersions(
   trx: Trx,
   tenant: TenantScope,
   profileId: string,
 ): Promise<ProviderProfile[]> {
-  return select(trx, tenant).where('p.id', '=', profileId).orderBy('v.version', 'desc').execute();
+  return selectActive(trx, tenant).where('p.id', '=', profileId).orderBy('v.version', 'desc').execute();
 }
 
-/** The exact configuration a machine was launched with. */
+/** The exact configuration a machine was launched with. Also of a deleted profile. */
 export function getProviderProfileVersion(
   trx: Trx,
   tenant: TenantScope,
@@ -136,7 +152,9 @@ export async function createProviderProfile(
       created_at: input.now,
       disabled_at: input.now,
     })
-    .onConflict((conflict) => conflict.columns(['organization_id', 'name']).doNothing())
+    .onConflict((conflict) =>
+      conflict.columns(['organization_id', 'name']).where('removed_at', 'is', null).doNothing(),
+    )
     .returning('id')
     .executeTakeFirst();
   return row ? ok(row) : err('name_taken');
@@ -252,7 +270,7 @@ export async function shareCredentialWithEarlierVersions(
   return [...replaced].filter((id) => !later.includes(id));
 }
 
-/** Cross-tenant, for the reconciler: every profile, disabled ones included, ordered by ID. */
+/** Cross-tenant, for the reconciler: every profile that was not removed, disabled and removing ones included, ordered by ID. */
 export async function listProviderProfileRefs(
   db: Db,
   { after = null, limit = 500 }: { after?: string | null; limit?: number } = {},
@@ -262,4 +280,271 @@ export async function listProviderProfileRefs(
     db,
   );
   return rows;
+}
+
+/**
+ * Holds the profile against everything that would refer to it, until the transaction ends. Read what
+ * the removal depends on afterwards. False when it is gone or removed; one that is removing counts.
+ */
+export async function lockProviderProfileForRemoval(
+  trx: Trx,
+  tenant: TenantScope,
+  profileId: string,
+): Promise<boolean> {
+  const row = await trx
+    .selectFrom('provider_profiles')
+    .select('id')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removed_at', 'is', null)
+    .forUpdate()
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/**
+ * Keeps the profile from being deleted until the transaction ends. Call it before writing something
+ * that refers to the profile. False when it is gone or was deleted.
+ */
+export async function shareProviderProfile(
+  trx: Trx,
+  tenant: TenantScope,
+  profileId: string,
+): Promise<boolean> {
+  const row = await trx
+    .selectFrom('provider_profiles')
+    .select('id')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removing_at', 'is', null)
+    .where('removed_at', 'is', null)
+    .forShare()
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** What `decideRemoval` needs. Call `lockProviderProfileForRemoval` and `lockSettings` first. */
+export async function getRemovalFacts(
+  trx: Trx,
+  tenant: TenantScope,
+  profileId: string,
+): Promise<RemovalFacts> {
+  const { organizationId } = tenant;
+  const { rows } = await sql<Omit<RemovalFacts, 'webhooks' | 'settings'>>`
+    with machine as (
+      select vm.status from session_vms vm
+        join provider_profile_versions v on v.id = vm.profile_version_id
+      where vm.organization_id = ${organizationId} and v.profile_id = ${profileId}
+    ), session as (
+      select id from sessions
+      where organization_id = ${organizationId} and provider_profile_id = ${profileId}
+    )
+    select
+      (select count(*)::integer from machine where status not in ('destroyed', 'failed')) as "liveMachines",
+      (select count(*)::integer from turns t join session s on s.id = t.session_id
+        where t.status in ('queued', 'dispatched', 'running', 'awaiting_approval')) as "openTurns",
+      exists (select from machine) as "everHadMachine",
+      (
+        exists (select from machine) or exists (select from session)
+        or exists (select from usage_records
+          where organization_id = ${organizationId} and provider_profile_id = ${profileId})
+        or exists (select from turn_model_usage
+          where organization_id = ${organizationId} and provider_profile_id = ${profileId})
+        or exists (select from webhook_endpoints
+          where organization_id = ${organizationId} and provider_profile_id = ${profileId})
+      ) as referenced`.execute(trx);
+  const [counted] = rows;
+  if (!counted) throw new Error('a query without a condition returned no row');
+
+  const webhooks = await trx
+    .selectFrom('webhook_endpoints')
+    .select('name')
+    .where('organization_id', '=', organizationId)
+    .where('provider_profile_id', '=', profileId)
+    .where('removed_at', 'is', null)
+    .orderBy('name')
+    .execute();
+  const settings = await trx
+    .selectFrom('settings_values as s')
+    .leftJoin('projects as p', (join) =>
+      join.onRef('p.id', '=', 's.scope_id').onRef('p.organization_id', '=', 's.organization_id'),
+    )
+    .select(['s.key', 'p.name as project'])
+    .where('s.organization_id', '=', organizationId)
+    .where('s.key', 'in', PROFILE_SETTINGS)
+    .where('s.has_value', '=', true)
+    // True for the ID itself and for a list with it. As a uuid first: the caller's may be in capitals.
+    .where(sql<boolean>`s.value @> to_jsonb(${profileId}::uuid::text)`)
+    .orderBy('s.scope')
+    .orderBy('p.name')
+    .orderBy('s.key')
+    .execute();
+  return {
+    ...counted,
+    webhooks: webhooks.map(({ name }) => name),
+    settings: settings.map(({ key, project }) => {
+      const { title } = SETTINGS[key as (typeof PROFILE_SETTINGS)[number]];
+      return `${title} (${project === null ? 'organization' : `project ${project}`})`;
+    }),
+  };
+}
+
+const PROFILE_SETTINGS = ['provider.allowedProfileIds', 'provider.defaultProfileId'] as const;
+
+/** Takes the profile away from everybody but the reconciler, which cleans up. Idempotent. */
+export async function beginProfileRemoval(
+  trx: Trx,
+  tenant: TenantScope,
+  { profileId, now }: { profileId: string; now: Date },
+): Promise<void> {
+  await trx
+    .updateTable('provider_profiles')
+    .set((eb) => ({ removing_at: now, disabled_at: eb.fn.coalesce('disabled_at', eb.val(now)) }))
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removing_at', 'is', null)
+    .where('removed_at', 'is', null)
+    .execute();
+}
+
+/**
+ * Leaves the profile to the history, whether or not its removal had begun. Returns the secrets of all
+ * its versions, for the caller to revoke. Idempotent.
+ */
+export async function finishProfileRemoval(
+  trx: Trx,
+  tenant: TenantScope,
+  { profileId, now }: { profileId: string; now: Date },
+): Promise<string[]> {
+  await trx
+    .updateTable('provider_profiles')
+    .set((eb) => ({
+      removing_at: eb.fn.coalesce('removing_at', eb.val(now)),
+      disabled_at: eb.fn.coalesce('disabled_at', eb.val(now)),
+      removed_at: now,
+      removal_error: null,
+    }))
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removed_at', 'is', null)
+    .execute();
+  const rows = await trx
+    .selectFrom('provider_profile_versions')
+    .select('credential_secret_id as secretId')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('profile_id', '=', profileId)
+    .execute();
+  return distinctSecrets(rows);
+}
+
+/**
+ * Deletes a profile that nothing refers to, with its versions. Returns their secrets, for the caller to
+ * revoke.
+ */
+export async function eraseProviderProfile(
+  trx: Trx,
+  tenant: TenantScope,
+  profileId: string,
+): Promise<string[]> {
+  const rows = await trx
+    .deleteFrom('provider_profile_versions')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('profile_id', '=', profileId)
+    .returning('credential_secret_id as secretId')
+    .execute();
+  await trx
+    .deleteFrom('provider_profiles')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .execute();
+  return distinctSecrets(rows);
+}
+
+const distinctSecrets = (rows: readonly { secretId: string | null }[]): string[] => [
+  ...new Set(rows.flatMap(({ secretId }) => secretId ?? [])),
+];
+
+/** Says why a removal cannot finish yet, or that nothing is wrong. `error` must not contain a secret. */
+export async function setRemovalError(
+  trx: Trx,
+  tenant: TenantScope,
+  { profileId, error }: { profileId: string; error: string | null },
+): Promise<void> {
+  await trx
+    .updateTable('provider_profiles')
+    .set({ removal_error: error })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removing_at', 'is not', null)
+    .where('removed_at', 'is', null)
+    .execute();
+}
+
+/** A deleted profile whose provider is still being cleaned up. */
+export interface RemovingProfile extends SessionProvider {
+  /** Why the cleanup cannot finish yet. */
+  error: string | null;
+  requestedAt: Date;
+  /** See `hasReplacedCredentials`. */
+  credentialsReplaced: boolean;
+}
+
+export async function listRemovingProfiles(trx: Trx, tenant: TenantScope): Promise<RemovingProfile[]> {
+  const rows = await trx
+    .selectFrom('provider_profiles')
+    .select(['id', 'kind', 'name', 'removal_error as error'])
+    .select((eb) => eb.ref('removing_at').$notNull().as('requestedAt'))
+    .where('organization_id', '=', tenant.organizationId)
+    .where('removing_at', 'is not', null)
+    .where('removed_at', 'is', null)
+    .orderBy('name')
+    .execute();
+  const profiles: RemovingProfile[] = [];
+  for (const row of rows) {
+    profiles.push({ ...row, credentialsReplaced: await hasReplacedCredentials(trx, tenant, row.id) });
+  }
+  return profiles;
+}
+
+/** What the cleanup needs. Undefined unless the profile is removing. */
+export async function getRemovingProfile(
+  trx: Trx,
+  tenant: TenantScope,
+  profileId: string,
+): Promise<{ versions: ProviderProfile[]; requestedAt: Date } | undefined> {
+  const row = await trx
+    .selectFrom('provider_profiles')
+    .select('removing_at')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removed_at', 'is', null)
+    .executeTakeFirst();
+  if (!row?.removing_at) return undefined;
+  const versions = await select(trx, tenant)
+    .where('p.id', '=', profileId)
+    .orderBy('v.version', 'desc')
+    .execute();
+  return { versions, requestedAt: row.removing_at };
+}
+
+/**
+ * Whether earlier versions ever got the credential of a later one. If that was of another account at
+ * the provider, machines left in the old account cannot be found.
+ */
+export async function hasReplacedCredentials(
+  trx: Trx,
+  tenant: TenantScope,
+  profileId: string,
+): Promise<boolean> {
+  const row = await trx
+    .selectFrom('audit_log')
+    .select('id')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('target_type', '=', 'provider_profile')
+    // Text, as the request had it, so either may be in capitals.
+    .where(sql<boolean>`lower(target_id) = lower(${profileId})`)
+    .where('action', '=', 'provider_profile.rotate_credentials')
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
 }

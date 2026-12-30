@@ -23,12 +23,7 @@ import { listUserRefs } from './members.ts';
 import { InvalidCursorError, type Page } from './page.ts';
 import { getCurrentMachines, type Machine, toMachineView } from './machines.ts';
 import { postMessage } from './messages.ts';
-import {
-  getProviderProfile,
-  getProviderProfileVersion,
-  getProviderRefs,
-  type ProviderProfile,
-} from './provider-profiles.ts';
+import { getProviderProfileVersion, getProviderRefs, type ProviderProfile } from './provider-profiles.ts';
 import { getSessionMarks } from './session-marks.ts';
 
 type Row = Selectable<Database['sessions']>;
@@ -37,7 +32,7 @@ const toSession = (
   row: Row,
   machine: Machine | undefined,
   provider: SessionProvider | undefined,
-  repository: SessionRepository | undefined,
+  repositories: readonly SessionRepository[],
 ): Session => ({
   id: row.id,
   projectId: row.project_id,
@@ -51,7 +46,8 @@ const toSession = (
   reasoningEffort: row.reasoning_effort,
   permissionMode: row.permission_mode,
   status: row.status,
-  repository: repository ? SessionRepository.parse(repository) : null,
+  repository: repositories[0] ? SessionRepository.parse(repositories[0]) : null,
+  repositories: repositories.map((one) => SessionRepository.parse(one)),
   machine: machine ? toMachineView(machine) : null,
   effective: {
     idleTimeoutSeconds: row.idle_timeout_seconds,
@@ -82,7 +78,12 @@ async function toSessions(trx: Trx, tenant: TenantScope, rows: Row[]): Promise<S
     rows.map(({ id }) => id),
   );
   return rows.map((row) =>
-    toSession(row, machines.get(row.id), providers.get(row.provider_profile_id), repositories.get(row.id)),
+    toSession(
+      row,
+      machines.get(row.id),
+      providers.get(row.provider_profile_id),
+      repositories.get(row.id) ?? [],
+    ),
   );
 }
 
@@ -97,8 +98,8 @@ export interface NewSession {
   /** The pool that gave it. */
   harnessAccountPoolId?: string | null;
   title: string;
-  /** Left out: it works in an empty directory. */
-  repository?: NewSessionRepository | undefined;
+  /** Side by side, and the agent starts in the first. Left out: it works in an empty directory. */
+  repositories?: readonly NewSessionRepository[];
   /** What the session itself chooses. Left out: nothing. */
   choice?: TurnChoice;
   /** What its first turn is started with, with everything considered. */
@@ -145,8 +146,10 @@ export async function createSession(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
-  const { repository, now } = input;
-  if (repository) await insertSessionRepository(trx, ctx, { session: row, repository, now });
+  const { repositories = [], now } = input;
+  for (const [position, repository] of repositories.entries()) {
+    await insertSessionRepository(trx, ctx, { session: row, repository, position, now });
+  }
   const [session] = await toSessions(trx, ctx, [row]);
   if (!session) throw new Error('the created session is missing');
   const { firstMessage, attachments = [] } = input;
@@ -198,22 +201,24 @@ export async function lockSession(
   return getSession(trx, tenant, sessionId);
 }
 
-/** The provider profile new machines of this session use, at the version it was given with it. */
+/** The provider profile new machines of this session use, at its version. Also one that was removed. */
 export async function getSessionProviderProfile(
   trx: Trx,
   tenant: TenantScope,
   sessionId: string,
 ): Promise<ProviderProfile | undefined> {
   const row = await trx
-    .selectFrom('sessions')
-    .select(['provider_profile_id as profileId', 'provider_profile_version_id as versionId'])
-    .where('organization_id', '=', tenant.organizationId)
-    .where('id', '=', sessionId)
+    .selectFrom('sessions as s')
+    .innerJoin('provider_profiles as p', 'p.id', 's.provider_profile_id')
+    .innerJoin('provider_profile_versions as v', (join) =>
+      join.onRef('v.profile_id', '=', 'p.id').onRef('v.version', '=', 'p.current_version'),
+    )
+    // Null in sessions of a release that did not know versions: the current one.
+    .select((eb) => eb.fn.coalesce('s.provider_profile_version_id', 'v.id').as('versionId'))
+    .where('s.organization_id', '=', tenant.organizationId)
+    .where('s.id', '=', sessionId)
     .executeTakeFirst();
-  if (!row) return undefined;
-  return row.versionId === null
-    ? getProviderProfile(trx, tenant, row.profileId)
-    : getProviderProfileVersion(trx, tenant, row.versionId);
+  return row && getProviderProfileVersion(trx, tenant, row.versionId);
 }
 
 export interface SessionQuery {

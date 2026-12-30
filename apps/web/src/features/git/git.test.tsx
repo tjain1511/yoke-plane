@@ -245,12 +245,14 @@ describe('the repository of a new session', () => {
     expect(await axeViolations(container)).toEqual([]);
     expect(server.callsTo(CREATE)[0]?.body).toMatchObject({
       firstMessage: 'Fix the shop',
-      repository: {
-        host: 'github',
-        fullName: 'acme/web',
-        accountId: GIT_ACCOUNT_IDS.app,
-        ref: 'checkout-redesign',
-      },
+      repositories: [
+        {
+          host: 'github',
+          fullName: 'acme/web',
+          accountId: GIT_ACCOUNT_IDS.app,
+          ref: 'checkout-redesign',
+        },
+      ],
     });
 
     await user.click(await button(chip));
@@ -280,7 +282,7 @@ describe('the repository of a new session', () => {
     await user.type(composer(), 'Hello{Enter}');
     await waitFor(() => {
       expect(server.callsTo(CREATE)[0]?.body).toMatchObject({
-        repository: { host: 'github', url: 'https://github.com/octo-example/notes.git', ref: 'v1.2' },
+        repositories: [{ host: 'github', url: 'https://github.com/octo-example/notes.git', ref: 'v1.2' }],
       });
     });
   });
@@ -293,7 +295,36 @@ describe('the repository of a new session', () => {
     await waitFor(() => {
       expect(server.callsTo(CREATE)).toHaveLength(1);
     });
-    expect(server.callsTo(CREATE)[0]?.body).not.toHaveProperty('repository');
+    expect(server.callsTo(CREATE)[0]?.body).not.toHaveProperty('repositories');
+  });
+
+  it('can be several, each of them once', async () => {
+    const server = answers()
+      .on(`GET ${REPOSITORIES}`, fromDemo(REPOSITORIES))
+      .on(`GET ${BRANCHES}`, fromDemo(BRANCHES))
+      .on(CREATE, () => apiError(500, 'internal'));
+    const { user } = await open(server);
+    for (const name of [/acme\/web/, /acme\/api/]) {
+      await user.click(await button('Repository: Add repository'));
+      const picker = within(await screen.findByRole('dialog', { name: 'Repository' }));
+      await user.click(await picker.findByRole('button', { name }));
+      await picker.findByRole('button', { name: /^Default branch/ });
+      await user.keyboard('{Escape}');
+    }
+    expect(await button('Repository: acme/web')).toBeInTheDocument();
+    expect(await button('Repository: acme/api')).toBeInTheDocument();
+    await user.click(await button('Repository: Add repository'));
+    const picker = within(await screen.findByRole('dialog', { name: 'Repository' }));
+    const again = await picker.findByRole('button', { name: /acme\/web/ });
+    expect(again).toBeDisabled();
+    expect(again).toHaveTextContent('Chosen already');
+    await user.keyboard('{Escape}');
+    await user.type(composer(), 'Hello{Enter}');
+    await waitFor(() => {
+      expect(server.callsTo(CREATE)[0]?.body).toMatchObject({
+        repositories: [{ fullName: 'acme/web' }, { fullName: 'acme/api' }],
+      });
+    });
   });
 
   it('has something to list in the demo', () => {

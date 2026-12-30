@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
+  ArtifactReply,
   Attachment,
   MachineAccessKind,
   ControlFrame,
@@ -14,6 +15,7 @@ import type {
   TurnEvent,
   TurnRepository,
   TurnStart,
+  WorkspaceRequest,
 } from '@yoke/contracts';
 import { PullRequestAsk } from '@yoke/contracts';
 import {
@@ -25,6 +27,7 @@ import {
 } from '@yoke/harness-adapters';
 import type { Logger } from 'pino';
 import { AccessTunnels } from './access.ts';
+import { type ArtifactChannel, OUTPUTS_DIRECTORY, OUTPUTS_VARIABLE } from './artifacts.ts';
 import { AgentCommands, type CommandCall, type CommandResult } from './agent-commands.ts';
 import { Connection } from './connection.ts';
 import { type AwsProfile, writeAwsProfile } from './aws-profile.ts';
@@ -35,11 +38,12 @@ import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
 import { fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import { PortWatch } from './listening-ports.ts';
-import { commandFor, runPullRequestCommand } from './pull-request-command.ts';
+import { commandFor, repositoryNamed, runPullRequestCommand } from './pull-request-command.ts';
 import type { Redactor } from './redactor.ts';
-import { CloneFailedError, SessionRepositoryClone } from './repository.ts';
+import { CloneFailedError, SessionRepositories } from './repository.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
 import { runTurn, type RunTurnOptions } from './turn-runner.ts';
+import { Workspace } from './workspace.ts';
 
 export interface RuntimeOptions {
   controlPlaneUrl: string;
@@ -81,6 +85,9 @@ interface SessionTurn extends RunTurnOptions {
   emit: (event: TurnEvent) => Promise<void>;
 }
 
+/** For the turn, with variables for everything that runs in it. */
+type Introduced = Pick<RunTurnOptions, 'note' | 'toolPath'> & { env: Record<string, string> };
+
 /** How many finished turns to recognise when the control plane repeats a `turn.start`. */
 const REMEMBERED_TURNS = 1_000;
 
@@ -92,6 +99,10 @@ const GIT_CREDENTIALS_TIMEOUT_MS = 45_000;
 const PULL_REQUEST_TIMEOUT_MS = 60_000;
 /** For one part of an image. */
 const IMAGE_TIMEOUT_MS = 15_000;
+/** For one part of an artifact, on the way up. */
+const ARTIFACT_TIMEOUT_MS = 20_000;
+/** For what a turn left behind. The turn is over for the person only after that. */
+const AFTER_TURN_LIMIT_MS = 45_000;
 const SKILL_TIMEOUT_MS = 15_000;
 
 /** The gateway's address carries a token in its query. */
@@ -117,17 +128,22 @@ export class Runtime {
   /** Commands of the active turn that wait for the control plane, by request. */
   readonly #pullRequestAsking = new Map<string, (answer: PullRequestAnswer) => void>();
   readonly #commands: AgentCommands;
-  /** Whose pull request the commands of the active turn are about. */
-  #commandTurn: { turnId: string; repository: TurnRepository } | undefined;
+  /** Whose pull requests the commands of the active turn are about. */
+  #commandTurn: { turnId: string; repositories: readonly TurnRepository[] } | undefined;
   /** Parts of images that are on their way. Null: ask again. */
   readonly #imageAsking = new Map<string, (answer: ImageAnswer) => void>();
+  /** Files on their way to the control plane. Null: offer it again. */
+  readonly #artifactAsking = new Map<string, (answer: ArtifactReply | null) => void>();
   /** The same for skills. */
   readonly #skillAsking = new Map<string, (answer: SkillAnswer) => void>();
-  readonly #repository: SessionRepositoryClone;
+  readonly #repositories: SessionRepositories;
+  readonly #workspace: Workspace;
   /** Ends with the last thing that somebody asked of the repository. A turn waits for it. */
   #repositoryWork: Promise<void> = Promise.resolve();
   /** Answers about it that could not be sent, until the next connection. */
   readonly #unsentResults: string[] = [];
+  /** The last report about the workspace, and whether the control plane has it. */
+  #overview: { text: string; sent: boolean } | undefined;
   /** Its secrets stay known until the next turn, because files can have them. */
   #lastTurnId: string | undefined;
   #heartbeat: NodeJS.Timeout | undefined;
@@ -144,17 +160,25 @@ export class Runtime {
     this.done = new Promise((resolve) => {
       this.#resolveDone = resolve;
     });
-    this.#repository = new SessionRepositoryClone({
+    this.#repositories = new SessionRepositories({
       workdir: options.workdir,
       ask: (ask) => this.#askForGitCredentials(ask),
       log: options.log,
+    });
+    this.#workspace = new Workspace({
+      workdir: options.workdir,
+      redactor: options.redactor,
+      log: options.log,
+      directory: () => this.#repositories.directory,
+      baseOf: (directory) => this.#repositories.baseOf(directory),
+      openArtifact: () => this.#openArtifact(),
     });
     this.#commands = new AgentCommands(join(options.workdir, '.yoke', 'git'), (call) =>
       this.#runCommand(call),
     );
     this.#tunnels = new AccessTunnels({
       controlPlaneUrl: options.controlPlaneUrl,
-      workdir: () => this.#repository.directory,
+      workdir: () => this.#repositories.directory,
       desktop: options.desktop,
       log: options.log,
       onFailed: (grantId) => {
@@ -181,10 +205,12 @@ export class Runtime {
         // The previous connection may have lost anything that was not acknowledged.
         for (const turn of this.#turns.values()) turn.sentSeq = turn.spool.ackedSeq;
         for (const resolve of this.#imageAsking.values()) resolve(null);
+        for (const resolve of this.#artifactAsking.values()) resolve(null);
         for (const resolve of this.#skillAsking.values()) resolve(null);
         this.#sendHeartbeat();
         this.#report();
         for (const result of this.#unsentResults.splice(0)) void this.#connection.send(result);
+        this.#sendOverview();
         void this.#pump();
       },
       onFrame: (frame) => {
@@ -201,7 +227,7 @@ export class Runtime {
     rmSync(this.#spoolDir, { recursive: true, force: true });
     rmSync(this.#imagesDir, { recursive: true, force: true });
     rmSync(this.#awsDir, { recursive: true, force: true });
-    this.#resumed = this.#repository.resume();
+    this.#resumed = this.#repositories.resume();
     this.#connection.start();
     this.#ports.start();
     this.#heartbeat = setInterval(() => {
@@ -253,7 +279,7 @@ export class Runtime {
     this.#stopFreezeWatch?.();
     await tunnels;
     await this.#options.desktop?.close();
-    await this.#repository.close();
+    await this.#repositories.close();
     await this.#commands.close();
     await this.#connection.stop();
     for (const turn of this.#turns.values()) turn.spool.close();
@@ -308,6 +334,12 @@ export class Runtime {
       case 'repository.request':
         this.#workOnRepository(frame);
         break;
+      case 'workspace.request':
+        void this.#answerAboutWorkspace(frame);
+        break;
+      case 'artifact.reply':
+        this.#artifactAsking.get(frame.requestId)?.(frame.reply);
+        break;
       case 'shutdown':
         void this.stop(`shutdown: ${frame.reason}`);
         break;
@@ -347,21 +379,27 @@ export class Runtime {
     this.#lastTurnId = turnId;
     redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
     log.info('turn started');
+    const env = { [OUTPUTS_VARIABLE]: join(workdir, OUTPUTS_DIRECTORY) };
     void this.#runWithSkills({
       start,
       workdir,
+      ...(start.workspace?.maxArtifactBytes && { env }),
       control,
       getAdapter,
       interruptGraceMs: interruptGraceMs ?? 10_000,
       log,
-      emit: (event) => {
+      emit: async (event) => {
+        // The control plane takes nothing for a turn after its closing event.
+        if (start.workspace && (event.type === 'turn.completed' || event.type === 'turn.failed')) {
+          await this.#reportWorkspace(turnId, start.workspace.maxArtifactBytes);
+        }
         this.#emit(turn, event);
         // Backpressure: the harness is not read again until the control plane catches up.
-        return turn.spool.full
-          ? new Promise((resolve) => {
-              turn.onRoom = resolve;
-            })
-          : Promise.resolve();
+        if (turn.spool.full) {
+          await new Promise<void>((resolve) => {
+            turn.onRoom = resolve;
+          });
+        }
       },
     })
       .catch((error: unknown) => {
@@ -483,67 +521,101 @@ export class Runtime {
     return answer;
   }
 
-  /** `runTurn`, in the repository of the session when it has one. */
+  /** `runTurn`, in the first repository of the session when it has any. */
   async #runTurn(options: SessionTurn): Promise<void> {
     const { start, control, emit, log } = options;
-    if (!start.repository) return this.#runWithCredentials(options);
+    const { harnessSessionId, repository, gitHosts = [] } = start;
+    const repositories = start.repositories ?? (repository ? [repository] : []);
+    if (repositories.length === 0 && gitHosts.length === 0) return this.#runWithCredentials(options);
     // A commit or a push that somebody asked for before this turn.
     await this.#repositoryWork;
-    const problem = await this.#prepareRepository(start.repository, options).catch((error: unknown) => {
-      if (control.signal.aborted) return INTERRUPTED;
-      if (error instanceof CloneFailedError) return error.message;
-      log.error({ err: error }, 'could not prepare the repository');
-      return 'the repository of the session could not be prepared';
-    });
-    if (problem !== undefined) return emit({ type: 'turn.failed', error: problem });
-    const known = await this.#introduce(start, start.repository).catch((error: unknown) => {
-      // The turn can do without: it is told less, and git works anyway.
-      log.error({ err: error }, 'could not prepare the commands of the agent');
-      return {};
-    });
+    await this.#resumed;
+    const { signal } = control;
+    const missing = await this.#repositories
+      .prepare(repositories, { harnessSessionId, emit, signal })
+      .catch((error: unknown) => {
+        if (signal.aborted) return INTERRUPTED;
+        if (error instanceof CloneFailedError) return error.message;
+        log.error({ err: error }, 'could not prepare the repositories');
+        return 'the repositories of the session could not be prepared';
+      });
+    if (typeof missing === 'string') return emit({ type: 'turn.failed', error: missing });
+    const known = await this.#introduce(start, { repositories, gitHosts, missing }).catch(
+      (error: unknown): Introduced => {
+        // The turn can do without: it is told less, and git works anyway.
+        log.error({ err: error }, 'could not prepare the commands of the agent');
+        return { env: {} };
+      },
+    );
+    const { env, ...told } = known;
     await this.#runWithCredentials({
       ...options,
-      ...known,
-      workdir: this.#repository.directory,
+      ...told,
+      // Somebody who configures git for the session with the same variables means all of it.
+      ...(!('GIT_CONFIG_COUNT' in start.secretEnv) && {
+        start: { ...start, secretEnv: { ...env, ...start.secretEnv } },
+      }),
+      workdir: this.#repositories.directory,
       stateDir: options.workdir,
       emit: async (event) => {
         // The control plane takes nothing for a turn after its closing event.
         if (event.type === 'turn.completed' || event.type === 'turn.failed') {
           this.#commandTurn = undefined;
-          for (const change of await this.#repository.afterTurn()) await emit(change);
+          for (const change of await this.#repositories.afterTurn()) await emit(change);
         }
         await emit(event);
       },
     });
   }
 
-  /** What the agent finds on the machine for its repository, and what it is told about that. */
+  /** What the agent finds on the machine for its repositories, and what it is told about that. */
   async #introduce(
     { turnId, harnessSessionId, input }: TurnStart,
-    repository: TurnRepository,
-  ): Promise<Pick<RunTurnOptions, 'note' | 'toolPath'>> {
-    const canOpen = repository.authenticated && repository.agentPullRequests === true;
-    if (canOpen) {
-      await this.#commands.offer(commandFor(repository.host).command);
-      this.#commandTurn = { turnId, repository };
-    }
-    const note = await this.#repository.noteFor(repository, { harnessSessionId, input });
-    return { ...(note !== undefined && { note }), ...(canOpen && { toolPath: [this.#commands.path] }) };
+    about: Parameters<SessionRepositories['noteFor']>[0],
+  ): Promise<Introduced> {
+    const { repositories, gitHosts } = about;
+    const canOpen = repositories.filter((one) => one.authenticated && one.agentPullRequests === true);
+    for (const { host } of canOpen) await this.#commands.offer(commandFor(host).command);
+    if (canOpen.length > 0) this.#commandTurn = { turnId, repositories };
+    const env = await this.#repositories.reach(gitHosts);
+    const note = await this.#repositories.noteFor(about, { harnessSessionId, input });
+    return {
+      env,
+      ...(note !== undefined && { note }),
+      ...(canOpen.length > 0 && { toolPath: [this.#commands.path] }),
+    };
   }
 
   async #runCommand(call: CommandCall): Promise<CommandResult> {
+    const { command, cwd } = call;
     const turn = this.#commandTurn;
-    if (!turn) return { other: true, hint: `${call.command}: only the agent can use it, while it works` };
-    const { fullName, cloneUrl } = turn.repository;
+    if (!turn) return { other: true, hint: `${command}: only the agent can use it, while it works` };
+    const { turnId, repositories } = turn;
+    const repository =
+      repositoryNamed(call, repositories) ??
+      (await this.#repositories.around(cwd, repositories)) ??
+      (repositories.length === 1 ? repositories[0] : undefined);
+    const names = repositories.map(({ fullName }) => fullName);
+    const refuse = (why: string) => ({ code: 1, stdout: '', stderr: `${command}: ${why}\n` });
+    if (!repository)
+      return refuse(`run it in the directory of a repository of this session: ${names.join(', ')}`);
+    const { id, fullName, cloneUrl } = repository;
+    if (!repository.authenticated) {
+      return refuse(`${fullName} was cloned without a git account, so nothing can be opened there`);
+    }
     const target = {
-      ...{ fullName, url: cloneUrl.replace(/\.git$/, '') },
-      changes: () => this.#repository.changes(),
+      ...{ fullName, names, url: cloneUrl.replace(/\.git$/, '') },
+      changes: () => this.#repositories.changes(repository),
     };
-    return runPullRequestCommand(call, target, (ask) => this.#askAboutPullRequest(turn.turnId, ask));
+    return runPullRequestCommand(call, target, (ask) => this.#askAboutPullRequest(turnId, ask, id));
   }
 
   /** The control plane holds the account, so it asks the host. It decides anew each time. */
-  async #askAboutPullRequest(turnId: string, wanted: PullRequestAsk): Promise<PullRequestAnswer> {
+  async #askAboutPullRequest(
+    turnId: string,
+    wanted: PullRequestAsk,
+    repositoryId: string | undefined,
+  ): Promise<PullRequestAnswer> {
     // The control plane would end the connection over anything that is not as agreed.
     const ask = PullRequestAsk.safeParse(wanted);
     if (!ask.success) {
@@ -563,7 +635,10 @@ export class Runtime {
         resolve({ ok: false, error });
       }, PULL_REQUEST_TIMEOUT_MS);
       const redacted = this.#options.redactor.value(ask.data);
-      const frame: RuntimeFrame = { type: 'pull_request.request', requestId, turnId, ask: redacted };
+      const frame: RuntimeFrame = {
+        ...{ type: 'pull_request.request', requestId, turnId, ask: redacted },
+        ...(repositoryId !== undefined && { repositoryId }),
+      };
       void this.#connection.send(JSON.stringify(frame));
     });
     clearTimeout(timer);
@@ -572,7 +647,7 @@ export class Runtime {
   }
 
   /** One after the other, in the order in which they were asked for. */
-  #workOnRepository({ requestId, action, author, maxSeconds }: RepositoryRequest): void {
+  #workOnRepository({ requestId, repositoryId, action, author, maxSeconds }: RepositoryRequest): void {
     if (this.#stopping) return;
     const signal = AbortSignal.timeout(maxSeconds * 1_000);
     const perform = async (): Promise<RepositoryOutcome> => {
@@ -585,7 +660,7 @@ export class Runtime {
           error: 'the agent is working; wait until it is done, or stop it',
         };
       }
-      return this.#repository.perform(action, { author, signal });
+      return this.#repositories.perform(action, { repositoryId, author, signal });
     };
     const answer = async () => {
       const outcome = this.#options.redactor.value(await perform());
@@ -599,9 +674,49 @@ export class Runtime {
     });
   }
 
-  async #prepareRepository(repository: TurnRepository, { emit, control }: SessionTurn): Promise<undefined> {
+  async #answerAboutWorkspace({ requestId, task, maxSeconds }: WorkspaceRequest): Promise<void> {
+    if (this.#stopping) return;
     await this.#resumed;
-    await this.#repository.prepare(repository, emit, control.signal);
+    const outcome = await this.#workspace.answer({ task, maxSeconds });
+    const frame: RuntimeFrame = { type: 'workspace.result', requestId, outcome };
+    // Whoever asked waits for seconds only, so an answer without a connection is dropped.
+    await this.#connection.send(JSON.stringify(frame));
+  }
+
+  async #reportWorkspace(turnId: string, maxArtifactBytes: number | null): Promise<void> {
+    if (this.#stopping) return;
+    const overview = await this.#workspace.afterTurn(turnId, maxArtifactBytes, AFTER_TURN_LIMIT_MS);
+    if (!overview) return;
+    const frame: RuntimeFrame = { type: 'workspace.report', overview };
+    const text = JSON.stringify(frame);
+    if (this.#overview?.text !== text) this.#overview = { text, sent: false };
+    this.#sendOverview();
+  }
+
+  #sendOverview(): void {
+    if (!this.#overview || this.#overview.sent || !this.#connection.ready) return;
+    this.#overview.sent = true;
+    void this.#connection.send(this.#overview.text);
+  }
+
+  #openArtifact(): ArtifactChannel {
+    const requestId = randomUUID();
+    const ask = async (frame: RuntimeFrame): Promise<ArtifactReply | null> => {
+      if (!this.#connection.ready) return null;
+      let timer: NodeJS.Timeout | undefined;
+      const reply = await new Promise<ArtifactReply | null>((resolve) => {
+        this.#artifactAsking.set(requestId, resolve);
+        timer = setTimeout(resolve, ARTIFACT_TIMEOUT_MS, null);
+        void this.#connection.send(JSON.stringify(frame));
+      });
+      clearTimeout(timer);
+      return reply;
+    };
+    return {
+      offer: (offer) => ask({ type: 'artifact.offer', requestId, ...offer }),
+      part: (part) => ask({ type: 'artifact.part', requestId, ...part }),
+      close: () => this.#artifactAsking.delete(requestId),
+    };
   }
 
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
@@ -744,7 +859,7 @@ export class Runtime {
     const frame: RuntimeFrame = {
       type: 'machine.report',
       listening: this.#ports.listening,
-      directory: this.#repository.directory,
+      directory: this.#repositories.directory,
     };
     void this.#connection.send(JSON.stringify(frame));
   }

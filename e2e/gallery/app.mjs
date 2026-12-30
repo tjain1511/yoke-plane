@@ -98,8 +98,15 @@ async function openPorts(page, typed) {
   return panel;
 }
 
-/** What a session did in its repository, which is one section of its details. */
-const openChanges = async (page) => (await openDetails(page)).getByRole('region', { name: 'Changes' });
+/** Beside the conversation, and on a phone or tablet a sheet over it. */
+const workspace = (page) =>
+  page.getByRole('region', { name: 'Workspace' }).or(page.getByRole('dialog', { name: 'Workspace' }));
+
+/** What a session did in the first of its repositories, which is a part of its details. */
+const openChanges = async (page) =>
+  (await openDetails(page))
+    .getByRole('region', { name: 'Changes' })
+    .getByRole('region', { name: 'acme/web' });
 
 /** The whole way there: a commit, a push and a draft. */
 async function openPullRequest(page) {
@@ -393,6 +400,22 @@ const PAGES = [
     ready: async (page) => {
       await control(page, 'Repository').click();
       return page.getByRole('button', { name: /acme\/web/ });
+    },
+  },
+  {
+    name: 'new-session-repositories',
+    milestone: 'm13',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      for (const name of [/acme\/web/, /acme\/api/]) {
+        await page.getByRole('button', { name: 'Repository: Add repository' }).click();
+        await page.getByRole('dialog', { name: 'Repository' }).getByRole('button', { name }).click();
+        await page.getByRole('button', { name: /^Default branch/ }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog', { name: 'Repository' }).waitFor({ state: 'detached' });
+      }
+      return page.getByRole('button', { name: 'Repository: acme/api' });
     },
   },
   {
@@ -839,6 +862,113 @@ const PAGES = [
       await page.getByRole('link', { name: 'All sessions' }).click();
       return page.getByRole('list', { name: 'Sessions' }).getByText(/^#128 Draft$/);
     },
+  },
+  {
+    name: 'workspace-files',
+    milestone: 'm14',
+    path: `${chat(5)}?view=files&path=web/src/export/csv.ts`,
+    mobile: true,
+    ready: (page) => workspace(page).getByRole('group', { name: 'Text of web/src/export/csv.ts' }),
+  },
+  {
+    name: 'workspace-tree',
+    milestone: 'm14',
+    path: `${chat(5)}?view=files`,
+    mobile: true,
+    ready: async (page) => {
+      const tree = workspace(page).getByRole('tree', { name: 'Files of the workspace' });
+      await tree.getByText('web', { exact: true }).click();
+      await tree.getByText('src', { exact: true }).click();
+      return tree.getByRole('treeitem', { name: 'index.ts' });
+    },
+  },
+  {
+    name: 'workspace-search',
+    milestone: 'm14',
+    path: `${chat(5)}?view=files`,
+    ready: async (page) => {
+      await workspace(page).getByRole('searchbox', { name: 'Find a file' }).fill('export');
+      return workspace(page).getByRole('list', { name: 'Files found' });
+    },
+  },
+  {
+    name: 'workspace-markdown',
+    milestone: 'm14',
+    path: `${chat(5)}?view=files&path=web/README.md&wide=true`,
+    ready: (page) => workspace(page).getByRole('group', { name: 'Preview of web/README.md' }),
+  },
+  {
+    name: 'workspace-large-file',
+    milestone: 'm14',
+    path: `${chat(5)}?view=files&path=web/data/rows.csv`,
+    ready: (page) => workspace(page).getByText(/^The first .* of /),
+  },
+  {
+    name: 'workspace-picture',
+    milestone: 'm14',
+    path: `${chat(5)}?view=files&path=web/public/logo.svg`,
+    ready: (page) => workspace(page).getByRole('img', { name: 'web/public/logo.svg' }),
+  },
+  {
+    name: 'workspace-changes',
+    milestone: 'm14',
+    path: `${chat(5)}?view=changes&path=src/export/report.ts`,
+    mobile: true,
+    ready: (page) => workspace(page).getByRole('group', { name: 'Changes of src/export/report.ts' }),
+  },
+  {
+    name: 'workspace-side-by-side',
+    milestone: 'm14',
+    path: `${chat(5)}?view=changes&path=src/export/report.ts&wide=true`,
+    ready: async (page) => {
+      await workspace(page).getByRole('button', { name: 'Before and after side by side' }).click();
+      return workspace(page).getByRole('group', { name: 'Changes of src/export/report.ts' });
+    },
+  },
+  {
+    name: 'workspace-history',
+    milestone: 'm14',
+    path: `${chat(5)}?view=history`,
+    mobile: true,
+    ready: (page) => workspace(page).getByRole('list', { name: 'Commits' }),
+  },
+  {
+    name: 'workspace-commit',
+    milestone: 'm14',
+    path: `${chat(5)}?view=history`,
+    mobile: true,
+    ready: async (page) => {
+      await workspace(page)
+        .getByRole('button', { name: /^Write rows as CSV/ })
+        .click();
+      return workspace(page).getByRole('group', { name: 'Changes of src/export/csv.ts' });
+    },
+  },
+  {
+    name: 'workspace-outputs',
+    milestone: 'm14',
+    path: `${chat(5)}?view=outputs`,
+    mobile: true,
+    ready: (page) => workspace(page).getByRole('list', { name: 'Artifacts' }),
+  },
+  {
+    name: 'workspace-artifact',
+    milestone: 'm14',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 1)}`,
+    ready: (page) => workspace(page).getByRole('group', { name: 'Preview of outputs/summary.md' }),
+  },
+  {
+    name: 'workspace-paused',
+    milestone: 'm14',
+    path: `${chat(4)}?view=files`,
+    mobile: true,
+    ready: (page) => workspace(page).getByText('The machine is paused'),
+  },
+  {
+    name: 'workspace-outputs-gone',
+    milestone: 'm14',
+    path: `${chat(8)}?view=outputs`,
+    ready: (page) => workspace(page).getByRole('list', { name: 'Artifacts' }),
   },
   { name: 'audit', path: '/o/acme/audit', ready: (page) => page.getByRole('table', { name: 'Audit log' }) },
   {

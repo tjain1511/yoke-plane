@@ -79,8 +79,8 @@ async function boot(sessionId: string) {
   await until(async () => (await currentMachine(api, sessionId)).status === 'running', 'machine to run');
   return client;
 }
-async function running(repository: object = { fullName: 'acme/web' }) {
-  const session = await api.createSession(member, { repository });
+async function running(repository: object = { fullName: 'acme/web' }, ...others: object[]) {
+  const session = await api.createSession(member, { repositories: [repository, ...others] });
   return { sessionId: session.id, ...(await boot(session.id)) };
 }
 const repositoryOf = async (sessionId: string) =>
@@ -186,6 +186,61 @@ describe('a session on a private repository', () => {
       env: { PATH: process.env['PATH'], GIT_TERMINAL_PROMPT: '0' },
     });
     await expect(asked).rejects.toThrow(/may only sign in/);
+  });
+
+  it('reaches every repository of the account where the setting says so, and only those of allowed owners', async () => {
+    const { sessionId, workdir } = await running();
+    const set = (key: string, value: unknown) =>
+      admin.call('PUT', `${ORG}/settings`, { scope: 'organization', changes: [{ key, value }] });
+    await run(sessionId, 'hello');
+    const other = (name = 'acme/secret') => git(join(workdir, 'web'), 'ls-remote', `${host.url}/${name}.git`);
+    await expect(other()).rejects.toThrow(/may only sign in for acme\/web/);
+    // From the next request on, without another turn.
+    await set('git.repositoryAccess', 'account');
+    expect(await other()).toContain('refs/heads/main');
+    const issued = (await api.audit()).filter(({ action }) => action === 'git_credential.issue');
+    expect(JSON.stringify(issued.at(-1))).toMatch(
+      /acme\/secret.*"chosen":false|"chosen":false.*acme\/secret/,
+    );
+    // In a turn, git signs in outside of the clone too, where nothing configures it.
+    const clone = `cd .. && git clone -q ${host.url}/acme/secret.git && ls -d secret`;
+    expect((await run(sessionId, `/shell ${clone}`)).said).toContain('secret');
+    await set('git.allowedOwners', ['github/globex']);
+    await expect(other()).rejects.toThrow(/git\.allowedOwners/);
+    await set('git.allowedOwners', []);
+    await set('git.repositoryAccess', 'selected');
+    await expect(other()).rejects.toThrow(/may only sign in for acme\/web/);
+  });
+
+  it('has several, side by side, and gets credentials for each of them', async () => {
+    const { sessionId, workdir } = await running({ fullName: 'acme/web' }, { fullName: 'acme/secret' });
+    const turn = await run(sessionId, '/read README.md');
+    expect(turn.said).toBe('The web shop');
+    const { body } = await member.get<Session>(`${ORG}/sessions/${sessionId}`);
+    expect(body.repositories).toMatchObject([
+      { fullName: 'acme/web', directory: 'web', status: 'ready' },
+      { fullName: 'acme/secret', directory: 'secret', status: 'ready' },
+    ]);
+    expect(body.repository).toEqual(body.repositories?.[0]);
+    for (const name of ['web', 'secret']) await git(join(workdir, name), 'fetch', 'origin');
+    await expect(git(join(workdir, 'web'), 'ls-remote', `${host.url}/acme/none.git`)).rejects.toThrow(
+      /may only sign in for acme\/web, acme\/secret/,
+    );
+  });
+
+  it('goes on without one that is not the first, and tries it again', async () => {
+    host.setAccess('acme/secret', 'ada', 'none');
+    const { sessionId } = await running({ fullName: 'acme/web' }, { fullName: 'acme/secret' });
+    expect(await run(sessionId, '/read README.md')).toMatchObject({
+      status: 'completed',
+      said: 'The web shop',
+    });
+    const states = async () =>
+      (await member.get<Session>(`${ORG}/sessions/${sessionId}`)).body.repositories?.map((one) => one.status);
+    expect(await states()).toEqual(['ready', 'failed']);
+    host.setAccess('acme/secret', 'ada', 'write');
+    await run(sessionId, 'hello');
+    expect(await states()).toEqual(['ready', 'ready']);
   });
 
   it('survives a renewed token, and stops at the next request once the account is disconnected', async () => {

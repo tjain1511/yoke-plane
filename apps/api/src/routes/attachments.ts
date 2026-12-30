@@ -13,6 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ApiDependencies } from '../dependencies.ts';
 import { ApiError, notFound } from '../http/errors.ts';
+import { INERT } from '../http/files.ts';
 import {
   readableSession,
   requirePermission,
@@ -143,13 +144,6 @@ export function registerAttachmentRoutes(
     }),
   );
 }
-
-/** Should a browser ever take the bytes for something else than an image, it can do nothing with them. */
-const INERT = {
-  'x-content-type-options': 'nosniff',
-  'content-security-policy': "default-src 'none'; sandbox",
-  'cross-origin-resource-policy': 'same-origin',
-};
 
 /** With the ending that belongs to what it is, whatever the file was called. */
 function fileName({ name, mediaType }: Attachment): string {

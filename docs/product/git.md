@@ -30,9 +30,13 @@ When the page says **Connect again**, the host does not accept the account any m
 
 ### Start a session
 
-Choose the repository when you start a session, under **No repository** below the message, or in a webhook: search by name, or paste the https address of any public repository, which needs no account. The branch is the default one unless you choose another; a tag or a commit works too.
+Choose the repository when you start a session, with **Add repository** below the message, or in a webhook: search by name, or paste the https address of any public repository, which needs no account. The branch is the default one unless you choose another; a tag or a commit works too.
 
 The transcript says what happens: "Cloned: acme/web at main in 8 s." If it fails, it says why. Fix that, for example by installing the App on the repository, and send a message; it is tried again. The details of the session show the repository and the branch that the agent is on.
+
+A new session can have up to ten repositories: after the first, **Add repository** is there again. They are cloned side by side, and the agent starts in the first and is told where the others are. If the first cannot be cloned, the turn fails; without one of the others it goes on, and you both are told. Webhooks start sessions with one.
+
+By default git in a session signs in to the repositories that were chosen for it and to no other, whatever your account reaches. A setting (**Repositories that a session reaches**) can open everything that your account reaches. The details of the session say which of the two counts.
 
 - Commits have your name and the address of your account that hides the real one, unless a setting says otherwise.
 - **Push what you want to keep.** When a machine is replaced, the repository is cloned again at the branch where you were. What was not pushed is lost.
@@ -41,13 +45,15 @@ The transcript says what happens: "Cloned: acme/web at main in 8 s." If it fails
 
 ### What the agent can do by itself
 
-The agent and the terminal start in the repository: `~/work/<name>`, or `<name>-2` when something else has that name on the machine. That holds for every harness, after a pause, and after a move to another provider.
+The agent and the terminal start in the repository, with several in the first: `~/work/<name>`, or `<name>-2` when something else has that name on the machine. That holds for every harness, after a pause, and after a move to another provider.
 
 You can ask the agent to commit, push and open the pull request. `git push` signs in by itself. For the pull request there is a command under the name that agents know, `gh pr create` (`glab mr create` at GitLab), although neither program is installed and nothing is signed in on the machine. The pull request is opened with your account, and is the same one that you see in the details. The command also shows how it stands. It cannot merge, comment, or set labels and reviewers.
 
 ### From a change to a pull request
 
 A session with a git account works on a new branch, for example `yoke/1f0c9a3e-fix-the-login`, made from the branch that you chose. A public repository by address stays on the branch that was cloned, because nobody could push from there. If the agent makes a branch of its own there, its work can be committed; the button to push stays off and says that a git account is missing.
+
+With several repositories, all of this is there for each of them.
 
 The details beside the chat have the section **Changes**: the files that differ from the base branch, how many commits the branch is ahead or behind, and what is not committed or not pushed yet. It is looked up after each turn, and again when you ask for it. Choose a file to see its changes. Binary files are only named, and long changes are cut.
 
@@ -58,6 +64,17 @@ The details beside the chat have the section **Changes**: the files that differ 
 The state of the pull request (draft, open, merged, closed, and its checks) is in the details and in the list of sessions. It is asked for when somebody with the right to change the session opens it, after a turn and after a push. The host does not tell the product by itself, so the list can be behind.
 
 The agent can commit and push itself if you ask it to; the section shows that too. The buttons wait while the agent works and while the machine is not running, and they never commit or push on the base branch. Only the owner of the session has them. Others who may read the session see the list of changes, but not what is in the files.
+
+### Files, history and outputs
+
+**Workspace** in the header of a session opens a panel beside the chat, or over it on a small screen. Its address says what it shows, so a file or a commit can be linked.
+
+- **Files** has the tree of the workspace with the marks of git, a search by name, and the file with line numbers and colors. Markdown, images and PDF have a preview. What git ignores is hidden until you ask for it. Of a long file you see the beginning, and you can download the rest. A file can be mentioned in the message, and a terminal can be opened in its folder.
+- **Changes** compares the files with the base branch or the last commit, one below the other or side by side.
+- **History** lists the commits of a branch or of one file. Choose one to see its message and what it changed.
+- **Outputs** has the branches, the pull request, the commits that were not pushed, open ports, images, and **artifacts**: files that the agent put into the folder `outputs` or handed over by name. Copies of them are kept with the session.
+
+The first three read from the machine, so it has to run, and only the owner of the session has them. Outputs stay when the machine sleeps or is gone. An administrator can turn both off and set the sizes under **Rules and limits** (`workspace.*`).
 
 ### Disconnect
 
@@ -127,11 +144,12 @@ Under **Settings → Rules and limits → Repositories**, each with a lock:
 | Personal access tokens | Off: only the App, so no GitLab |
 | Public repositories by address | Off: only repositories of connected accounts |
 | Owners of repositories | For example `github/acme`, or `gitlab/group` with the groups in it. Empty: all. |
+| Repositories that a session reaches | Only the chosen ones (default), or all that the git account reaches |
 | A branch for each session | Off: sessions work on the branch they were started with, and the product does not commit or push there |
 | Names of branches | `yoke/{id}-{title}`. `{id}` is a short id of the session and has to be there |
 | Name in commits, Email address in commits | Instead of those of the git account |
 | Pull requests as drafts | On: a pull request starts as a draft |
 
-The first four count at once, for running sessions too: the next time git signs in, it is refused. Files that are in a machine stay there. A repository that is already cloned by a public address needs no sign-in, so there the rule counts from the next clone.
+The first five count at once, for running sessions too: the next time git signs in, it is refused. Files that are in a machine stay there. A repository that is already cloned by a public address needs no sign-in, so there the rule counts from the next clone.
 
 The audit log has every connection (`git_account.connect`, `git_account.disconnect`), changes of the App, each credential that a machine got (`git_credential.issue`), and what people did from here: `repository.commit`, `repository.push`, `repository.pull_request`. It never has a token. Commits and pushes of the agent are in the conversation, not in the audit log.

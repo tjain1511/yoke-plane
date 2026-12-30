@@ -10,6 +10,8 @@ import type { CommandCall, CommandResult } from './agent-commands.ts';
 /** The repository that the command is about. */
 export interface CommandTarget {
   fullName: string;
+  /** Of all repositories of the session. */
+  names: readonly string[];
   url: string;
   /** Reads the repository as it is now. */
   changes: () => Promise<RepositoryChanges>;
@@ -188,13 +190,27 @@ async function create(
 const readBody = async (file: string, cwd: string, stdin: string | null): Promise<string> =>
   file === '-' ? (stdin ?? '') : readFile(resolve(cwd, file), 'utf8');
 
-/** Another repository is not in reach of the session. */
-function requireSame(repo: string | undefined, { fullName }: CommandTarget): void {
-  if (repo === undefined) return;
+const isNamed = (repo: string, fullName: string): boolean => {
   const name = repo.replace(/\.git$/, '').toLowerCase();
   const wanted = fullName.toLowerCase();
-  if (name !== wanted && !name.endsWith(`/${wanted}`)) {
-    throw new UsageError(`this session works in ${fullName} only`);
+  return name === wanted || name.endsWith(`/${wanted}`);
+};
+
+/** The one of the session that `--repo` names, which works from every directory. */
+export function repositoryNamed<Named extends { fullName: string }>(
+  { args }: CommandCall,
+  repositories: readonly Named[],
+): Named | undefined {
+  const at = args.findIndex((arg) => /^(-R|--repo)(=|$)/.test(arg));
+  const repo = args[at]?.includes('=') ? args[at].replace(/^[^=]*=/, '') : args[at + 1];
+  if (at < 0 || repo === undefined) return undefined;
+  return repositories.find(({ fullName }) => isNamed(repo, fullName));
+}
+
+/** Another repository is not in reach of the session. */
+function requireSame(repo: string | undefined, { fullName, names }: CommandTarget): void {
+  if (repo !== undefined && !isNamed(repo, fullName)) {
+    throw new UsageError(`this session works in ${names.join(', ')} only`);
   }
 }
 

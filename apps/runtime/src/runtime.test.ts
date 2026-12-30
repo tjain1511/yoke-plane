@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { ToolRule, TurnEvent, TurnSkill } from '@yoke/contracts';
@@ -97,6 +97,7 @@ describe('turns', () => {
       access: ['port'],
       images: true,
       activities: true,
+      workspace: 1,
       skills: true,
     });
 
@@ -531,6 +532,75 @@ describe('shutdown', () => {
     await runtime.done;
     expect(plane.events(T1).at(-1)?.event).toEqual({ type: 'turn.failed', error: 'interrupted' });
     expect(plane.connections).toBe(1);
+  });
+});
+
+describe('the workspace', () => {
+  const leavesReport = scripted(async function* ({ workdir, env }) {
+    await Promise.resolve();
+    const outputs = env?.['YOKE_OUTPUTS'];
+    if (outputs !== undefined) {
+      await mkdir(outputs, { recursive: true });
+      await writeFile(join(outputs, 'report.md'), '# Report');
+    }
+    yield { type: 'message.completed', text: outputs ? relative(workdir, outputs) : 'nowhere', final: true };
+    yield { type: 'turn.completed', ok: true, denied: [] };
+  });
+  const reports = (plane: FakeControlPlane) =>
+    plane.received.filter(({ frame }) => frame.type === 'workspace.report').length;
+
+  it('hands over the outputs and a report before a turn is over', async () => {
+    const kept: string[] = [];
+    let ended = false;
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq, event }, p) => {
+        ended ||= event.type === 'turn.completed';
+        p.ack(turnId, seq);
+      },
+      onArtifact: (frame, p) => {
+        expect(ended).toBe(false);
+        if (frame.type === 'artifact.part') {
+          kept.push(Buffer.from(frame.data, 'base64').toString());
+        } else kept.push(frame.path);
+        const refused = { ok: false, problem: 'full', error: 'no room' } as const;
+        const reply =
+          frame.type === 'artifact.part' ? refused : ({ ok: true, next: 0, artifact: null } as const);
+        p.send({ type: 'artifact.reply', requestId: frame.requestId, reply });
+      },
+    });
+    await startRuntime(plane, leavesReport);
+    plane.startTurn(T1, 'go', { workspace: { maxArtifactBytes: 1_000 } });
+    expect(reply(await plane.turnEnd(T1))).toEqual(['outputs']);
+    expect(kept).toEqual(['outputs/report.md', '# Report']);
+    expect(reports(plane)).toBe(1);
+  });
+
+  it('sends nothing to a control plane that did not ask, and keeps nothing when told so', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane, leavesReport);
+    plane.startTurn(T1, 'go');
+    expect(reply(await plane.turnEnd(T1))).toEqual(['nowhere']);
+    expect(reports(plane)).toBe(0);
+    plane.startTurn(T2, 'go', { workspace: { maxArtifactBytes: null } });
+    await plane.turnEnd(T2);
+    expect(plane.received.some(({ frame }) => frame.type === 'artifact.offer')).toBe(false);
+  });
+
+  it('answers questions while a turn runs', async () => {
+    const plane = await startPlane();
+    const { workdir } = await startRuntime(plane);
+    await writeFile(join(workdir, 'notes.txt'), 'hello');
+    plane.startTurn(T1, '/slow 30');
+    await plane.waitFor(() => plane.events(T1).length > 0, 'the turn');
+    const task = { kind: 'file', path: 'notes.txt', offset: 0, length: 100, commit: null } as const;
+    plane.send({ type: 'workspace.request', requestId: T2, task, maxSeconds: 10 });
+    const answers = () =>
+      plane.received.flatMap(({ frame }) => (frame.type === 'workspace.result' ? [frame] : []));
+    await plane.waitFor(() => answers().length > 0, 'an answer');
+    const data = Buffer.from('hello').toString('base64');
+    expect(answers()[0]).toMatchObject({ requestId: T2, outcome: { ok: true, answer: { bytes: 5, data } } });
+    plane.send({ type: 'turn.interrupt', turnId: T1 });
+    await plane.turnEnd(T1);
   });
 });
 

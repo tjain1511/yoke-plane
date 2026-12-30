@@ -37,7 +37,7 @@ export interface Position {
 }
 
 /** Without locks that the agent's own git would trip over, and without programs of the repository. */
-const reading = (directory: string, args: readonly string[], options: GitOptions = {}) =>
+export const reading = (directory: string, args: readonly string[], options: GitOptions = {}) =>
   git(directory, ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', ...args], {
     maxOutput: MAX_LIST,
     ...options,
@@ -75,12 +75,12 @@ export async function defaultBranchOf(directory: string): Promise<string | null>
   return name !== undefined && name.length <= MAX_BRANCH ? name : null;
 }
 
-const remote = (branch: string) => `refs/remotes/origin/${branch}`;
+export const remote = (branch: string) => `refs/remotes/origin/${branch}`;
 /** What `-z` printed. A last item without its end was cut off. */
-const items = (output: string) => output.split('\0').slice(0, -1);
+export const items = (output: string) => output.split('\0').slice(0, -1);
 
 /** Where the work of the session started: what both the base branch and the current commit have. */
-async function startOf(directory: string, base: string | null): Promise<string> {
+export async function startOf(directory: string, base: string | null): Promise<string> {
   const common = base === null ? undefined : await look(directory, ['merge-base', 'HEAD', remote(base)]);
   return common ?? reading(directory, ['hash-object', '-t', 'tree', '/dev/null']);
 }
@@ -186,7 +186,7 @@ function toCommit(line: string): RepositoryCommit | undefined {
   return commit.success ? { commit: commit.data, subject: line.slice(at + 1).slice(0, 200) } : undefined;
 }
 
-async function countLines(path: string): Promise<{ lines: number; binary: boolean }> {
+export async function countLines(path: string): Promise<{ lines: number; binary: boolean }> {
   try {
     const stat = await lstat(path);
     if (stat.isSymbolicLink()) return { lines: 1, binary: false };

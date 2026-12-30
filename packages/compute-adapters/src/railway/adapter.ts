@@ -225,6 +225,10 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
         if (machineKey !== null && node.status !== 'DESTROYED') yield { ...node, machineKey };
       }
       after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+      // Whoever cleans up must not take a part of the list for all of it.
+      if (pageInfo.hasNextPage && !after) {
+        throw new ComputeTimeoutError('Railway did not say where the next page of sandboxes starts');
+      }
     } while (after);
   }
 

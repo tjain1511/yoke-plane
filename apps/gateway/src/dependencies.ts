@@ -1,4 +1,4 @@
-import type { Db } from '@yoke/db';
+import type { Db, WorkspaceAnswers } from '@yoke/db';
 import type { Clock } from '@yoke/domain';
 import type { SecretStore } from '@yoke/secrets';
 import type { FastifyBaseLogger } from 'fastify';
@@ -30,4 +30,6 @@ export interface Gateway {
   pool: UpstreamPool;
   signals: SessionSignals;
   renewals: Renewals;
+  /** What machines answer to the tools of the platform itself. */
+  answers: WorkspaceAnswers;
 }

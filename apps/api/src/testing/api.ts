@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { AuditEntry, ErrorEnvelope, Me, PostMessageAccepted, Session } from '@yoke/contracts';
 import { type ComputeAdapter, computeAdapters } from '@yoke/compute-adapters';
-import { createWebSession, databaseAttachmentStore, databaseSkillStore, newId } from '@yoke/db';
+import {
+  createWebSession,
+  databaseArtifactStore,
+  databaseAttachmentStore,
+  databaseSkillStore,
+  newId,
+} from '@yoke/db';
 import {
   createMigratedDatabase,
   loadTenants,
@@ -162,6 +168,7 @@ export async function startTestApi(
     clock,
     secrets: createSecretStore({ keyring: keyringFrom(config), clock }),
     attachments: databaseAttachmentStore,
+    artifacts: databaseArtifactStore,
     skills: databaseSkillStore,
     computeAdapterFor: options.computeAdapterFor ?? computeAdapters({}),
     vendorFetch: options.vendorFetch ?? (() => Promise.reject(new Error('tests reach no vendor'))),

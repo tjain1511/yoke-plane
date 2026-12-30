@@ -22,6 +22,7 @@ const CHOICE_OF_CODE: Partial<Record<ApiErrorCode, ChoiceName>> = {
 const CHOICE_OF_FIELD: Record<string, ChoiceName> = {
   projectId: 'project',
   repository: 'repository',
+  repositories: 'repository',
   harness: 'agent',
   harnessAccountId: 'agent',
   harnessAccountPoolId: 'agent',

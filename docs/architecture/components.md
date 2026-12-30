@@ -295,6 +295,8 @@ sequenceDiagram
     end
 ```
 
+A session can have several repositories, cloned side by side ([ADR 0036](decisions/0036-several-repositories.md)). `git.repositoryAccess` decides what "allowed" means in the diagram: only a repository of the session (`selected`), or whatever the account of its owner reaches at its host (`account`). The api reads the setting at every request, so a change counts at once and for every machine.
+
 When the host refuses a token that git was just given, git tells the helper, and the next request asks for a fresh one. That also renews what the person authorized, or finds out that it ended.
 
 The agent opens a pull request the same way ([ADR 0035](decisions/0035-commands-for-the-agent.md)). `gh`, or `glab`, in front of its PATH is a small program that only passes on its arguments:
@@ -334,6 +336,31 @@ sequenceDiagram
 ```
 
 The api answers only while the turn is the one that this machine works on, and only for images of its message. A request that a lost connection swallowed is repeated. If an image cannot be had, the turn fails and says so.
+
+### Files, history and artifacts
+
+The runtime answers questions about the workspace when its hello says `workspace`. A question is a row first, so any api process can take the request and another can hold the machine.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as api
+    participant D as PostgreSQL
+    participant H as api with the machine
+    participant R as runtime
+    B->>A: POST …/workspace/query
+    A->>D: workspace_requests (intent)
+    D-->>H: notify
+    H->>R: workspace.request
+    R->>R: check the path, read, mask known secrets
+    R-->>H: workspace.result
+    H->>D: outcome
+    D-->>A: notify
+    A->>D: read the outcome and delete the row
+    A-->>B: answer
+```
+
+After a turn, and before its closing event, the runtime offers what is new in the folder that `YOKE_OUTPUTS` names (`artifact.offer`, then `artifact.part`). The tool `register_artifact` of the gateway asks for one more file through the same table. The api checks the size, the room that the session has left and the SHA-256, and decides by the bytes what a file is.
 
 ### Who sends what to a runtime
 

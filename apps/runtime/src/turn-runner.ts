@@ -7,6 +7,8 @@ export interface RunTurnOptions {
   workdir: string;
   /** Where the harness keeps what is its own, when that is not `workdir`. */
   stateDir?: string;
+  /** Variables for the harness that are no secret. */
+  env?: Readonly<Record<string, string>>;
   /** Commands of the platform for the agent. */
   toolPath?: readonly string[];
   /** What the agent is told in front of the message. */
@@ -28,7 +30,7 @@ export interface RunTurnOptions {
  * because of the adapter.
  */
 export async function runTurn(options: RunTurnOptions): Promise<void> {
-  const { start, workdir, stateDir = workdir, toolPath, note, images } = options;
+  const { start, workdir, stateDir = workdir, env, toolPath, note, images } = options;
   const { skills = [], control, getAdapter } = options;
   const { emit, interruptGraceMs, log } = options;
   let graceTimer: NodeJS.Timeout | undefined;
@@ -55,6 +57,7 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     const context = {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir, skills },
+      ...(env && { env }),
       ...(toolPath && { toolPath }),
     };
     await Promise.race([adapter.prepare(context), overdue]);

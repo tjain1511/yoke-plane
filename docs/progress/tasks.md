@@ -170,21 +170,6 @@ Hardening found during M1 (with M1-40)
 - M12-08 · review · The scripted harness does not exist outside of development: no list, setting or form of a hosted installation has it, and no session can be started with it, unless `YOKE_ENABLED_HARNESSES` names it. Old sessions stay readable (owner's request of 2026-12-30) — the full set was not run, by the owner's decision of 2026-12-30
 - M12-09 · review · Checks in GitHub Actions in two tiers: what a change affects, or the full set for changes to several areas; the policy is in `docs/development/testing.md` (owner's decision of 2026-12-30) — every branch is checked when it is pushed; the full set passed in every job
 
-## M15 · Remote access
-
-- M15-01 · review · Terminals: several in tabs, there again after a reload, waiting while the machine starts or sleeps, and nothing lost that was typed before the shell was there (owner's request of 2026-12-30)
-- M15-02 · review · Ports: servers on the machine are found and announced with a button to open them; addresses that stay the same; private to people who could open the port, or public where an admin allows it; QR code. Decision 0038 (owner's request of 2026-12-30)
-- M15-03 · review · Pages of ports on the hosted installation without a setting: names below `ports-<host>`, certificates at the first visit for open pages only. Decision 0038
-- M15-04 · review · SSH through the control plane: shell, commands, SFTP, ports to the person's computer; a name for one click or a key of the person. Decision 0039 (owner's request of 2026-12-30)
-- M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30)
-- M15-06 · todo · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint`, and VS Code by hand
-
-## M16 · Desktop
-
-- M16-01 · review · The desktop of a machine in the browser: installed and started when somebody opens it, relayed like a terminal, with watching, clipboard, governance, audit and the idle clock. Decision 0040 (owner's request of 2026-12-30)
-- M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01
-- M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
-- M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
 ## M13 · Repositories
 
 Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
@@ -192,12 +177,37 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M13-01 · review · One set of components for every wait in `packages/ui` (`LoadingLine`, `LoadingRows`, `BusyMark`, and `cloning` for `StatusGlyph`), used in the whole web app, with a test that refuses any other way to draw one
 - M13-02 · review · A connection that explains itself: the exact permission that a token lacks, single sign-on, renamed repositories, classic tokens, trying an account, replacing its token, and one endpoint that finds a repository by anything that somebody pastes. Verified against the fixture of a git host, not against GitHub itself
 - M13-03 · todo · One dialog to add repositories, for a new chat, a webhook and a running session: search, several at once, account and branch, keyboard and phone. After M13-02
-- M13-04 · todo · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
-- M13-05 · todo · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
+- M13-04 · review · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
+- M13-05 · review · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
 - M13-06 · todo · Adding and removing a repository while a session runs. After M13-04
 - M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
 - M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
 - M13-09 · todo · How far a clone is, as git reports it, and trying again after a failure
+
+## M14 · Workspace viewers
+
+- M14-01 · review · Files of a session in the browser: a tree that loads folder by folder, search, file view with previews, limits as settings (owner's request of 2026-12-30). Decision 0037
+- M14-02 · review · Commits and changes: history of a branch or a file, a commit, and the files compared with the base or the last commit, unified or side by side. After M14-01
+- M14-03 · review · Outputs of a session, which stay after its end: branches, pull request, commits not pushed, ports, images and artifacts. After M14-01
+- M14-04 · review · Artifacts: the folder that `YOKE_OUTPUTS` names and the tool `register_artifact`, with copies in the control plane. After M14-03
+- M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01
+- M14-06 · todo · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona. After a deployment
+
+## M15 · Remote access
+
+- M15-01 · review · Terminals: several in tabs, there again after a reload, waiting while the machine starts or sleeps, and nothing lost that was typed before the shell was there (owner's request of 2026-12-30)
+- M15-02 · review · Ports: servers on the machine are found and announced with a button to open them; addresses that stay the same; private to people who could open the port, or public where an admin allows it; QR code. Decision 0038 (owner's request of 2026-12-30)
+- M15-03 · review · Pages of ports on the hosted installation without a setting: names below `ports-<host>`, certificates at the first visit for open pages only. Decision 0038
+- M15-04 · review · SSH through the control plane: shell, commands, SFTP, ports to the person's computer; a name for one click or a key of the person. Decision 0039 (owner's request of 2026-12-30)
+- M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30)
+- M15-06 · review · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint` passed on Daytona with Claude Code on 2026-12-31. VS Code by hand is left, and what a new tab says during the wait for a certificate, once it is deployed
+
+## M16 · Desktop
+
+- M16-01 · review · The desktop of a machine in the browser: installed and started when somebody opens it, relayed like a terminal, with watching, clipboard, governance, audit and the idle clock. Decision 0040 (owner's request of 2026-12-30)
+- M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01
+- M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
+- M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
 
 ## M17 · Skills
 
@@ -219,6 +229,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 ## M19 · Harness versions and provider profiles
 
 - M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. Not verified: `latest` on a machine at Daytona, EC2 or Railway (M4-03)
+- M19-02 · review · Delete provider profiles: refused while a machine, turn, webhook or setting needs one, leftover machines destroyed before its credentials are revoked, and **Remove anyway** to skip that. Decision 0046 (owner's request of 2026-12-30) — checked with the integration tests of the database, the api and the worker that belong to it, and the settings pages in jsdom. Not verified: the full gate, `e2e/run.sh`, a browser, and any live provider
 
 ## M4 onwards
 

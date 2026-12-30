@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
 import { skillsAndConnectors } from './hosted-skills.mjs';
 import { connections } from './hosted-connections.mjs';
+import { workspaceSteps } from './hosted-workspace.mjs';
 import { remote } from './hosted-remote.mjs';
 import { desktop } from './hosted-desktop.mjs';
 import { repositories } from './hosted-repositories.mjs';
@@ -897,11 +898,14 @@ export async function steps(names, context) {
   const agy = antigravity(context, tools);
   const ways = remote(context, tools);
   const connected = connections(context, tools);
+  const workspace = workspaceSteps(context, tools);
   const screen = desktop(context, tools);
   const repository = repositories(context, tools);
   const known = {
     'repo-connect': repository.connect,
     'repo-cwd': repository.cwd,
+    'repo-multi': repository.several,
+    'repo-scope': repository.scope,
     ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,
@@ -921,6 +925,9 @@ export async function steps(names, context) {
     'conn-vault': connected.vault,
     'conn-vpn': connected.vpn,
     'conn-leak': connected.leak,
+    'files-view': workspace.files,
+    'history-view': workspace.history,
+    'outputs-view': workspace.outputs,
   };
   for (const name of names) {
     assert.ok(known[name], `there is no step ${name}`);

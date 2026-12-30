@@ -26,6 +26,7 @@ export function createDemoServices(): Services {
       },
     }),
     imageUrl: backend.imageUrl,
+    workspaceUrls: backend.workspaceUrls,
     openEventStream: backend.openEventStream,
     openAccessSocket: (path) => openDemoDesktop(path) ?? openDemoTerminal(path),
     signIn,

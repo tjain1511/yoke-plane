@@ -4,6 +4,7 @@ import {
   CreateInvitation,
   type EditableSettingScope,
   GitHostKind,
+  RepositoryAccess,
   type Invitation,
   type HarnessKind,
   type Me,
@@ -299,6 +300,17 @@ const REGISTRY: Record<SettingKey, Described> = {
     'The people and organizations whose repositories may be used, for example github/acme. Empty: all of them.',
     { ...access, type: 'list', unit: 'git_owners', default: [], scopes: TO_PROJECT },
   ),
+  'git.repositoryAccess': described(
+    'Repositories that a session reaches',
+    'What git in a session may sign in to: the repositories that were chosen for it (selected), or every one that the git account of its owner reaches (account). The owners of repositories that are allowed count either way.',
+    {
+      ...gitWork,
+      type: 'choice',
+      options: RepositoryAccess.options,
+      default: 'selected',
+      capKind: 'choices',
+    },
+  ),
   'git.branchPerSession': described(
     'A branch for each session',
     'Whether a session with a git account works on a branch of its own, made when the repository is cloned. The product commits and pushes only there.',
@@ -511,6 +523,48 @@ const REGISTRY: Record<SettingKey, Described> = {
     ...{ ...limit, unit: 'images', minimum: 1, maximum: 20 },
     ...{ default: 6, scopes: TO_USER, timing: 'next_action' },
   }),
+  'workspace.filesEnabled': described(
+    'Files in the web app',
+    'Whether people may look at the files and the history on the machines of their sessions in the web app. What the session produced can be looked at without it.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'workspace.maxViewBytes': described(
+    'Largest file to look at',
+    'How much of a file is shown. Of a longer one it is the beginning.',
+    {
+      ...{ ...limit, unit: 'bytes', minimum: 1024, maximum: 4 * 1024 * 1024 },
+      ...{ default: 1024 * 1024, scopes: TO_PROJECT, timing: 'next_action' },
+    },
+  ),
+  'workspace.maxDownloadBytes': described(
+    'Largest file to download',
+    'How large a file may be that somebody downloads from the machine of a session.',
+    {
+      ...{ ...limit, unit: 'bytes', minimum: 1024, maximum: 1024 * 1024 * 1024 },
+      ...{ default: 100 * 1024 * 1024, scopes: TO_PROJECT, timing: 'next_action' },
+    },
+  ),
+  'workspace.artifactsEnabled': described(
+    'Artifacts',
+    'Whether files that an agent hands over are copied from the machine and kept with the session. What was kept before stays.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'workspace.maxArtifactBytes': described(
+    'Largest artifact',
+    'How large one file may be that is kept with the session.',
+    {
+      ...{ ...limit, unit: 'bytes', minimum: 1024, maximum: 25 * 1024 * 1024 },
+      ...{ default: 10 * 1024 * 1024, scopes: TO_PROJECT, timing: 'next_action' },
+    },
+  ),
+  'workspace.maxArtifactBytesPerSession': described(
+    'Artifacts of one session',
+    'How much space the files may take that are kept with one session.',
+    {
+      ...{ ...limit, unit: 'bytes', minimum: 1024, maximum: 1024 * 1024 * 1024 },
+      ...{ default: 100 * 1024 * 1024, scopes: TO_PROJECT, timing: 'next_action' },
+    },
+  ),
   'usage.hourlyRateMicros': described(
     'Hourly rates',
     'Your own estimate of what an hour costs, by provider profile. Only used in usage reports.',

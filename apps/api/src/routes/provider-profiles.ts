@@ -10,6 +10,7 @@ import {
   DaytonaProviderCredentials,
   Id,
   LocalProviderConfig,
+  type ProfileDeletion,
   type ProfileValidation,
   type ProviderProfileDetail,
   type ProviderProfileList,
@@ -20,18 +21,27 @@ import {
 } from '@yoke/contracts';
 import {
   addProviderProfileVersion,
+  beginProfileRemoval,
   createProviderProfile,
   disableProviderProfile,
   enableProviderProfile,
+  eraseProviderProfile,
+  finishProfileRemoval,
+  getRemovalFacts,
+  getRemovingProfile,
+  hasReplacedCredentials,
   type JsonObject,
   listProviderProfiles,
   listProviderProfileVersions,
+  listRemovingProfiles,
   lockProviderProfile,
+  lockProviderProfileForRemoval,
+  lockSettings,
   type ProviderProfile,
   recordProfileCheck,
   shareCredentialWithEarlierVersions,
 } from '@yoke/db';
-import { profileState } from '@yoke/domain';
+import { decideRemoval, profileState, type RemovalBlocker, type RemovalFacts } from '@yoke/domain';
 import {
   type ProviderCredentialValues,
   putProviderCredentials,
@@ -77,6 +87,7 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
     capabilities: profile.capabilities,
     validation: validationOf(profile),
     credential: await credentialOf(call, profile),
+    credentialsReplaced: await hasReplacedCredentials(call.trx, call.ctx, profile.id),
   });
 
   const detailOf = async (call: TenantCall, profileId: string): Promise<ProviderProfileDetail> => {
@@ -149,7 +160,11 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       for (const profile of await listProviderProfiles(call.trx, call.ctx)) {
         items.push(await viewOf(call, profile));
       }
-      return { items, nextCursor: null, offeredKinds };
+      const removing = (await listRemovingProfiles(call.trx, call.ctx)).map((profile) => ({
+        ...profile,
+        requestedAt: profile.requestedAt.toISOString(),
+      }));
+      return { items, nextCursor: null, offeredKinds, removing };
     }),
   );
 
@@ -279,11 +294,70 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       return detailOf(call, profileId);
     }),
   );
+
+  const revokeAll = async ({ trx, ctx }: TenantCall, secretIds: readonly string[]) => {
+    for (const secretId of secretIds) await secrets.revoke(trx, ctx, secretId);
+  };
+
+  app.delete(
+    '/provider-profiles/:profileId',
+    tenant(async (call): Promise<ProfileDeletion> => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'provider.manage');
+      const profileId = profileIdOf(call);
+      // Nothing can start to refer to the profile from here on.
+      await lockSettings(trx);
+      await lockProviderProfileForRemoval(trx, ctx, profileId);
+      const [profile] = await versionsOf(call, profileId);
+      if (!profile) throw notFound('provider profile');
+      const facts = await getRemovalFacts(trx, ctx, profileId);
+      const decision = decideRemoval(facts);
+      if (decision.do === 'refuse') throw new ApiError('conflict', stillNeeded(decision.blockers, facts));
+      if (decision.do === 'erase') await revokeAll(call, await eraseProviderProfile(trx, ctx, profileId));
+      else if (decision.do === 'remove') {
+        await revokeAll(call, await finishProfileRemoval(trx, ctx, { profileId, now }));
+      } else await beginProfileRemoval(trx, ctx, { profileId, now });
+      const state = decision.do === 'drain' ? 'removing' : 'removed';
+      await audit(call, 'delete', profileId, { kind: profile.kind, name: profile.name, state });
+      return { state };
+    }),
+  );
+
+  /** Gives up on the cleanup. Machines may remain at the provider. */
+  app.post(
+    '/provider-profiles/:profileId/remove-now',
+    tenant(async (call): Promise<ProfileDeletion> => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'provider.manage');
+      const profileId = profileIdOf(call);
+      if (!(await lockProviderProfileForRemoval(trx, ctx, profileId))) throw notFound('provider profile');
+      const [profile] = (await getRemovingProfile(trx, ctx, profileId))?.versions ?? [];
+      if (!profile) throw new ApiError('conflict', 'delete the provider profile first');
+      await revokeAll(call, await finishProfileRemoval(trx, ctx, { profileId, now }));
+      await audit(call, 'force_remove', profileId, { kind: profile.kind, name: profile.name });
+      return { state: 'removed' };
+    }),
+  );
 }
+
+const counted = (count: number, one: string): string => `${String(count)} ${one}${count === 1 ? '' : 's'}`;
+const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(', ');
+
+const IN_THE_WAY: Record<RemovalBlocker, (facts: RemovalFacts) => string> = {
+  machines: ({ liveMachines }) =>
+    `${counted(liveMachines, 'machine')} not destroyed yet, paused ones included`,
+  turns: ({ openTurns }) => `${counted(openTurns, 'turn')} queued or running`,
+  webhooks: ({ webhooks }) => `webhooks: ${quoted(webhooks)}`,
+  settings: ({ settings }) => `settings: ${settings.join(', ')}`,
+};
+const stillNeeded = (blockers: readonly RemovalBlocker[], facts: RemovalFacts): string =>
+  `the provider profile is still in use (${blockers.map((what) => IN_THE_WAY[what](facts)).join('; ')})`;
 
 const LOCAL_IN_PRODUCTION = 'the local provider does not isolate sessions and only runs in development';
 
-const profileIdOf = (call: TenantCall): string => parse(ProfileParams, call.request.params).profileId;
+/** As the database writes it, because the audit log keeps it as text. */
+const profileIdOf = (call: TenantCall): string =>
+  parse(ProfileParams, call.request.params).profileId.toLowerCase();
 
 /** Newest first. */
 const versionsOf = ({ trx, ctx }: TenantCall, profileId: string): Promise<ProviderProfile[]> =>

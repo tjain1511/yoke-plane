@@ -419,6 +419,7 @@ describe('a new session', () => {
   it('takes a public address without an account, and a name only with one', async () => {
     const { body } = await create({ url: `${host.url}/acme/web.git`, ref: 'main' });
     expect(body.repository).toEqual({
+      id: expect.any(String) as string,
       host: 'github',
       fullName: 'acme/web',
       url: `${host.url}/acme/web`,
@@ -426,6 +427,7 @@ describe('a new session', () => {
       requestedRef: 'main',
       branch: null,
       commit: null,
+      directory: null,
       status: 'pending',
       problem: null,
       baseBranch: null,
@@ -441,6 +443,32 @@ describe('a new session', () => {
     expect((await create({ url: withPassword })).status).toBe(400);
     expect(api.logs.join('')).not.toContain('secret-in-address');
     expect((await create({ fullName: 'acme/web', ref: '--upload-pack=x' })).status).toBe(400);
+  });
+
+  it('takes several repositories in their order, each once', async () => {
+    const several = (body: object) =>
+      member.post<Session>(`${ORG}/sessions`, { projectId: api.acme.projectId, harness: 'fake', ...body });
+    const [web, other] = [{ url: `${host.url}/acme/web` }, { url: `${host.url}/octo/open` }];
+    const { body } = await several({ repositories: [web, other] });
+    expect(body.repositories?.map(({ fullName }) => fullName)).toEqual(['acme/web', 'octo/open']);
+    expect(body.repository).toEqual(body.repositories?.[0]);
+    const fields = async (input: object) => {
+      const answer = await several(input);
+      return [answer.status, (answer.body as unknown as ErrorEnvelope).error.details?.['fields']];
+    };
+    const twice = { url: `${host.url}/ACME/web.git` };
+    expect(await fields({ repositories: [web, other, twice] })).toMatchObject([
+      400,
+      [{ path: 'repositories.2' }],
+    ]);
+    expect(await fields({ repositories: [web, { url: 'https://elsewhere.test/a/b' }] })).toMatchObject([
+      400,
+      [{ path: 'repositories.1.url' }],
+    ]);
+    expect(await fields({ repository: web, repositories: [other] })).toMatchObject([
+      400,
+      [{ path: 'repositories' }],
+    ]);
   });
 
   it('can be started by a token with the scope, and by a webhook with the account of its owner', async () => {

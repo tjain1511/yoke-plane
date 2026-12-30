@@ -150,6 +150,14 @@ describe('session event stream', () => {
       { v: 1, type: 'repository.pushed', branch: 'yoke/x', commits: 1, repository },
       { v: 1, type: 'repository.pull_request', before: null, repository },
       {
+        ...{ ...turn, type: 'artifact.saved' },
+        artifact: {
+          ...{ id: crypto.randomUUID(), title: 'Report', path: 'outputs/report.md', bytes: 4 },
+          ...{ sha256: 'a'.repeat(64), fileKind: 'markdown', mediaType: 'text/markdown' },
+          ...{ createdAt: at, updatedAt: at },
+        },
+      },
+      {
         ...{ v: 1, type: 'ports.changed', listening: [{ port: 5173, process: 'node' }] },
         opened: [{ port: 5173, process: 'node' }],
       },

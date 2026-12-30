@@ -37,7 +37,12 @@ export interface TestGateway {
   setRule: (browser: TestBrowser, connectorId: string, rule: object) => Promise<ConnectorDetail>;
   grant: (browser: TestBrowser, sessionId: string, connectorIds: string[]) => Promise<void>;
   /** A session with these connectors whose first turn is running on a machine of its own. It asks. */
-  startTurn: (browser: TestBrowser, connectorIds: string[], mode?: PermissionMode) => Promise<RunningTurn>;
+  startTurn: (
+    browser: TestBrowser,
+    connectorIds: string[],
+    mode?: PermissionMode,
+    abilities?: Parameters<typeof RawRuntime.connect>[2],
+  ) => Promise<RunningTurn>;
   events: (sessionId: string) => Promise<SessionEvent[]>;
   /** Another gateway over the same database, as a second replica. Returns its address. */
   startReplica: () => Promise<string>;
@@ -110,11 +115,11 @@ export async function startTestGateway(
     grant: async (browser, sessionId, connectorIds) => {
       await accepted(browser, 'PUT', `/sessions/${sessionId}/connectors`, { connectorIds });
     },
-    startTurn: async (browser, connectorIds, permissionMode = 'ask') => {
+    startTurn: async (browser, connectorIds, permissionMode = 'ask', abilities = {}) => {
       const input = { firstMessage: 'hello', connectorIds, permissionMode };
       const session = await api.createSession(browser, input);
       const { machine, token } = await bootMachine(api, session.id);
-      const runtime = await RawRuntime.connect(api, token);
+      const runtime = await RawRuntime.connect(api, token, abilities);
       return { session, machine, runtime, start: await runtime.next('turn.start') };
     },
     events: async (sessionId) => {

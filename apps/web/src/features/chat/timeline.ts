@@ -1,6 +1,7 @@
 import {
   type Activity,
   type Approval,
+  type Artifact,
   type Attachment,
   type ConnectorDenialCode,
   type BudgetLevel,
@@ -31,6 +32,7 @@ import {
 } from '@yoke/contracts';
 import type { Outgoing } from './drafts.ts';
 import { isGatewayCall } from '../connectors/connectors.ts';
+import { repositoriesOf } from '../git/repositories.ts';
 
 /** Stored events as the browser keeps them. */
 export type TimelineEvent = Pick<SessionEventEnvelope, 'seq' | 'event'>;
@@ -58,6 +60,8 @@ export interface Timeline {
   limitsSeq: number;
   /** The last event about the repository. */
   repositorySeq: number;
+  /** The last event about an artifact. */
+  artifactSeq: number;
   /** The last event about what listens on the machine. */
   portsSeq: number;
   /** The newest event seen. An event at or below it is a repeat. */
@@ -194,6 +198,7 @@ export type Notice =
   | { type: 'committed'; subject: string; branch: string | null }
   | { type: 'pushed'; branch: string; commits: number }
   | { type: 'pull_request'; before: PullRequest['state'] | null; pullRequest: PullRequest }
+  | { type: 'artifact'; artifact: Artifact }
   /** Servers on the machine that were not there before. */
   | { type: 'ports_opened'; ports: readonly ListeningPort[] }
   | { type: 'system'; messageId: string; text: string };
@@ -226,6 +231,7 @@ export const EMPTY_TIMELINE: Timeline = {
   turns: [],
   limitsSeq: 0,
   repositorySeq: 0,
+  artifactSeq: 0,
   portsSeq: 0,
   lastSeq: 0,
 };
@@ -508,6 +514,11 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       if (!pullRequest || pullRequest.state === before) return next;
       return addNotice(next, `pull_request:${String(seq)}`, { type: 'pull_request', before, pullRequest });
     }
+    case 'artifact.saved':
+      return addNotice({ ...timeline, artifactSeq: seq }, `artifact:${String(seq)}`, {
+        type: 'artifact',
+        artifact: event.artifact,
+      });
     case 'session.updated':
       return { ...timeline, session: event.session };
     case 'connector.denied': {
@@ -815,7 +826,7 @@ function endTurn(timeline: Timeline, id: string, status: TurnStatus, cost?: Turn
     if (item.turnId !== id) return part;
     return endPart(part);
   });
-  const over = withTurn(stopClone(ended, id), id, status);
+  const over = withTurn(stopClones(ended, id), id, status);
   const wasWaiting = over.turns.some((turn) => turn.id === id && turn.waiting);
   const next = wasWaiting ? patchTurn(over, id, { waiting: false }) : over;
   return cost ? patchTurn(next, id, { cost }) : next;
@@ -888,8 +899,20 @@ type RepositoryStatus = Extract<StoredSessionEvent, { type: 'repository.status' 
 const withRepositoryOf = (timeline: Timeline, repository: SessionRepository, seq: number): Timeline => ({
   ...timeline,
   repositorySeq: seq,
-  session: timeline.session && { ...timeline.session, repository },
+  session: timeline.session && withRepositoryIn(timeline.session, repository),
 });
+
+/** Puts it in the place of what was known of it. Older events name no ID. */
+function withRepositoryIn(session: Session, repository: SessionRepository): Session {
+  const known = repositoriesOf(session);
+  const at = known.findIndex(({ id, host, fullName }) =>
+    id !== undefined && repository.id !== undefined
+      ? id === repository.id
+      : host === repository.host && fullName === repository.fullName,
+  );
+  const repositories = at < 0 ? [...known, repository] : known.with(at, repository);
+  return { ...session, repository: repositories[0] ?? null, repositories };
+}
 
 function withRepository(timeline: Timeline, event: RepositoryStatus, seq: number): Timeline {
   const { change, repository, turnId, replaced, seconds, missingRef } = event;
@@ -905,17 +928,22 @@ function withRepository(timeline: Timeline, event: RepositoryStatus, seq: number
     seconds: seconds ?? null,
     missingRef: missingRef ?? null,
   };
-  return patchNotice(next, `repository:${turnId}`, notice);
+  return patchNotice(next, `${clonesOf(turnId)}${repository.fullName}`, notice);
 }
 
+/** How the keys of what a turn cloned begin. */
+const clonesOf = (turnId: string) => `repository:${turnId}:`;
+
 /** A clone that never said how it ended was stopped together with its turn. */
-function stopClone(timeline: Timeline, turnId: string): Timeline {
-  const key = `repository:${turnId}`;
-  const item = timeline.items.find((other) => other.key === key);
-  if (item?.kind !== 'notice' || item.notice.type !== 'repository' || item.notice.state !== 'cloning') {
-    return timeline;
+function stopClones(timeline: Timeline, turnId: string): Timeline {
+  let next = timeline;
+  for (const { key, ...item } of timeline.items) {
+    if (!key.startsWith(clonesOf(turnId)) || item.kind !== 'notice') continue;
+    const { notice } = item;
+    if (notice.type !== 'repository' || notice.state !== 'cloning') continue;
+    next = patchNotice(next, key, { ...notice, state: 'stopped' });
   }
-  return patchNotice(timeline, key, { ...item.notice, state: 'stopped' });
+  return next;
 }
 
 function patchNotice(timeline: Timeline, key: string, notice: Notice): Timeline {
