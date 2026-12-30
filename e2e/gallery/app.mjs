@@ -1079,6 +1079,67 @@ const PAGES = [
     },
   },
   {
+    name: 'skills',
+    milestone: 'm17',
+    path: '/o/acme/settings/skills',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Skills' }),
+  },
+  {
+    name: 'skill',
+    milestone: 'm17',
+    path: `/o/acme/settings/skills/${demoId('025', 3)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Versions' }),
+  },
+  {
+    name: 'skill-add',
+    milestone: 'm17',
+    path: '/o/acme/settings/skills/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('combobox', { name: 'Start from' }).click();
+      await page.getByRole('option', { name: 'conventional-commit' }).click();
+      return page.getByRole('list', { name: 'Files' });
+    },
+  },
+  {
+    name: 'skill-import',
+    milestone: 'm17',
+    path: '/o/acme/settings/skills/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'Upload' }).click();
+      await page
+        .getByLabel('Choose a zip file')
+        .setInputFiles({ name: 'skills.zip', mimeType: 'application/zip', buffer: Buffer.from('demo') });
+      const found = page.getByRole('list', { name: 'Skills that were found' });
+      await found.getByRole('checkbox', { name: 'Add release' }).click();
+      return found.getByRole('textbox', { name: 'Name of release' });
+    },
+  },
+  {
+    name: 'new-session-skills',
+    milestone: 'm17',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Skills').click();
+      return page.getByRole('checkbox', { name: 'review-change' });
+    },
+  },
+  {
+    name: 'chat-skills',
+    milestone: 'm17',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByText('Used the skill').waitFor();
+      return (await openDetails(page)).getByRole('checkbox', { name: 'review-change' });
+    },
+  },
+  {
     name: 'oauth-signed-in',
     milestone: 'm3',
     path: `/o/acme/settings/connectors/${demoId('012', 6)}`,

@@ -4,6 +4,7 @@ import {
   type CredentialsResult,
   type GitCredentialsResult,
   type ImageResult,
+  type SkillResult,
   RUNTIME_PROTOCOL_VERSION,
   RuntimeFrame,
   DESKTOP_WINDOW_BYTES,
@@ -40,12 +41,14 @@ import { answerGitCredentialsRequest } from './git-credentials.ts';
 import { answerImageRequest } from './images.ts';
 import { ingestHeartbeat, ingestTurnEvent } from './ingest.ts';
 import { markRuntimeConnected } from './machine-status.ts';
+import { answerSkillRequest } from './skills.ts';
 
 type Hello = Extract<RuntimeFrame, { type: 'hello' }>;
 type CredentialsRequest = Extract<RuntimeFrame, { type: 'credentials.request' }>;
 type GitCredentialsRequest = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 type RepositoryResult = Extract<RuntimeFrame, { type: 'repository.result' }>;
 type ImageRequest = Extract<RuntimeFrame, { type: 'image.request' }>;
+type SkillRequest = Extract<RuntimeFrame, { type: 'skill.request' }>;
 type RejectReason = Extract<ControlFrame, { type: 'rejected' }>['reason'];
 
 /** WebSocket close codes. The runtime reconnects after any of them unless it was `rejected`. */
@@ -60,7 +63,7 @@ const MAX_WAITING_REQUESTS = 4;
 
 export interface RuntimeDeps extends Pick<
   ApiDependencies,
-  'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'timings'
+  'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'skills' | 'timings'
 > {
   sources: SourceReader;
   leases: SecretLeases;
@@ -101,6 +104,9 @@ export class RuntimeConnection {
   /** Said in the hello. A runtime that cannot fetch images gets no turn that has any. */
   #takesImages = false;
   #hasActivities = false;
+  #skillRequests = 0;
+  /** Said in the hello. A runtime from before there were skills gets its turns without them. */
+  #takesSkills = false;
   #closeReason: string | undefined;
 
   constructor(socket: WebSocket, deps: RuntimeDeps, log: FastifyBaseLogger, hooks: ConnectionHooks) {
@@ -338,6 +344,11 @@ export class RuntimeConnection {
       return;
     }
 
+    if (frame.data.type === 'skill.request') {
+      this.#answerSkill(this.#binding, frame.data);
+      return;
+    }
+
     if (frame.data.type === 'access.failed') {
       await this.#accessFailed(this.#binding, frame.data.grantId);
       return;
@@ -428,6 +439,25 @@ export class RuntimeConnection {
       });
   }
 
+  /** Like `#answerImage`. */
+  #answerSkill(binding: RuntimeBinding, { requestId, ...asked }: SkillRequest): void {
+    const reply = (result: SkillResult['result']) => this.#send({ type: 'skill.result', requestId, result });
+    if (this.#skillRequests >= MAX_WAITING_REQUESTS) {
+      void reply({ ok: false, error: 'too many requests at once' });
+      return;
+    }
+    this.#skillRequests++;
+    void answerSkillRequest(this.#deps, binding, asked)
+      .catch((error: unknown): SkillResult['result'] => {
+        this.#log.error({ err: error, turnId: asked.turnId }, 'could not read a skill');
+        return { ok: false, error: 'the control plane could not read it' };
+      })
+      .then(reply)
+      .finally(() => {
+        this.#skillRequests--;
+      });
+  }
+
   async #accept(hello: Hello): Promise<void> {
     const { db, clock } = this.#deps;
     const now = clock.now();
@@ -479,6 +509,7 @@ export class RuntimeConnection {
     this.#binding = binding;
     this.#takesImages = hello.images ?? false;
     this.#hasActivities = hello.activities ?? false;
+    this.#takesSkills = hello.skills ?? false;
     this.#order = order;
     this.#log = this.#log.child({
       organizationId: binding.organizationId,
@@ -524,6 +555,7 @@ export class RuntimeConnection {
             binding,
             takesImages: this.#takesImages,
             hasActivities: this.#hasActivities,
+            takesSkills: this.#takesSkills,
             now: () => clock.now(),
             send: async (frame) => {
               const sent = await this.#send(frame);

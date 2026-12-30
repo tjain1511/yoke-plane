@@ -24,6 +24,7 @@ type HarnessChoice = Partial<
     | 'harnessAccountId'
     | 'providerProfileId'
     | 'connectorIds'
+    | 'skillIds'
     | 'repository'
     | 'model'
     | 'reasoningEffort'

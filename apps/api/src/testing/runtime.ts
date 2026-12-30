@@ -129,9 +129,16 @@ export class RawRuntime {
   }
 
   /** Opens a connection and says hello. */
-  static async connect(api: TestApi, token: string): Promise<RawRuntime> {
+  static async connect(api: TestApi, token: string, offers: { skills?: true } = {}): Promise<RawRuntime> {
     const runtime = await RawRuntime.open(api);
-    runtime.send({ type: 'hello', protocol: 1, token, runtimeVersion: 'raw', harnesses: ['fake'] });
+    runtime.send({
+      type: 'hello',
+      protocol: 1,
+      token,
+      runtimeVersion: 'raw',
+      harnesses: ['fake'],
+      ...offers,
+    });
     return runtime;
   }
 

@@ -13,6 +13,7 @@ import { toolEffect } from '../tool-rules.ts';
 import type { EventQueue } from './event-queue.ts';
 import type { SecretFilter } from './redaction.ts';
 import type { ActivityEnd } from './running-activities.ts';
+import type { SkillReader } from './skills.ts';
 
 export const DENIED_BY_POLICY = 'denied by policy';
 export const DECLINED_BY_USER = 'declined by user';
@@ -63,6 +64,10 @@ export class TurnOutput {
   readonly #queue: EventQueue;
   readonly #secrets: SecretFilter;
   readonly #reads: (call: ToolCall) => boolean;
+  readonly #skills: SkillReader | undefined;
+  /** Skills that calls open, by the ID of the call. */
+  readonly #opening = new Map<string, { skill: string; activityId?: string }>();
+  readonly #used = new Set<string>();
   /** Tool calls by ID; true once completed. */
   readonly #calls = new Map<string, boolean>();
   readonly #refusals = new Map<string, { name: string; reason: string }>();
@@ -86,12 +91,14 @@ export class TurnOutput {
     queue: EventQueue,
     secrets: SecretFilter,
     reads: (call: ToolCall) => boolean,
+    skills?: SkillReader,
   ) {
     this.#turn = turn;
     this.#control = control;
     this.#queue = queue;
     this.#secrets = secrets;
     this.#reads = reads;
+    this.#skills = skills;
   }
 
   session(harnessSessionId: string): void {
@@ -148,6 +155,10 @@ export class TurnOutput {
     if (call.activityId === undefined) this.#settleMessage(false);
     this.#calls.set(call.callId, false);
     this.#emit({ type: 'tool.requested', ...shown(call) });
+    const skill = this.#skills?.skillOf(call);
+    if (skill === undefined) return;
+    const { callId, activityId } = call;
+    this.#opening.set(callId, { skill, ...(activityId !== undefined && { activityId }) });
   }
 
   toolCompleted(callId: string, result: ToolResult): void {
@@ -159,6 +170,10 @@ export class TurnOutput {
       callId,
       ...(refusal && !result.ok ? { ok: false, error: refusal.reason } : result),
     });
+    const opened = this.#opening.get(callId);
+    if (!opened || !result.ok || this.#used.has(opened.skill)) return;
+    this.#used.add(opened.skill);
+    this.#emit({ type: 'skill.used', callId, ...opened });
   }
 
   /** Applies the mode and the tool rules, asking a person where they say so. Rejects if the turn is interrupted. */
@@ -166,6 +181,7 @@ export class TurnOutput {
     this.toolRequested(call);
     const effect = toolEffect(this.#turn.toolRules, call.server, call.tool);
     if (effect === 'deny') return this.refuse(call, DENIED_BY_POLICY);
+    if (await this.#skills?.onlyReadsSkills(call)) return { allow: true };
     const planning = this.#turn.permissionMode === 'plan';
     if (planning && call.server !== GATEWAY && !this.#reads(call)) {
       return this.refuse(call, NOT_IN_PLAN_MODE);

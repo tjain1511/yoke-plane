@@ -109,6 +109,18 @@ Logins come from the turn's `secretEnv`. `src/credentials.ts` maps a stored acco
 - **`web_search` in Codex** cannot ask. It is on only with the rule `allow`.
 - **Antigravity's `search_web`, `schedule` and subagents** have no permission of their own and cannot be denied. What subagents do is still checked. Denying `read_file` also blocks writing.
 
+### Skills
+
+`prepare` writes the skills of the turn into the HOME of the harness and removes those of the turn before (`src/cli/skills.ts`, decision 0041). An adapter only gives a `SkillFormat`:
+
+| | Folder in the HOME | How the model opens one | To know |
+| --- | --- | --- | --- |
+| Claude Code | `.claude/skills` | the tool `Skill` | `$…` in the text is escaped, and `disableSkillShellExecution` stops commands in it |
+| Codex | `.agents/skills` | a shell command such as `cat` | `omit_skill_descriptions = false`, or the model sees names only |
+| Antigravity | `.gemini/config/skills` | the tool `read_file` | |
+
+`skill.used` comes once for each skill in a turn. A call that only reads files of the turn's skills is allowed without a question; anything else about them follows the rules.
+
 ### Tests
 
 The unit tests replay transcripts in `src/testing/fixtures`, recorded from the real CLIs. The Antigravity ones used a local stand-in for the model. Its sign-in and its live limits are tested with `fake-agy-login.mjs`, which says what 1.6.6 says, and `google-stub.ts`; compare them with a new version before its number is raised. `src/testing/fake-cli.mjs` describes the format.
@@ -121,6 +133,8 @@ podman compose --env-file .env.live -f compose.yaml -f deploy/compose/harness-li
 ```
 
 `.env.live` provides `YOKE_LIVE_BUDGET_USD` and `CLAUDE_CODE_OAUTH_TOKEN`. The other logins are read from the volume `yoke-plane_harness-home`, which `deploy/compose/harness-live.yaml` says how to fill. A harness without a login is skipped, and so is Antigravity below 5% of its weekly limit. Its tests with a stand-in model always run.
+
+`src/skills.live.test.ts` runs skills and connector calls with all three CLIs and a stand-in for the model (`model-stub.ts`, `gemini-stub.ts`). It needs neither login nor network, only an image with the CLIs in it.
 
 ## Fake harness
 
@@ -148,6 +162,8 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/background <json>` | A command: `{"command", "title"?, "seconds"?, "exit"?}`. Prints a line every 250 ms |
 | `/limit` | The 5-hour limit is reached: `limits.reported` with 100%, then `turn.failed` with `limit` |
 | `/show <#rrggbb>` | Opens a window in that colour on the desktop of the machine, if one is on (ADR 0040) |
+| `/skills` | Reply `Skills: <names>`, or `Skills: none` |
+| `/skill <name>` | `skill.used`, and the reply is the instructions of that skill, or `No skill <name>` |
 | `/env <NAME>` | Reply `set` or `unset` for that name in the turn's `secretEnv`; never the value |
 | `/fingerprint <NAME>` | First 8 hex digits of the SHA-256 of that variable, or `unset` |
 | `/refresh <NAME>` | The same for the value that the turn's credential endpoint gives now, or `refused: <reason>` |

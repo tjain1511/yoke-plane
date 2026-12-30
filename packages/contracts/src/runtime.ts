@@ -14,6 +14,7 @@ import {
 } from './git.ts';
 import { ModelChoice } from './models.ts';
 import { PermissionMode } from './modes.ts';
+import { MAX_SESSION_SKILLS, TurnSkill } from './skills.ts';
 
 /**
  * Frames on the WebSocket the in-VM runtime opens to the control plane.
@@ -85,6 +86,12 @@ export const TurnStart = z.object({
    */
   images: z.array(Attachment).optional(),
   /**
+   * All skills of this turn, for the runtime to fetch with `skill.request` unless it has them. Skills of
+   * earlier turns that are missing here are taken off the machine. Only sent to a runtime that said in its
+   * hello that it can.
+   */
+  skills: z.array(TurnSkill).max(MAX_SESSION_SKILLS).optional(),
+  /**
    * How long commands may keep the turn open once nothing else in it runs. Missing: the runtime's own
    * limit.
    */
@@ -149,6 +156,18 @@ export const ImageResult = z.object({
   ]),
 });
 export type ImageResult = z.infer<typeof ImageResult>;
+
+/** The most of a skill that travels in one frame. */
+export const SKILL_CHUNK_BYTES = 512 * 1024;
+
+/** Answers one `skill.request`. */
+export const SkillResult = z.object({
+  type: z.literal('skill.result'),
+  requestId: Id,
+  /** The bytes of the package from the offset on, as many as fit in one frame. */
+  result: ImageResult.shape.result,
+});
+export type SkillResult = z.infer<typeof SkillResult>;
 
 /**
  * Asks the runtime to dial out a second socket for the bytes of one access grant, at
@@ -229,6 +248,7 @@ export const ControlFrame = z.discriminatedUnion('type', [
   CredentialsResult,
   GitCredentialsResult,
   ImageResult,
+  SkillResult,
   AccessOpen,
   RepositoryRequest,
   z.object({ type: z.literal('shutdown'), reason: z.string() }),
@@ -247,6 +267,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     access: z.array(MachineAccessKind).optional(),
     /** It can fetch the images of a message. Missing: a runtime from before there were any. */
     images: z.boolean().optional(),
+    /** It can fetch skills and give them to its harnesses. Missing: a runtime from before there were any. */
+    skills: z.boolean().optional(),
     /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
     activities: z.boolean().optional(),
   }),
@@ -284,6 +306,14 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     requestId: Id,
     turnId: Id,
     attachmentId: Id,
+    offset: z.number().int().nonnegative(),
+  }),
+  /** Wants a part of a skill of the turn it was given. Refused for any other skill. */
+  z.object({
+    type: z.literal('skill.request'),
+    requestId: Id,
+    turnId: Id,
+    skillVersionId: Id,
     offset: z.number().int().nonnegative(),
   }),
   /** The socket of `access.open` could not be opened: wrong instance, no network, refused token. */

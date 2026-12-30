@@ -441,6 +441,33 @@ sequenceDiagram
 - From the next turn on, the harness has `DISPLAY`, so that what the agent starts is on the desktop.
 - The stand-ins for tests without these programs are `vnc-server.ts` and `rfb-client.ts` in `packages/testing`.
 
+## Skills of a turn
+
+[0041](decisions/0041-skills.md) says why. The api sends the versions, never the content, with a turn:
+
+```mermaid
+sequenceDiagram
+    participant A as API
+    participant R as Runtime
+    participant H as Harness adapter
+    participant C as CLI
+    A->>R: turn.start(skills: version, name, digest, size)
+    loop for each that the machine does not have, in parts
+        R->>A: skill.request(turn, version, offset)
+        A-->>R: skill.result(bytes)
+    end
+    R->>R: checks the digest, keeps it in .yoke/skills
+    R->>H: prepare(turn with its skills)
+    H->>H: removes those of the last turn, writes these where the CLI looks
+    H->>C: starts the turn
+    C-->>H: opens a skill
+    H-->>A: skill.used(name), once for each in a turn
+```
+
+- What differs between harnesses is a `SkillFormat` in `packages/harness-adapters`: the folder in the HOME, how a call opens a skill, and which calls only read.
+- A skill that was removed while its turn waited is left out. When the api does not answer, or the bytes do not fit the digest, the turn fails instead of running without its instructions.
+- A runtime says `skills: true` in its `hello`. An older one gets turns without them.
+
 ## Connector gateway
 
 One MCP endpoint per session: `https://gateway/mcp/v1/sessions/<sessionId>?token=<per-turn token>` ([ADR 0015](decisions/0015-gateway-token-and-stdio-placement.md)). The harness is configured with that URL and nothing else.

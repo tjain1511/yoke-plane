@@ -29,6 +29,8 @@
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
 #                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
 #                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
+#                       `skill` and `connector` (two turns each, the second with HOSTED_CONNECTOR_URL) are the
+#                       same for every harness, each in a session of its own, so run them one by one.
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
@@ -63,6 +65,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
