@@ -170,13 +170,22 @@ Hardening found during M1 (with M1-40)
 - M12-08 · review · The scripted harness does not exist outside of development: no list, setting or form of a hosted installation has it, and no session can be started with it, unless `YOKE_ENABLED_HARNESSES` names it. Old sessions stay readable (owner's request of 2026-12-30) — the full set was not run, by the owner's decision of 2026-12-30
 - M12-09 · review · Checks in GitHub Actions in two tiers: what a change affects, or the full set for changes to several areas; the policy is in `docs/development/testing.md` (owner's decision of 2026-12-30) — every branch is checked when it is pushed; the full set passed in every job
 
-## M17 Skills
+## M17 · Skills
 
 - M17-01 · review · Skills as records of the platform: scopes, versions, settings, audit, row-level security, API (decision 0041)
 - M17-02 · review · Import from an upload, a zip file or a folder of a git repository, pinned to a commit
 - M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model; not yet with a real model
 - M17-04 · review · Skills in the web app: settings pages, choice for a new session, section in the details, note in the chat
 - M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps `skill` and `connector` for a hosted installation are written (`e2e/gallery/hosted-skills.mjs`) and have not run
+
+## M18 · Connections
+
+- M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)
+- M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature; real AWS is still to be tried on the hosted installation
+- M18-03 · review · Vault: sign-in with the installation's identity, a short-lived token for the session, and revocation when the turn ends or the connection is turned off. After M18-01 — against a real Vault in development mode
+- M18-04 · todo · Private networks over WireGuard, joined when a machine starts and left when it stops. After M18-01
+- M18-05 · todo · AWS IAM Identity Center: sign-in from the app, accounts and permission sets. After M18-02
+- M18-06 · todo · Connections of one person, for their own sessions only. After M18-01
 
 ## M4 onwards
 

@@ -42,6 +42,8 @@ const OPTION_NAMES: Record<string, string> = {
   written: 'Written here',
   upload: 'Upload',
   git: 'Repository',
+  vault: 'HashiCorp Vault',
+  aws_role: 'AWS role',
 };
 export const optionName = (setting: AboutIds, option: string, names: Names) =>
   namesFor(setting, names).get(option) ??
@@ -251,6 +253,7 @@ const GROUP_OF: Record<Area, string> = {
   model: 'Models',
   connector: 'Connectors',
   skill: 'Skills',
+  connections: 'Connections',
   git: 'Repositories',
   quota: 'Quotas and budget',
   budget: 'Quotas and budget',

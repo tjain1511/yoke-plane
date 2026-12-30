@@ -17,6 +17,7 @@ import {
   type ReadFiles,
   type GitHost,
   type GitHostApp,
+  type GitHostCheck,
   GitHostError,
   type HostPullRequest,
   type NewPullRequest,
@@ -121,15 +122,18 @@ export class GitAccounts {
       cursor,
       limit,
       isAllowed,
+      fresh = false,
     }: {
       query?: string | undefined;
       cursor?: string | undefined;
       limit: number;
       isAllowed: (fullName: string) => boolean;
+      /** Asks the host, whatever it said a moment ago. */
+      fresh?: boolean | undefined;
     },
   ): Promise<GitRepositoryList> {
     const start = offsetOf(cursor);
-    const { items, truncated } = await this.#listAll(tenant, account);
+    const { items, truncated } = await this.#listAll(tenant, account, fresh);
     const wanted = query.toLowerCase();
     const found = items.filter(
       ({ fullName }) => fullName.toLowerCase().includes(wanted) && isAllowed(fullName),
@@ -137,9 +141,13 @@ export class GitAccounts {
     const host = this.host(account.host);
     // A token of a person also reads public repositories that no list has.
     const unlisted = truncated || account.auth === 'token';
-    if (found.length === 0 && unlisted && host.isRepositoryName(query) && isAllowed(query)) {
-      const one = await this.#asking(tenant, account, ({ token }) => host.getRepository(token, query));
-      if (one) found.push(one);
+    const isListed = found.some(({ fullName }) => fullName.toLowerCase() === wanted);
+    // Also when others have a name like it.
+    if (!isListed && start === 0 && unlisted && host.isRepositoryName(query) && isAllowed(query)) {
+      const one = await this.repository(tenant, account, query);
+      if (one && isAllowed(one.fullName) && !found.some(({ fullName }) => fullName === one.fullName)) {
+        found.unshift(one);
+      }
     }
     const shown = found.slice(start, start + limit);
     return {
@@ -149,11 +157,58 @@ export class GitAccounts {
     };
   }
 
-  #listAll(tenant: TenantScope, account: GitAccount) {
+  /** One by its whole name, or by the name that it had before. Undefined when the account may not read it. */
+  repository(tenant: TenantScope, account: GitAccount, fullName: string): Promise<GitRepository | undefined> {
+    const host = this.host(account.host);
+    return this.#asking(tenant, account, ({ token }) => host.getRepository(token, fullName));
+  }
+
+  /**
+   * Tries an account, also one that the host refused before: what it lacks, and what it reaches. Remembers
+   * when it ends, which somebody may have changed at the host.
+   */
+  async check(
+    tenant: TenantScope,
+    account: GitAccount,
+    repository?: string,
+  ): Promise<GitHostCheck & { repositories: { total: number; private: number; truncated: boolean } }> {
+    const host = this.host(account.host);
+    const { user, tried } = await this.#asking(
+      tenant,
+      account,
+      async ({ token, auth }) => {
+        const [user, tried] = await Promise.all([host.viewer(token), host.check(token, auth, repository)]);
+        return { user, tried };
+      },
+      {},
+      { again: true },
+    );
+    await withTenant(this.#deps.db, tenant, async (trx) => {
+      const locked = await lockGitAccount(trx, tenant, account.id);
+      if (locked?.account.secretId !== account.secretId) return;
+      await updateGitAccount(trx, tenant, account.id, {
+        // Of an App: when its sign-in ends, which the host does not say here.
+        expiresAt: account.auth === 'token' ? user.tokenExpiresAt : account.expiresAt,
+        reconnectRequiredAt: null,
+      });
+    });
+    const { items, truncated } = await this.#listAll(tenant, account, true);
+    return {
+      repository: tried.repository,
+      missing: [...new Set([...user.missing, ...tried.missing])],
+      repositories: {
+        total: items.length,
+        private: items.filter((item) => item.private).length,
+        truncated,
+      },
+    };
+  }
+
+  #listAll(tenant: TenantScope, account: GitAccount, fresh = false) {
     const now = this.#deps.clock.now();
     // Connecting again gives another credential, which may reach something else.
     const key = keyOf(account);
-    const kept = this.#lists.get(key, now);
+    const kept = fresh ? undefined : this.#lists.get(key, now);
     if (kept) return kept;
     const list = this.#asking(tenant, account, ({ token }) =>
       this.host(account.host).listRepositories(token, account.auth),
@@ -232,7 +287,7 @@ export class GitAccounts {
     { sessionId, fullName, fresh }: { sessionId: string; fullName: string; fresh: boolean },
   ): Promise<{ credential: GitCredential; minted: boolean }> {
     const now = this.#deps.clock.now();
-    const key = `${sessionId}:${keyOf(account)}`;
+    const key = `${sessionId}:${fullName.toLowerCase()}:${keyOf(account)}`;
     const kept = fresh ? undefined : this.#credentials.get(key, now);
     if (kept) return { credential: kept, minted: false };
     const host = this.host(account.host);
@@ -263,16 +318,19 @@ export class GitAccounts {
     account: GitAccount,
     ask: (opened: Opened) => Promise<T>,
     context: Record<string, string> = {},
+    { again = false }: { again?: boolean } = {},
   ): Promise<T> {
     const refused = (error: unknown) => error instanceof GitHostError && error.problem === 'token_refused';
-    const opened = await this.#open(tenant, account, context);
+    const opened = await this.#open(tenant, account, context, { again });
     try {
       return await ask(opened);
     } catch (error) {
       if (!refused(error)) throw error;
     }
     try {
-      if (opened.auth === 'app') return await ask(await this.#open(tenant, account, context, opened.token));
+      if (opened.auth === 'app') {
+        return await ask(await this.#open(tenant, account, context, { refused: opened.token }));
+      }
     } catch (error) {
       if (!refused(error)) throw error;
     }
@@ -280,12 +338,15 @@ export class GitAccounts {
     throw reconnect(this.host(account.host));
   }
 
-  /** The credential of an account. A token of the App that is over, or equal to `refused`, is renewed. */
+  /**
+   * The credential of an account. A token of the App that is over, or equal to `refused`, is renewed. With
+   * `again` also one that the host did not take before.
+   */
   async #open(
     tenant: TenantScope,
     { id: accountId, host: kind }: GitAccount,
     context: Record<string, string>,
-    refused?: string,
+    { refused, again = false }: { refused?: string; again?: boolean } = {},
   ): Promise<Opened> {
     const { db, clock, secrets } = this.#deps;
     const host = this.host(kind);
@@ -316,7 +377,8 @@ export class GitAccounts {
 
     const first = await withTenant(db, tenant, async (trx) => {
       const account = await getGitAccount(trx, tenant, accountId);
-      if (!account || account.revokedAt || needsReconnect(account, clock.now())) throw reconnect(host);
+      if (!account || account.revokedAt) throw reconnect(host);
+      if (!again && needsReconnect(account, clock.now())) throw reconnect(host);
       return read(trx, account);
     });
     if (first.opened) return first.opened;
@@ -325,9 +387,9 @@ export class GitAccounts {
     const outcome = await withTenant(db, tenant, async (trx): Promise<Opened | 'refused'> => {
       const locked = await lockGitAccount(trx, tenant, accountId);
       if (!locked) throw reconnect(host);
-      const again = await read(trx, locked.account);
-      if (again.opened) return again.opened;
-      const { app, grant } = again;
+      const current = await read(trx, locked.account);
+      if (current.opened) return current.opened;
+      const { app, grant } = current;
       try {
         const next = await host.refresh(app, grant, clock.now());
         await secrets.rotate(trx, tenant, locked.account.secretId, JSON.stringify(next));

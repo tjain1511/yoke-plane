@@ -10,9 +10,19 @@ export interface SourceValues {
   kind: SecretSourceKind;
   address: string;
   namespace: string;
-  auth: 'token' | 'approle';
+  auth: 'token' | 'approle' | 'jwt';
   authMount: string;
-  engine: 'kv2' | 'dynamic';
+  /** For `jwt` only. */
+  role: string;
+  engine: 'kv2' | 'dynamic' | 'none';
+  /** Names, with commas or spaces between them. */
+  tokenPolicies: string;
+  tokenMinutes: string;
+  /** How AWS is asked. */
+  awsAuth: 'access_key' | 'web_identity';
+  audience: string;
+  sessionTags: boolean;
+  sessionPolicy: string;
   mount: string;
   path: string;
   region: string;
@@ -34,13 +44,22 @@ export type CredentialValues = typeof NO_CREDENTIAL;
 export type SourceField = keyof SourceValues | keyof CredentialValues;
 export type SourceProblems = Partial<Record<SourceField, string>>;
 
+/** What the fields of a kind start with. */
+const AUDIENCES = { aws_role: 'sts.amazonaws.com', vault: 'vault' } as const;
 export const NEW_SOURCE: SourceValues = {
   kind: 'static',
   address: '',
   namespace: '',
   auth: 'approle',
   authMount: 'approle',
+  role: '',
   engine: 'kv2',
+  tokenPolicies: '',
+  tokenMinutes: '60',
+  awsAuth: 'access_key',
+  audience: '',
+  sessionTags: true,
+  sessionPolicy: '',
   mount: 'secret',
   path: '',
   region: '',
@@ -53,18 +72,42 @@ export const NEW_SOURCE: SourceValues = {
 /** The settings that are stored. The credential never comes back, so its fields start empty. */
 export function sourceValues(config: SecretSourceConfig): SourceValues {
   if (config.kind === 'static') return NEW_SOURCE;
-  if (config.kind === 'vault') return { ...NEW_SOURCE, ...config, namespace: config.namespace ?? '' };
-  const { durationSeconds, ...role } = config;
-  return { ...NEW_SOURCE, ...role, externalId: role.externalId ?? '', minutes: String(durationSeconds / 60) };
+  if (config.kind === 'vault') {
+    const { tokenSeconds, tokenPolicies, audience, ...vault } = config;
+    return {
+      ...NEW_SOURCE,
+      ...vault,
+      namespace: vault.namespace ?? '',
+      role: vault.role ?? '',
+      path: vault.path ?? '',
+      audience: audience === AUDIENCES.vault ? '' : audience,
+      tokenPolicies: tokenPolicies.join(', '),
+      tokenMinutes: String(tokenSeconds / 60),
+    };
+  }
+  const { durationSeconds, auth, audience, ...role } = config;
+  return {
+    ...NEW_SOURCE,
+    ...role,
+    awsAuth: auth,
+    audience: audience === AUDIENCES.aws_role ? '' : audience,
+    externalId: role.externalId ?? '',
+    sessionPolicy: role.sessionPolicy ?? '',
+    minutes: String(durationSeconds / 60),
+  };
 }
 
 /** Which parts of the credential a source of this kind takes. */
-export function credentialFields({ kind, auth }: SourceValues): (keyof CredentialValues)[] {
+export function credentialFields({ kind, auth, awsAuth }: SourceValues): (keyof CredentialValues)[] {
   if (kind === 'static') return ['value'];
-  if (kind === 'aws_role') return ['accessKeyId', 'secretAccessKey'];
+  if (kind === 'aws_role') return awsAuth === 'web_identity' ? [] : ['accessKeyId', 'secretAccessKey'];
+  if (auth === 'jwt') return [];
   return auth === 'token' ? ['token'] : ['roleId', 'secretId'];
 }
 
+/** Null, which no setting is, when it is no whole number. */
+const secondsOf = (minutes: string): number | null =>
+  /^\d+$/.test(minutes.trim()) ? Number(minutes) * 60 : null;
 const optional = (name: string, value: string) => (value.trim() === '' ? {} : { [name]: value.trim() });
 
 function configOf(values: SourceValues): unknown {
@@ -76,19 +119,27 @@ function configOf(values: SourceValues): unknown {
       address: values.address.trim(),
       ...optional('namespace', values.namespace),
       auth,
-      ...(auth === 'approle' && optional('authMount', values.authMount)),
+      ...(auth !== 'token' && optional('authMount', values.authMount)),
+      ...(auth === 'jwt' && { ...optional('role', values.role), ...optional('audience', values.audience) }),
       engine,
       ...(engine === 'kv2' && optional('mount', values.mount)),
-      path: values.path,
+      ...(engine !== 'none' && optional('path', values.path)),
+      tokenPolicies: values.tokenPolicies.split(/[\s,]+/).filter((name) => name !== ''),
+      tokenSeconds: secondsOf(values.tokenMinutes),
     };
   }
   return {
     kind,
     region: values.region.trim(),
     roleArn: values.roleArn.trim(),
-    ...optional('externalId', values.externalId),
+    auth: values.awsAuth,
+    ...(values.awsAuth === 'access_key'
+      ? optional('externalId', values.externalId)
+      : optional('audience', values.audience)),
     ...optional('sessionName', values.sessionName),
-    durationSeconds: /^\d+$/.test(values.minutes.trim()) ? Number(values.minutes) * 60 : null,
+    ...optional('sessionPolicy', values.sessionPolicy),
+    sessionTags: values.sessionTags,
+    durationSeconds: secondsOf(values.minutes),
   };
 }
 
@@ -97,6 +148,7 @@ const EMPTY: Partial<Record<SourceField, string>> = {
   path: 'Enter the path of the secret.',
   region: 'Enter a region.',
   roleArn: 'Enter the ARN of the role.',
+  role: 'Enter the role in Vault.',
   value: 'Enter the value.',
   token: 'Enter the token.',
   roleId: 'Enter the role ID.',
@@ -104,12 +156,18 @@ const EMPTY: Partial<Record<SourceField, string>> = {
   accessKeyId: 'Enter the access key ID.',
   secretAccessKey: 'Enter the secret access key.',
 };
-const MINUTES = 'Enter a whole number from 15 to 720.';
+const MINUTES: Partial<Record<SourceField, string>> = {
+  minutes: 'Enter a whole number from 15 to 720.',
+  tokenMinutes: 'Enter a whole number from 1 to 720.',
+};
 
 /** The field that shows a problem with this part of the request. */
 export function fieldOf(path: string): SourceField | null {
-  const name = path.split('.').at(-1) ?? '';
+  const parts = path.split('.');
+  if (parts.includes('tokenPolicies')) return 'tokenPolicies';
+  const name = parts.at(-1) ?? '';
   if (name === 'durationSeconds') return 'minutes';
+  if (name === 'tokenSeconds') return 'tokenMinutes';
   return name in NEW_SOURCE || name in NO_CREDENTIAL ? (name as SourceField) : null;
 }
 
@@ -125,7 +183,9 @@ export function checkSource(values: SourceValues, credential: CredentialValues):
   for (const field of parts) if (all[field].trim() === '') problems[field] = EMPTY[field] ?? 'Enter it.';
   const parsed = PutSecretSourceConfiguration.safeParse({
     config,
-    credential: Object.fromEntries(parts.map((field) => [field, credential[field]])),
+    ...(parts.length > 0 && {
+      credential: Object.fromEntries(parts.map((field) => [field, credential[field]])),
+    }),
   });
   for (const { path, message } of parsed.error?.issues ?? []) {
     const field = fieldOf(path.map(String).join('.'));
@@ -134,8 +194,8 @@ export function checkSource(values: SourceValues, credential: CredentialValues):
       for (const part of parts) problems[part] ??= 'This is not a valid credential.';
       continue;
     }
-    const empty = all[field].trim() === '' ? EMPTY[field] : undefined;
-    problems[field] ??= empty ?? (field === 'minutes' ? MINUTES : sentence(message));
+    const empty = String(all[field]).trim() === '' ? EMPTY[field] : undefined;
+    problems[field] ??= empty ?? MINUTES[field] ?? sentence(message);
   }
   return parsed.success && Object.keys(problems).length === 0
     ? { ok: true, input: parsed.data }

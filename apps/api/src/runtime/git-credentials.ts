@@ -32,6 +32,8 @@ const PROBLEMS: Partial<Record<GitProblem, GitCloneProblem>> = {
   app_required: 'account_unavailable',
   app_refused: 'account_unavailable',
   no_access: 'no_access',
+  permission_missing: 'no_access',
+  sso_required: 'no_access',
   unreachable: 'unreachable',
   rate_limited: 'unreachable',
 };

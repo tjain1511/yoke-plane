@@ -5,7 +5,8 @@ import { cn } from '../lib/cn.ts';
 export type MachineGlyphState = 'starting' | 'awake' | 'asleep' | 'stopping' | 'off' | 'broken';
 /** The small computer, while something goes on in the session that it belongs to. */
 export type SessionGlyphState = 'busy' | 'asking' | 'waiting' | 'tending';
-export type StatusGlyphState = MachineGlyphState | SessionGlyphState | 'queued' | 'tool' | 'working';
+export type StatusGlyphState =
+  MachineGlyphState | SessionGlyphState | 'queued' | 'tool' | 'working' | 'cloning';
 
 export interface StatusGlyphProps {
   /**
@@ -14,6 +15,7 @@ export interface StatusGlyphProps {
    * Of a machine with its agent: `busy`: the agent works. `asking`: it waits for an approval. `waiting`: a
    * message waits. `tending`: background tasks run.
    * Of the agent: `queued`: a message waits for its turn. `tool`: a tool is called. `working`: it works.
+   * Of its files: `cloning`: a repository, or something else that is large, arrives on the machine.
    */
   state: StatusGlyphState;
   /** `sm`: 16 pixels, `md`: 20 pixels. */
@@ -219,6 +221,22 @@ const tool = (
   </>
 );
 
+/** Tiles fall into the open top of the computer, one after the other. */
+const cloning = (
+  <>
+    <Layer>
+      <path d="M5.6 7.2h-.1a3 3 0 0 0-3 3V11a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3v-.8a3 3 0 0 0-3-3h-.1" />
+      {stand}
+    </Layer>
+    <Layer className="glyph-fall-first">
+      <rect x="8" y="8" width="4" height="4" rx="1.1" fill="var(--brand-orange)" stroke="none" />
+    </Layer>
+    <Layer className="glyph-fall-second">
+      <rect x="8" y="1.4" width="4" height="4" rx="1.1" fill="var(--brand-blue)" stroke="none" />
+    </Layer>
+  </>
+);
+
 const BRAND_BOX = '0 1 240 240';
 /** The symbol for small sizes: a light goes up each stem in turn, and the tile at its end pops. */
 const working = (
@@ -259,6 +277,7 @@ const DRAWINGS: Record<StatusGlyphState, ReactNode> = {
   queued,
   tool,
   working,
+  cloning,
 };
 const SIZES = { sm: 'size-4', md: 'size-5' };
 

@@ -77,9 +77,15 @@ export async function chooseRepository(
     };
   };
   if (url !== undefined) {
-    const name = host.parseUrl(url);
-    if (name === undefined) throw invalid('url', `must be like ${host.pageUrl('owner/name')}`);
-    return chosen(name, null);
+    const found = host.parseAddress(url);
+    if (!found) throw invalid('url', `must be like ${host.pageUrl('owner/name')}`);
+    // The address of a branch or a file in it names the branch, unless that is not clear.
+    const { fullName: name, at } = found;
+    const named = at?.kind === 'commit' ? at.commit : at?.kind === 'path' ? at.path : undefined;
+    if (ref === undefined && named?.includes('/')) {
+      throw invalid('ref', 'name the branch, which this address does not tell apart from a path');
+    }
+    return { ...chosen(name, null), requestedRef: ref ?? named ?? null };
   }
   if (fullName === undefined || !host.isRepositoryName(fullName)) {
     throw invalid('fullName', 'must be like owner/name');

@@ -32,6 +32,9 @@
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
+#                       With HOSTED_CONNECTIONS=aws=<name>,vault=<name>, connections that the other side
+#                       trusts already: `conn-aws-role` (two turns), `conn-vault` (one), `conn-leak` (one),
+#                       and one turn to begin with
 #   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
 #   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev
 #
@@ -55,11 +58,12 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -e "HOSTED_ORG=${YOKE_HOSTED_ORG:-main}" -e "HOSTED_HARNESS=$harness" -e "HOSTED_ACCOUNT=$HOSTED_ACCOUNT" \
     -e "HOSTED_PROFILE=${HOSTED_PROFILE:-features $provider $harness}" \
     -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
-    -e "HOSTED_STEPS=${HOSTED_STEPS:-}" \
+    -e "HOSTED_STEPS=${HOSTED_STEPS:-}" -e "HOSTED_CONNECTIONS=${HOSTED_CONNECTIONS:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
     sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \

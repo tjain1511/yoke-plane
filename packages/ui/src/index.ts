@@ -20,6 +20,7 @@ export {
 } from './components/input.tsx';
 export * from './components/info-tip.tsx';
 export * from './components/layout.tsx';
+export * from './components/loading.tsx';
 export { menuItemClassName, menuLabelClassName } from './components/menu-styles.ts';
 export * from './components/navigation.tsx';
 export * from './components/picker-list.tsx';

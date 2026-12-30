@@ -24,6 +24,7 @@ import {
   Checkbox,
   Field,
   Input,
+  LoadingLine,
   PageHeader,
   RadioGroup,
   RadioGroupItem,
@@ -32,8 +33,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  StatusGlyph,
-  StatusText,
   Switch,
   toast,
 } from '@yoke/ui';
@@ -420,7 +419,7 @@ function Uploaded({ placement, children }: SourceProps) {
             Choose a zip file
           </Button>
         </div>
-        {read.isPending && <Looking>Reading the files…</Looking>}
+        {read.isPending && <LoadingLine>Reading the files</LoadingLine>}
         {(unreadable || read.isError) && (
           <Alert variant="destructive" title="The files were not read">
             {unreadable ? 'The browser could not read them.' : reasonOf(read.error)}
@@ -442,13 +441,6 @@ function Uploaded({ placement, children }: SourceProps) {
     </>
   );
 }
-
-const Looking = ({ children }: { children: string }) => (
-  <p role="status" className="arrive flex items-center gap-2 text-sm text-info">
-    <StatusGlyph state="tool" />
-    <StatusText>{children}</StatusText>
-  </p>
-);
 
 // ---------------------------------------------------------------- A repository
 
@@ -507,7 +499,7 @@ function FromRepository({ placement, children }: SourceProps) {
             Look for skills
           </Button>
         </form>
-        {look.isPending && <Looking>Looking through the repository…</Looking>}
+        {look.isPending && <LoadingLine glyph="cloning">Looking through the repository</LoadingLine>}
         {look.isError && (
           <Alert variant="destructive" title="The repository was not read">
             {reasonOf(look.error)}

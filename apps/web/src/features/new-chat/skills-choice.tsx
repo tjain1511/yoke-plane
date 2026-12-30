@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Popover, PopoverContent, PopoverTrigger, Skeleton } from '@yoke/ui';
+import { LoadingRows, Popover, PopoverContent, PopoverTrigger } from '@yoke/ui';
 import { BookOpenText } from 'lucide-react';
 import { useSkills } from '../../api/skills-queries.ts';
 import { ChoiceButton } from '../models/choice-button.tsx';
@@ -53,10 +53,7 @@ export function SkillsChoice({ projectId, selected, onChange, invalid, className
           hint="Instructions that the agent opens when it needs them. You can change it during the session."
         >
           {skills.isPending ? (
-            <div role="status">
-              <span className="sr-only">Loading the skills</span>
-              <Skeleton className="w-1/2" />
-            </div>
+            <LoadingRows label="Loading the skills" rows={2} />
           ) : !skills.data ? (
             <p className="text-muted-foreground">
               The skills could not be loaded. The session starts with those that are on by default.

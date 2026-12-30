@@ -1,6 +1,13 @@
 import type { BudgetScope, InterruptReason, LimitHit, MachineView, PullRequest } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, MACHINE_STATUS_DISPLAY, Spinner, StatusGlyph, StatusText } from '@yoke/ui';
+import {
+  Alert,
+  Button,
+  MACHINE_STATUS_DISPLAY,
+  StatusGlyph,
+  type StatusGlyphState,
+  StatusText,
+} from '@yoke/ui';
 import {
   ArrowRightLeft,
   ArrowUpFromLine,
@@ -134,7 +141,13 @@ function RepositoryNotice(props: Extract<Notice, { type: 'repository' }>) {
   const { slug } = useOrg();
   const at = checkedOut(repository);
   const name = at === null ? repository.fullName : `${repository.fullName} at ${at}`;
-  if (state === 'cloning') return <Line icon={FolderGit2} busy>{`Cloning ${name}…`}</Line>;
+  if (state === 'cloning') {
+    return (
+      <Line icon={FolderGit2} busy="cloning">
+        <StatusText>{`Cloning ${name}`}</StatusText>
+      </Line>
+    );
+  }
   if (state === 'stopped') return <Line icon={FolderGit2}>{`Cloning ${name} was stopped.`}</Line>;
   if (state === 'failed') {
     return (
@@ -240,7 +253,10 @@ function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: Machi
     );
   }
   return (
-    <Line icon={PHASE_ICONS[phase]} busy={IN_PROGRESS.has(machine.status)}>
+    <Line
+      icon={PHASE_ICONS[phase]}
+      busy={IN_PROGRESS.has(machine.status) ? MACHINE_STATUS_DISPLAY[machine.status].glyph : null}
+    >
       {phase === 'resume' && machine.status === 'running'
         ? 'The machine is awake again.'
         : MACHINE_TEXTS[machine.status]}
@@ -250,19 +266,17 @@ function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: Machi
 
 interface LineProps {
   icon: LucideIcon;
-  /** `starting` is a machine on its way. */
-  busy?: boolean | 'starting';
+  /** What goes on, instead of the icon. */
+  busy?: StatusGlyphState | null;
   tone?: string;
   children: React.ReactNode;
 }
 
-function Line({ icon: Icon, busy = false, tone = 'text-muted-foreground', children }: LineProps) {
+function Line({ icon: Icon, busy = null, tone = 'text-muted-foreground', children }: LineProps) {
   return (
     <p className={`flex items-start justify-center gap-2 text-xs ${tone}`}>
-      {busy === 'starting' ? (
-        <StatusGlyph state="starting" />
-      ) : busy ? (
-        <Spinner label={null} className="mt-px size-3.5 shrink-0" />
+      {busy !== null ? (
+        <StatusGlyph state={busy} />
       ) : (
         <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
       )}
@@ -306,7 +320,7 @@ function FailedTurn({ turnId, error, limit }: Omit<Extract<Notice, { type: 'turn
     >
       <span className="wrap-anywhere">
         {source
-          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start. If you chose this secret, you can take it out under “Secrets” above. Otherwise ask an administrator.`
+          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start. If you chose this connection, you can take it out under “Connections” above. Otherwise ask an administrator.`
           : limit
             ? limitText(limit, error)
             : (reason?.explanation ?? error)}

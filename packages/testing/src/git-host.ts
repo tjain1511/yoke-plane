@@ -69,6 +69,10 @@ interface Token {
   /** Null: every repository that the person reaches. */
   repositories: string[] | null;
   write: boolean;
+  /** Whether a fine-grained one has the permission for pull requests. */
+  pullRequests?: boolean;
+  /** Of a classic one. */
+  scopes?: string[];
   expiresAt: number | null;
   /** The App it was made for. Null for a personal one. */
   clientId: string | null;
@@ -116,8 +120,13 @@ export interface GitHostFixture {
     login: string;
     repositories?: string[];
     write?: boolean;
+    pullRequests?: boolean;
     expiresAt?: Date;
   }) => string;
+  /** Gives out a classic one, which reaches everything that the person does. */
+  addClassicToken: (input: { login: string; scopes?: string[] }) => string;
+  /** Gives a repository another name. The old one leads there, as at GitHub. */
+  renameRepository: (from: string, to: string) => void;
   /** The same as GitLab makes them. */
   addGitLabToken: (input: { login: string; write?: boolean; expiresAt?: Date }) => string;
   pullRequests: (fullName: string) => HostedPullRequest[];
@@ -190,6 +199,8 @@ export async function startGitHostFixture({
   const root = await mkdtemp(join(tmpdir(), 'yoke-git-host-'));
   const people = new Map<string, Person>();
   const repositories = new Map<string, HostedRepository>();
+  /** Old names, and what they are now. */
+  const renamed = new Map<string, string>();
   const apps = new Map<string, App>();
   const codes = new Map<
     string,
@@ -227,12 +238,15 @@ export async function startGitHostFixture({
     if (repository.private && app && !app.installedOn.has(repository.fullName)) return false;
     return !repository.private || repository.readers.has(token.login);
   };
-  const describe = ({ fullName, private: hidden, pushedAt }: HostedRepository) => ({
+  const describe = ({ fullName, private: hidden, pushedAt, writers }: HostedRepository, login: string) => ({
     full_name: fullName,
     private: hidden,
     default_branch: 'main',
     description: `The repository ${fullName}`,
     pushed_at: pushedAt,
+    archived: false,
+    fork: false,
+    permissions: { pull: true, push: writers.has(login) },
   });
 
   // ---------------------------------------------------------------- Signing in to an App
@@ -495,10 +509,20 @@ export async function startGitHostFixture({
       return true;
     }
     if (kind !== 'pulls') return false;
+    /** GitHub names the permission in a header. */
+    const refuse = (level: string) => {
+      const headers = { 'x-accepted-github-permissions': `pull_requests=${level}` };
+      json(response, 403, { message: 'Resource not accessible by personal access token' }, headers);
+    };
+    if (request.method !== 'POST' && repository.private && token.pullRequests === false) {
+      refuse('read');
+      return true;
+    }
     if (request.method === 'POST') {
       const app = token.clientId === null ? undefined : apps.get(token.clientId);
-      if (!token.write || !repository.writers.has(token.login) || app?.pullRequests === false) {
-        json(response, 403, { message: 'Resource not accessible' });
+      const may = token.pullRequests ?? app?.pullRequests ?? token.write;
+      if (!may || !repository.writers.has(token.login)) {
+        refuse('write');
         return true;
       }
       const input = JSON.parse(body) as HostedPullRequest;
@@ -681,30 +705,52 @@ export async function startGitHostFixture({
     );
     const where = path.join('/');
     if (where === 'user') {
-      const headers =
-        token.expiresAt === null
-          ? {}
-          : { 'github-authentication-token-expiration': dateText(token.expiresAt) };
+      const headers = {
+        ...(token.expiresAt !== null && {
+          'github-authentication-token-expiration': dateText(token.expiresAt),
+        }),
+        ...(token.scopes && { 'x-oauth-scopes': token.scopes.join(', ') }),
+      };
       json(response, 200, person(token.login), headers);
     } else if (where === 'user/repos') {
-      json(response, 200, cut(mine).map(describe), link(mine.length));
+      json(
+        response,
+        200,
+        cut(mine).map((repository) => describe(repository, token.login)),
+        link(mine.length),
+      );
     } else if (where === 'user/installations') {
       const app = apps.get(token.clientId ?? '');
-      json(response, 200, { installations: app ? [{ id: 1, suspended_at: null }] : [] });
+      const permissions = {
+        contents: app?.contents ?? 'read',
+        pull_requests: app?.pullRequests ? 'write' : 'read',
+      };
+      json(response, 200, { installations: app ? [{ id: 1, suspended_at: null, permissions }] : [] });
     } else if (where === 'user/installations/1/repositories') {
       const installed = mine.filter(({ fullName }) =>
         apps.get(token.clientId ?? '')?.installedOn.has(fullName),
       );
-      json(response, 200, { total_count: installed.length, repositories: cut(installed).map(describe) });
+      json(response, 200, {
+        total_count: installed.length,
+        repositories: cut(installed).map((repository) => describe(repository, token.login)),
+      });
     } else if (path[0] === 'repos') {
-      const repository = find(`${path[1] ?? ''}/${path[2] ?? ''}`);
+      const asked = `${path[1] ?? ''}/${path[2] ?? ''}`;
+      const now = renamed.get(asked.toLowerCase());
+      if (now !== undefined) {
+        const rest = path.slice(3).map((part) => `/${encodeURIComponent(part)}`);
+        const location = `${fixture.apiUrl}/repos/${now}${rest.join('')}${url.search}`;
+        json(response, request.method === 'GET' ? 301 : 307, { message: 'Moved Permanently' }, { location });
+        return;
+      }
+      const repository = find(asked);
       if (!repository || !reaches(token, repository)) {
         json(response, 404, { message: 'Not Found' });
         return;
       }
       if (gitHubPulls(request, response, { url, path, body, token, repository })) return;
       const branches = branchesOf(repository);
-      if (path.length === 3) json(response, 200, describe(repository));
+      if (path.length === 3) json(response, 200, describe(repository, token.login));
       else if (path[3] === 'branches') {
         const items = branches.map(([ref, sha]) => ({
           name: ref.slice('refs/heads/'.length),
@@ -732,6 +778,11 @@ export async function startGitHostFixture({
       /^\/([^/]+(?:\/[^/]+?)+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(
         url.pathname,
       ) ?? [];
+    const now = renamed.get(fullName.toLowerCase());
+    if (now !== undefined) {
+      response.writeHead(301, { location: `${fixture.url}/${now}.git/${action}${url.search}` }).end();
+      return;
+    }
     const service = action === 'info/refs' ? (url.searchParams.get('service') ?? '') : action;
     const repository = find(fullName);
     if (!['git-upload-pack', 'git-receive-pack'].includes(service)) {
@@ -922,13 +973,37 @@ export async function startGitHostFixture({
       if (!found) throw new Error(`no pull request ${String(number)} in ${fullName}`);
       Object.assign(found, change);
     },
-    addPersonalToken: ({ login, repositories: only, write = true, expiresAt }) => {
+    addClassicToken: ({ login, scopes = ['repo'] }) => {
+      person(login);
+      const value = issue('ghp_');
+      tokens.set(value, {
+        login,
+        repositories: null,
+        write: scopes.includes('repo'),
+        scopes,
+        expiresAt: null,
+        clientId: null,
+        scoped: false,
+        revoked: false,
+      });
+      return value;
+    },
+    renameRepository: (from, to) => {
+      const repository = find(from);
+      if (!repository) throw new Error(`no repository ${from}`);
+      repositories.delete(from.toLowerCase());
+      repository.fullName = to;
+      repositories.set(to.toLowerCase(), repository);
+      renamed.set(from.toLowerCase(), to);
+    },
+    addPersonalToken: ({ login, repositories: only, write = true, pullRequests = write, expiresAt }) => {
       person(login);
       const value = issue('github_pat_');
       tokens.set(value, {
         login,
         repositories: only ?? null,
         write,
+        pullRequests,
         expiresAt: expiresAt?.getTime() ?? null,
         clientId: null,
         scoped: false,

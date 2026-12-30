@@ -1,11 +1,15 @@
 import {
   CreateSecretBinding,
   CreateSecretSource,
+  deliveredVariables,
   PutSecretSourceConfiguration,
   PutSessionSecretBindings,
   type SecretBindingView,
+  type SecretSourceConfig,
   type SecretSourceView,
+  type SourceIdentity,
   UpdateSecretSource,
+  usesIdentity,
 } from '@yoke/contracts';
 import { demoId, SESSION_IDS, timestamps } from './demo-data.ts';
 
@@ -17,6 +21,7 @@ export const SOURCE_IDS = {
   database: demoId('020', 2),
   reports: demoId('020', 3),
   registry: demoId('020', 4),
+  cloud: demoId('020', 5),
 } as const;
 export const BINDING_IDS = {
   deploy: demoId('021', 1),
@@ -24,6 +29,26 @@ export const BINDING_IDS = {
   reports: demoId('021', 3),
   registry: demoId('021', 4),
 } as const;
+
+const CLOUD: SecretSourceConfig = {
+  kind: 'aws_role',
+  region: 'eu-west-1',
+  roleArn: 'arn:aws:iam::123456789012:role/agents/staging',
+  sessionName: 'yoke-{sessionId}',
+  durationSeconds: 3600,
+  auth: 'web_identity',
+  audience: 'sts.amazonaws.com',
+  sessionTags: true,
+};
+const identityOf = (id: string, config: SecretSourceConfig): SourceIdentity | null =>
+  config.kind !== 'static' && usesIdentity(config)
+    ? {
+        issuer: 'https://yoke.example.test/api/v1/identity',
+        subject: `organization:${demoId('001', 1)}:connection:${id}`,
+        audience: config.audience,
+        reachable: true,
+      }
+    : null;
 
 export const VAULT_PROBLEM = 'Vault refused the credential';
 
@@ -39,6 +64,8 @@ export function secretSources(now: number): SecretSourceView[] {
     version: 1,
     validation: { checkedAt: at(-50 * MINUTE), problem: null },
     bindings: 0,
+    identity: null,
+    lastUsedAt: usedMs === null ? null : at(usedMs),
     createdAt: at(-16 * DAY),
     credential: {
       fingerprint,
@@ -64,9 +91,12 @@ export function secretSources(now: number): SecretSourceView[] {
           address: 'https://vault.example.test',
           auth: 'approle',
           authMount: 'approle',
+          audience: 'vault',
           engine: 'dynamic',
           mount: 'secret',
           path: 'database/creds/readonly',
+          tokenPolicies: [],
+          tokenSeconds: 3600,
         },
         validation: { checkedAt: at(-20 * MINUTE), problem: VAULT_PROBLEM },
       },
@@ -84,6 +114,9 @@ export function secretSources(now: number): SecretSourceView[] {
           roleArn: 'arn:aws:iam::123456789012:role/agents/reports',
           sessionName: 'yoke-{sessionId}',
           durationSeconds: 3600,
+          auth: 'access_key',
+          audience: 'sts.amazonaws.com',
+          sessionTags: true,
         },
         validation: { checkedAt: null, problem: null },
       },
@@ -101,6 +134,11 @@ export function secretSources(now: number): SecretSourceView[] {
       'e15f3b20',
       -6 * DAY,
     ),
+    {
+      ...source({ id: SOURCE_IDS.cloud, name: 'Staging account', config: CLOUD }, '', -3 * MINUTE),
+      credential: null,
+      identity: identityOf(SOURCE_IDS.cloud, CLOUD),
+    },
   ];
 }
 
@@ -180,18 +218,22 @@ export function createDemoSecrets(now: number) {
 
   function createSource(body: unknown) {
     const { name, projectId, config } = CreateSecretSource.parse(body);
+    const id = crypto.randomUUID();
+    const identity = identityOf(id, config);
     if (sources.some((source) => source.name === name)) {
-      return refuse(409, 'conflict', 'a secret source with this name already exists here');
+      return refuse(409, 'conflict', 'a connection with this name already exists here');
     }
     return save(
       {
-        id: crypto.randomUUID(),
+        id,
         name,
         projectId: projectId ?? null,
         status: 'active',
         config,
         version: 1,
-        credential: newCredential(1),
+        credential: identity ? null : newCredential(1),
+        identity,
+        lastUsedAt: null,
         validation: { checkedAt: null, problem: null },
         bindings: 0,
         createdAt: new Date().toISOString(),
@@ -203,11 +245,14 @@ export function createDemoSecrets(now: number) {
   function changeSource(source: SecretSourceView, method: string, action: string | undefined, body: unknown) {
     if (action === 'configuration') {
       const version = source.version + 1;
+      const { config } = PutSecretSourceConfiguration.parse(body);
+      const identity = identityOf(source.id, config);
       return save({
         ...source,
-        config: PutSecretSourceConfiguration.parse(body).config,
+        config,
         version,
-        credential: newCredential(version),
+        credential: identity ? null : newCredential(version),
+        identity,
         validation: { checkedAt: null, problem: null },
       });
     }
@@ -229,13 +274,12 @@ export function createDemoSecrets(now: number) {
     const source = sources.find(({ id }) => id === sourceId);
     if (!source) return refuse(404, 'not_found', 'secret source not found');
     const place = projectId ?? source.projectId;
-    const names = delivery.type === 'environment' ? Object.keys(delivery.variables) : [];
+    const names = Object.keys(deliveredVariables(delivery));
     for (const other of mode === 'always' ? bindings : []) {
       if (other.mode !== 'always' || other.projectId !== place) continue;
-      if (other.delivery.type !== 'environment') continue;
-      const both = Object.keys(other.delivery.variables).find((name) => names.includes(name));
+      const both = Object.keys(deliveredVariables(other.delivery)).find((name) => names.includes(name));
       if (both === undefined) continue;
-      return refuse(409, 'conflict', `the secret source "${other.source.name}" already sets ${both} here`);
+      return refuse(409, 'conflict', `the connection "${other.source.name}" already sets ${both} here`);
     }
     const binding: SecretBindingView = {
       id: crypto.randomUUID(),

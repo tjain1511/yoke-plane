@@ -1,6 +1,6 @@
 import type { Session, SessionSkillView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Alert, Skeleton } from '@yoke/ui';
+import { Alert, LoadingRows } from '@yoke/ui';
 import { errorMessage } from '../../api/api-error.ts';
 import { usePutSessionSkills, useSessionSkills, useSkills } from '../../api/skills-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
@@ -39,13 +39,7 @@ export function SkillsSection({ org, session, access }: SkillsSectionProps) {
   );
 }
 
-const Loading = () => (
-  <div role="status" className="grid gap-2">
-    <span className="sr-only">Loading the skills</span>
-    <Skeleton className="w-2/3" />
-    <Skeleton className="w-1/2" />
-  </div>
-);
+const Loading = () => <LoadingRows label="Loading the skills" rows={2} />;
 
 const Granted = ({ granted }: { granted: SessionSkillView[] }) => (
   <>

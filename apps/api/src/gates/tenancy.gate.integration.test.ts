@@ -86,6 +86,8 @@ const CASES: Record<string, Case> = {
   'POST /git/accounts': () => [{ body: { token: 'probe' } }],
   'POST /git/accounts/oauth/start': open,
   'DELETE /git/accounts/:gitAccountId': plain,
+  'POST /git/accounts/:gitAccountId/check': plain,
+  'POST /git/resolve': (them) => [{ body: { address: 'acme/web', accountId: them.gitAccountId } }],
   'GET /git/accounts/:gitAccountId/repositories': plain,
   'GET /git/accounts/:gitAccountId/branches': () => [{ query: 'repository=acme/web' }],
 
@@ -369,6 +371,9 @@ const OUTSIDE: Record<string, 'no tenant data' | 'tested below'> = {
   'GET /healthz': 'no tenant data',
   'GET /readyz': 'no tenant data',
   'GET /api/v1/openapi.json': 'no tenant data',
+  'GET /api/v1/identity/.well-known/openid-configuration': 'no tenant data',
+  // The public half of the key of the installation.
+  'GET /api/v1/identity/keys': 'no tenant data',
   'GET /auth/login': 'no tenant data',
   'GET /auth/callback': 'no tenant data',
   'POST /auth/logout': 'no tenant data',

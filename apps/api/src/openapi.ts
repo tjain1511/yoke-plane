@@ -365,6 +365,22 @@ export const OPERATIONS: readonly Operation[] = [
     answer: { listOf: c.GitAccountView },
   },
   {
+    method: 'post',
+    path: `${ORG}/git/accounts/{gitAccountId}/check`,
+    summary: 'Try a git account at its host: what its token lacks, and what it reaches',
+    scope: 'git_account.use',
+    body: c.CheckGitAccount,
+    answer: c.GitAccountCheck,
+  },
+  {
+    method: 'post',
+    path: `${ORG}/git/resolve`,
+    summary: 'Find the repository, account and branch for an address in any usual form',
+    scope: 'git_account.use',
+    body: c.ResolveGitAddress,
+    answer: c.ResolvedGitAddress,
+  },
+  {
     method: 'get',
     path: `${ORG}/git/accounts/{gitAccountId}/repositories`,
     summary: 'Find repositories that a git account reaches, the last pushed first',

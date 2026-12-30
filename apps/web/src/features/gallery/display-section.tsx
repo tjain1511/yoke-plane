@@ -19,6 +19,8 @@ import {
   ErrorState,
   JsonView,
   Kbd,
+  LoadingLine,
+  LoadingRows,
   Progress,
   RelativeTime,
   ScrollArea,
@@ -93,7 +95,12 @@ export function DisplaySection() {
         <Row>
           <Spinner />
           <Spinner label="Loading sessions" className="size-6" />
+          <LoadingLine>Asking the machine</LoadingLine>
+          <LoadingLine glyph="cloning" detail={<span className="tabular-nums">40%</span>}>
+            Cloning acme/shop
+          </LoadingLine>
         </Row>
+        <LoadingRows label="Loading a list, as an example" icon />
         <div className="flex items-center gap-3">
           <Skeleton className="size-10 rounded-full" />
           <div className="grid flex-1 gap-2">
@@ -197,6 +204,7 @@ const GLYPHS = [
   { state: 'queued', text: 'Queued', tone: 'text-muted-foreground' },
   { state: 'tool', text: 'Running', tone: 'text-info' },
   { state: 'working', text: 'Working', tone: 'text-muted-foreground' },
+  { state: 'cloning', text: 'Cloning acme/shop', tone: 'text-muted-foreground' },
 ] as const;
 
 const EXPIRING: MachineView = {

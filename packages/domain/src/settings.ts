@@ -1,4 +1,5 @@
 import {
+  ConnectionKind,
   type EffectiveSessionSettings,
   GitHostKind,
   HarnessKind,
@@ -536,6 +537,26 @@ export const SETTINGS: SettingRegistry = {
     description: 'Whether a pull request starts as a draft unless the person says otherwise.',
     type: 'boolean',
     default: true,
+  },
+  'connections.enabledKinds': {
+    ...git,
+    title: 'Kinds of connections',
+    description:
+      'What sessions may be connected to. Taken away, turns that need such a connection fail, and nothing new is given out for it.',
+    type: 'list',
+    options: ConnectionKind.options,
+    default: [...ConnectionKind.options],
+    scopes: DOWN_TO_PROJECT,
+  },
+  'connections.maxCredentialSeconds': {
+    ...limit,
+    title: 'Longest life of temporary credentials',
+    description:
+      'Keys of AWS and tokens of Vault that sessions get end after this at the latest. Keys that AWS gave out cannot be called back, so this is how long one works that was taken from a machine.',
+    unit: 'seconds',
+    default: 3_600,
+    scopes: DOWN_TO_PROJECT,
+    timing: 'next_action',
   },
   'chat.images.enabled': {
     ...access,

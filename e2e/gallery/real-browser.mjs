@@ -140,7 +140,7 @@ export async function startSession(
   await page.goto(`${WEB_URL}/o/${org}/new`);
   await prepare?.();
   if (secrets.length > 0) {
-    await button(page, /^Secrets:/).click();
+    await button(page, /^Connections:/).click();
     for (const name of secrets) await page.getByRole('checkbox', { name }).click();
     await page.keyboard.press('Escape');
   }

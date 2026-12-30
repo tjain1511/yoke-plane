@@ -32,6 +32,7 @@ import { z } from 'zod';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { GitAccounts } from '../git-accounts.ts';
 import { finishOperation, refreshPullRequest, secondsFor } from '../session-repository.ts';
+import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { answerCredentialsRequest } from './credentials.ts';
 import { type DispatchCause, sendDue } from './dispatch.ts';
@@ -64,6 +65,7 @@ export interface RuntimeDeps extends Pick<
   'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'skills' | 'timings'
 > {
   sources: SourceReader;
+  leases: SecretLeases;
   git: GitAccounts;
 }
 
@@ -365,6 +367,8 @@ export class RuntimeConnection {
       // Reconnecting is how a runtime resends from the last acknowledged event.
       this.#close(CLOSE.policy, 'events are missing');
     } else if (result.dispatch) {
+      // The turn may be over, and with it what sources made for it.
+      this.#deps.leases.wake();
       this.dispatch();
     }
   }

@@ -39,13 +39,14 @@ describe('addresses', () => {
     ['https://gitlab.com/acme/web', 'acme/web'],
     ['https://gitlab.com/acme/shop/web.git', 'acme/shop/web'],
     ['https://gitlab.com/acme/shop/web/', 'acme/shop/web'],
-    ['https://gitlab.com/acme/web/-/tree/main', undefined],
+    ['https://gitlab.com/acme/web/-/tree/main', 'acme/web'],
+    ['git@gitlab.com:acme/shop/web.git', 'acme/shop/web'],
     ['https://gitlab.com/acme', undefined],
     ['https://token@gitlab.com/acme/web', undefined],
     ['https://gitlab.com.evil.test/acme/web', undefined],
     ['nonsense', undefined],
   ])('%s is %s', (url, name) => {
-    expect(real.parseUrl(url)).toBe(name);
+    expect(real.parseAddress(url)?.fullName).toBe(name);
   });
 
   it('knows its own, also below a path', () => {
@@ -54,8 +55,8 @@ describe('addresses', () => {
     expect(real.isAt('https', 'GitLab.com')).toBe(true);
     const below = createGitLab({ webUrl: 'https://code.example.test/gitlab/' });
     expect(below.name).toBe('GitLab (code.example.test)');
-    expect(below.parseUrl('https://code.example.test/gitlab/acme/web')).toBe('acme/web');
-    expect(below.parseUrl('https://code.example.test/other/acme/web')).toBeUndefined();
+    expect(below.parseAddress('https://code.example.test/gitlab/acme/web')?.fullName).toBe('acme/web');
+    expect(below.parseAddress('https://code.example.test/other/acme/web')).toBeUndefined();
     expect(below.author({ id: '7', login: 'ada', displayName: null })).toEqual({
       name: 'ada',
       email: '7-ada@users.noreply.code.example.test',
@@ -81,6 +82,7 @@ it('finds out whose token it is, and what it reaches', async () => {
     login: 'ada',
     displayName: 'Ada Lovelace',
     tokenExpiresAt: new Date('2030-02-03T00:00:00Z'),
+    missing: [],
   });
   const { items, truncated } = await gitlab.listRepositories(token, 'token');
   expect(truncated).toBe(false);
@@ -126,7 +128,7 @@ it('opens a merge request once, and tells how it stands', async () => {
   expect(await problemOf(gitlab.openPullRequest(token, PROJECT, same))).toBe('pull_request_refused');
   const reader = fixture.addGitLabToken({ login: 'ada', write: false });
   expect(await problemOf(gitlab.openPullRequest(reader, PROJECT, { ...input, head: 'feat/two' }))).toBe(
-    'no_access',
+    'permission_missing',
   );
 });
 

@@ -53,7 +53,7 @@ afterEach(() => {
 describe('the overview', () => {
   it('shows an admin the sources and who gets what', async () => {
     const { container } = open();
-    await screen.findByRole('list', { name: 'Secret sources' });
+    await screen.findByRole('list', { name: 'Connections' });
     await screen.findByRole('list', { name: 'What sessions get' });
     await waitFor(() => {
       expect(items('What sessions get')[2]).toContain('Platform');
@@ -66,13 +66,14 @@ describe('the overview', () => {
       expect.stringMatching(/^Keys for AWS programsFrom Reports bucket.*Platform: sessions/),
       expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
     ]);
-    expect(items('Secret sources')).toEqual([
+    expect(items('Connections')).toEqual([
       expect.stringMatching(/^Deploy tokenFixed valueWorksEnabled/),
       expect.stringMatching(
         /^Production databaseHashiCorp VaultCheck failedEnabled.*database\/creds\/readonly/,
       ),
       expect.stringMatching(/^Reports bucketAWS roleNot checkedEnabled/),
       expect.stringMatching(/^Old registry key.*Disabled/),
+      expect.stringMatching(/^Staging accountAWS roleWorksEnabled/),
     ]);
     // What everybody has to know who gives a value away.
     expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();
@@ -81,7 +82,7 @@ describe('the overview', () => {
 
   it('explains what it is for when there is nothing, and what went wrong', async () => {
     const { container } = open('', { sources: [], bindings: [] });
-    expect(await heading('No secret source yet', 2)).toBeInTheDocument();
+    expect(await heading('No connection yet', 2)).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 
@@ -94,7 +95,7 @@ describe('the overview', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
     server.on(`GET ${SOURCES}`, () => page(examples));
     await user.click(button('Try again'));
-    expect(await screen.findByRole('list', { name: 'Secret sources' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Connections' })).toBeInTheDocument();
   });
 
   it('shows members only what their sessions get', async () => {
@@ -102,7 +103,7 @@ describe('the overview', () => {
     await screen.findByRole('list', { name: 'What sessions get' });
     expect(items('What sessions get')).toHaveLength(4);
     expect(screen.queryByRole('button', { name: /Remove|Give/ })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Add source' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add connection' })).toBeNull();
     expect(server.callsTo(`GET ${SOURCES}`)).toEqual([]);
     expect(await axeViolations(container)).toEqual([]);
   });
@@ -121,22 +122,22 @@ describe('the overview', () => {
 describe('a new source', () => {
   it('stores a fixed value, and keeps it nowhere', async () => {
     const { server, user, router, queryClient, container } = open('/new');
-    await heading('Add a secret source');
-    await user.click(button('Add source'));
+    await heading('Add a connection');
+    await user.click(button('Add connection'));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(/Enter a name\.$/);
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
     expect(screen.getByLabelText(/^Value/)).toHaveAccessibleDescription(/Enter the value\.$/);
     expect(await axeViolations(container)).toEqual([]);
 
     server.on(`POST ${SOURCES}`, () =>
-      apiError(409, 'conflict', 'a secret source with this name already exists here'),
+      apiError(409, 'conflict', 'a connection with this name already exists here'),
     );
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Deploy token');
     await user.type(screen.getByLabelText(/^Value/), SECRET);
-    await user.click(button('Add source'));
+    await user.click(button('Add connection'));
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(
-        /A secret source with this name already exists here\.$/,
+        /A connection with this name already exists here\.$/,
       );
     });
     // Gone also when it did not work.
@@ -145,7 +146,7 @@ describe('a new source', () => {
 
     server.on(`POST ${SOURCES}`, () => Response.json(deploy, { status: 201 }));
     await user.type(screen.getByLabelText(/^Value/), SECRET);
-    await user.click(button('Add source'));
+    await user.click(button('Add connection'));
     await heading(/^Deploy token/);
     expect(router.state.location.pathname).toBe(`${PAGES}/${deploy.id}`);
     expect(server.callsTo(`POST ${SOURCES}`).at(-1)?.body).toEqual({
@@ -159,7 +160,7 @@ describe('a new source', () => {
 
   it('asks for what the kind needs, and shows a refusal of the API', async () => {
     const { server, user, container } = open('/new');
-    await heading('Add a secret source');
+    await heading('Add a connection');
     await user.click(screen.getByRole('radio', { name: 'AWS role' }));
     expect(screen.getByRole('textbox', { name: 'Role ARN' })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Secret access key/)).toHaveAttribute('type', 'password');
@@ -167,6 +168,8 @@ describe('a new source', () => {
     await user.click(screen.getByRole('radio', { name: 'HashiCorp Vault' }));
     expect(screen.queryByRole('textbox', { name: 'Role ARN' })).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByRole('radio', { name: 'Trust this installation' }));
+    expect(screen.queryByLabelText(/^Secret ID/)).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Token' }));
     expect(screen.queryByLabelText(/^Role ID/)).toBeNull();
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Vault');
@@ -176,7 +179,7 @@ describe('a new source', () => {
     server.on(`POST ${SOURCES}`, () =>
       apiError(400, 'validation_failed', 'this installation does not allow the address of this Vault'),
     );
-    await user.click(button('Add source'));
+    await user.click(button('Add connection'));
     expect(await screen.findByText(/^This installation does not allow the address/)).toBeInTheDocument();
     expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toMatchObject({
       config: { kind: 'vault', auth: 'token', engine: 'kv2', path: 'team/app' },
@@ -202,10 +205,20 @@ describe('a source', () => {
     expect(await axeViolations(container)).toEqual([]);
     server.on(CHECK, () => checked(null));
     await user.click(button('Check again'));
-    expect(await screen.findByText('The source works')).toBeInTheDocument();
+    expect(await screen.findByText('The connection works')).toBeInTheDocument();
     server.on(CHECK, () => apiError(500, 'internal', 'The database is resting.'));
     await user.click(button('Check again'));
     expect(await screen.findByRole('alert')).toHaveTextContent('The database is resting.');
+  });
+
+  it('without a stored credential shows what the other side has to trust', async () => {
+    const cloud = examples.find(({ identity }) => identity !== null);
+    const { container } = open(`/${cloud?.id ?? ''}`);
+    await heading('Let it in on the other side', 2);
+    expect(screen.getByText('None is needed')).toBeInTheDocument();
+    expect(container).toHaveTextContent(/AssumeRoleWithWebIdentity/);
+    expect(container).toHaveTextContent(cloud?.identity?.subject ?? 'no subject');
+    expect(await axeViolations(container)).toEqual([]);
   });
 
   it('replaces its settings only together with the credential, and says why', async () => {
@@ -256,10 +269,10 @@ describe('a source', () => {
     await user.click(button('Disable'));
     const dialog = within(await screen.findByRole('alertdialog', { name: 'Disable Release token?' }));
     await user.click(dialog.getByRole('button', { name: 'Disable' }));
-    expect(await screen.findByText('This source is disabled')).toBeInTheDocument();
+    expect(await screen.findByText('This connection is disabled')).toBeInTheDocument();
     await user.click(button('Enable'));
     await waitFor(() => {
-      expect(screen.queryByText('This source is disabled')).toBeNull();
+      expect(screen.queryByText('This connection is disabled')).toBeNull();
     });
     expect(server.callsTo(PATCH).map(({ body }) => body)).toEqual([
       { name: 'Release token' },
@@ -270,7 +283,7 @@ describe('a source', () => {
     await user.click(button('Delete'));
     const last = within(await screen.findByRole('alertdialog', { name: 'Delete Release token?' }));
     await user.click(last.getByRole('button', { name: 'Delete' }));
-    await screen.findByRole('list', { name: 'Secret sources' });
+    await screen.findByRole('list', { name: 'Connections' });
     expect(router.state.location.pathname).toBe(PAGES);
     expect(server.callsTo(DELETE)).toHaveLength(1);
   });
@@ -278,7 +291,7 @@ describe('a source', () => {
   it('that is gone is not found', async () => {
     const { server } = open(`/${registry.id}`, { sources: [] });
     server.on(`GET ${SOURCES}/${registry.id}`, () => apiError(404, 'not_found'));
-    expect(await heading('Secret source not found')).toBeInTheDocument();
+    expect(await heading('Connection not found')).toBeInTheDocument();
   });
 });
 
@@ -297,12 +310,12 @@ describe('giving sessions a secret', () => {
     expect(server.callsTo(POST)).toEqual([]);
     expect(await axeViolations(container)).toEqual([]);
 
-    server.on(POST, () => apiError(409, 'conflict', 'the secret source "Other" already sets TOKEN here'));
+    server.on(POST, () => apiError(409, 'conflict', 'the connection "Other" already sets TOKEN here'));
     await user.clear(variable);
     await user.type(variable, 'TOKEN');
     await user.click(button('Save'));
     await waitFor(() => {
-      expect(variable).toHaveAccessibleDescription(/The secret source "Other" already sets TOKEN here\.$/);
+      expect(variable).toHaveAccessibleDescription(/The connection "Other" already sets TOKEN here\.$/);
     });
 
     server.on(POST, () => Response.json(binding, { status: 201 }));

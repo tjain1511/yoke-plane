@@ -10,6 +10,8 @@ export interface OutboundLimits {
   /** For the whole exchange, the body included. A signal of the caller can end it earlier. */
   timeoutMs: number;
   maxResponseBytes: number;
+  /** Gives the first bytes of an answer that is too long, for a caller that needs only those. */
+  cut?: boolean;
 }
 
 /** Why there is no answer, in fixed words that can be shown to a user. */
@@ -36,7 +38,7 @@ export type OutboundFetch = (url: string | URL, init?: RequestInit) => Promise<R
  * limits. Rejects with an `OutboundError` only.
  */
 export const createOutboundFetch =
-  ({ allowPrivate, timeoutMs, maxResponseBytes }: OutboundLimits): OutboundFetch =>
+  ({ allowPrivate, timeoutMs, maxResponseBytes, cut = false }: OutboundLimits): OutboundFetch =>
   async (input, init = {}) => {
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
@@ -58,8 +60,9 @@ export const createOutboundFetch =
       for await (const chunk of (response.body ?? []) as AsyncIterable<Uint8Array>) {
         size += chunk.byteLength;
         // Leaving the loop cancels the rest.
-        if (size > maxResponseBytes) throw new OutboundError('too_large');
+        if (size > maxResponseBytes && !cut) throw new OutboundError('too_large');
         chunks.push(chunk);
+        if (size >= maxResponseBytes && cut) break;
       }
       const { status, statusText } = response;
       const headers = [...response.headers] as [string, string][];

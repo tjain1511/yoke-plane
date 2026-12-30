@@ -239,14 +239,15 @@ async function buildTurnStart(
   if (images && !context.takesImages) {
     return { ok: false, error: 'the machine of this session is too old to take images' };
   }
-  const plan = await planSecrets(trx, binding, context, { session, turnId: turn.id, purpose: 'turn', read });
+  // Read now: what is turned off counts from the next turn.
+  const whose = { projectId: session.projectId, userId: session.ownerUserId };
+  const settings = await loadSettings(trx, binding, config, whose);
+  const wanted = { session, turnId: turn.id, purpose: 'turn', settings, read } as const;
+  const plan = await planSecrets(trx, binding, context, wanted);
   if (plan && plan.key !== read?.key) return { plan };
   const bound = plan ? read : undefined;
   if (bound && !bound.ok) return bound;
 
-  // Read now: turning stored subscriptions off counts from the next turn.
-  const whose = { projectId: session.projectId, userId: session.ownerUserId };
-  const settings = await loadSettings(trx, binding, config, whose);
   const allowed = withLoginSettings(config, settings);
   const login = await loginForTurn(trx, binding, { config: allowed, secrets }, session, turn.id);
   if (!login.ok) return login;
@@ -293,7 +294,12 @@ async function buildTurnStart(
     gatewayUrl,
     // Bindings cannot name what signs a harness in; if one ever did, the login would still win.
     secretEnv: { ...bound?.environment, ...login.secretEnv },
-    ...(bound && { credentials: { aws: bound.aws !== null } }),
+    ...(bound && {
+      credentials: {
+        aws: bound.aws !== null,
+        ...(bound.awsRegion !== null && { awsRegion: bound.awsRegion }),
+      },
+    }),
     ...(repository && { repository }),
     ...(images && { images }),
     ...(skills && { skills }),

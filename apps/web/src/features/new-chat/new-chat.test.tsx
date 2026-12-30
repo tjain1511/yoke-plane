@@ -570,23 +570,23 @@ describe('the secrets', () => {
   it('of the project can be chosen for the first message', async () => {
     const { server, user } = open(
       offers(serverFor('member')).on(CREATE, () =>
-        apiError(409, 'conflict', 'the secret source "Production database" is disabled'),
+        apiError(409, 'conflict', 'the connection "Production database" is disabled'),
       ),
     );
     await user.type(await composer(), 'Hello');
-    expect(await chip('Secrets')).toHaveTextContent('No secrets');
-    await user.click(await chip('Secrets'));
-    const secrets = await screen.findByRole('dialog', { name: 'Secrets' });
+    expect(await chip('Connections')).toHaveTextContent('No connections');
+    await user.click(await chip('Connections'));
+    const secrets = await screen.findByRole('dialog', { name: 'Connections' });
     expect(secrets).toHaveTextContent('Given to every session: DEPLOY_TOKEN.');
     expect(within(secrets).getByRole('checkbox', { name: /^REGISTRY_KEY/ })).toBeDisabled();
     await user.click(within(secrets).getByRole('checkbox', { name: /^PGPASSWORD, PGUSER/ }));
     expect(await axeViolations(secrets)).toEqual([]);
     await user.keyboard('{Escape}');
-    expect(await chip('Secrets')).toHaveTextContent(/^1 secret$/);
+    expect(await chip('Connections')).toHaveTextContent(/^1 connection$/);
     await user.click(await composer());
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('"Production database" is disabled');
-    expect(await chip('Secrets')).toHaveAttribute('data-invalid');
+    expect(await chip('Connections')).toHaveAttribute('data-invalid');
     expect(bodies(server)).toMatchObject([{ secretBindingIds: [BINDING_IDS.database] }]);
     // They belong to a project.
     await pick(user, 'Project', 'Platform');

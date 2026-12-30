@@ -14,7 +14,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   RelativeTime,
-  Spinner,
+  LoadingLine,
   toast,
 } from '@yoke/ui';
 import { History } from 'lucide-react';
@@ -195,10 +195,7 @@ function RollbackDialog({ entry, entries, place, names, settings, onClose }: Rol
           </RadioGroup>
         )}
         {preview.isPending ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner label={null} />
-            Looking up what changes.
-          </p>
+          <LoadingLine>Looking up what changes</LoadingLine>
         ) : nothing ? (
           <p role="status" className="text-sm">
             The settings already are as they were then, so there is nothing to roll back.
