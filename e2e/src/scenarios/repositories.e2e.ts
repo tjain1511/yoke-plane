@@ -200,7 +200,8 @@ it('works in two repositories, and signs in for those only unless the settings g
     member.get(`${conversation.path}/repository?repositoryId=${id}`, SessionRepositoryView);
   const [web, api] = await Promise.all(repositories.map(({ id }) => view(id)));
   expect(web).toMatchObject({ access: 'selected', repository: { fullName: 'acme/web', pullRequest: null } });
-  expect(web?.changes?.counts).toMatchObject({ files: 0, ahead: 0 });
+  // Nothing happened there since the clone.
+  expect(web?.changes).toBeNull();
   expect(api).toMatchObject({
     repository: { fullName: 'acme/api', pullRequest: { title: 'Of the api', state: 'open' } },
     changes: { counts: { files: 1, ahead: 1 } },
