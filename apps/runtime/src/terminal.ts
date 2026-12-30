@@ -42,7 +42,10 @@ function currentUser(): { name: string; home: string } {
  * The environment of a shell, made from nothing: what the runtime was started with, and what turns get,
  * is not for people at a terminal.
  */
-export function shellEnv(shell: string, term = 'xterm-256color'): Record<string, string> & { PATH: string } {
+export function shellEnv(
+  shell = shellPath(),
+  term = 'xterm-256color',
+): Record<string, string> & { PATH: string } {
   const user = currentUser();
   return {
     PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin',
@@ -86,10 +89,14 @@ export function shellCommand(shell: string, path: string, options: string): stri
 export async function openTerminal(
   cwd: string,
   size = { cols: 80, rows: 24 },
-  { command = null, term }: { command?: string | null; term?: string } = {},
+  {
+    command = null,
+    term,
+    extraEnv = {},
+  }: { command?: string | null; term?: string; extraEnv?: Record<string, string> | undefined } = {},
 ): Promise<Terminal> {
   const shell = shellPath();
-  const env = shellEnv(shell, term);
+  const env = { ...shellEnv(shell, term), ...extraEnv };
   // Says on descriptor 3 which process and terminal it is, then becomes the shell.
   const start = [
     `stty sane rows ${String(size.rows)} cols ${String(size.cols)}`,

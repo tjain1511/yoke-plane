@@ -8,6 +8,7 @@ import { useSession, useSessionConnectors } from '../../api/queries.ts';
 import { accessOf, sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
+import { DesktopPanel } from '../desktop/desktop-panel.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { MachineContext, type SshTarget } from '../connect/machine-context.ts';
 import { SshDialog } from '../connect/ssh-dialog.tsx';
@@ -90,6 +91,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   useSessionConnectors(slug, initial.id);
   const terminals = useTerminals(initial.id);
   const terminalOpen = terminals.open;
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const addImages = useRef<((files: readonly File[]) => void) | null>(null);
   const details = useDetailsState(me.user.id);
   const mayReach = accessOf(organization.role).openAccess;
   // Here and not in the details, so that a port that ended while they were hidden is still reported.
@@ -130,7 +133,16 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
           access={access}
           isBusy={isBusy}
           terminalOpen={terminalOpen}
-          onTerminalOpenChange={terminals.show}
+          onTerminalOpenChange={(open) => {
+            terminals.show(open);
+            // There is room for one of them.
+            if (open) setDesktopOpen(false);
+          }}
+          desktopOpen={desktopOpen}
+          onDesktopOpenChange={(open) => {
+            setDesktopOpen(open);
+            if (open) terminals.show(false);
+          }}
           detailsId={detailsId}
           detailsOpen={details.open}
           onDetailsOpenChange={details.setOpen}
@@ -141,8 +153,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
         />
         <div className="flex min-h-0 flex-1">
           <div className="relative flex min-w-0 flex-1 flex-col">
-            {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
-            <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
+            {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
+            <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
               <LoseWorkWarning session={session} />
               {shown.session === null ? (
                 connection === 'closed' ? (
@@ -167,10 +179,25 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                   dispatch={dispatch}
                   connection={connection}
                   onReconnect={reconnect}
+                  addImages={addImages}
                 />
               )}
             </div>
             {terminalOpen && <TerminalPanel org={slug} session={session} terminals={terminals} />}
+            {desktopOpen && (
+              <DesktopPanel
+                org={slug}
+                session={session}
+                onClose={() => {
+                  setDesktopOpen(false);
+                }}
+                onPicture={
+                  access === 'write' && session.status !== 'archived'
+                    ? (picture) => addImages.current?.([picture])
+                    : null
+                }
+              />
+            )}
           </div>
           <SessionDetails
             id={detailsId}

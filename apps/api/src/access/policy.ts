@@ -13,7 +13,14 @@ import {
   type Trx,
   withTenant,
 } from '@yoke/db';
-import { accessEnd, accessRefusal, type AccessRequest, type Actor, type Clock } from '@yoke/domain';
+import {
+  accessEnd,
+  accessRefusal,
+  type AccessRequest,
+  type Actor,
+  canAccessSession,
+  type Clock,
+} from '@yoke/domain';
 import type { ApiConfig } from '../config.ts';
 import { loadSettings } from '../settings.ts';
 
@@ -21,6 +28,8 @@ interface Wanted {
   kind: AccessKind;
   port?: number | null;
   isPublic?: boolean;
+  /** A desktop to watch only. */
+  viewOnly?: boolean;
 }
 
 /** Everything that decides whether `actor` may reach the machine of a session now. */
@@ -28,18 +37,27 @@ export async function accessRequest(
   trx: Trx,
   tenant: TenantScope,
   config: ApiConfig,
-  { actor, session, kind, port = null, isPublic = false }: Wanted & { actor: Actor; session: Session },
+  {
+    actor,
+    session,
+    kind,
+    port = null,
+    isPublic = false,
+    viewOnly = false,
+  }: Wanted & { actor: Actor; session: Session },
 ) {
   const machine = await getCurrentMachine(trx, tenant, session.id);
   const settings = await loadSettings(trx, tenant, config, { projectId: session.projectId });
-  return { actor, session, machine, settings, kind, port, isPublic } satisfies AccessRequest;
+  return { actor, session, machine, settings, kind, port, isPublic, viewOnly } satisfies AccessRequest;
 }
 
 export interface Standing {
   /** Why the access has to end now. */
   end: AccessEndReason | null;
-  /** Whether what is typed keeps the machine awake. */
+  /** Whether what is typed keeps the machine awake. For a desktop: that somebody has it open. */
   inputIsActivity: boolean;
+  /** How long a desktop may stay open without somebody who uses it. */
+  desktopIdleMs?: number;
 }
 
 export interface PolicyDeps {
@@ -73,10 +91,18 @@ export async function standingOf(
         kind: wanted.kind,
         port: wanted.port ?? null,
         isPublic: grant.isPublic,
+        viewOnly: grant.viewOnly,
       }));
+    const settings = request?.settings;
+    // Whoever watches the session of somebody else is not at work in it.
+    const isAtWork = actor !== undefined && canAccessSession(actor, session, 'session.access');
     return {
       end: accessEnd({ now: clock.now(), grant, signedIn, request }),
-      inputIsActivity: request?.settings['access.terminalInputIsActivity'].value ?? false,
+      inputIsActivity:
+        grant.kind === 'desktop'
+          ? isAtWork && (settings?.['access.desktopIsActivity'].value ?? false)
+          : (settings?.['access.terminalInputIsActivity'].value ?? false),
+      ...(settings && { desktopIdleMs: settings['access.desktopIdleSeconds'].value * 1_000 }),
     };
   });
 }

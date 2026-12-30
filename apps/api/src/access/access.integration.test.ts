@@ -190,6 +190,8 @@ describe('a terminal through the platform', () => {
       port: { available: true, refusal: null },
       page: { available: true, refusal: null },
       ssh: { available: false, refusal: 'not_configured' },
+      // The machine of this test has no such programs.
+      desktop: { available: false, refusal: 'not_supported', mayDrive: false, watchFirst: false },
       allowedPorts: ['1-65535'],
       publicPages: false,
       listening: [],

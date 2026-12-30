@@ -17,6 +17,7 @@
     },
     "apps/web/src/features/connect/": { "demo": ["ssh", "ports"], "steps": ["chat"] },
     "apps/web/src/features/connectors/": { "demo": ["connector", "oauth"], "steps": ["connectors"] },
+    "apps/web/src/features/desktop/": { "demo": ["desktop"], "steps": ["desktop"] },
     "apps/web/src/features/gallery/": { "gallery": true },
     "apps/web/src/features/git/": {
       "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"],
@@ -56,6 +57,7 @@
     "apps/web/src/demo/demo-activities.ts": { "demo": ["activity"] },
     "apps/web/src/demo/demo-automation.ts": { "demo": ["token", "pool", "webhook", "event"] },
     "apps/web/src/demo/demo-connectors.ts": { "demo": ["connector", "oauth"] },
+    "apps/web/src/demo/demo-desktop.ts": { "demo": ["desktop"] },
     "apps/web/src/demo/demo-git.ts": {
       "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"]
     },
@@ -92,7 +94,7 @@
       "gallery": true
     },
 
-    "apps/api/src/access/": { "e2e": ["terminal", "ports"], "hosted": true },
+    "apps/api/src/access/": { "e2e": ["terminal", "ports", "desktop"], "hosted": true },
     "apps/api/src/hooks/": { "e2e": ["automation"] },
     "apps/api/src/manage/": { "e2e": ["automation"] },
     "apps/api/src/stream/": { "e2e": ["conversation", "reload"] },
@@ -124,6 +126,7 @@
     "apps/runtime/src/listening-ports": { "e2e": ["ports"] },
     "apps/runtime/src/process": { "e2e": ["ports"] },
     "apps/runtime/src/sftp": { "e2e": ["ports"] },
+    "apps/runtime/src/desktop/": { "e2e": ["desktop"], "steps": ["desktop"] },
     "apps/runtime/src/git": { "e2e": ["repositories"] },
     "apps/runtime/src/images.ts": { "e2e": ["images"] },
     "apps/runtime/src/skills.ts": { "e2e": ["skills"] },

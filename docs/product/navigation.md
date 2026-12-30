@@ -65,14 +65,14 @@ Finds the person's own sessions by a part of their title, also archived ones, an
 
 Every page works from 360 pixels on, without scrolling sideways.
 
-- There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the details, and the menu, which also renames there.
+- There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the desktop, the details, and the menu, which also renames there.
 - Dialogs come from the bottom edge and are as wide as the screen. Their buttons stay in sight while a long form scrolls. Search fills the screen. The details of a session come from the right, as on a tablet.
 - A table turns into a list: each row a block with the names of the columns beside the values. This follows the width that the table has, not the window, so it also happens beside a wide sidebar.
-- The terminal covers the conversation. A row of keys above it has those that the keyboard of a phone lacks: Ctrl for the next key, Esc, Tab, Ctrl+C and the arrows. A keyboard and a mouse get neither.
+- The terminal covers the conversation. A row of keys above it has those that the keyboard of a phone lacks: Ctrl for the next key, Esc, Tab, Ctrl+C and the arrows. A keyboard and a mouse get neither. The desktop covers the conversation as well, and has the same row, with more of the keys that programs with windows use.
 - The composer ends above the keyboard and the home bar of the phone.
 
 Under a finger everything is at least 40 pixels in each direction, on a large tablet too: that depends on the pointer, not on the width. How to keep it so is in the [conventions](../development/conventions.md#ui).
 
 ## With the keyboard
 
-The sidebar is a navigation landmark after the link to skip it. The sessions are one stop for Tab, at the open one or where the person was last; the arrow keys, Home and End move between them, and Tab goes to the menu of the session and then on to what is below the list. So the settings are never behind hundreds of sessions. The shortcuts do nothing in the terminal, which needs every key, and while a dialog is open.
+The sidebar is a navigation landmark after the link to skip it. The sessions are one stop for Tab, at the open one or where the person was last; the arrow keys, Home and End move between them, and Tab goes to the menu of the session and then on to what is below the list. So the settings are never behind hundreds of sessions. The shortcuts do nothing in the terminal and on the desktop, which need every key, and while a dialog is open.

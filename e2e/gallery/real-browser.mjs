@@ -49,7 +49,11 @@ export async function open(browser, user, options = {}) {
   page.on('console', (message) => {
     // Being signed out, and a session that someone may not see, are answers of the api.
     // Pictures of what is drawn with WebGL are slow, which it says too.
-    const expected = /status of (401|404)|GPU stall due to ReadPixels/.test(message.text());
+    // The client of the desktop reads its canvas when the size changes, about which there is advice.
+    const expected =
+      /status of (401|404)|GPU stall due to ReadPixels|^Canvas2D: Multiple readback operations using getImageData are faster/.test(
+        message.text(),
+      );
     if (['error', 'warning'].includes(message.type()) && !expected) {
       problems.push(`${user}: console: ${message.text()}`);
     }

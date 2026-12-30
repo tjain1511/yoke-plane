@@ -1,4 +1,6 @@
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -237,6 +239,7 @@ async function answer(
         | 'fingerprint'
         | 'refresh'
         | 'images'
+        | 'show'
         | 'skills';
     }
   >,
@@ -281,6 +284,8 @@ async function answer(
     }
     case 'images':
       return describeImages(turn);
+    case 'show':
+      return show(step.colour, turn);
     case 'env':
       return Object.hasOwn(turn.secretEnv, step.name) ? 'set' : 'unset';
     case 'fingerprint':
@@ -301,6 +306,29 @@ async function describeImages({ images = [] }: TurnInput): Promise<string> {
     }),
   );
   return `Images: ${String(images.length)} (${seen.join('; ')})`;
+}
+
+/** Starts a program with a window, as an agent does. It outlives the turn. */
+async function show(colour: string, { secretEnv, workdir }: TurnInput): Promise<string> {
+  const display = secretEnv['DISPLAY'];
+  if (display === undefined) return 'There is no desktop';
+  const program = spawn(
+    'xterm',
+    ['-bg', colour, '-fg', 'white', '-geometry', '70x20+60+60', '-title', 'Shown by the agent'],
+    {
+      cwd: workdir,
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'] ?? workdir, DISPLAY: display },
+      stdio: 'ignore',
+      detached: true,
+    },
+  );
+  try {
+    await once(program, 'spawn');
+  } catch {
+    return 'The program did not start';
+  }
+  program.unref();
+  return `Shown in ${colour}`;
 }
 
 /** Tells two values apart without telling either. */

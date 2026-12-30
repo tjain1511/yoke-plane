@@ -1,0 +1,30 @@
+# 0040 · The desktop of a machine
+
+**Status:** accepted · 2026-12-30 · extends [0018](0018-remote-access-relay.md) and [0030](0030-typing-into-a-terminal-far-away.md)
+
+**Context.** Agents start programs with windows, and browsers. People want to see them, and to help: sign in somewhere, close a dialog, try the page. Requirement R23 asks for it. Machines have no display and accept no connection from outside, and a desktop is hundreds of megabytes that most sessions never need.
+
+**Decision.**
+
+1. **VNC over the connection that is there.** A desktop is a kind of access grant (`desktop`), beside `terminal` and `port`. The runtime dials the same second WebSocket, the api relays it, and everything that cuts a terminal cuts a desktop. No port of the machine is opened, no provider's tunnel is used. The window of 0030 holds back output, with 2 MiB instead of 512 KiB because one full picture can be larger, and a broken connection is taken up again within 60 seconds.
+2. **`Xvnc` from TigerVNC** is the display and the VNC server in one program. It draws in memory, needs no graphics card, no root and no privileged container, and can change its size while programs run. It listens on a Unix socket in a directory that only the user of the session can enter (`-rfbport -1`, `-nolisten tcp`). **JWM** is the window manager, `xterm` the terminal.
+3. **On demand.** Nothing is installed or started before somebody opens the desktop. The runtime has no root, so the bootstrap leaves a small program of root that waits at a FIFO. It takes no arguments from there: whoever writes to it can only cause the one installation. It installs the screen first, so that the desktop opens, and the browser after it. The desktop then stays on until the machine or its runtime ends, because programs of the agent run on it.
+4. **A setting of the provider profile** (`desktop`) says when: `on_demand` (default), `always`, from the start of each machine and beside the first turn, or `off`.
+5. **What is installed.** From the signed repositories of the distribution, in the version it has: `tigervnc-standalone-server`, `tigervnc-common`, `jwm`, `xterm`, `fonts-dejavu-core`, and what the browser links to. From Mozilla: Firefox ESR at a pinned version, checked against a SHA-256 in our code, because Ubuntu has browsers only as snaps. A browser that is already there is used instead. An image that has `Xvnc`, `jwm` and `xterm` needs no installation. A system without `apt-get` and without them says that it cannot show a desktop.
+6. **Watching is enforced by the machine.** The server knows two passwords, one of which takes no keys, no pointer, no clipboard and no size. They are made anew for each start and never leave the machine: the runtime signs in, and tells the browser that no password is needed.
+7. **Who may do what.** The owner of the session uses it; admins do where `access.adminsMayOpen` says so. Others who can read a session may watch where `access.desktopWatching` says so (off by default, because a browser on the desktop may be signed in somewhere). `access.desktopControl` lets it open for watching first, or never lets anybody do more. The clipboard has a setting of its own (`access.desktopClipboard`); turning it off ends the desktops that were opened with it. All of them can be locked.
+8. **An open desktop is activity** for the idle clock while the owner, or an admin who uses it, is connected, because people look at a desktop without touching it (`access.desktopIsActivity`). So that a forgotten tab keeps no machine awake, a desktop that nobody touches for `access.desktopIdleSeconds` (30 minutes) is closed. The browser says when somebody uses keyboard or pointer (`active`), because the platform does not read the stream. A person who only watches the session of somebody else never keeps it awake.
+9. **The agent gets `DISPLAY`** in the environment of its turn, for every harness, when the desktop is on at the start of the turn. New terminals get it too. A turn that already runs when the desktop is opened gets none; the next one does. A variable of the session with that name wins.
+10. **noVNC** (MPL-2.0) draws it in the browser. It is loaded when the first desktop opens. Its connection is an object of ours that outlives a broken WebSocket.
+
+**Alternatives.** _A provider's own desktop or tunnel_: only some have one, each with rights and an end of its own. _Xvfb with x11vnc_: two programs, and a display that cannot change its size. _WebRTC_: smoother pictures, but it needs inbound UDP or a relay for it, and a video encoder on a machine with one processor. _Screenshots every second_: enough to watch, not to help. _Installing with every machine_: 45 seconds and 320 MB for every session. _The desktop in our own images_: machines start from the image of the profile, which is not ours.
+
+**Consequences and limits.**
+
+- The first opening on a machine waits for the installation. In a container of Debian 13 on a laptop the screen took 45 seconds and 320 MB of disk, the browser 22 seconds more. Ubuntu has the same packages with 360 MB. Providers: see [the tests of the hosted installation](../../development/hosted.md).
+- The packages of the distribution are not pinned to a version. Its repositories keep only the newest one, so a pinned one would fail within weeks.
+- The person at the desktop and the agent are the same user, as at the terminal. What is on the screen is for whoever may see it: a password that is typed there can be read by the agent.
+- All people at one desktop share one clipboard setting on the server; the last one who came to use it decides. Those who only watch get nothing either way.
+- There is no sound, no upload by dragging, and no 3D acceleration.
+- On the local provider machines are processes of one container and share its `/tmp`, so a display is reachable for other sessions there, as everything else is. Its image has no browser: Firefox has no build for its C library.
+- An older runtime does not offer a desktop, and the button says so.

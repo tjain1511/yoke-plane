@@ -29,6 +29,8 @@ export interface StoredGrant {
   sshKeyId: string | null;
   kind: AccessKind;
   port: number | null;
+  viewOnly: boolean;
+  clipboard: boolean;
   label: string | null;
   /** Of a page: the first part of its host name. */
   pageName: string | null;
@@ -54,6 +56,8 @@ const toGrant = (row: Selectable<Database['access_grants']>): StoredGrant => ({
   sshKeyId: row.ssh_key_id,
   kind: row.kind,
   port: row.target_port,
+  viewOnly: row.view_only,
+  clipboard: row.clipboard,
   label: row.label,
   pageName: row.page_name,
   isPublic: row.is_public,
@@ -77,6 +81,8 @@ export const toAccessGrant = (
   generation: grant.generation,
   kind: grant.kind,
   port: grant.port,
+  viewOnly: grant.viewOnly,
+  clipboard: grant.clipboard,
   label: grant.label,
   address,
   public: grant.isPublic,
@@ -100,6 +106,9 @@ export async function createAccessGrant(
     webSessionId: string;
     kind: AccessKind;
     port: number | null;
+    /** For a desktop. */
+    viewOnly?: boolean;
+    clipboard?: boolean;
     expiresAt: Date;
     ticketExpiresAt: Date;
     now: Date;
@@ -118,6 +127,8 @@ export async function createAccessGrant(
       web_session_id: input.webSessionId,
       kind: input.kind,
       target_port: input.port,
+      view_only: input.viewOnly ?? false,
+      clipboard: input.clipboard ?? false,
       created_at: input.now,
       expires_at: input.expiresAt,
       ticket_hash: hashToken(ticket),

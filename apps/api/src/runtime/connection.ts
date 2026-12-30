@@ -7,6 +7,7 @@ import {
   type SkillResult,
   RUNTIME_PROTOCOL_VERSION,
   RuntimeFrame,
+  DESKTOP_WINDOW_BYTES,
   TERMINAL_WINDOW_BYTES,
 } from '@yoke/contracts';
 import {
@@ -189,6 +190,10 @@ export class RuntimeConnection {
         token,
         maxSeconds,
         ...(kind === 'terminal' && { window: TERMINAL_WINDOW_BYTES }),
+        ...(kind === 'desktop' && {
+          window: DESKTOP_WINDOW_BYTES,
+          desktop: { viewOnly: grant.viewOnly, clipboard: grant.clipboard },
+        }),
       });
     }
   }

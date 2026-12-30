@@ -302,6 +302,8 @@ export interface Database {
     end_reason: AccessEndReason | null;
     bytes_to_machine: Generated<number>;
     bytes_from_machine: Generated<number>;
+    view_only: Generated<boolean>;
+    clipboard: Generated<boolean>;
     label: string | null;
     page_grant_id: string | null;
     page_name: string | null;

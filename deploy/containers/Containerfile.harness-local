@@ -1,7 +1,8 @@
 # The worker of deploy/compose/harness-local.yaml: the development image plus the unmodified vendor
 # CLIs, because the local provider starts session runtimes inside the worker's container.
 ARG PRODUCT_IMAGE=localhost/yoke-plane-product:dev
-FROM ${PRODUCT_IMAGE}
+# The name is the target of the worker in compose.yaml, which harness-local.yaml adds to.
+FROM ${PRODUCT_IMAGE} AS machine
 USER root
 # What the vendors ask for on Alpine: Claude Code needs the C++ runtime, ripgrep and a real shell;
 # Codex brings everything itself. Agents expect git.

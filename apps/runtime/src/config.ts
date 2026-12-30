@@ -9,6 +9,10 @@ const RuntimeEnv = z.object({
   YOKE_RUNTIME_VERSION: z.string().default('dev'),
   /** Machines of the local provider share one system, so each looks only at its own processes. */
   YOKE_SHARED_HOST: z.stringbool().default(false),
+  /** Whether this machine shows a desktop, and from when on. */
+  YOKE_DESKTOP: z.enum(['on_demand', 'always', 'off']).default('on_demand'),
+  /** Where the bootstrap left the installer of the desktop. Missing: only an image that has it shows one. */
+  YOKE_DESKTOP_DIR: z.string().min(1).optional(),
   YOKE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(10).default(5_000),
 });
 export type RuntimeConfig = z.infer<typeof RuntimeEnv>;

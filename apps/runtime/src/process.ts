@@ -24,24 +24,32 @@ const HANG_UP_GRACE_MS = 2_000;
 const END_OF_INPUT = '\x04';
 
 /** Runs what somebody asks for over SSH, as an SSH server on this machine would (ADR 0039). */
-export async function openProcess(start: ProcessStart, cwd: string): Promise<RunningProcess> {
+export async function openProcess(
+  start: ProcessStart,
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): Promise<RunningProcess> {
   if (start.subsystem === 'sftp') return sftp(cwd);
   if (start.pty) {
     const { cols, rows, term } = start.pty;
     const terminal = await openTerminal(
       cwd,
       { cols, rows },
-      { command: start.command, ...(/^[\w.+-]+$/.test(term) && { term }) },
+      { command: start.command, extraEnv, ...(/^[\w.+-]+$/.test(term) && { term }) },
     );
     const { input, output, resize, ended, close } = terminal;
     return { input, stdout: output, resize, ended, close, eof: () => input.write(END_OF_INPUT) };
   }
-  return run(start.command, cwd);
+  return run(start.command, cwd, extraEnv);
 }
 
-async function run(command: string | null, cwd: string): Promise<RunningProcess> {
+async function run(
+  command: string | null,
+  cwd: string,
+  extraEnv?: Record<string, string>,
+): Promise<RunningProcess> {
   const shell = shellPath();
-  const env = shellEnv(shell);
+  const env = { ...shellEnv(shell), ...extraEnv };
   // Without a command, a script comes through its input: a login shell, as for a person.
   const [program, args] =
     command === null ? ['/bin/sh', ['-c', shellCommand(shell, env.PATH, '')]] : [shell, ['-c', command]];

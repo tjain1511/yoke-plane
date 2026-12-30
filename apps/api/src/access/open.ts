@@ -21,6 +21,7 @@ export interface Wanted {
   kind: AccessKind;
   port: number | null;
   isPublic?: boolean;
+  viewOnly?: boolean;
 }
 
 const WORDS: Record<AccessKind, { off: string; cannot: string }> = {
@@ -29,13 +30,14 @@ const WORDS: Record<AccessKind, { off: string; cannot: string }> = {
   page: { off: 'port forwarding is', cannot: 'forward ports' },
   ssh: { off: 'SSH is', cannot: 'offer SSH' },
   exec: { off: 'SSH is', cannot: 'offer SSH' },
+  desktop: { off: 'the desktop is', cannot: 'show a desktop' },
 };
 
 /** Tells somebody why they may not open access, in words. */
 export function refused(
   refusal: AccessRefusal,
   sessionId: string,
-  { kind, port }: Wanted,
+  { kind, port, viewOnly }: Wanted,
   settings: ResolvedSettings,
 ): ApiError {
   const denial = {
@@ -51,7 +53,13 @@ export function refused(
       return new ApiError('forbidden', 'only the owner of a session can reach its machine', { denial });
     case 'disabled': {
       const switches = ACCESS_SWITCHES[kind];
-      const key = switches.find((one) => !settings[one].value) ?? switches[0];
+      const off = switches.find((one) => !settings[one].value);
+      if (kind === 'desktop' && !viewOnly && !off) {
+        const control = 'access.desktopControl';
+        const message = 'the desktop can only be watched here';
+        return refusedBy('not_allowed_by_policy', message, control, settings[control]);
+      }
+      const key = off ?? switches[0];
       return refusedBy('not_allowed_by_policy', `${WORDS[kind].off} turned off here`, key, settings[key]);
     }
     case 'public_not_allowed': {
@@ -108,7 +116,7 @@ export async function allowAccess(
   if (open.length >= MAX_OPEN_GRANTS) {
     throw new ApiError(
       'conflict',
-      `this session already has ${String(open.length)} open terminals and ports`,
+      `this session already has ${String(open.length)} open terminals, ports and desktops`,
     );
   }
   const expiresAt = accessExpiry(now, settings['access.maxGrantSeconds'].value, machine.lifetimeDeadlineAt);

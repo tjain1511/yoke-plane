@@ -169,6 +169,7 @@ const stateWith = (refusal: AccessRefusal | null): AccessState => ({
   port: { available: false, refusal: 'disabled' },
   page: { available: false, refusal: 'disabled' },
   ssh: { available: false, refusal: 'not_configured' },
+  desktop: { available: false, refusal: 'disabled', mayDrive: false, watchFirst: false },
   allowedPorts: [],
   publicPages: false,
   listening: [],
@@ -176,7 +177,7 @@ const stateWith = (refusal: AccessRefusal | null): AccessState => ({
   grants: [],
 });
 async function answerOpen(): Promise<AccessOpened> {
-  const opened = (await accessRoute(session, 'POST').json()) as AccessOpened;
+  const opened = (await accessRoute(session, 'POST', { body: { kind: 'terminal' } }).json()) as AccessOpened;
   return {
     ...opened,
     grant: { ...opened.grant, id: GRANT },
@@ -239,8 +240,7 @@ describe('the button', () => {
     });
     expect(screen.queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
     refused.unmount();
-    const viewer = await openSession({ role: 'viewer' });
-    expect(viewer.server.callsTo(`GET ${path}/access`)).toHaveLength(0);
+    await openSession({ role: 'viewer', refusal: 'permission' });
     expect(screen.queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
   });
 

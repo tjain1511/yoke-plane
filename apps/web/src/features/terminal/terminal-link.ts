@@ -3,6 +3,8 @@ import {
   type AccessEndReason,
   type AccessOpened,
   AccessServerFrame,
+  type DesktopProblem,
+  type DesktopStep,
   TERMINAL_ACK_BYTES,
 } from '@yoke/contracts';
 import { errorMessage } from '../../api/api-error.ts';
@@ -15,7 +17,20 @@ export type TerminalState =
   | { status: 'connected' }
   /** The shell goes on, and what it says meanwhile comes later. */
   | { status: 'reconnecting' }
-  | ({ status: 'ended' } & EndText);
+  /** Without a reason, the connection was lost or never made. */
+  | ({ status: 'ended'; reason?: AccessEndReason } & EndText);
+
+/** What is said about an end. The desktop has words of its own. */
+export interface LinkTexts {
+  ended: (reason: AccessEndReason, problem?: DesktopProblem) => EndText;
+  lost: EndText;
+  notOpened: string;
+}
+const TERMINAL_TEXTS: LinkTexts = {
+  ended: (reason) => END_TEXTS[reason],
+  lost: LOST,
+  notOpened: 'The terminal could not be opened',
+};
 
 /** How long a key takes to the machine and back, without what the shell does with it. */
 export interface Latency {
@@ -39,6 +54,9 @@ export interface TerminalLinkOptions {
   onOutput: (data: Uint8Array, drawn: () => void) => void;
   onState: (state: TerminalState) => void;
   onLatency: (latency: Latency) => void;
+  texts?: LinkTexts;
+  /** The machine is still at work on its desktop. */
+  onPreparing?: (step: DesktopStep) => void;
 }
 
 /** A terminal that outlives its page. The key works once, and only in the same sign-in. */
@@ -72,6 +90,7 @@ const encoder = new TextEncoder();
  */
 export class TerminalLink {
   readonly #options: TerminalLinkOptions;
+  readonly #texts: LinkTexts;
   #socket: AccessSocket | undefined;
   #grant: { id: string; path: string } | undefined;
   #over = false;
@@ -97,6 +116,7 @@ export class TerminalLink {
 
   constructor(options: TerminalLinkOptions) {
     this.#options = options;
+    this.#texts = options.texts ?? TERMINAL_TEXTS;
   }
 
   start(): void {
@@ -119,7 +139,7 @@ export class TerminalLink {
         window.addEventListener('online', this.#online);
       },
       (error: unknown) => {
-        this.#end({ title: 'The terminal could not be opened', explanation: errorMessage(error) });
+        this.#end({ title: this.#texts.notOpened, explanation: errorMessage(error) });
       },
     );
   }
@@ -128,11 +148,17 @@ export class TerminalLink {
     if (this.#over) return;
     const bytes = encoder.encode(text);
     // Before the shell is there as well: a person starts to type as soon as they see a cursor.
-    const away = !this.#joined || this.#lostAt !== undefined;
-    if (away) {
+    if (this.#isWaiting()) {
       this.#typedAhead += bytes.length;
       if (this.#typedAhead > TYPED_AHEAD_BYTES) return;
     }
+    this.send(bytes);
+  }
+
+  /** Bytes of which none may be missing. They are kept until the platform has them. */
+  send(bytes: Uint8Array<ArrayBuffer>): void {
+    if (this.#over) return;
+    const away = this.#isWaiting();
     for (let from = 0; from < bytes.length; from += PIECE_BYTES) {
       const piece = bytes.subarray(from, from + PIECE_BYTES);
       if (away || this.#resumeKey !== undefined) this.#unconfirmed.push(piece);
@@ -143,6 +169,11 @@ export class TerminalLink {
   resize(size: { cols: number; rows: number }): void {
     this.#size = size;
     if (this.#joined) this.#tell({ type: 'resize', ...size });
+  }
+
+  /** Somebody is at the desktop. */
+  active(): void {
+    this.#tell({ type: 'active' });
   }
 
   /** The person leaves. The shell ends. */
@@ -168,11 +199,11 @@ export class TerminalLink {
     this.#socket?.close(code);
   }
 
-  #end(text: EndText): void {
+  #end(text: EndText, reason?: AccessEndReason): void {
     if (this.#over) return;
     this.#options.onKept?.(null);
     this.#finish();
-    this.#options.onState({ status: 'ended', ...text });
+    this.#options.onState({ status: 'ended', ...text, ...(reason && { reason }) });
   }
 
   #tell(frame: AccessClientFrame): void {
@@ -212,7 +243,8 @@ export class TerminalLink {
 
   #hear(data: string): void {
     const frame = AccessServerFrame.safeParse(JSON.parse(data)).data;
-    if (frame?.type === 'ended') this.#end(END_TEXTS[frame.reason]);
+    if (frame?.type === 'ended') this.#end(this.#texts.ended(frame.reason, frame.problem), frame.reason);
+    else if (frame?.type === 'preparing') this.#options.onPreparing?.(frame.step);
     else if (frame?.type === 'pong') this.#measure(frame);
     else if (frame?.type === 'ready') {
       const first = !this.#joined;
@@ -330,9 +362,14 @@ export class TerminalLink {
       reason = undefined;
     }
     if (!this.#isAway()) return;
-    if (reason) this.#end(END_TEXTS[reason]);
-    else if (this.#resumeKey === undefined || waitedMs > COME_BACK_MS) this.#end(LOST);
+    if (reason) this.#end(this.#texts.ended(reason), reason);
+    else if (this.#resumeKey === undefined || waitedMs > COME_BACK_MS) this.#end(this.#texts.lost);
     else this.#attemptResume();
+  }
+
+  /** What is sent now goes later. */
+  #isWaiting(): boolean {
+    return !this.#joined || this.#lostAt !== undefined;
   }
 
   #isAway(): boolean {

@@ -35,7 +35,7 @@ ALTER TABLE access_grants
   DROP CONSTRAINT access_grants_kind_check,
   DROP CONSTRAINT access_grants_port_check,
   DROP CONSTRAINT access_grants_page_check,
-  ADD CONSTRAINT access_grants_kind_check CHECK (kind IN ('terminal', 'port', 'page', 'ssh', 'exec')),
+  ADD CONSTRAINT access_grants_kind_check CHECK (kind IN ('terminal', 'port', 'page', 'desktop', 'ssh', 'exec')),
   ADD CONSTRAINT access_grants_port_check CHECK ((kind IN ('port', 'page')) = (target_port IS NOT NULL)),
   ADD CONSTRAINT access_grants_page_check CHECK (page_grant_id IS NULL OR kind IN ('port', 'exec')),
   -- The first part of the host name of a page. The next page of the same port gets it again.

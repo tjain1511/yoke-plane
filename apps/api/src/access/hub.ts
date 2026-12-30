@@ -84,6 +84,7 @@ export const describeGrant = (grant: StoredGrant) => ({
   grantId: grant.id,
   kind: grant.kind,
   ...(grant.port !== null && { port: grant.port }),
+  ...(grant.kind === 'desktop' && { viewOnly: grant.viewOnly, clipboard: grant.clipboard }),
   ...(grant.label !== null && { label: grant.label }),
   ...(grant.isPublic && { public: true }),
   ...(grant.sshKeyId !== null && { sshKeyId: grant.sshKeyId }),
@@ -388,7 +389,7 @@ export class AccessHub {
       }),
       check: standing,
       onActivity: async (at) => {
-        if (!countsAsActivity('terminal_input')) return;
+        if (!countsAsActivity(grant.kind === 'desktop' ? 'desktop_open' : 'terminal_input')) return;
         await withTenant(db, tenant, (trx) => touchSession(trx, tenant, grant.sessionId, at));
       },
       onConnected: () =>

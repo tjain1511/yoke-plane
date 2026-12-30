@@ -179,6 +179,13 @@ Hardening found during M1 (with M1-40)
 - M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30)
 - M15-06 · todo · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint`, and VS Code by hand
 
+## M16 · Desktop
+
+- M16-01 · review · The desktop of a machine in the browser: installed and started when somebody opens it, relayed like a terminal, with watching, clipboard, governance, audit and the idle clock. Decision 0040 (owner's request of 2026-12-30)
+- M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01
+- M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
+- M16-04 · todo · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, and on EC2, with the times of the installation. After M16-01
+
 ## M17 · Skills
 
 - M17-01 · review · Skills as records of the platform: scopes, versions, settings, audit, row-level security, API (decision 0041)

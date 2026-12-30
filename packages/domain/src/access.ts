@@ -22,6 +22,10 @@ type AccessSettings = Pick<
   | 'access.publicPortsEnabled'
   | 'access.sshEnabled'
   | 'access.adminsMayOpen'
+  | 'access.desktopEnabled'
+  | 'access.desktopControl'
+  | 'access.desktopClipboard'
+  | 'access.desktopWatching'
 >;
 
 export interface AccessRequest {
@@ -34,6 +38,8 @@ export interface AccessRequest {
   port?: number | null;
   /** For a page that everybody with its address can see. */
   isPublic?: boolean;
+  /** A desktop to watch only. */
+  viewOnly?: boolean;
 }
 
 /** The settings that all have to be on for a kind of access. */
@@ -44,33 +50,45 @@ export const ACCESS_SWITCHES = {
   // A shell is a shell, whichever program shows it.
   ssh: ['access.sshEnabled', 'access.terminalEnabled'],
   exec: ['access.sshEnabled', 'access.terminalEnabled'],
+  desktop: ['access.desktopEnabled'],
 } as const satisfies Record<AccessKind, readonly (keyof AccessSettings)[]>;
 const hasPort = (kind: AccessKind): boolean => kind === 'port' || kind === 'page';
 /** What the machine has to be able to do for it. */
 const MACHINE_KINDS: Partial<Record<AccessKind, AccessKind>> = { page: 'port', ssh: 'exec' };
 
+/** Whether they may do on the machine what its owner may. */
+const mayUse = ({ actor, session, settings }: AccessRequest): boolean =>
+  canAccessSession(actor, session, 'session.access') ||
+  (settings['access.adminsMayOpen'].value &&
+    can(actor.role, 'access.manage') &&
+    canAccessSession(actor, session, false));
+/** To watch a desktop takes no more than to read the session, where a setting says so. */
+const mayWatch = ({ actor, session, settings, kind, viewOnly }: AccessRequest): boolean =>
+  kind === 'desktop' &&
+  viewOnly === true &&
+  settings['access.desktopWatching'].value &&
+  canAccessSession(actor, session, false);
+
 /** Why somebody may not have this access now, or null. The lasting reasons come first. */
-export function accessRefusal({
-  actor,
-  session,
-  machine,
-  settings,
-  kind,
-  port = null,
-  isPublic = false,
-}: AccessRequest): AccessRefusal | null {
-  if (!allows(actor, 'session.access')) return 'permission';
-  if (
-    !canAccessSession(actor, session, 'session.access') &&
-    !(
-      settings['access.adminsMayOpen'].value &&
-      can(actor.role, 'access.manage') &&
-      canAccessSession(actor, session, false)
-    )
-  ) {
-    return 'not_owner';
+export function accessRefusal(request: AccessRequest): AccessRefusal | null {
+  const {
+    actor,
+    session,
+    machine,
+    settings,
+    kind,
+    port = null,
+    isPublic = false,
+    viewOnly = false,
+  } = request;
+  if (!mayWatch(request)) {
+    if (!allows(actor, 'session.access')) return 'permission';
+    if (!mayUse(request)) return 'not_owner';
   }
   if (ACCESS_SWITCHES[kind].some((key) => !settings[key].value)) return 'disabled';
+  if (kind === 'desktop' && !viewOnly && settings['access.desktopControl'].value === 'watch_only') {
+    return 'disabled';
+  }
   if (isPublic && !settings['access.publicPortsEnabled'].value) return 'public_not_allowed';
   if (hasPort(kind) && port !== null && !coversPorts(settings['access.allowedPorts'].value, String(port))) {
     return 'port_not_allowed';
@@ -83,7 +101,13 @@ export function accessRefusal({
 /** An open grant, and everything that it depends on, as it is now. */
 export interface GrantFacts {
   now: Date;
-  grant: { expiresAt: Date; endReason: AccessEndReason | null; machineId: string };
+  grant: {
+    expiresAt: Date;
+    endReason: AccessEndReason | null;
+    machineId: string;
+    /** It was opened with the clipboard of a desktop. */
+    clipboard?: boolean;
+  };
   /** The browser it was opened in is still signed in. */
   signedIn: boolean;
   /** Undefined when the user is no longer a member. */
@@ -121,6 +145,7 @@ export function accessEnd({ now, grant, signedIn, request }: GrantFacts): Access
     case 'not_supported':
       return 'machine_unreachable';
     case null:
+      if (grant.clipboard && !request.settings['access.desktopClipboard'].value) return 'disabled';
       return request.machine?.id === grant.machineId ? null : 'machine_stopped';
   }
 }

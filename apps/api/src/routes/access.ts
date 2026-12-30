@@ -21,7 +21,7 @@ import {
   type StoredGrant,
   toAccessGrant,
 } from '@yoke/db';
-import { ACCESS_TICKET_SECONDS, accessRefusal, allows } from '@yoke/domain';
+import { ACCESS_TICKET_SECONDS, accessRefusal, allows, desktopOffer } from '@yoke/domain';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { auditAccessEnd, describeGrant, endOverdue, endShared, isShared } from '../access/hub.ts';
@@ -108,6 +108,7 @@ export function registerAccessRoutes(
         port: offer('port'),
         page: offer('page'),
         ssh: offer('ssh'),
+        desktop: desktopOffer(asked),
         allowedPorts: settings['access.allowedPorts'].value,
         publicPages: settings['access.publicPortsEnabled'].value,
         listening: machine?.status === 'running' ? machine.listening : [],
@@ -123,13 +124,20 @@ export function registerAccessRoutes(
       const { trx, ctx, now, request, reply } = call;
       const webSessionId = atBrowser(request);
       const input = parse(OpenAccess, request.body);
-      const wanted = { kind: input.kind, port: input.kind === 'port' ? input.port : null };
-      const { session, machine, expiresAt } = await allowAccess(call, config, sessionIdOf(request), wanted);
+      const viewOnly = input.kind === 'desktop' && input.viewOnly;
+      const wanted = { kind: input.kind, port: input.kind === 'port' ? input.port : null, viewOnly };
+      const { session, machine, settings, expiresAt } = await allowAccess(
+        call,
+        config,
+        sessionIdOf(request),
+        wanted,
+      );
       const { grant, ticket } = await createAccessGrant(trx, ctx, {
         sessionId: session.id,
         machine,
         webSessionId,
         ...wanted,
+        clipboard: input.kind === 'desktop' && !viewOnly && settings['access.desktopClipboard'].value,
         expiresAt,
         ticketExpiresAt: new Date(now.getTime() + ACCESS_TICKET_SECONDS * 1000),
         now,

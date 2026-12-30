@@ -5,12 +5,14 @@ import {
   AccessMachineFrame,
   type AccessServerFrame,
   type AccessStreamQuery,
+  DESKTOP_WINDOW_BYTES,
+  type DesktopProblem,
   type ProcessStart,
   TERMINAL_ACK_BYTES,
   TERMINAL_WINDOW_BYTES,
 } from '@yoke/contracts';
 import { hashToken, newToken, type StoredGrant, type TenantScope, tokenMatches } from '@yoke/db';
-import { type Clock, isTerminalReply } from '@yoke/domain';
+import { type Clock, DESKTOP_ACTIVITY_MS, isTerminalReply } from '@yoke/domain';
 import type { FastifyBaseLogger } from 'fastify';
 import { type RawData, WebSocket } from 'ws';
 import type { Timings } from '../dependencies.ts';
@@ -31,6 +33,7 @@ const CLOSE_GRACE_MS = 1_000;
 const GOODBYES = [1000, 1005];
 /** Another page goes on with this terminal. */
 const TAKEN_OVER = 4001;
+const DESKTOP_RESUME_MS = 60_000;
 /** What a page that was loaded again gets to see of a terminal: several screens. */
 const HISTORY_BYTES = 256 * 1024;
 
@@ -67,7 +70,7 @@ export interface RelayOptions {
   idleTimeoutMs: number;
   log: FastifyBaseLogger;
   check: () => Promise<Standing>;
-  /** Somebody typed, last at this time. */
+  /** Somebody typed, or had the desktop open, last at this time. */
   onActivity: (at: Date) => Promise<void>;
   onConnected: () => Promise<void>;
   /** Both sides are cut. Called once. */
@@ -97,6 +100,7 @@ interface Flow {
 export class AccessRelay {
   readonly #options: RelayOptions;
   readonly #timers: NodeJS.Timeout[];
+  #connectLimit: NodeJS.Timeout;
   readonly #missed = new WeakMap<AccessEnd, number>();
   #browser: AccessEnd | undefined;
   readonly #flow: Flow | undefined;
@@ -115,6 +119,11 @@ export class AccessRelay {
   #movedAt = performance.now();
   #verifiedAt = performance.now();
   #typedAt: Date | undefined;
+  /** When somebody last used the desktop, or opened it. */
+  #usedAt = performance.now();
+  #saidOpenAt: number | undefined;
+  #desktopIdleMs = Infinity;
+  #problem: DesktopProblem | undefined;
   #checkDue = false;
   #checking = false;
   /** Resolves when the end was recorded. */
@@ -124,17 +133,15 @@ export class AccessRelay {
   constructor(options: RelayOptions) {
     this.#options = options;
     const { browser, grant, clock, timings, flows = false } = options;
-    if (flows && grant.kind === 'terminal') {
+    if (flows && (grant.kind === 'terminal' || grant.kind === 'desktop')) {
       this.#flow = { kept: [], drawn: 0, history: [], historyBytes: 0, keys: [] };
     }
     this.#isTyped = grant.kind === 'terminal' || (options.start?.pty ?? null) !== null;
     this.ended = new Promise((resolve) => {
       this.#resolveEnded = resolve;
     });
+    this.#connectLimit = this.#limitConnecting(timings.accessConnectMs);
     this.#timers = [
-      setTimeout(() => {
-        if (!this.#connected) this.end('machine_unreachable');
-      }, timings.accessConnectMs),
       setTimeout(
         () => {
           this.end('expired');
@@ -152,6 +159,12 @@ export class AccessRelay {
     // Nothing is taken from the browser before there is somewhere to send it.
     browser.pause();
     this.recheck();
+  }
+
+  #limitConnecting(ms: number): NodeJS.Timeout {
+    return setTimeout(() => {
+      if (!this.#connected) this.end('machine_unreachable');
+    }, ms);
   }
 
   #attachBrowser(browser: AccessEnd): void {
@@ -175,9 +188,12 @@ export class AccessRelay {
   #browserLost(flow: Flow): void {
     this.#browser = undefined;
     this.#options.log.info('the browser of a terminal lost its connection');
+    const { accessResumeMs } = this.#options.timings;
+    // A page that is loaded again opens another desktop.
+    const resumeMs = this.#isDesktop ? Math.min(accessResumeMs, DESKTOP_RESUME_MS) : accessResumeMs;
     flow.givesUp = setTimeout(() => {
       this.end('closed');
-    }, this.#options.timings.accessResumeMs);
+    }, resumeMs);
   }
 
   /** Whether a browser with this key may take the place of the one before it. */
@@ -193,7 +209,9 @@ export class AccessRelay {
       grant.sessionId === sessionId &&
       grant.webSessionId === webSessionId &&
       this.#flow.keys.some((hash) => tokenMatches(query.resume, hash)) &&
-      ('replay' in query || (query.from >= this.#flow.drawn && query.from <= this.#fromMachine))
+      ('replay' in query
+        ? !this.#isDesktop
+        : query.from >= this.#flow.drawn && query.from <= this.#fromMachine)
     );
   }
 
@@ -248,8 +266,8 @@ export class AccessRelay {
 
   /** Older machines know no window and are held up here. So is one that does not keep to it. */
   #isWindowFull(flow: Flow): boolean {
-    const limit = TERMINAL_WINDOW_BYTES * (this.#machineFlows ? 2 : 1);
-    return this.#fromMachine - flow.drawn >= limit;
+    const window = this.#isDesktop ? DESKTOP_WINDOW_BYTES : TERMINAL_WINDOW_BYTES;
+    return this.#fromMachine - flow.drawn >= window * (this.#machineFlows ? 2 : 1);
   }
 
   #tellMachineDrawn(bytes: number): void {
@@ -257,6 +275,10 @@ export class AccessRelay {
     this.#toldMachine = bytes;
     const command: AccessMachineCommand = { type: 'ack', bytes };
     if (this.#machine?.readyState === WebSocket.OPEN) this.#machine.send(JSON.stringify(command));
+  }
+
+  get #isDesktop(): boolean {
+    return this.#options.grant.kind === 'desktop';
   }
 
   get dependsOn(): ReadonlySet<string> {
@@ -297,9 +319,10 @@ export class AccessRelay {
     if (this.#reason !== undefined) return;
     this.#reason = reason;
     for (const timer of this.#timers) clearTimeout(timer);
+    clearTimeout(this.#connectLimit);
     clearTimeout(this.#flow?.givesUp);
     const { log, onEnded } = this.#options;
-    this.#tell({ type: 'ended', reason });
+    this.#tell({ type: 'ended', reason, ...(this.#problem && { problem: this.#problem }) });
     // What the shell said last still reaches the browser. After a cut, a long queue is dropped.
     if (this.#browser) hangUp(this.#browser, { flush: reason === 'closed' });
     if (this.#machine) hangUp(this.#machine, { flush: false });
@@ -333,6 +356,8 @@ export class AccessRelay {
     const machine = this.#machine;
     if (!machine) return;
     if (isBinary) {
+      // While a desktop is prepared, the browser is read only to notice that it leaves.
+      if (!this.#connected) return;
       this.#toMachine += data.length;
       if (this.#isTyped && !isTerminalReply(data.toString('latin1', 0, 300))) {
         this.#typedAt = this.#options.clock.now();
@@ -345,6 +370,7 @@ export class AccessRelay {
     if (!frame) this.#options.log.info('ignored a control frame of a browser');
     else if (frame.type === 'close') this.end('closed');
     else if (frame.type === 'resize') machine.send(JSON.stringify(frame));
+    else if (frame.type === 'active') this.#usedAt = performance.now();
     else if (frame.type === 'eof') {
       // Everything else would not know what to do with it.
       if (this.#options.start) machine.send(JSON.stringify(frame));
@@ -366,13 +392,20 @@ export class AccessRelay {
     }
     const frame = isBinary ? undefined : parse(AccessMachineFrame, data);
     if (frame?.type === 'failed') {
+      this.#problem = frame.problem;
       this.end('refused_by_machine');
     } else if (frame?.type === 'exit' && this.#connected) {
       this.#tell(frame);
+    } else if (frame?.type === 'preparing' && this.#isDesktop && !this.#connected) {
+      clearTimeout(this.#connectLimit);
+      this.#connectLimit = this.#limitConnecting(this.#options.timings.accessPrepareMs);
+      this.#tell(frame);
+      this.#browser?.resume();
     } else if (frame?.type === 'opened' && !this.#connected) {
       this.#connected = true;
       this.#machineFlows = frame.flow ?? false;
       this.#movedAt = performance.now();
+      this.#usedAt = performance.now();
       this.#sayReady();
       this.#browser?.resume();
       this.#pingMachine();
@@ -390,7 +423,8 @@ export class AccessRelay {
   #keepAndPass(data: Buffer, machine: WebSocket, flow: Flow): void {
     this.#movedAt = performance.now();
     flow.kept.push(data);
-    remember(flow, data);
+    // Old pictures are of no use.
+    if (!this.#isDesktop) remember(flow, data);
     if (this.#isWindowFull(flow)) {
       machine.pause();
       // An answer that has to wait here says nothing about the distance.
@@ -413,7 +447,11 @@ export class AccessRelay {
   #tick(): void {
     const { idleTimeoutMs, timings } = this.#options;
     const now = performance.now();
-    if (this.#connected && now - this.#movedAt > idleTimeoutMs) this.end('idle');
+    // Even an unused desktop moves, and so does its clock.
+    const isIdle = this.#isDesktop
+      ? now - this.#usedAt > this.#desktopIdleMs
+      : now - this.#movedAt > idleTimeoutMs;
+    if (this.#connected && isIdle) this.end('idle');
     // Access that cannot be checked any more, for example because the database is away, is not kept.
     else if (now - this.#verifiedAt > timings.accessCheckMs * 5) this.end('platform_unavailable');
     else this.recheck();
@@ -449,13 +487,14 @@ export class AccessRelay {
     while (this.#checkDue && this.#isOpen()) {
       this.#checkDue = false;
       try {
-        const { end, inputIsActivity } = await check();
+        const { end, inputIsActivity, desktopIdleMs = Infinity } = await check();
         this.#verifiedAt = performance.now();
+        this.#desktopIdleMs = desktopIdleMs;
         if (end) {
           this.end(end);
           break;
         }
-        const typedAt = this.#typedAt;
+        const typedAt = this.#isDesktop ? this.#openNow() : this.#typedAt;
         this.#typedAt = undefined;
         if (typedAt && inputIsActivity) await onActivity(typedAt);
       } catch (error) {
@@ -464,6 +503,15 @@ export class AccessRelay {
       }
     }
     this.#checking = false;
+  }
+
+  /** Now, while somebody has the desktop open, and not more often than it matters. */
+  #openNow(): Date | undefined {
+    const now = performance.now();
+    if (!this.#connected || !this.#browser) return undefined;
+    if (this.#saidOpenAt !== undefined && now - this.#saidOpenAt < DESKTOP_ACTIVITY_MS) return undefined;
+    this.#saidOpenAt = now;
+    return this.#options.clock.now();
   }
 
   /** Changes while `#check` awaits, which the compiler cannot see through the field itself. */

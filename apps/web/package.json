@@ -11,6 +11,7 @@
   "dependencies": {
     "@assistant-ui/react": "0.16.0",
     "@hookform/resolvers": "7.0.22",
+    "@novnc/novnc": "1.7.0",
     "@tanstack/react-query": "5.108.10",
     "@tanstack/react-router": "1.172.1",
     "@yoke/contracts": "workspace:*",
@@ -35,6 +36,7 @@
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",
+    "@types/novnc__novnc": "1.7.0",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "6.3.1",

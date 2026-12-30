@@ -40,6 +40,7 @@ import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
 import { EditorButton } from '../connect/editor-button.tsx';
+import { DesktopButton } from '../desktop/desktop-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
 import { MoveDialog } from './move-dialog.tsx';
 
@@ -57,6 +58,8 @@ export interface SessionHeaderProps {
   isBusy: boolean;
   terminalOpen: boolean;
   onTerminalOpenChange: (open: boolean) => void;
+  desktopOpen: boolean;
+  onDesktopOpenChange: (open: boolean) => void;
   detailsId: string;
   detailsOpen: boolean;
   onDetailsOpenChange: (open: boolean) => void;
@@ -68,6 +71,7 @@ export interface SessionHeaderProps {
 export function SessionHeader(props: SessionHeaderProps) {
   const { org, session, state, turnFailure, access, isBusy, terminalOpen, onTerminalOpenChange, onChanged } =
     props;
+  const { desktopOpen, onDesktopOpenChange } = props;
   const { detailsId, detailsOpen, onDetailsOpenChange, detailsToggle } = props;
   const { machine, status } = session;
   const update = useUpdateSession(org, session.id);
@@ -154,6 +158,12 @@ export function SessionHeader(props: SessionHeaderProps) {
                 onOpenChange={onTerminalOpenChange}
               />
               <EditorButton />
+              <DesktopButton
+                org={org}
+                session={session}
+                open={desktopOpen}
+                onOpenChange={onDesktopOpenChange}
+              />
               <IconButton
                 ref={detailsToggle}
                 label="Session details"
