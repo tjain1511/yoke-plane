@@ -270,6 +270,23 @@ The Terminal button in a session's header opens a shell on its machine. It works
 - `YOKE_PORTS_URL` is the address below which each page gets a host name. The Compose stack uses `http://ports.localhost:8080`, the published port of the api: Chrome, Edge and Firefox find every name below `localhost` on your computer; Safari may need an entry in `/etc/hosts`. Empty: no pages.
 - The routes are described in [../architecture/api.md](../architecture/api.md#open-a-terminal-or-a-port).
 
+## Desktop
+
+The Desktop button in a session's header shows the screen of its machine ([ADR 0040](../architecture/decisions/0040-desktop-of-a-machine.md)). It works in the Compose stack with the local provider, whose image (`localhost/yoke-plane-local-machine`, the target `machine` of `Containerfile.dev`) has the programs, but no browser.
+
+- **On other machines** they are installed when somebody opens the desktop for the first time. **Desktop** in the provider profile changes that to "with every machine" or "never".
+
+  | Machine | From the distribution | Beside it |
+  | --- | --- | --- |
+  | Debian, Ubuntu (`apt-get`) | `tigervnc-standalone-server`, `tigervnc-common`, `jwm`, `xterm`, `fonts-dejavu-core`; for the browser `libgtk-3-0`, `libasound2` (with `t64` where it is called so), `libdbus-1-3`, `libx11-xcb1`, `libxtst6`, `xz-utils`, `ca-certificates`; `curl` where there is neither that nor `wget` | Firefox ESR, version and SHA-256 in `packages/compute-adapters/src/desktop-install.ts` |
+  | Alpine (local provider) | `tigervnc`, `jwm`, `xterm`, `font-dejavu`, in the image | nothing |
+  | Others | An image that has `Xvnc`, `jwm` and `xterm` works | A browser of the image is used |
+
+- **On the machine:** `/run/yoke-desktop/state` says how far it is and `/run/yoke-desktop/log` has the output and the times of the installation.
+- **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. The keyboard button brings up the keyboard of a phone.
+- **The agent** has the desktop from the next turn on. The scripted harness opens a window there with `/show #336699`.
+- **A picture of it** goes into your next message with the camera button.
+
 ## Connectors
 
 A connector is an MCP server, reached over Streamable HTTP or run as a command (`stdio`). Add one under Settings, Connectors: who can use it, its address, how it signs in, its name, your credential, and a first refresh that lists its tools. Members can add personal connectors; shared ones need an admin. Every member adds a credential of their own to a shared connector, unless it was set up with one for the organization.
