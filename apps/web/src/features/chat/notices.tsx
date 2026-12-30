@@ -22,6 +22,7 @@ import {
   Pause,
   Play,
   Power,
+  RadioTower,
   RotateCw,
   Server,
   ShieldCheck,
@@ -37,6 +38,8 @@ import { failedSource } from '../secrets/secrets.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { limitName } from '../usage/limits.ts';
 import { useOpenWorkspace } from '../workspace/open-workspace.ts';
+import { useMachine } from '../connect/machine-context.ts';
+import { isAllowed } from '../ports/port-texts.ts';
 import { useChat } from './chat-context.ts';
 import type { MachinePhase, Notice } from './timeline.ts';
 import { DeniedNote } from './tool-card.tsx';
@@ -114,6 +117,8 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return <PullRequestNotice {...notice} />;
     case 'artifact':
       return <ArtifactNotice artifact={notice.artifact} />;
+    case 'ports_opened':
+      return <PortsNotice {...notice} />;
     case 'system':
       return <Line icon={Info}>{notice.text}</Line>;
   }
@@ -227,6 +232,38 @@ function PullRequestNotice({ before, pullRequest }: Extract<Notice, { type: 'pul
       </a>
       {state === 'open' && before !== null ? ' was opened again.' : ` ${PULL_REQUEST_CHANGES[state]}.`}
     </Line>
+  );
+}
+
+/** A server started on the machine. */
+function PortsNotice({ ports }: Extract<Notice, { type: 'ports_opened' }>) {
+  const machine = useMachine();
+  const access = machine?.ports.access.data;
+  return (
+    <div className="grid gap-1">
+      {ports.map(({ port, process }) => {
+        const listens = access?.listening.some((one) => one.port === port) ?? false;
+        const canOpen = access?.page.available === true && listens && isAllowed(port, access.allowedPorts);
+        return (
+          <Line key={port} icon={RadioTower}>
+            {`${process ?? 'A server'} listens on port ${String(port)}.`}
+            {canOpen && (
+              <Button
+                variant="link"
+                size="sm"
+                aria-label={`Open port ${String(port)}`}
+                className="ml-2 h-auto p-0 text-xs pointer-coarse:min-h-10"
+                onClick={() => {
+                  machine?.ports.visit(port);
+                }}
+              >
+                Open
+              </Button>
+            )}
+          </Line>
+        );
+      })}
+    </div>
   );
 }
 

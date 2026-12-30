@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/playwright:v1.66.1-noble
 WORKDIR /visual
 # The image's own interface font has no medium or semibold weight; the scripts select Inter. It comes from npm
 # like the rest: the package mirror of the distribution sometimes needs minutes.
-RUN npm install --no-fund --no-audit --no-package-lock --save-exact playwright@1.66.1 axe-core@4.14.1 sharp@0.35.6 @expo-google-fonts/inter@0.4.3 \
+RUN npm install --no-fund --no-audit --no-package-lock --save-exact playwright@1.66.1 axe-core@4.14.1 sharp@0.35.6 ssh2@1.17.0 @expo-google-fonts/inter@0.4.3 \
  && mkdir /usr/share/fonts/inter && find node_modules/@expo-google-fonts/inter -name '*.ttf' ! -name '*Italic*' -exec mv {} /usr/share/fonts/inter/ \; \
  && rm -r node_modules/@expo-google-fonts && fc-cache /usr/share/fonts/inter
 COPY gallery.mjs app.mjs caret.mjs walk-through.mjs harness.mjs hosted.mjs real-browser.mjs ./

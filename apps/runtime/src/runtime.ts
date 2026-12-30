@@ -37,6 +37,7 @@ import type { Desktop } from './desktop/desktop.ts';
 import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
 import { fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
+import { PortWatch } from './listening-ports.ts';
 import { commandFor, runPullRequestCommand } from './pull-request-command.ts';
 import type { Redactor } from './redactor.ts';
 import { CloneFailedError, SessionRepositoryClone } from './repository.ts';
@@ -57,6 +58,10 @@ export interface RuntimeOptions {
   getAdapter: (kind: HarnessKind) => HarnessAdapter;
   redactor: Redactor;
   log: Logger;
+  /** Other machines run in the same system, as with the local provider. */
+  sharedHost?: boolean;
+  /** How often to look for ports that something listens on. */
+  portPollMs?: number;
   heartbeatIntervalMs?: number;
   backoff?: { minMs: number; maxMs: number };
   spoolLimits?: SpoolLimits;
@@ -108,6 +113,7 @@ export class Runtime {
   readonly #options: RuntimeOptions;
   readonly #connection: Connection;
   readonly #tunnels: AccessTunnels;
+  readonly #ports: PortWatch;
   /** Turns with unacknowledged events, oldest first. */
   readonly #turns = new Map<string, Turn>();
   readonly #seenTurns = new Set<string>();
@@ -134,7 +140,7 @@ export class Runtime {
   /** Answers about it that could not be sent, until the next connection. */
   readonly #unsentResults: string[] = [];
   /** The last report about the workspace, and whether the control plane has it. */
-  #report: { text: string; sent: boolean } | undefined;
+  #overview: { text: string; sent: boolean } | undefined;
   /** Its secrets stay known until the next turn, because files can have them. */
   #lastTurnId: string | undefined;
   #heartbeat: NodeJS.Timeout | undefined;
@@ -177,6 +183,13 @@ export class Runtime {
         void this.#connection.send(JSON.stringify(frame));
       },
     });
+    this.#ports = new PortWatch({
+      ...(options.sharedHost && { sharedHost: { workdir: options.workdir } }),
+      ...(options.portPollMs !== undefined && { pollMs: options.portPollMs }),
+      onChange: () => {
+        this.#report();
+      },
+    });
     this.#connection = new Connection({
       controlPlaneUrl: options.controlPlaneUrl,
       token: options.token,
@@ -192,8 +205,9 @@ export class Runtime {
         for (const resolve of this.#artifactAsking.values()) resolve(null);
         for (const resolve of this.#skillAsking.values()) resolve(null);
         this.#sendHeartbeat();
+        this.#report();
         for (const result of this.#unsentResults.splice(0)) void this.#connection.send(result);
-        this.#sendReport();
+        this.#sendOverview();
         void this.#pump();
       },
       onFrame: (frame) => {
@@ -212,6 +226,7 @@ export class Runtime {
     rmSync(this.#awsDir, { recursive: true, force: true });
     this.#resumed = this.#repository.resume();
     this.#connection.start();
+    this.#ports.start();
     this.#heartbeat = setInterval(() => {
       this.#sendHeartbeat();
       this.#connection.probe();
@@ -257,6 +272,7 @@ export class Runtime {
     await Promise.race([drained, grace]);
     clearTimeout(graceTimer);
     clearInterval(this.#heartbeat);
+    this.#ports.stop();
     this.#stopFreezeWatch?.();
     await tunnels;
     await this.#options.desktop?.close();
@@ -391,6 +407,8 @@ export class Runtime {
         turn.finished = true;
         this.#active = undefined;
         this.#sendHeartbeat();
+        // The first turn clones the repository, after which people start in it.
+        this.#report();
         this.#release(turn);
       });
     this.#active = { turnId, control };
@@ -631,14 +649,14 @@ export class Runtime {
     if (!overview) return;
     const frame: RuntimeFrame = { type: 'workspace.report', overview };
     const text = JSON.stringify(frame);
-    if (this.#report?.text !== text) this.#report = { text, sent: false };
-    this.#sendReport();
+    if (this.#overview?.text !== text) this.#overview = { text, sent: false };
+    this.#sendOverview();
   }
 
-  #sendReport(): void {
-    if (!this.#report || this.#report.sent || !this.#connection.ready) return;
-    this.#report.sent = true;
-    void this.#connection.send(this.#report.text);
+  #sendOverview(): void {
+    if (!this.#overview || this.#overview.sent || !this.#connection.ready) return;
+    this.#overview.sent = true;
+    void this.#connection.send(this.#overview.text);
   }
 
   #openArtifact(): ArtifactChannel {
@@ -799,6 +817,16 @@ export class Runtime {
     } finally {
       this.#pumping = false;
     }
+  }
+
+  /** All of it each time, so that nothing has to be known about what the control plane has. */
+  #report(): void {
+    const frame: RuntimeFrame = {
+      type: 'machine.report',
+      listening: this.#ports.listening,
+      directory: this.#repository.directory,
+    };
+    void this.#connection.send(JSON.stringify(frame));
   }
 
   #sendHeartbeat(): void {

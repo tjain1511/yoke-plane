@@ -42,8 +42,8 @@ async function farTerminal(page) {
     near.onMessage((data) => setTimeout(() => far.send(data), ONE_WAY_MS));
     far.onMessage((data) => setTimeout(() => near.send(data), ONE_WAY_MS));
     cut = async () => {
-      await far.close({ code: 4001 });
-      await near.close({ code: 4001 });
+      await far.close({ code: 4002 });
+      await near.close({ code: 4002 });
     };
   });
   await button(page, 'Terminal').click();
@@ -425,18 +425,26 @@ async function chat(browser, admin, member) {
   const site =
     '<!doctype html><html lang=en><title>Preview</title><h1>Made on the machine</h1><p id=live></p><script>fetch("/live").then(r=>r.text()).then(t=>live.textContent=t)</script>';
   const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.log("up-"+6*7))`;
-  // What is typed before the shell is there can be lost.
-  await printed.getByText('$').first().waitFor();
   await member.keyboard.type(`node -e '${program}'`);
   await member.keyboard.press('Enter');
   await printed.getByText('up-42', { exact: true }).waitFor();
   // The details of the session are open beside the conversation on a screen of this size.
   const ports = details(member).getByRole('region', { name: 'Ports' });
+  // Nobody said anything about it: the machine tells what listens on it.
+  const announced = log(member).getByRole('button', { name: 'Open port 8123' });
+  await announced.waitFor({ timeout: START });
+  await ports.getByRole('button', { name: 'Open port 8123' }).waitFor();
+  await look(member, 'm15-real-port-found');
+  const [found] = await Promise.all([member.context().waitForEvent('page'), announced.click()]);
+  await found.getByRole('heading', { name: 'Made on the machine' }).waitFor();
+  await found.close();
+  await ports.getByRole('button', { name: 'Close Port 8123' }).click();
+  await ports.getByRole('link', { name: /^Port 8123/ }).waitFor({ state: 'detached' });
   await ports.getByRole('button', { name: 'Add a port' }).click();
   const openPort = async (port, label) => {
     await ports.getByRole('textbox', { name: /^Port/ }).fill(port);
     await ports.getByRole('textbox', { name: /^Label/ }).fill(label);
-    await ports.getByRole('button', { name: 'Open port' }).click();
+    await ports.getByRole('button', { name: 'Open port', exact: true }).click();
     const link = ports.getByRole('link', { name: new RegExp(`^${label}`) });
     await link.waitFor();
     const [tab] = await Promise.all([member.context().waitForEvent('page'), link.click()]);
@@ -446,7 +454,7 @@ async function chat(browser, admin, member) {
   await preview.getByRole('heading', { name: 'Made on the machine' }).waitFor();
   await preview.getByText('fetched by the page').waitFor();
   const seenAt = new URL(preview.url());
-  assert.match(seenAt.hostname, /\.ports\.localhost$/);
+  assert.match(seenAt.hostname, /^8123-[a-z2-7]{16}\.ports\.localhost$/);
   assert.equal(seenAt.pathname + seenAt.search, '/');
   // The page of the machine is another site: it gets nothing of the product.
   assert.equal(await preview.evaluate(() => globalThis.document.cookie), '');
@@ -462,7 +470,20 @@ async function chat(browser, admin, member) {
   assert.equal(await preview.getByRole('heading', { name: 'Made on the machine' }).count(), 0);
   await look(preview, 'm7-real-port-closed');
   await preview.close();
-  await button(member, 'Close the terminal').click();
+  // A second shell, and a page that is loaded again.
+  await button(terminal, 'New terminal').click();
+  const second = terminal.getByRole('tab', { name: 'Terminal 2' });
+  await second.waitFor();
+  await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
+  await member.keyboard.type('echo "second-$((40 + 2))"');
+  await member.keyboard.press('Enter');
+  await printed.getByText('second-42').first().waitFor();
+  await look(member, 'm15-real-terminal-tabs');
+  await member.reload();
+  await printed.getByText('second-42').first().waitFor({ timeout: START });
+  await button(member, 'Close all terminals').click();
+  await terminal.waitFor({ state: 'detached' });
+  done('two shells ran side by side and were there again after a reload');
   done('the owner saw a server of the machine in a tab of its own, until the port was closed');
 
   await button(member, 'Session actions').click();

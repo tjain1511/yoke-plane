@@ -73,6 +73,12 @@ export function desktop(context, tools) {
   }
 
   async function open() {
+    page.on('response', (response) => {
+      if (response.status() < 400) return;
+      note(
+        `refused: ${response.request().method()} ${new globalThis.URL(response.url()).pathname} ${response.status()}`,
+      );
+    });
     await check('the first turn is answered, on a machine without a desktop', async () => {
       await start(() => page.keyboard.type('Answer with the word ready only.'));
       await answered(await lastTurn(), 'ready');
@@ -105,6 +111,8 @@ export function desktop(context, tools) {
         .locator('canvas')
         .first()
         .click({ position: { x: width / 2, y: height * 0.25 } });
+      // The window gets the keys only once the click has arrived there.
+      await page.waitForTimeout(1_000);
       await page.keyboard.type('typed here', { delay: 40 });
       await shows(COLOURS.typed);
       await look(page, picture('desktop-typed'));
@@ -112,13 +120,26 @@ export function desktop(context, tools) {
     await check('the clipboard goes both ways', async () => {
       const origin = new globalThis.URL(page.url()).origin;
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-      await page.keyboard.press('Control+A');
-      await page.keyboard.press('Control+C');
+      // Small letters, as a keyboard has them. A capital one is pressed with Shift on the machine.
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Control+c');
       const read = () => page.evaluate(() => globalThis.navigator.clipboard.readText());
       await eventually('the text from the machine', 15_000, async () => (await read()) === 'typed here');
+      // As fast as it goes, and every letter in its place.
+      const long = 'abcdefghijklmnopqrstuvwxyz0123456789'.repeat(2).slice(0, 60);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type(long);
+      await page.waitForTimeout(1_500);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Control+c');
+      await eventually('all letters that were typed', 15_000, async () => {
+        const text = await read();
+        if (text !== 'typed here' && text !== long) note(`came back: ${text}`);
+        return text === long;
+      });
       await page.evaluate(() => globalThis.navigator.clipboard.writeText('from the browser'));
-      await page.keyboard.press('Control+A');
-      await page.keyboard.press('Control+V');
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Control+v');
       await shows(COLOURS.pasted);
     });
     await check('a picture of the desktop goes to the agent with the next message', async () => {
@@ -127,7 +148,7 @@ export function desktop(context, tools) {
       await send(page, 'Is the background of the page on this picture red, green, blue or orange? One word.');
       const answer = await answered(await lastTurn(), 'picture');
       note(`the agent: ${answer}`);
-      assert.match(answer, /green/i);
+      assert.match(answer.trim(), /^\W*green\W*$/i);
       await log(page).getByRole('img').last().waitFor();
       await look(page, picture('desktop-picture'));
     });

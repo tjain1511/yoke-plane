@@ -41,6 +41,7 @@ export const queryKeys = {
   sessions: (org: string) => ['org', org, 'sessions'] as const,
   sessionList: (org: string, query: SessionFilter) => ['org', org, 'sessions', query] as const,
   session: (org: string, sessionId: string) => ['org', org, 'session', sessionId] as const,
+  sshKeys: () => ['ssh-keys'] as const,
   access: (org: string, sessionId: string) => ['org', org, 'access', sessionId] as const,
   providerProfiles: (org: string) => ['org', org, 'provider-profiles'] as const,
   providerProfile: (org: string, profileId: string) => ['org', org, 'provider-profiles', profileId] as const,

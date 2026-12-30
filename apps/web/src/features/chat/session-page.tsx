@@ -5,12 +5,16 @@ import { MessageCircleQuestionMark } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import { useSession, useSessionConnectors } from '../../api/queries.ts';
-import { sessionAccess } from '../../lib/access.ts';
+import { accessOf, sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { DesktopPanel } from '../desktop/desktop-panel.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { useFreshWorkspace } from '../../api/workspace-queries.ts';
+import { MachineContext, type SshTarget } from '../connect/machine-context.ts';
+import { SshDialog } from '../connect/ssh-dialog.tsx';
+import { usePages } from '../ports/use-pages.ts';
+import { useTerminals } from '../terminal/kept-terminals.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
 import { useTerminalAccess } from '../terminal/use-terminal-access.ts';
 import { OpenWorkspaceContext } from '../workspace/open-workspace.ts';
@@ -95,7 +99,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   const access = sessionAccess(organization.role, me.user.id, session);
   // The conversation names them. Asked for while it loads, so that the names do not change on the screen.
   useSessionConnectors(slug, initial.id);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const terminals = useTerminals(initial.id);
+  const terminalOpen = terminals.open;
   const [desktopOpen, setDesktopOpen] = useState(false);
   const addImages = useRef<((files: readonly File[]) => void) | null>(null);
   const [terminalStart, setTerminalStart] = useState<{ text: string } | null>(null);
@@ -103,6 +108,14 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   const workspaceId = useId();
   const workspaceToggle = useRef<HTMLButtonElement>(null);
   const details = useDetailsState(me.user.id, { taken: place !== null });
+  const mayReach = accessOf(organization.role).openAccess;
+  // Here and not in the details, so that a port that ended while they were hidden is still reported.
+  const ports = usePages(slug, session, {
+    enabled: mayReach,
+    watched: details.open || place?.view === 'outputs',
+    portsSeq: timeline.portsSeq,
+  });
+  const [sshTarget, setSshTarget] = useState<SshTarget | null>(null);
   const detailsId = useId();
   const detailsToggle = useRef<HTMLButtonElement>(null);
   useDocumentTitle(session.title);
@@ -137,147 +150,159 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
       : null;
 
   return (
-    <StopActivityContext value={stopActivity}>
-      <OpenWorkspaceContext value={go}>
-        <SessionHeader
-          org={slug}
-          session={session}
-          state={state}
-          turnFailure={lastFailure(shown)}
-          access={access}
-          isBusy={isBusy}
-          terminalOpen={terminalOpen}
-          onTerminalOpenChange={(open) => {
-            setTerminalOpen(open);
-            // There is room for one of them.
-            if (open) setDesktopOpen(false);
-          }}
-          desktopOpen={desktopOpen}
-          onDesktopOpenChange={(open) => {
-            setDesktopOpen(open);
-            if (!open) return;
-            setTerminalOpen(false);
-            // It is beside the conversation, which the whole page of the workspace would hide.
-            toConversation();
-          }}
-          workspaceId={workspaceId}
-          workspaceOpen={place !== null}
-          onWorkspaceOpenChange={(open) => {
-            go(open ? { view: 'files' } : null);
-          }}
-          workspaceToggle={workspaceToggle}
-          detailsId={detailsId}
-          detailsOpen={details.open}
-          onDetailsOpenChange={details.setOpen}
-          detailsToggle={detailsToggle}
-          onChanged={(changed) => {
-            dispatch({ type: 'session', session: changed });
-          }}
-        />
-        <div className="flex min-h-0 flex-1">
-          <div className={cn('relative flex min-w-0 flex-1 flex-col', wide && place && 'lg:hidden')}>
-            {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
-            <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
-              <LoseWorkWarning session={session} />
-              {shown.session === null ? (
-                connection === 'closed' ? (
-                  <div className="flex flex-1 items-center justify-center p-gutter">
-                    <ErrorState
-                      headingAs="h2"
-                      title="The conversation could not be loaded"
-                      message="The live connection was refused."
-                      onRetry={reconnect}
-                    />
-                  </div>
+    <MachineContext value={mayReach ? { ports, connect: setSshTarget } : null}>
+      <StopActivityContext value={stopActivity}>
+        <OpenWorkspaceContext value={go}>
+          <SessionHeader
+            org={slug}
+            session={session}
+            state={state}
+            turnFailure={lastFailure(shown)}
+            access={access}
+            isBusy={isBusy}
+            terminalOpen={terminalOpen}
+            onTerminalOpenChange={(open) => {
+              terminals.show(open);
+              // There is room for one of them.
+              if (open) setDesktopOpen(false);
+            }}
+            desktopOpen={desktopOpen}
+            onDesktopOpenChange={(open) => {
+              setDesktopOpen(open);
+              if (!open) return;
+              terminals.show(false);
+              // It is beside the conversation, which the whole page of the workspace would hide.
+              toConversation();
+            }}
+            workspaceId={workspaceId}
+            workspaceOpen={place !== null}
+            onWorkspaceOpenChange={(open) => {
+              go(open ? { view: 'files' } : null);
+            }}
+            workspaceToggle={workspaceToggle}
+            detailsId={detailsId}
+            detailsOpen={details.open}
+            onDetailsOpenChange={details.setOpen}
+            detailsToggle={detailsToggle}
+            onChanged={(changed) => {
+              dispatch({ type: 'session', session: changed });
+            }}
+          />
+          <div className="flex min-h-0 flex-1">
+            <div className={cn('relative flex min-w-0 flex-1 flex-col', wide && place && 'lg:hidden')}>
+              {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
+              <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
+                <LoseWorkWarning session={session} />
+                {shown.session === null ? (
+                  connection === 'closed' ? (
+                    <div className="flex flex-1 items-center justify-center p-gutter">
+                      <ErrorState
+                        headingAs="h2"
+                        title="The conversation could not be loaded"
+                        message="The live connection was refused."
+                        onRetry={reconnect}
+                      />
+                    </div>
+                  ) : (
+                    <ConversationSkeleton label="Loading the conversation" />
+                  )
                 ) : (
-                  <ConversationSkeleton label="Loading the conversation" />
-                )
-              ) : (
-                <ChatThread
+                  <ChatThread
+                    org={slug}
+                    session={session}
+                    access={access}
+                    timeline={shown}
+                    starting={starting}
+                    dispatch={dispatch}
+                    connection={connection}
+                    onReconnect={reconnect}
+                    addImages={addImages}
+                  />
+                )}
+              </div>
+              {terminalOpen && (
+                <TerminalPanel
                   org={slug}
                   session={session}
-                  access={access}
-                  timeline={shown}
-                  starting={starting}
-                  dispatch={dispatch}
-                  connection={connection}
-                  onReconnect={reconnect}
-                  addImages={addImages}
+                  terminals={terminals}
+                  start={terminalStart}
+                  onStarted={() => {
+                    setTerminalStart(null);
+                  }}
+                />
+              )}
+              {desktopOpen && (
+                <DesktopPanel
+                  org={slug}
+                  session={session}
+                  onClose={() => {
+                    setDesktopOpen(false);
+                  }}
+                  onPicture={
+                    access === 'write' && session.status !== 'archived'
+                      ? (picture) => addImages.current?.([picture])
+                      : null
+                  }
                 />
               )}
             </div>
-            {terminalOpen && (
-              <TerminalPanel
-                org={slug}
-                session={session}
-                start={terminalStart}
-                onClose={() => {
-                  setTerminalStart(null);
-                  setTerminalOpen(false);
-                }}
-              />
+            {place && (
+              <Suspense fallback={<WorkspaceSkeleton />}>
+                <WorkspacePanel
+                  {...{ org: slug, session, access, place, wide, go }}
+                  id={workspaceId}
+                  onWideChange={setWide}
+                  toggle={workspaceToggle}
+                  mention={
+                    canWrite
+                      ? (path) => {
+                          toConversation();
+                          addToDraft(session.id, mentionOf(path));
+                          // Once the conversation is there to be focused.
+                          requestAnimationFrame(focusComposer);
+                        }
+                      : null
+                  }
+                  openTerminal={
+                    terminal?.available
+                      ? (directory) => {
+                          toConversation();
+                          const text = changeDirectory(directory);
+                          setTerminalStart(text === null ? null : { text });
+                          setDesktopOpen(false);
+                          terminals.show(true);
+                        }
+                      : null
+                  }
+                />
+              </Suspense>
             )}
-            {desktopOpen && (
-              <DesktopPanel
-                org={slug}
-                session={session}
-                onClose={() => {
-                  setDesktopOpen(false);
-                }}
-                onPicture={
-                  access === 'write' && session.status !== 'archived'
-                    ? (picture) => addImages.current?.([picture])
-                    : null
-                }
-              />
-            )}
+            <SessionDetails
+              id={detailsId}
+              org={slug}
+              session={session}
+              sessionState={state}
+              access={access}
+              isBusy={isBusy}
+              repositorySeq={timeline.repositorySeq}
+              timeline={shown}
+              state={details}
+              toggle={detailsToggle}
+            />
           </div>
-          {place && (
-            <Suspense fallback={<WorkspaceSkeleton />}>
-              <WorkspacePanel
-                {...{ org: slug, session, access, place, wide, go }}
-                id={workspaceId}
-                onWideChange={setWide}
-                toggle={workspaceToggle}
-                mention={
-                  canWrite
-                    ? (path) => {
-                        toConversation();
-                        addToDraft(session.id, mentionOf(path));
-                        // Once the conversation is there to be focused.
-                        requestAnimationFrame(focusComposer);
-                      }
-                    : null
-                }
-                openTerminal={
-                  terminal?.available
-                    ? (directory) => {
-                        toConversation();
-                        const text = changeDirectory(directory);
-                        setTerminalStart(text === null ? null : { text });
-                        setDesktopOpen(false);
-                        setTerminalOpen(true);
-                      }
-                    : null
-                }
-              />
-            </Suspense>
+          {sshTarget && (
+            <SshDialog
+              org={slug}
+              sessionId={session.id}
+              target={sshTarget}
+              onClose={() => {
+                setSshTarget(null);
+              }}
+            />
           )}
-          <SessionDetails
-            id={detailsId}
-            org={slug}
-            session={session}
-            sessionState={state}
-            access={access}
-            isBusy={isBusy}
-            repositorySeq={timeline.repositorySeq}
-            timeline={shown}
-            state={details}
-            toggle={detailsToggle}
-          />
-        </div>
-      </OpenWorkspaceContext>
-    </StopActivityContext>
+        </OpenWorkspaceContext>
+      </StopActivityContext>
+    </MachineContext>
   );
 }
 

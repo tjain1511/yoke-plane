@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ActivityId } from './activities.ts';
-import { AccessPort, MachineAccessKind } from './access.ts';
+import { AccessPort, ListeningPort, MachineAccessKind, MAX_LISTENING_PORTS } from './access.ts';
 import { Attachment } from './attachments.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
@@ -201,7 +201,7 @@ export const AccessOpen = z.object({
   type: z.literal('access.open'),
   grantId: Id,
   kind: MachineAccessKind,
-  /** On the machine's own 127.0.0.1. Null for a terminal and a desktop. */
+  /** On the machine's own loopback address. Null for a terminal, a process and a desktop. */
   port: AccessPort.nullable(),
   /** For a desktop. The machine holds to it, whatever the browser sends. Missing means the least. */
   desktop: z.object({ viewOnly: z.boolean(), clipboard: z.boolean() }).optional(),
@@ -395,6 +395,13 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     requestId: Id,
     offset: z.number().int().nonnegative(),
     data: z.base64(),
+  }),
+  /** What is true of the machine now. Sent after each connection, and when it changes. */
+  z.object({
+    type: z.literal('machine.report'),
+    listening: z.array(ListeningPort).max(MAX_LISTENING_PORTS),
+    /** Where terminals and SSH logins start. */
+    directory: z.string().max(1_000),
   }),
   z.object({ type: z.literal('heartbeat'), working: z.boolean(), activeTurnId: Id.nullable() }),
 ]);

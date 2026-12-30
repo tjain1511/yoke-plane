@@ -11,7 +11,7 @@ interface Message {
 /** One answer for every reason, so that nothing can be learnt by trying. */
 export const NOT_YOURS: Message = {
   title: 'This page is not open here',
-  text: 'It was closed, its time is over, or it was opened in another browser. Open it again from the Ports panel of the session.',
+  text: 'It was closed, its time is over, or it is not shared with you. Whoever has the session can open it again under Ports.',
 };
 
 /** Why the machine gave no answer. */

@@ -24,6 +24,7 @@ import type {
   HarnessKind,
   ImageMediaType,
   LimitHit,
+  ListeningPort,
   LiveLimitsOutcome,
   MachineNetworkState,
   MachineStatus,
@@ -126,6 +127,17 @@ export interface Database {
     created_at: Generated<Date>;
     expires_at: Date;
     revoked_at: Date | null;
+  };
+  user_ssh_keys: {
+    id: string;
+    user_id: string;
+    name: string;
+    type: string;
+    public_key: string;
+    fingerprint: string;
+    created_at: Date;
+    last_used_at: Date | null;
+    removed_at: Date | null;
   };
   projects: {
     id: string;
@@ -267,6 +279,9 @@ export interface Database {
     runtime_access: AccessKind[] | null;
     runtime_workspace: number | null;
     superseded_at: Date | null;
+    listening_ports: ColumnType<ListeningPort[], string | undefined, string>;
+    announced_ports: Generated<number[]>;
+    work_directory: string | null;
   };
   access_grants: {
     id: string;
@@ -275,7 +290,7 @@ export interface Database {
     session_vm_id: string;
     generation: number;
     user_id: string;
-    web_session_id: string;
+    web_session_id: string | null;
     kind: AccessKind;
     target_port: number | null;
     created_at: Date;
@@ -296,6 +311,9 @@ export interface Database {
     clipboard: Generated<boolean>;
     label: string | null;
     page_grant_id: string | null;
+    page_name: string | null;
+    is_public: Generated<boolean>;
+    ssh_key_id: string | null;
   };
   access_page_visits: {
     id: string;
@@ -305,6 +323,8 @@ export interface Database {
     ticket_expires_at: Date;
     cookie_hash: string | null;
     created_at: Date;
+    user_id: string | null;
+    web_session_id: string | null;
   };
   turns: {
     id: string;

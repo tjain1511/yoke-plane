@@ -23,6 +23,7 @@
     "@xterm/xterm": "6.0.0",
     "lowlight": "3.3.0",
     "lucide-react": "catalog:",
+    "qrcode-generator": "2.0.4",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-hook-form": "7.94.0",

@@ -2,14 +2,11 @@ import type { Artifact, SentImage, WorkspaceRepository } from '@yoke/contracts';
 import { Badge, buttonVariants, cn, RelativeTime } from '@yoke/ui';
 import { Download, ExternalLink, File, FileImage, FileText, GitBranch, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
-import { sessionPath } from '../../api/client.ts';
-import { accessOf } from '../../lib/access.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { PullRequestLine } from '../git/changes-section.tsx';
 import { counted } from '../git/repositories.ts';
-import { usePages } from '../ports/use-pages.ts';
-import { useOrg } from '../shell/org-context.ts';
+import { useMachine } from '../connect/machine-context.ts';
 import { ArtifactView } from './artifact-view.tsx';
 import { CommitRow } from './history-view.tsx';
 import { nameOf } from './paths.ts';
@@ -25,11 +22,10 @@ const ICONS: Record<Artifact['fileKind'], LucideIcon> = {
 
 /** What came out of the session. The control plane has all of it, so it is there without the machine too. */
 export function OutputsView() {
-  const { org, session, outputs, place } = useWorkspaceContext();
-  const { organization } = useOrg();
+  const { session, outputs, place } = useWorkspaceContext();
   const { artifacts, images, overview, overviewAt, limits, usedBytes, files } = outputs;
-  const mayOpenPorts = accessOf(organization.role).openAccess;
-  const { pages } = usePages(org, session, { enabled: mayOpenPorts, watched: true });
+  const ports = useMachine()?.ports;
+  const pages = ports?.pages ?? [];
   if (place.artifact !== undefined) {
     return <ArtifactView id={place.artifact} artifact={artifacts.find(({ id }) => id === place.artifact)} />;
   }
@@ -101,15 +97,16 @@ export function OutputsView() {
           <ul className="grid gap-2 text-sm">
             {pages.map(({ id, port, label }) => (
               <li key={id}>
-                <a
-                  href={`${sessionPath(org, session.id)}/pages/${id}/open`}
-                  target="_blank"
-                  rel="noreferrer noopener"
+                <button
+                  type="button"
                   className="touch-target relative inline-flex items-center gap-2 rounded-sm underline-offset-4 hover:underline"
+                  onClick={() => {
+                    if (port !== null) ports?.visit(port);
+                  }}
                 >
                   <ExternalLink aria-hidden className="size-4 text-muted-foreground" />
                   {label ?? 'Port'} {port}
-                </a>
+                </button>
               </li>
             ))}
           </ul>

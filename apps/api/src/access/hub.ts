@@ -1,20 +1,28 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { type AccessEndReason, AccessStreamQuery, Id, MAX_ACCESS_FRAME_BYTES, Slug } from '@yoke/contracts';
 import {
-  addPageBytes,
-  createPageConnection,
+  type AccessEndReason,
+  AccessStreamQuery,
+  Id,
+  MAX_ACCESS_FRAME_BYTES,
+  type ProcessStart,
+  Slug,
+} from '@yoke/contracts';
+import {
+  addSharedBytes,
+  createSharedConnection,
   type Db,
   endAccessGrant,
   findWebSession,
   getAccessGrant,
-  isWebSessionLive,
-  listOpenPageGrants,
+  listOpenSharedGrants,
+  listOverduePages,
   listStaleAccessGrants,
   markAccessConnected,
-  pageBytes,
+  type PageVisitor,
   requestMachineAccess,
   recordAccessBytes,
+  sharedBytes,
   type StoredGrant,
   takeAccessMachineToken,
   takeAccessTicket,
@@ -32,8 +40,8 @@ import { SESSION_COOKIE } from '../auth/authenticate.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { organizationOf } from '../http/tenant.ts';
 import { refuseUpgrade } from '../sockets.ts';
-import { PageConnection } from './page-connection.ts';
-import { type Standing, standingOf } from './policy.ts';
+import { MachineConnection } from './machine-connection.ts';
+import { sharedStanding, type Standing, standingOf, visitorEnd } from './policy.ts';
 import { type AccessEnd, AccessRelay } from './relay.ts';
 
 const BROWSER_PATH = /^\/api\/v1\/orgs\/([^/]+)\/sessions\/([^/]+)\/access\/([^/]+)\/stream$/;
@@ -78,11 +86,16 @@ export const describeGrant = (grant: StoredGrant) => ({
   ...(grant.port !== null && { port: grant.port }),
   ...(grant.kind === 'desktop' && { viewOnly: grant.viewOnly, clipboard: grant.clipboard }),
   ...(grant.label !== null && { label: grant.label }),
+  ...(grant.isPublic && { public: true }),
+  ...(grant.sshKeyId !== null && { sshKeyId: grant.sshKeyId }),
   generation: grant.generation,
 });
 
-/** Ends a page, and through the notification every connection of it. False when it had ended before. */
-export async function endPage(
+/** What allows many connections, and which no api instance holds by itself. */
+export const isShared = ({ kind }: StoredGrant): boolean => kind === 'page' || kind === 'ssh';
+
+/** Ends a page or SSH, and through the notification every connection. False when it had ended before. */
+export async function endShared(
   trx: Trx,
   tenant: TenantScope,
   { grantId, reason, now }: { grantId: string; reason: AccessEndReason; now: Date },
@@ -90,9 +103,20 @@ export async function endPage(
   const result = await endAccessGrant(trx, tenant, { grantId, reason, now });
   if (result.ended && result.grant) {
     // Of the connections that are over. What is cut now is in their own rows.
-    await auditAccessEnd(trx, tenant, result.grant, { bytes: await pageBytes(trx, tenant, grantId), now });
+    await auditAccessEnd(trx, tenant, result.grant, { bytes: await sharedBytes(trx, tenant, grantId), now });
   }
   return result;
+}
+
+/** Ends the pages of a session whose time is over, so that their names are free again. */
+export async function endOverdue(
+  trx: Trx,
+  tenant: TenantScope,
+  { sessionId, now }: { sessionId: string; now: Date },
+): Promise<void> {
+  for (const grantId of await listOverduePages(trx, tenant, { sessionId, now })) {
+    await endShared(trx, tenant, { grantId, reason: 'expired', now });
+  }
 }
 
 /** The access that goes through this process. Both sockets of a grant have to arrive here. */
@@ -106,6 +130,7 @@ export class AccessHub {
   });
   readonly #relays = new Map<string, AccessRelay>();
   readonly #publicOrigin: string;
+  readonly #listeners = new Set<(id: string) => void>();
   #sweep: NodeJS.Timeout | undefined;
   #closing = false;
 
@@ -123,44 +148,100 @@ export class AccessHub {
     }, this.#deps.timings.accessSweepMs);
   }
 
+  /** Calls back with the ID of what changed, or with nothing when it may be anything. */
+  onChange(listener: (id: string) => void): void {
+    this.#listeners.add(listener);
+  }
+
   /** Takes the payload of `ACCESS_CHANGES_CHANNEL` or `RIGHTS_CHANGES_CHANNEL`. */
   changed(id: string): void {
+    for (const listener of this.#listeners) listener(id);
     for (const relay of this.#relays.values()) if (id === '' || relay.dependsOn.has(id)) relay.recheck();
-    this.#checkPages(id).catch((error: unknown) => {
-      this.#log.warn({ err: error }, 'could not check the open pages');
+    this.#checkShared(id).catch((error: unknown) => {
+      this.#log.warn({ err: error }, 'could not check the open pages and SSH grants');
     });
   }
 
-  /** Every instance does this, because none holds a page. Ending one twice changes nothing. */
-  async #checkPages(changed = ''): Promise<void> {
+  /** Every instance does this, because none holds them. Ending one twice changes nothing. */
+  async #checkShared(changed = ''): Promise<void> {
     const { db, clock } = this.#deps;
-    for (const { id, organizationId } of await listOpenPageGrants(db, { changed, now: clock.now() })) {
+    for (const { id, organizationId } of await listOpenSharedGrants(db, { changed, now: clock.now() })) {
       const tenant = { organizationId };
-      const page = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, id));
-      const reason = page && !page.endReason && (await this.#pageStanding(tenant, page)).end;
+      const grant = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, id));
+      const reason = grant && !grant.endReason && (await sharedStanding(this.#deps, tenant, grant)).end;
       if (!reason) continue;
-      await withTenant(db, tenant, (trx) => endPage(trx, tenant, { grantId: id, reason, now: clock.now() }));
+      await withTenant(db, tenant, (trx) =>
+        endShared(trx, tenant, { grantId: id, reason, now: clock.now() }),
+      );
     }
   }
 
-  async #pageStanding(tenant: TenantScope, page: StoredGrant): Promise<Standing> {
-    const { db, clock } = this.#deps;
-    const signedIn = await isWebSessionLive(db, { webSessionId: page.webSessionId, now: clock.now() });
-    return standingOf(this.#deps, tenant, page, { signedIn, now: () => clock.now() });
+  /**
+   * A new connection to the port of a page. Lives no longer than the page, and than the rights of who looks
+   * at it. `visitor` is null for a page that is public.
+   */
+  connectPage(
+    tenant: TenantScope,
+    page: StoredGrant,
+    visitor: PageVisitor | null,
+  ): Promise<MachineConnection> {
+    return this.#connectShared(tenant, page, {
+      kind: 'port',
+      port: page.port,
+      ...(visitor && { webSessionId: visitor.webSessionId }),
+      standing: async () => {
+        const standing = await sharedStanding(this.#deps, tenant, page);
+        if (standing.end || visitor === null) return standing;
+        return { ...standing, end: await visitorEnd(this.#deps, tenant, page, visitor) };
+      },
+    });
   }
 
-  /** A new connection to the port of a page. Lives no longer than the page. */
-  async connectPage(tenant: TenantScope, page: StoredGrant): Promise<PageConnection> {
+  /** A process or a port for somebody who logged in with SSH. */
+  connectSsh(
+    tenant: TenantScope,
+    grant: StoredGrant,
+    wanted: { start: ProcessStart } | { port: number },
+  ): Promise<MachineConnection> {
+    const connection =
+      'port' in wanted
+        ? ({ kind: 'port', port: wanted.port } as const)
+        : ({ kind: 'exec', port: null, start: wanted.start } as const);
+    return this.#connectShared(tenant, grant, {
+      ...connection,
+      // One silent program is no reason to cut it off while others are busy. The login has a limit.
+      idleTimeoutMs: Infinity,
+      standing: async () => {
+        const standing = await sharedStanding(this.#deps, tenant, grant);
+        if (standing.end || connection.kind === 'exec') return standing;
+        return sharedStanding(this.#deps, tenant, grant, connection);
+      },
+    });
+  }
+
+  async #connectShared(
+    tenant: TenantScope,
+    parent: StoredGrant,
+    {
+      kind,
+      port,
+      webSessionId,
+      ...rest
+    }: {
+      kind: 'port' | 'exec';
+      port: number | null;
+      webSessionId?: string;
+      start?: ProcessStart;
+      idleTimeoutMs?: number;
+      standing: () => Promise<Standing>;
+    },
+  ): Promise<MachineConnection> {
     const { db, clock, config } = this.#deps;
     const dialUrl = config.YOKE_API_INSTANCE_URL ?? null;
-    const grant = await withTenant(db, tenant, (trx) =>
-      createPageConnection(trx, tenant, { page, dialUrl, now: clock.now() }),
-    );
-    const connection = new PageConnection();
-    this.#open(connection.far, tenant, grant, {
-      page,
-      standing: () => this.#pageStanding(tenant, page),
-    });
+    const input = { parent, kind, port, dialUrl, now: clock.now(), ...(webSessionId && { webSessionId }) };
+    const grant = await withTenant(db, tenant, (trx) => createSharedConnection(trx, tenant, input));
+    const connection = new MachineConnection({ isProcess: kind === 'exec' });
+    this.#open(connection.far, tenant, grant, { parent, ...rest });
     if (this.#closing) this.#relays.get(grant.id)?.end('platform_unavailable');
     return connection;
   }
@@ -231,7 +312,7 @@ export class AccessHub {
       if (!isTheirs || !relay.mayResume({ sessionId, webSessionId: webSession.id }, query)) return 403;
       if (socket.destroyed) return 503;
       this.#server.handleUpgrade(request, socket, head, (webSocket) => {
-        relay.resume(webSocket, query.from);
+        relay.resume(webSocket, 'replay' in query ? null : query.from);
       });
       return undefined;
     }
@@ -259,7 +340,6 @@ export class AccessHub {
         standing: async () =>
           standingOf(this.#deps, tenant, grant, {
             signedIn: (await signIn()) !== undefined,
-            now: () => clock.now(),
           }),
       });
     });
@@ -270,12 +350,20 @@ export class AccessHub {
     browser: AccessEnd,
     tenant: TenantScope,
     grant: StoredGrant,
-    /** `page`: what this is one connection of. The audit log has the page only. */
+    /** `parent`: what this is one connection of. The audit log has that only. */
     {
-      page,
+      parent,
       flows = false,
+      start,
+      idleTimeoutMs,
       standing,
-    }: { page?: StoredGrant; flows?: boolean; standing: () => Promise<Standing> },
+    }: {
+      parent?: StoredGrant;
+      flows?: boolean;
+      start?: ProcessStart;
+      idleTimeoutMs?: number;
+      standing: () => Promise<Standing>;
+    },
   ): void {
     const { db, clock, timings, config } = this.#deps;
     const relay = new AccessRelay({
@@ -283,16 +371,17 @@ export class AccessHub {
       grant,
       dependsOn: new Set([
         grant.id,
-        ...(page ? [page.id] : []),
+        ...(parent ? [parent.id] : []),
         grant.sessionId,
-        grant.webSessionId,
+        ...(grant.webSessionId === null ? [] : [grant.webSessionId]),
         tenant.organizationId,
       ]),
       browser,
       flows,
+      ...(start && { start }),
       clock,
       timings,
-      idleTimeoutMs: config.YOKE_ACCESS_IDLE_TIMEOUT_SECONDS * 1000,
+      idleTimeoutMs: idleTimeoutMs ?? config.YOKE_ACCESS_IDLE_TIMEOUT_SECONDS * 1000,
       log: this.#log.child({
         organizationId: tenant.organizationId,
         grantId: grant.id,
@@ -307,7 +396,7 @@ export class AccessHub {
         withTenant(db, tenant, async (trx) => {
           const now = clock.now();
           let first = await markAccessConnected(trx, tenant, { grantId: grant.id, now });
-          if (page) first = await markAccessConnected(trx, tenant, { grantId: page.id, now });
+          if (parent) first = await markAccessConnected(trx, tenant, { grantId: parent.id, now });
           if (!first) return;
           await appendUserAction(
             trx,
@@ -316,7 +405,7 @@ export class AccessHub {
               userId: grant.userId,
               action: 'access.connected',
               target: { type: 'session', id: grant.sessionId },
-              detail: describeGrant(page ?? grant),
+              detail: describeGrant(parent ?? grant),
             },
             now,
           );
@@ -374,8 +463,8 @@ export class AccessHub {
       const { grant } = await endAccessGrant(trx, tenant, { grantId, reason, now });
       if (!grant) return;
       await recordAccessBytes(trx, tenant, { grantId, ...bytes });
-      if (grant.pageGrantId === null) await auditAccessEnd(trx, tenant, grant, { bytes, now });
-      else await addPageBytes(trx, tenant, { grantId: grant.pageGrantId, ...bytes });
+      if (grant.parentGrantId === null) await auditAccessEnd(trx, tenant, grant, { bytes, now });
+      else await addSharedBytes(trx, tenant, { grantId: grant.parentGrantId, ...bytes });
     });
   }
 
@@ -385,20 +474,20 @@ export class AccessHub {
     const now = clock.now();
     const stale = await listStaleAccessGrants(db, { now: new Date(now.getTime() - SWEEP_GRACE_MS) });
     for (const { id, organizationId } of stale) await endStale(db, { organizationId }, id, now);
-    await this.#checkPages();
+    await this.#checkShared();
   }
 }
 
 const endStale = (db: Db, tenant: TenantScope, grantId: string, now: Date): Promise<void> =>
   withTenant(db, tenant, async (trx) => {
     const held = await getAccessGrant(trx, tenant, grantId);
-    if (held?.kind === 'page') {
-      await endPage(trx, tenant, { grantId, reason: 'expired', now });
+    if (held && isShared(held)) {
+      await endShared(trx, tenant, { grantId, reason: 'expired', now });
       return;
     }
     const reason = held?.ticketUsedAt ? 'expired' : 'unused';
     const { grant, ended } = await endAccessGrant(trx, tenant, { grantId, reason, now });
-    // A connection of a page is in the trace of its page.
-    if (!ended || grant?.pageGrantId !== null) return;
+    // A connection of a page or of SSH is in the trace of that.
+    if (!ended || grant?.parentGrantId !== null) return;
     await auditAccessEnd(trx, tenant, grant, { bytes: { toMachine: 0, fromMachine: 0 }, now });
   });

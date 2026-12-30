@@ -1,7 +1,10 @@
 import type { AccessGrant, OpenPage, Session } from '@yoke/contracts';
+import { toast } from '@yoke/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../../api/api-error.ts';
 import { queryKeys } from '../../api/queries.ts';
+import { sentence } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { PAGE_ENDS } from './port-texts.ts';
 
@@ -18,10 +21,12 @@ interface UsePagesOptions {
   enabled: boolean;
   /** Whether they are on the screen. */
   watched: boolean;
+  /** Changes when something on the machine starts or stops to listen. */
+  portsSeq: number;
 }
 
 /** The ports of a session that are open as pages, and those that ended by themselves since. */
-export function usePages(org: string, session: Session, { enabled, watched }: UsePagesOptions) {
+export function usePages(org: string, session: Session, { enabled, watched, portsSeq }: UsePagesOptions) {
   const { api } = useServices();
   const queryClient = useQueryClient();
   const isPage = ({ kind }: AccessGrant) => kind === 'page';
@@ -55,6 +60,10 @@ export function usePages(org: string, session: Session, { enabled, watched }: Us
     }
   }, [api, org, pages, session.id]);
 
+  useEffect(() => {
+    if (portsSeq > 0) void queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
+  }, [org, portsSeq, queryClient, session.id]);
+
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
   const open = useMutation({
     mutationFn: (body: OpenPage) => api.openPage(org, session.id, body),
@@ -71,7 +80,41 @@ export function usePages(org: string, session: Session, { enabled, watched }: Us
     },
     onSettled: refresh,
   });
-  return { access, pages: access.data?.grants.filter(isPage) ?? [], ended, open, close };
+  const change = useMutation({
+    mutationFn: ({ id, isPublic }: { id: string; isPublic: boolean }) =>
+      api.changePage(org, session.id, id, { public: isPublic }),
+    onSettled: refresh,
+  });
+  const shown = access.data?.grants.filter(isPage) ?? [];
+
+  /** Shows what listens on a port in a new tab of the browser. */
+  const visit = (port: number) => {
+    const page = shown.find((one) => one.port === port && one.address !== null);
+    if (page?.address) {
+      window.open(page.address, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    // Now, because a browser blocks what comes later than the click.
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    open.mutate(
+      { port },
+      {
+        onSuccess: ({ address }) => {
+          if (address !== null) tab?.location.replace(address);
+        },
+        onError: (error) => {
+          tab?.close();
+          toast({
+            variant: 'destructive',
+            title: `Port ${String(port)} could not be opened`,
+            description: sentence(errorMessage(error)),
+          });
+        },
+      },
+    );
+  };
+  return { access, pages: shown, ended, open, close, change, visit };
 }
 
 export type Pages = ReturnType<typeof usePages>;

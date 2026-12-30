@@ -157,6 +157,10 @@ describe('session event stream', () => {
           ...{ createdAt: at, updatedAt: at },
         },
       },
+      {
+        ...{ v: 1, type: 'ports.changed', listening: [{ port: 5173, process: 'node' }] },
+        opened: [{ port: 5173, process: 'node' }],
+      },
       { v: 1, type: 'session.updated', session },
     ];
     await withTenant(api.db.app, api.acme, async (trx) => {

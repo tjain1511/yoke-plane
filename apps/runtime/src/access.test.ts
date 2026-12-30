@@ -142,7 +142,7 @@ async function shellId(side: Side): Promise<number> {
 describe('a terminal', () => {
   it('is a login shell in the workspace that runs commands and follows the size of the window', async () => {
     const { plane, open, workdir, arrivals } = await setUp();
-    expect(plane.received[0]?.frame).toMatchObject({ type: 'hello', access: ['terminal', 'port'] });
+    expect(plane.received[0]?.frame).toMatchObject({ type: 'hello', access: ['terminal', 'port', 'exec'] });
     const side = await open();
     expect(arrivals[0]).toMatchObject({
       path: `/runtime/v1/access/${GRANT}`,
@@ -168,6 +168,21 @@ describe('a terminal', () => {
     await until(() => side.text.includes('still 2'), 'the shell after an interrupt');
     side.type('exit\r');
     await until(() => side.closed, 'the end of the shell');
+  });
+
+  it('loses no key when the window changes while the shell asks for the cursor', async () => {
+    const { open } = await setUp();
+    const side = await open();
+    // Bash does not ask.
+    await until(() => side.text.includes('$ ') || side.text.includes('\x1b[6n'), 'the prompt');
+    side.socket.send(JSON.stringify({ type: 'resize', cols: 101, rows: 20 }));
+    await sleep(10);
+    side.type('\x1b[1;5R');
+    for (const key of 'echo "every-$((40 + 2))"\r') {
+      side.type(key);
+      await sleep(1);
+    }
+    await until(() => side.text.includes('every-42'), 'the whole command');
   });
 
   it('knows no credentials, not even while a turn has some', async () => {

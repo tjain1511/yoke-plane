@@ -1,4 +1,4 @@
-import type { AccessKind, MachineStatus, MachineView } from '@yoke/contracts';
+import type { AccessKind, ListeningPort, MachineStatus, MachineView } from '@yoke/contracts';
 import { err, idleDeadline, lifetimeDeadline, ok, type Result } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
@@ -30,6 +30,12 @@ export interface Machine {
   access: AccessKind[] | null;
   /** Which questions about its files its runtime answers (`WORKSPACE_VERSION`). Null: none. */
   workspace: number | null;
+  /** What listens on it, as of its last report. */
+  listening: ListeningPort[];
+  /** Ports that the conversation has heard of. */
+  announcedPorts: number[];
+  /** Where terminals start, once it is known. */
+  directory: string | null;
   createdAt: Date;
   destroyedAt: Date | null;
   /** When its session gave it up for one at another provider. It no longer stands in the way of that. */
@@ -70,6 +76,9 @@ const toMachine = (row: Row): Machine => ({
   failure: row.failure,
   access: row.runtime_access,
   workspace: row.runtime_workspace,
+  listening: row.listening_ports,
+  announcedPorts: row.announced_ports,
+  directory: row.work_directory,
   createdAt: row.created_at,
   destroyedAt: row.destroyed_at,
   supersededAt: row.superseded_at,
@@ -249,6 +258,9 @@ export async function updateMachine(
     harnessSessionRef?: string;
     access?: AccessKind[] | null;
     workspace?: number | null;
+    listening?: ListeningPort[];
+    announcedPorts?: number[];
+    directory?: string;
     /** Only for a machine in `destroying`. */
     supersededAt?: Date;
   },
@@ -264,6 +276,9 @@ export async function updateMachine(
       harness_session_ref: patch.harnessSessionRef,
       runtime_access: patch.access,
       runtime_workspace: patch.workspace,
+      listening_ports: patch.listening && JSON.stringify(patch.listening),
+      announced_ports: patch.announcedPorts,
+      work_directory: patch.directory,
       superseded_at: patch.supersededAt,
     })
     .where('organization_id', '=', tenant.organizationId)

@@ -10,6 +10,7 @@ import {
   type GitCloneProblem,
   type InterruptReason,
   type LimitHit,
+  type ListeningPort,
   type MachineView,
   type Message,
   type ModelChoice,
@@ -60,6 +61,8 @@ export interface Timeline {
   repositorySeq: number;
   /** The last event about an artifact. */
   artifactSeq: number;
+  /** The last event about what listens on the machine. */
+  portsSeq: number;
   /** The newest event seen. An event at or below it is a repeat. */
   lastSeq: number;
 }
@@ -195,6 +198,8 @@ export type Notice =
   | { type: 'pushed'; branch: string; commits: number }
   | { type: 'pull_request'; before: PullRequest['state'] | null; pullRequest: PullRequest }
   | { type: 'artifact'; artifact: Artifact }
+  /** Servers on the machine that were not there before. */
+  | { type: 'ports_opened'; ports: readonly ListeningPort[] }
   | { type: 'system'; messageId: string; text: string };
 
 export interface NoticeItem {
@@ -226,6 +231,7 @@ export const EMPTY_TIMELINE: Timeline = {
   limitsSeq: 0,
   repositorySeq: 0,
   artifactSeq: 0,
+  portsSeq: 0,
   lastSeq: 0,
 };
 
@@ -472,6 +478,11 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
         turnId: event.turnId,
         reason: event.reason ?? null,
       });
+    case 'ports.changed': {
+      const next = { ...timeline, portsSeq: seq };
+      const notice = { type: 'ports_opened', ports: event.opened } as const;
+      return event.opened.length === 0 ? next : addNotice(next, `ports:${String(seq)}`, notice);
+    }
     case 'machine.status':
       return withMachine(timeline, event.machine, seq);
     case 'repository.status':

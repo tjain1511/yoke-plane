@@ -193,12 +193,21 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01
 - M14-06 · todo · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona. After a deployment
 
+## M15 · Remote access
+
+- M15-01 · review · Terminals: several in tabs, there again after a reload, waiting while the machine starts or sleeps, and nothing lost that was typed before the shell was there (owner's request of 2026-12-30)
+- M15-02 · review · Ports: servers on the machine are found and announced with a button to open them; addresses that stay the same; private to people who could open the port, or public where an admin allows it; QR code. Decision 0038 (owner's request of 2026-12-30)
+- M15-03 · review · Pages of ports on the hosted installation without a setting: names below `ports-<host>`, certificates at the first visit for open pages only. Decision 0038
+- M15-04 · review · SSH through the control plane: shell, commands, SFTP, ports to the person's computer; a name for one click or a key of the person. Decision 0039 (owner's request of 2026-12-30)
+- M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30)
+- M15-06 · todo · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint`, and VS Code by hand
+
 ## M16 · Desktop
 
 - M16-01 · review · The desktop of a machine in the browser: installed and started when somebody opens it, relayed like a terminal, with watching, clipboard, governance, audit and the idle clock. Decision 0040 (owner's request of 2026-12-30)
 - M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01
 - M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
-- M16-04 · todo · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, and on EC2, with the times of the installation. After M16-01
+- M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
 
 ## M17 · Skills
 

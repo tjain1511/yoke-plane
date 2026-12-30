@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import type { Readable, Writable } from 'node:stream';
+import { type Readable, Transform, type Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export interface Terminal {
@@ -10,15 +10,23 @@ export interface Terminal {
   /** Ends when the shell does. */
   output: Readable;
   resize: (cols: number, rows: number) => void;
+  /** Resolves when the shell has ended, with its exit code. */
+  ended: Promise<{ code: number | null; signal: string | null }>;
   /** Ends the shell and everything it started, and resolves when they are gone. */
   close: () => Promise<void>;
 }
 
 const START_LIMIT_MS = 5_000;
+/** For shells that never edit a line themselves, and profiles that ask something. */
+const PROMPT_LIMIT_MS = 2_000;
+// eslint-disable-next-line no-control-regex
+const CURSOR_ANSWER = /\x1b\[\d+;\d+R/;
+const AFTER_ANSWER_MS = 100;
 /** What programs in the terminal get after the hang-up, to save their work. */
 const HANG_UP_GRACE_MS = 300;
 
-const shellPath = (): string => ['/bin/bash', '/usr/bin/bash'].find((path) => existsSync(path)) ?? '/bin/sh';
+export const shellPath = (): string =>
+  ['/bin/bash', '/usr/bin/bash'].find((path) => existsSync(path)) ?? '/bin/sh';
 
 function currentUser(): { name: string; home: string } {
   try {
@@ -34,7 +42,10 @@ function currentUser(): { name: string; home: string } {
  * The environment of a shell, made from nothing: what the runtime was started with, and what turns get,
  * is not for people at a terminal.
  */
-export function shellEnv(shell = shellPath()): Record<string, string> & { PATH: string } {
+export function shellEnv(
+  shell = shellPath(),
+  term = 'xterm-256color',
+): Record<string, string> & { PATH: string } {
   const user = currentUser();
   return {
     PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin',
@@ -43,7 +54,7 @@ export function shellEnv(shell = shellPath()): Record<string, string> & { PATH: 
     LOGNAME: user.name,
     SHELL: shell,
     LANG: 'C.UTF-8',
-    TERM: 'xterm-256color',
+    TERM: term,
     COLORTERM: 'truecolor',
   };
 }
@@ -54,9 +65,9 @@ const quote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 /**
  * A login shell takes its PATH from the profile of the image, which knows neither Node nor the harness CLIs
  * of this machine. So it only reads the profile, puts what is missing in front, and becomes the shell of the
- * person. Nothing but the PATH is taken from the runtime.
+ * person, or runs `command` with it. Nothing but the PATH is taken from the runtime.
  */
-function shellCommand(shell: string, path: string): string {
+export function shellCommand(shell: string, path: string, options: string): string {
   const setUp = [
     'add=',
     `for dir in ${path.split(':').filter(Boolean).map(quote).join(' ')}`,
@@ -65,7 +76,7 @@ function shellCommand(shell: string, path: string): string {
     'PATH="$add$PATH"',
     'export PATH',
     'unset add dir',
-    `exec ${shell} -i`,
+    `exec ${shell} ${options}`,
   ].join('; ');
   return `exec ${shell} -l -c ${quote(setUp)}`;
 }
@@ -78,18 +89,22 @@ function shellCommand(shell: string, path: string): string {
 export async function openTerminal(
   cwd: string,
   size = { cols: 80, rows: 24 },
-  extraEnv: Record<string, string> = {},
+  {
+    command = null,
+    term,
+    extraEnv = {},
+  }: { command?: string | null; term?: string; extraEnv?: Record<string, string> | undefined } = {},
 ): Promise<Terminal> {
   const shell = shellPath();
-  const env = { ...shellEnv(shell), ...extraEnv };
+  const env = { ...shellEnv(shell, term), ...extraEnv };
   // Says on descriptor 3 which process and terminal it is, then becomes the shell.
   const start = [
     `stty sane rows ${String(size.rows)} cols ${String(size.cols)}`,
     'echo "$$ $(tty)" >&3',
     'exec 3>&-',
-    shellCommand(shell, env.PATH),
+    shellCommand(shell, env.PATH, command === null ? '-i' : `-c ${quote(command)}`),
   ].join('; ');
-  const helper = spawn('script', ['-qfc', start, '/dev/null'], {
+  const helper = spawn('script', ['-qefc', start, '/dev/null'], {
     cwd,
     env,
     stdio: ['pipe', 'pipe', 'ignore', 'pipe'],
@@ -98,12 +113,18 @@ export async function openTerminal(
   if (!stdin || !stdout) throw new Error('script has no pipes');
   // Writing to a shell that just ended is no problem.
   stdin.on('error', () => undefined);
+  const ended = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
+    helper.once('exit', (code, name) => {
+      resolve({ code, signal: name?.replace(/^SIG/, '') ?? null });
+    });
+  });
   try {
     const { sessionId, device } = await startedShell(helper);
     return {
-      input: stdin,
+      input: command === null ? inputFrom(stdin, whenItReads(device, env), shell === '/bin/sh') : stdin,
       output: stdout,
       resize: resizer(device, env),
+      ended,
       close: async () => {
         await endSession(sessionId);
         await endHelper(helper);
@@ -136,6 +157,54 @@ function startedShell(helper: ChildProcess): Promise<{ sessionId: number; device
   }).finally(() => {
     clearTimeout(limit);
   });
+}
+
+/**
+ * Keeps what is written until `ready`. The shell of BusyBox asks the terminal where the cursor is. When the
+ * window changes before the answer, it takes ten keys that follow the answer for a part of it, and drops them.
+ * It waits 50 ms for each, so the keys wait a little longer.
+ */
+function inputFrom(stdin: Writable, ready: Promise<void>, isSimple: boolean): Writable {
+  const input = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      void ready.then(() => {
+        const answer = isSimple ? CURSOR_ANSWER.exec(chunk.toString('latin1')) : null;
+        if (!answer) {
+          done(null, chunk);
+          return;
+        }
+        const end = answer.index + answer[0].length;
+        this.push(chunk.subarray(0, end));
+        setTimeout(() => {
+          done(null, chunk.subarray(end));
+        }, AFTER_ANSWER_MS);
+      });
+    },
+  });
+  input.pipe(stdin);
+  return input;
+}
+
+/**
+ * Resolves when the shell edits a line. The kernel shows what was typed before that, and then the shell
+ * shows it again behind its prompt. A shell that edits lines takes the terminal out of the mode for this.
+ */
+async function whenItReads(device: string, env: Record<string, string>): Promise<void> {
+  const deadline = performance.now() + PROMPT_LIMIT_MS;
+  while (performance.now() < deadline) {
+    const stty = spawn('stty', ['-F', device, '-a'], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+    let modes = '';
+    stty.stdout.on('data', (chunk) => (modes += String(chunk)));
+    const code = await new Promise<number | null>((resolve) => {
+      stty.once('error', () => {
+        resolve(null);
+      });
+      stty.once('close', resolve);
+    });
+    // Without an answer there is no terminal any more.
+    if (code !== 0 || modes.includes('-icanon')) return;
+    await sleep(20);
+  }
 }
 
 /** One change at a time. Of those that arrive meanwhile only the last one matters. */

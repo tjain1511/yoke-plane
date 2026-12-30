@@ -40,6 +40,7 @@ import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
 import { WorkspaceButton } from '../workspace/workspace-button.tsx';
+import { EditorButton } from '../connect/editor-button.tsx';
 import { DesktopButton } from '../desktop/desktop-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
 import { MoveDialog } from './move-dialog.tsx';
@@ -168,6 +169,7 @@ export function SessionHeader(props: SessionHeaderProps) {
                 open={workspaceOpen}
                 onOpenChange={onWorkspaceOpenChange}
               />
+              <EditorButton />
               <DesktopButton
                 org={org}
                 session={session}

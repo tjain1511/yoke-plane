@@ -27,6 +27,11 @@ import {
   page,
   type OpenAccess,
   type OpenPage,
+  type ChangePage,
+  type AddSshKey,
+  SshKey,
+  SshKeyList,
+  SshOpened,
   type PostMessage,
   PostMessageAccepted,
   Project,
@@ -383,6 +388,19 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     /** Opens a port of the machine as a page of its own. */
     openPage: (org: string, sessionId: string, body: OpenPage) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/pages`, { schema: AccessGrant, body }),
+    changePage: (org: string, sessionId: string, grantId: string, body: ChangePage) =>
+      authenticated('PATCH', `${sessionPath(org, sessionId)}/pages/${segment(grantId)}`, {
+        schema: AccessGrant,
+        body,
+      }),
+    /** A way in for the SSH programs of the person. */
+    openSsh: (org: string, sessionId: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/ssh`, { schema: SshOpened }),
+    sshKeys: (signal?: AbortSignal) =>
+      authenticated('GET', '/api/v1/me/ssh-keys', { schema: SshKeyList, signal }),
+    addSshKey: (body: AddSshKey) => authenticated('POST', '/api/v1/me/ssh-keys', { schema: SshKey, body }),
+    removeSshKey: (id: string) =>
+      authenticated('DELETE', `/api/v1/me/ssh-keys/${segment(id)}`, { schema: Ignored }),
 
     audit: (org: string, cursor: string | undefined, signal?: AbortSignal) =>
       authenticated('GET', withQuery(`${orgPath(org)}/audit`, { cursor, limit: '50' }), {
