@@ -15,6 +15,7 @@ import { StopActivity } from './activity-stop.tsx';
 import { useChat } from './chat-context.ts';
 import { Markdown } from './markdown.tsx';
 import { type ActivityPart, allParts, approvalOf, type AssistantPart } from './timeline.ts';
+import { SkillNote } from './skill-note.tsx';
 import { ApprovalCard, DeniedNote, ToolCard } from './tool-card.tsx';
 
 const STATUS_LOOKS: Record<Activity['status'], { icon: LucideIcon | null; tone: string }> = {
@@ -212,6 +213,8 @@ function InnerPart({ part }: { part: AssistantPart }) {
       return part.approval.status === 'pending' ? null : <ApprovalCard approval={part.approval} />;
     case 'denied':
       return <DeniedNote {...part} />;
+    case 'skill':
+      return <SkillNote skill={part.skill} />;
     case 'activity':
       return <ActivityCard part={part} nested />;
   }

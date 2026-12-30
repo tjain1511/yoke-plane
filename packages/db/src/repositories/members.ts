@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { isoOrNull } from '../values.ts';
 import { removeConnector } from './connectors.ts';
+import { databaseSkillStore, removeSkill } from './skills.ts';
 import { idCursor, type Page } from './page.ts';
 import { notifyRightsChange } from './rights-changes.ts';
 
@@ -139,8 +140,8 @@ export async function deleteMember(trx: Trx, tenant: TenantScope, userId: string
 }
 
 /**
- * Removes what only this user could use here: their API tokens, their connectors, their credentials for
- * shared ones, their harness accounts and their git accounts. Returns the secrets to revoke in the same transaction.
+ * Removes what only this user could use here: their API tokens, their connectors, their skills, their
+ * credentials for shared connectors, their harness accounts and their git accounts. Returns the secrets to revoke in the same transaction.
  */
 export async function revokePersonalAccess(
   trx: Trx,
@@ -165,6 +166,14 @@ export async function revokePersonalAccess(
   for (const { id } of connectors) {
     secretIds.push(...(await removeConnector(trx, tenant, { connectorId: id, now })));
   }
+  const skills = await trx
+    .selectFrom('skills')
+    .select('id')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('owner_user_id', '=', userId)
+    .where('removed_at', 'is', null)
+    .execute();
+  for (const { id } of skills) await removeSkill(trx, tenant, databaseSkillStore, { id, now });
   for (const [table, owner] of [
     ['connector_credentials', 'user_id'],
     ['harness_accounts', 'owner_user_id'],

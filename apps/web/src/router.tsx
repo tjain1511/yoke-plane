@@ -150,6 +150,21 @@ const connectorRoute = createRoute({
   validateSearch: SignInSearch,
   component: lazyRouteComponent(() => import('./features/connectors/connector-page.tsx'), 'ConnectorPage'),
 });
+const skillsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/skills',
+  component: lazyRouteComponent(() => import('./features/skills/skills-page.tsx'), 'SkillsPage'),
+});
+const newSkillRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/skills/new',
+  component: lazyRouteComponent(() => import('./features/skills/new-skill-page.tsx'), 'NewSkillPage'),
+});
+const skillRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/skills/$skillId',
+  component: lazyRouteComponent(() => import('./features/skills/skill-page.tsx'), 'SkillPage'),
+});
 const secretsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: '/secrets',
@@ -309,6 +324,9 @@ const routeTree = rootRoute.addChildren([
       connectorsRoute,
       newConnectorRoute,
       connectorRoute,
+      skillsRoute,
+      newSkillRoute,
+      skillRoute,
       secretsRoute,
       newSecretSourceRoute,
       secretSourceRoute,

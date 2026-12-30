@@ -1,5 +1,5 @@
 import type { ToolRule } from '@yoke/contracts';
-import { onlyReads } from '../cli/reading.ts';
+import { filesShown, onlyReads } from '../cli/reading.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
 import { toolEffect } from '../tool-rules.ts';
 
@@ -48,6 +48,15 @@ export function permissions(rules: readonly ToolRule[], planning = false): Permi
   if (named.every(([, effect]) => rank[others] <= rank[effect])) all[others].push('mcp(yoke/*)');
   for (const [tool, effect] of named) if (effect !== others) all[effect].push(`mcp(yoke/${tool})`);
   return all;
+}
+
+/** The files that a call shows, when it does nothing else. */
+export function filesRead({ tool, args }: ToolCall): string[] | undefined {
+  if (typeof args !== 'object' || args === null) return undefined;
+  if (tool === 'read_file') return 'Path' in args && typeof args.Path === 'string' ? [args.Path] : undefined;
+  return tool === 'run_command' && 'CommandLine' in args && typeof args.CommandLine === 'string'
+    ? filesShown(args.CommandLine)
+    : undefined;
 }
 
 /** Whether a call changes nothing, for the plan mode. */

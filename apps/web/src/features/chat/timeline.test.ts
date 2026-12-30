@@ -185,6 +185,8 @@ const outlinePart = (part: AssistantPart): string => {
       return `approval ${part.approval.status}`;
     case 'denied':
       return `denied ${part.reason}`;
+    case 'skill':
+      return `skill ${part.skill}`;
     case 'activity':
       return `${part.activity.id} ${part.activity.status} (${part.parts.map(outlinePart).join(', ')})`;
   }
@@ -245,6 +247,7 @@ it('has a rule for every event type of the contract', () => {
     { v: 1, type: 'turn.interrupted', turnId: uuid(3), reason: 'machine_expired' },
     status({ status: 'paused' }),
     { v: 1, type: 'connector.denied', turnId: null, connector: 'github', tool: null, reason: 'not allowed' },
+    { v: 1, type: 'skill.used', turnId: TURN, skill: 'review-diff', callId: 'a' },
     modelChanged,
     modeChanged,
     moved,
@@ -625,6 +628,7 @@ describe('live and after a reload', () => {
     portOpened,
     // It went away again, which is no news.
     { v: 1, type: 'ports.changed', listening: [], opened: [] },
+    { v: 1, type: 'skill.used', turnId: TURN, skill: 'review-diff', callId: 'a' },
     delta('Then '),
     // Someone writes the next message while the answer streams.
     user(2, 'And then?', OTHER_TURN),

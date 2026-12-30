@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
+import { skillsAndConnectors } from './hosted-skills.mjs';
 import { connections } from './hosted-connections.mjs';
 import { remote } from './hosted-remote.mjs';
 import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
@@ -891,6 +892,7 @@ export async function steps(names, context) {
   const ways = remote(context, tools);
   const connected = connections(context, tools);
   const known = {
+    ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,
     'ports-auto': ways.portsAuto,

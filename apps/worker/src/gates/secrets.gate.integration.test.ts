@@ -579,7 +579,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       .select('page_name')
       .where('page_name', 'is not', null)
       .executeTakeFirstOrThrow();
-    const known = { orgSlug: 'acme', host: 'github', name: name ?? '', ...ids };
+    const known = { orgSlug: 'acme', host: 'github', name: name ?? '', version: '1', ...ids };
     const secrets = { ...SECRETS, ...issued };
     const callers = { owner: admin, member, token: api.program(issued['api token'] ?? '') };
     let read = 0;

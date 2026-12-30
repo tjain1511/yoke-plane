@@ -2,7 +2,7 @@ import { createOutboundFetch, type OutboundFetch } from '@yoke/config/outbound';
 import type { GitProblem } from '@yoke/contracts';
 import type { z } from 'zod';
 import { GitHostError, toGitHostError } from './errors.ts';
-import type { GitHost } from './host.ts';
+import type { GitHost, HostFileEntry, HostFiles, ReadFiles } from './host.ts';
 
 /** A page of 100 repositories is about 700 KB. */
 const MAX_RESPONSE_BYTES = 5_000_000;
@@ -22,7 +22,7 @@ export interface Rest {
    * One call of the API. Follows a repository that has another name now, as git does. Every status that is
    * not a success and not in `also` is a `GitHostError`.
    */
-  request: (path: string, authorization: string, options: RestRequest) => Promise<Response>;
+  request: (path: string, authorization: string | null, options: RestRequest) => Promise<Response>;
   read: <Schema extends z.ZodType>(response: Response, schema: Schema) => Promise<z.output<Schema>>;
   /** Asks for a repository as git does before it clones or pushes. See `GitHost.gitAccess`. */
   gitAccess: GitHost['gitAccess'];
@@ -107,7 +107,7 @@ export function createRest({
           signal,
           headers: {
             ...headers,
-            authorization,
+            ...(authorization !== null && { authorization }),
             'user-agent': 'yoke',
             ...(body !== undefined && { 'content-type': 'application/json' }),
           },
@@ -152,6 +152,44 @@ export function createRest({
     },
   };
 }
+
+/** Files that are read at once. */
+const FILES_AT_ONCE = 6;
+
+/** Reads what `choose` picked, a few at a time, and stops when it is more than was allowed. */
+export async function readChosen<Entry extends HostFileEntry>(
+  name: string,
+  entries: readonly Entry[],
+  { choose, maxBytes }: Pick<ReadFiles, 'choose' | 'maxBytes'>,
+  load: (entry: Entry) => Promise<Uint8Array>,
+): Promise<HostFiles['files']> {
+  const picked = new Set(choose(entries));
+  const chosen = entries.filter((entry) => picked.has(entry));
+  const files: HostFiles['files'] = [];
+  let left = maxBytes;
+  const take = (bytes: number) => {
+    left -= bytes;
+    if (left < 0) throw new GitHostError('unexpected', `the files at ${name} are too large`);
+  };
+  // Refused before anything is read, where the host says how large they are.
+  for (const { bytes } of chosen) take(bytes ?? 0);
+  for (let at = 0; at < chosen.length; at += FILES_AT_ONCE) {
+    const group = chosen.slice(at, at + FILES_AT_ONCE);
+    const contents = await Promise.all(group.map(load));
+    for (const [index, { path, executable, bytes }] of group.entries()) {
+      const content = contents[index] ?? new Uint8Array();
+      if (bytes === null) take(content.length);
+      files.push({ path, executable, bytes: content.length, content });
+    }
+  }
+  return files;
+}
+
+export const noSuchFolder = (name: string): GitHostError =>
+  new GitHostError(
+    'no_access',
+    `${name} shows no such repository, branch, tag, commit or folder, or the account may not read it`,
+  );
 
 /** Where a redirect goes, if that is still the API: the token is sent there too. */
 function movedTo(from: string, response: Response, apiUrl: string): string | undefined {

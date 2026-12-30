@@ -16,6 +16,8 @@ export const accessOf = (role: Role) => ({
   manageHarnessAccounts: atLeast(role, 'admin'), // harness_account.manage
   useConnectors: atLeast(role, 'member'), // connector.use
   manageSharedConnectors: atLeast(role, 'admin'), // connector.manage_shared
+  useSkills: atLeast(role, 'member'), // skill.use, skill.manage_own
+  manageSharedSkills: atLeast(role, 'admin'), // skill.manage_shared
   readAudit: atLeast(role, 'admin'), // audit.read
   changeOwnSettings: atLeast(role, 'member'), // settings.write_own
   manageSettings: atLeast(role, 'admin'), // settings.manage

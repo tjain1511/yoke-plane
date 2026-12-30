@@ -302,6 +302,7 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
   broken: () => [{ ...turn, type: 'turn.failed', error: 'provision_failed' }],
   streaming: () => [
     { ...turn, type: 'turn.started' },
+    { ...turn, type: 'skill.used', skill: 'review-change', callId: '0' },
     {
       ...turn,
       type: 'tool.requested',

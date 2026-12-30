@@ -5,6 +5,7 @@ import { harnessHome, writeHomeFiles } from '../cli/home.ts';
 import { parseObject } from '../cli/json-lines.ts';
 import { fileLogin, missingLogin, without } from '../cli/login.ts';
 import type { CliHarnessOptions } from '../cli/options.ts';
+import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import { runCliTurn, turnText, type Login } from '../cli/run-turn.ts';
 import { cliVersion } from '../cli/version.ts';
 import { runsUnattended } from '../tool-rules.ts';
@@ -12,7 +13,7 @@ import { CONFIG_FILE, connectorConfig, forgetTools } from './connectors.ts';
 import { readAntigravityLimits } from './live-limits.ts';
 import { CLI_ENV, loginFiles } from './login-file.ts';
 import { ANTIGRAVITY_MODELS } from './models.ts';
-import { permissions, reads } from './permissions.ts';
+import { filesRead, permissions, reads } from './permissions.ts';
 import { connectAntigravity } from './protocol.ts';
 import { startAntigravitySignIn } from './sign-in.ts';
 
@@ -23,6 +24,9 @@ const TOKEN = 'YOKE_AGY_TOKEN';
 const API_KEY = 'GEMINI_API_KEY';
 const HOOKS_FILE = '.gemini/config/hooks.json';
 const SETTINGS_FILE = '.gemini/antigravity-cli/settings.json';
+
+/** Antigravity has no tool for skills: it reads their files like others. */
+const SKILLS: SkillFormat = { kind: KIND, directory: '.gemini/config/skills', reads: filesRead };
 
 export function createAntigravityHarness(options: CliHarnessOptions = {}): HarnessAdapter {
   return {
@@ -42,6 +46,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
     prepare: async (turn) => {
       const home = harnessHome(turn, KIND);
       await forgetTools(home);
+      await writeSkills(turn, SKILLS);
       await writeHomeFiles(home, [
         connectorConfig(turn.gatewayUrl),
         { path: SETTINGS_FILE, content: JSON.stringify(settings(turn)) },
@@ -49,24 +54,30 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
       ]);
     },
     run: (turn, control) =>
-      runCliTurn(turn, control, options, { kind: KIND, configFile: CONFIG_FILE, reads }, () => ({
-        name: NAME,
-        args: ['acp'],
-        login: login(turn.secretEnv),
-        connect: (io) =>
-          connectAntigravity(io, {
-            text: turnText(turn),
-            images: turn.images ?? [],
-            cwd: turn.workdir,
-            home: harnessHome(turn, KIND),
-            sessionId: turn.harnessSessionId,
-            model: turn.model,
-            effort: turn.reasoningEffort,
-            rules: turn.toolRules,
-            connectors: turn.gatewayUrl !== null,
-            subscribed: Boolean(turn.secretEnv[TOKEN]),
-          }),
-      })),
+      runCliTurn(
+        turn,
+        control,
+        options,
+        { kind: KIND, configFile: CONFIG_FILE, reads, skills: SKILLS },
+        () => ({
+          name: NAME,
+          args: ['acp'],
+          login: login(turn.secretEnv),
+          connect: (io) =>
+            connectAntigravity(io, {
+              text: turnText(turn),
+              images: turn.images ?? [],
+              cwd: turn.workdir,
+              home: harnessHome(turn, KIND),
+              sessionId: turn.harnessSessionId,
+              model: turn.model,
+              effort: turn.reasoningEffort,
+              rules: turn.toolRules,
+              connectors: turn.gatewayUrl !== null,
+              subscribed: Boolean(turn.secretEnv[TOKEN]),
+            }),
+        }),
+      ),
   };
 }
 

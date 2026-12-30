@@ -3,7 +3,15 @@ import { z } from 'zod';
 import { parseRepositoryAddress } from './address.ts';
 import { GitHostError } from './errors.ts';
 import type { GitHost, HostPullRequest } from './host.ts';
-import { bearer, createRest, ifVisible, pullRequestNotAllowed, pullRequestRefused } from './rest.ts';
+import {
+  bearer,
+  createRest,
+  ifVisible,
+  noSuchFolder,
+  pullRequestNotAllowed,
+  pullRequestRefused,
+  readChosen,
+} from './rest.ts';
 
 export const GITLAB_URL = 'https://gitlab.com';
 
@@ -48,6 +56,9 @@ const API_SCOPE = 'api';
 const missingIn = (info: z.infer<typeof TokenInfo> | undefined): string[] =>
   info?.scopes && !info.scopes.includes(API_SCOPE) ? [`${API_SCOPE} (scope)`] : [];
 const Branch = z.object({ name: z.string(), commit: z.object({ id: z.string() }) });
+const Commit = z.object({ id: z.string() });
+const TreeEntry = z.object({ id: z.string(), type: z.string(), path: z.string(), mode: z.string() });
+const Blob = z.object({ content: z.string(), encoding: z.literal('base64') });
 const MergeRequest = z.object({
   iid: z.number().int().positive(),
   web_url: z.url({ protocol: /^https?$/ }),
@@ -239,6 +250,50 @@ export function createGitLab({
           commit: branch.commit.id,
         }));
         return { items, hasMore: Boolean(response.headers.get('x-next-page')) };
+      }),
+
+    readFiles: (token, fullName, { ref, path, ...input }) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const authorization = token === null ? null : bearer(token);
+        const get = async (where: string) => {
+          const response = await ifVisible(() =>
+            request(`${projectPath(fullName)}/repository${where}`, authorization, { signal, also: [400] }),
+          );
+          if (!response?.ok) throw noSuchFolder(name);
+          return response;
+        };
+        const named = encodeURIComponent(ref ?? 'HEAD');
+        const { id: commit } = await read(await get(`/commits/${named}`), Commit);
+        const found: z.infer<typeof TreeEntry>[] = [];
+        let more = true;
+        for (let page = 1; more && page <= MAX_PAGES; page++) {
+          const query = new URLSearchParams({
+            ref: commit,
+            path,
+            recursive: 'true',
+            per_page: String(PAGE),
+            page: String(page),
+          });
+          const response = await get(`/tree?${query.toString()}`);
+          found.push(...(await read(response, z.array(TreeEntry))));
+          more = (response.headers.get('x-next-page') ?? '') !== '';
+        }
+        const start = path === '' ? 0 : path.length + 1;
+        // Without symbolic links and other repositories.
+        const entries = found
+          .filter(({ type, mode }) => type === 'blob' && mode !== '120000')
+          .map((entry) => ({
+            path: entry.path.slice(start),
+            executable: entry.mode === '100755',
+            bytes: null,
+            id: entry.id,
+          }));
+        if (entries.length === 0) throw noSuchFolder(name);
+        const files = await readChosen(name, entries, input, async (entry) =>
+          Buffer.from((await read(await get(`/blobs/${entry.id}`), Blob)).content, 'base64'),
+        );
+        return { commit, files, truncated: more };
       }),
 
     openPullRequest: (token, fullName, { head, base, title, body, draft }) =>
