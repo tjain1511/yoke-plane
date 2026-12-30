@@ -1,17 +1,23 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { GitCredentialsResult, TurnEvent, TurnRepository } from '@yoke/contracts';
+import type {
+  GitCredentialsResult,
+  PullRequest,
+  PullRequestAsk,
+  TurnEvent,
+  TurnRepository,
+} from '@yoke/contracts';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
-import { FakeControlPlane } from '@yoke/testing/control-plane';
+import { FakeControlPlane, type FakeControlPlaneOptions } from '@yoke/testing/control-plane';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createLogger } from './logger.ts';
 import { Redactor } from './redactor.ts';
-import { Runtime } from './runtime.ts';
+import { Runtime, type RuntimeOptions } from './runtime.ts';
 
 // Git starts many processes, which takes a while on a busy machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -52,9 +58,15 @@ const web = (change: Partial<TurnRepository> = {}): TurnRepository => ({
 });
 
 /** A runtime whose control plane gives out what `answer` returns. */
-async function start(answer: () => Answer, workdir?: string) {
+async function start(
+  answer: () => Answer,
+  workdir?: string,
+  onPullRequest?: FakeControlPlaneOptions['onPullRequest'],
+  getAdapter: RuntimeOptions['getAdapter'] = getHarnessAdapter,
+) {
   const asked: { path: string; fresh: boolean; host: string; protocol: string }[] = [];
   const plane = await FakeControlPlane.start({
+    ...(onPullRequest && { onPullRequest }),
     onGitCredentials: ({ requestId, type: _type, ...ask }, p) => {
       asked.push(ask);
       p.send({ type: 'git.credentials.result', requestId, result: answer() });
@@ -71,7 +83,7 @@ async function start(answer: () => Answer, workdir?: string) {
     workdir: directory,
     harnesses: ['fake'],
     access: [],
-    getAdapter: getHarnessAdapter,
+    getAdapter,
     redactor,
     log: createLogger('trace', redactor, (line) => logs.push(line)),
     heartbeatIntervalMs: 30,
@@ -86,7 +98,10 @@ async function start(answer: () => Answer, workdir?: string) {
   let turns = 0;
   const run = async (input: string, repository: TurnRepository): Promise<TurnEvent[]> => {
     const id = turnId(++turns);
-    plane.startTurn(id, input, { repository });
+    plane.startTurn(id, input, {
+      repository,
+      toolRules: [{ server: 'fake', tool: 'shell', effect: 'allow' }],
+    });
     return (await plane.turnEnd(id)).map(({ event }) => event);
   };
   return { plane, runtime, workdir: directory, logs, asked, run };
@@ -516,4 +531,110 @@ it('masks secrets of the last turn in what it says about files', async () => {
   await writeFile(join(workdir, 'web', '.env'), 'API_KEY=synthetic-secret-value\n');
   const outcome = await plane.askRepository({ kind: 'diff', path: '.env' });
   expect(outcome).toMatchObject({ diff: { text: expect.stringContaining('+API_KEY=[redacted]') as string } });
+});
+
+it('lets the agent commit, push and open a pull request with commands that it knows', async () => {
+  const token = host.addPersonalToken({ login: 'ada', write: true });
+  const asked: PullRequestAsk[] = [];
+  let opened: PullRequest | null = null;
+  const { run, workdir } = await start(
+    () => good(token),
+    undefined,
+    ({ requestId, ask }, plane) => {
+      asked.push(ask);
+      const created = ask.kind === 'create' && opened === null;
+      if (created) {
+        opened = {
+          ...{ number: 7, url: `${host.url}/acme/web/pull/7`, title: ask.title ?? 'offered', state: 'open' },
+          ...{ draft: true, checks: null, head: ask.changes.branch ?? '', base: ask.base ?? 'main' },
+          refreshedAt: '2026-01-01T00:00:00.000Z',
+        };
+      }
+      plane.send({
+        type: 'pull_request.result',
+        requestId,
+        result: { ok: true, pullRequest: opened, created },
+      });
+    },
+  );
+  const repository = own({ workBranch: 'yoke/agent-1', agentPullRequests: true });
+  const shell = async (command: string) => reply(await run(`/shell ${command}`, repository))[0];
+  // On this machine nobody installed it.
+  expect(await shell('pwd; command -v gh')).toBe(
+    `${await realpath(join(workdir, 'web'))}\n${join(workdir, '.yoke/git/bin/gh')}`,
+  );
+  expect(await shell('gh pr view')).toMatch(/there is no pull request yet\nexit code 1/);
+  const work = 'echo x > agent.txt && git add . && git commit -qm "Add a file" && git push -q -u origin HEAD';
+  expect(await shell(`${work} && gh pr create --title "Add a file" --body "It's new"`)).toBe(
+    `${host.url}/acme/web/pull/7\nOpened the draft pull request #7: Add a file`,
+  );
+  expect(host.git('acme/web', 'log', '-1', '--format=%s %ae', 'yoke/agent-1').trim()).toBe(
+    `Add a file ${author.email}`,
+  );
+  expect(asked.at(-1)).toMatchObject({
+    ...{ kind: 'create', title: 'Add a file', body: "It's new", base: null },
+    changes: { branch: 'yoke/agent-1', published: true, counts: { ahead: 1, unpushed: 0 } },
+  });
+  expect(await shell('printf "from a pipe" | gh pr create -t Again -F -')).toContain('is open already');
+  expect(asked.at(-1)).toMatchObject({ body: 'from a pipe' });
+  expect(await shell('gh pr view --json number,url -q .url')).toBe(`${host.url}/acme/web/pull/7`);
+  // What the control plane would not take is refused here, and the connection stays.
+  expect(await shell(`gh pr create -b x -t "${'x'.repeat(300)}"`)).toMatch(/^gh: title: .*exit code 1$/s);
+  // For everything else there would have to be the real one.
+  expect(await shell('gh issue list')).toMatch(/only knows .gh pr create.*exit code 1$/s);
+  const real = join(workdir, 'real');
+  await mkdir(real);
+  await writeFile(join(real, 'gh'), '#!/bin/sh\necho "the real one: $*"\n', { mode: 0o755 });
+  expect(await shell(`PATH="$PATH:${real}" gh issue list`)).toBe('the real one: issue list');
+
+  // Without an account there is nothing to offer.
+  const plain = await start(() => good(token));
+  const events = await plain.run(
+    '/shell command -v gh || echo none',
+    web({
+      authenticated: false,
+      fullName: 'acme/open',
+      cloneUrl: `${host.url}/acme/open.git`,
+      agentPullRequests: true,
+    }),
+  );
+  expect(reply(events)).toEqual(['none']);
+});
+
+it('tells the agent once where it is, and again when that changed', async () => {
+  const token = host.addPersonalToken({ login: 'ada', write: true });
+  const inputs: (string | undefined)[] = [];
+  const fake = getHarnessAdapter('fake');
+  const { plane, workdir } = await start(
+    () => good(token),
+    undefined,
+    undefined,
+    () => ({
+      ...fake,
+      run: (turn, control) => {
+        inputs.push(turn.note);
+        return fake.run(turn, control);
+      },
+    }),
+  );
+  let count = 0;
+  const say = async (
+    input: string,
+    harnessSessionId: string | null,
+    change: Partial<TurnRepository> = {},
+  ) => {
+    const id = turnId(++count);
+    plane.startTurn(id, input, { harnessSessionId, repository: own({ agentPullRequests: true, ...change }) });
+    await plane.turnEnd(id);
+    return inputs.at(-1);
+  };
+  const first = await say('hello', null);
+  expect(first).toContain(`acme/web is cloned at ${join(workdir, 'web')}`);
+  expect(first).toContain('gh pr create');
+  expect(first).not.toContain(token);
+  expect(await say('hello', 'fake-1')).toBeUndefined();
+  // A command of the harness has to be the start of the message.
+  expect(await say('/model', null)).toBeUndefined();
+  expect(await say('hello', null)).toBe(first);
+  expect(await say('hello', 'fake-1', { agentPullRequests: false })).not.toContain('gh pr create');
 });

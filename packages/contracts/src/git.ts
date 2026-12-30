@@ -277,6 +277,29 @@ export const PullRequestText = z.strictObject({
 });
 export type PullRequestText = z.infer<typeof PullRequestText>;
 
+/** What an agent asks about the pull request of its session, with a command on the machine. */
+export const PullRequestAsk = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('create'),
+    /** What is left out: what a person would be offered. */
+    ...PullRequestText.partial().shape,
+    /** Null: the base branch of the session. */
+    base: GitRef.nullable(),
+    /** As the repository is now, because the last report is from the end of the last turn. */
+    changes: RepositoryChanges,
+  }),
+  z.strictObject({ kind: z.literal('view') }),
+]);
+export type PullRequestAsk = z.infer<typeof PullRequestAsk>;
+
+export const PullRequestAnswer = z.discriminatedUnion('ok', [
+  /** Null: there is none. `created`: it was not there before. */
+  z.object({ ok: z.literal(true), pullRequest: PullRequest.nullable(), created: z.boolean() }),
+  /** A sentence for the agent. */
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+export type PullRequestAnswer = z.infer<typeof PullRequestAnswer>;
+
 /** The repository of a session with everything that is known about the work in it. */
 export const SessionRepositoryView = z.object({
   repository: SessionRepository,
@@ -337,6 +360,8 @@ export const TurnRepository = z.object({
   workBranch: GitRef.nullable().optional(),
   /** Of an earlier clone. Null: the branch that is checked out first, or else the default branch. */
   baseBranch: GitRef.nullable().optional(),
+  /** The control plane understands `pull_request.request`, so the agent gets a command for it. */
+  agentPullRequests: z.boolean().optional(),
 });
 export type TurnRepository = z.infer<typeof TurnRepository>;
 
