@@ -170,6 +170,11 @@ export interface Database {
     current_version: Generated<number>;
     created_at: Generated<Date>;
     disabled_at: Date | null;
+    /** Set once somebody deleted it. It stays until its provider was cleaned up. */
+    removing_at: Date | null;
+    /** Only history shows it from then on. */
+    removed_at: Date | null;
+    removal_error: string | null;
   };
   provider_profile_versions: {
     id: string;

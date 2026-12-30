@@ -23,12 +23,7 @@ import { listUserRefs } from './members.ts';
 import { InvalidCursorError, type Page } from './page.ts';
 import { getCurrentMachines, type Machine, toMachineView } from './machines.ts';
 import { postMessage } from './messages.ts';
-import {
-  getProviderProfile,
-  getProviderProfileVersion,
-  getProviderRefs,
-  type ProviderProfile,
-} from './provider-profiles.ts';
+import { getProviderProfileVersion, getProviderRefs, type ProviderProfile } from './provider-profiles.ts';
 import { getSessionMarks } from './session-marks.ts';
 
 type Row = Selectable<Database['sessions']>;
@@ -198,22 +193,24 @@ export async function lockSession(
   return getSession(trx, tenant, sessionId);
 }
 
-/** The provider profile new machines of this session use, at the version it was given with it. */
+/** The provider profile new machines of this session use, at its version. Also one that was removed. */
 export async function getSessionProviderProfile(
   trx: Trx,
   tenant: TenantScope,
   sessionId: string,
 ): Promise<ProviderProfile | undefined> {
   const row = await trx
-    .selectFrom('sessions')
-    .select(['provider_profile_id as profileId', 'provider_profile_version_id as versionId'])
-    .where('organization_id', '=', tenant.organizationId)
-    .where('id', '=', sessionId)
+    .selectFrom('sessions as s')
+    .innerJoin('provider_profiles as p', 'p.id', 's.provider_profile_id')
+    .innerJoin('provider_profile_versions as v', (join) =>
+      join.onRef('v.profile_id', '=', 'p.id').onRef('v.version', '=', 'p.current_version'),
+    )
+    // Null in sessions of a release that did not know versions: the current one.
+    .select((eb) => eb.fn.coalesce('s.provider_profile_version_id', 'v.id').as('versionId'))
+    .where('s.organization_id', '=', tenant.organizationId)
+    .where('s.id', '=', sessionId)
     .executeTakeFirst();
-  if (!row) return undefined;
-  return row.versionId === null
-    ? getProviderProfile(trx, tenant, row.profileId)
-    : getProviderProfileVersion(trx, tenant, row.versionId);
+  return row && getProviderProfileVersion(trx, tenant, row.versionId);
 }
 
 export interface SessionQuery {

@@ -122,6 +122,9 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     current_version: 'int4',
     created_at: 'timestamptz',
     disabled_at: 'timestamptz?',
+    removing_at: 'timestamptz?',
+    removed_at: 'timestamptz?',
+    removal_error: 'text?',
   },
   provider_profile_versions: {
     id: 'uuid',

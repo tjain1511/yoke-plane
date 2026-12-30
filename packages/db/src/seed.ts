@@ -50,11 +50,12 @@ export async function seed(db: Db): Promise<void> {
 
     for (const { id, slug, name, members } of ORGANIZATIONS) {
       await setTenant(trx, { organizationId: id });
-      await trx
+      const created = await trx
         .insertInto('organizations')
         .values({ id, slug, name })
         .onConflict((conflict) => conflict.column('id').doNothing())
-        .execute();
+        .returning('id')
+        .executeTakeFirst();
       for (const [email, role] of Object.entries(members)) {
         const userId = userIds.get(email);
         if (userId === undefined) throw new Error(`no seed user ${email}`);
@@ -69,7 +70,8 @@ export async function seed(db: Db): Promise<void> {
         .values({ id: newId(), organization_id: id, slug: 'default', name: 'Default project' })
         .onConflict((conflict) => conflict.columns(['organization_id', 'slug']).doNothing())
         .execute();
-      await seedLocalProvider(trx, id);
+      // Only once. Somebody may have deleted it since.
+      if (created) await seedLocalProvider(trx, id);
       // Only here, so that the other organization shows how it looks without any.
       if (slug === 'acme') await seedSkills(trx, id, userIds.get('admin@example.test') ?? '');
     }
@@ -117,19 +119,17 @@ async function seedSkills(trx: Trx, organizationId: string, userId: string): Pro
 }
 
 async function seedLocalProvider(trx: Trx, organizationId: string): Promise<void> {
-  const profile = await trx
+  const profileId = newId();
+  await trx
     .insertInto('provider_profiles')
-    .values({ id: newId(), organization_id: organizationId, kind: 'local', name: 'local' })
-    .onConflict((conflict) => conflict.columns(['organization_id', 'name']).doNothing())
-    .returning('id')
-    .executeTakeFirst();
-  if (!profile) return;
+    .values({ id: profileId, organization_id: organizationId, kind: 'local', name: 'local' })
+    .execute();
   await trx
     .insertInto('provider_profile_versions')
     .values({
       id: newId(),
       organization_id: organizationId,
-      profile_id: profile.id,
+      profile_id: profileId,
       version: 1,
       config: toJson({}),
       problems: toJson([]),
