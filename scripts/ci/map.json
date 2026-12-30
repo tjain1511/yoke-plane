@@ -1,0 +1,168 @@
+{
+  "comment": "What a change to a path touches beyond what imports show. The longest path that matches a file decides. A path of apps/web, of a service or of e2e that is not here selects everything of that kind. `demo`: parts of page names in e2e/gallery/app.mjs. `steps`: parts of e2e/gallery/walk-through.mjs. `e2e`: parts of file names below e2e/src. `hosted`: e2e/hosted.sh. Values are lists, or true for all of it.",
+  "paths": {
+    "apps/web/src/features/attachments/": { "demo": ["image", "attach"], "steps": ["chat"] },
+    "apps/web/src/features/audit/": { "demo": ["audit"], "steps": ["chat"] },
+    "apps/web/src/features/auth/": {
+      "demo": ["sign-in-error", "signed-out", "organizations", "oauth-unknown"],
+      "steps": ["first-seconds", "chat", "sign-in-error"]
+    },
+    "apps/web/src/features/automation/": {
+      "demo": ["token", "pool", "webhook", "event"],
+      "steps": ["automation"]
+    },
+    "apps/web/src/features/chat/": {
+      "demo": ["chat", "message", "composer", "activity", "model", "mode-menu"],
+      "steps": ["chat", "earlier"]
+    },
+    "apps/web/src/features/connectors/": { "demo": ["connector", "oauth"], "steps": ["connectors"] },
+    "apps/web/src/features/gallery/": { "gallery": true },
+    "apps/web/src/features/git/": {
+      "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"],
+      "steps": ["repositories"]
+    },
+    "apps/web/src/features/governance/": {
+      "demo": ["rules", "usage", "members", "model-prices"],
+      "steps": ["governance", "costs"]
+    },
+    "apps/web/src/features/models/": { "demo": ["model", "mode-menu", "new-session"], "steps": ["chat"] },
+    "apps/web/src/features/new-chat/": { "demo": ["new-session"], "steps": ["chat"] },
+    "apps/web/src/features/ports/": { "demo": ["ports"], "steps": ["chat"] },
+    "apps/web/src/features/providers/": {
+      "demo": ["provider", "new-session", "chat-move"],
+      "steps": ["repositories"]
+    },
+    "apps/web/src/features/secrets/": { "demo": ["secrets"], "steps": ["secrets"] },
+    "apps/web/src/features/sessions/": { "demo": ["sessions", "sidebar"], "steps": ["chat"] },
+    "apps/web/src/features/settings/": { "demo": ["settings", "provider", "harness"], "steps": ["costs"] },
+    "apps/web/src/features/shell/": { "demo": ["sidebar", "sessions", "settings"], "steps": ["chat"] },
+    "apps/web/src/features/terminal/": { "demo": ["terminal"], "steps": ["chat"] },
+    "apps/web/src/features/usage/": { "demo": ["usage", "limits", "details"], "steps": ["costs"] },
+    "apps/web/src/api/automation": { "demo": ["token", "pool", "webhook", "event"], "steps": ["automation"] },
+    "apps/web/src/api/git": {
+      "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"],
+      "steps": ["repositories"]
+    },
+    "apps/web/src/api/governance": {
+      "demo": ["rules", "usage", "members", "model-prices"],
+      "steps": ["governance", "costs"]
+    },
+    "apps/web/src/api/secrets": { "demo": ["secrets"], "steps": ["secrets"] },
+    "apps/web/src/api/stored-events.ts": { "demo": ["chat", "activity"], "steps": ["chat", "earlier"] },
+    "apps/web/src/demo/": { "demo": true },
+    "apps/web/src/demo/demo-activities.ts": { "demo": ["activity"] },
+    "apps/web/src/demo/demo-automation.ts": { "demo": ["token", "pool", "webhook", "event"] },
+    "apps/web/src/demo/demo-connectors.ts": { "demo": ["connector", "oauth"] },
+    "apps/web/src/demo/demo-git.ts": {
+      "demo": ["git-accounts", "changes", "pull-request", "repository", "branch"]
+    },
+    "apps/web/src/demo/demo-governance.ts": { "demo": ["rules", "usage", "members", "model-prices"] },
+    "apps/web/src/demo/demo-images.ts": { "demo": ["image", "attach"] },
+    "apps/web/src/demo/demo-models.ts": { "demo": ["model", "new-session"] },
+    "apps/web/src/demo/demo-repository.ts": { "demo": ["changes", "pull-request"] },
+    "apps/web/src/demo/demo-secrets.ts": { "demo": ["secrets"] },
+    "apps/web/src/demo/demo-terminal.ts": { "demo": ["terminal", "ports"] },
+
+    "packages/ui/": { "demo": true, "gallery": true },
+    "packages/ui/src/brand/": {
+      "demo": ["signed-out", "organizations", "sidebar"],
+      "gallery": true,
+      "steps": ["first-seconds"]
+    },
+    "packages/ui/src/components/": {
+      "demo": [
+        "sessions",
+        "sidebar",
+        "chat-approval",
+        "chat-details",
+        "chat-changes",
+        "connector-tools",
+        "provider-add",
+        "rules",
+        "usage",
+        "members",
+        "token-once",
+        "terminal-menu",
+        "model-menu"
+      ],
+      "gallery": true
+    },
+
+    "apps/api/src/access/": { "e2e": ["terminal", "ports"] },
+    "apps/api/src/hooks/": { "e2e": ["automation"] },
+    "apps/api/src/manage/": { "e2e": ["automation"] },
+    "apps/api/src/stream/": { "e2e": ["conversation", "reload"] },
+    "apps/api/src/routes/attachments": { "e2e": ["images"] },
+    "apps/api/src/routes/connector": { "e2e": ["connectors"] },
+    "apps/api/src/routes/event-subscriptions": { "e2e": ["automation"] },
+    "apps/api/src/routes/git": { "e2e": ["repositories"] },
+    "apps/api/src/routes/harness-models": { "e2e": ["models"] },
+    "apps/api/src/routes/harness-sign-ins": { "hosted": true },
+    "apps/api/src/routes/members": { "e2e": ["governance/"] },
+    "apps/api/src/routes/secret-sources": { "e2e": ["secrets"] },
+    "apps/api/src/routes/session-marks": { "e2e": ["access"] },
+    "apps/api/src/routes/session-move": { "e2e": ["move"] },
+    "apps/api/src/routes/session-repository": { "e2e": ["repositories"] },
+    "apps/api/src/routes/settings": { "e2e": ["governance/"] },
+    "apps/api/src/routes/tokens": { "e2e": ["automation"] },
+    "apps/api/src/routes/usage": { "e2e": ["governance/"] },
+    "apps/api/src/routes/webhooks": { "e2e": ["automation"] },
+    "apps/gateway/": { "e2e": ["connectors", "approvals"] },
+    "apps/runtime/src/terminal.ts": { "e2e": ["terminal"] },
+    "apps/runtime/src/access.ts": { "e2e": ["terminal", "ports"] },
+    "apps/runtime/src/git": { "e2e": ["repositories"] },
+    "apps/runtime/src/images.ts": { "e2e": ["images"] },
+    "apps/runtime/src/repository": { "e2e": ["repositories"] },
+    "apps/sign-in/": { "hosted": true },
+    "apps/worker/src/events/": { "e2e": ["automation"] },
+    "packages/compute-adapters/": {},
+    "packages/compute-adapters/src/local/": { "e2e": ["conversation", "move", "end"] },
+    "packages/git-hosts/": { "e2e": ["repositories"] },
+    "packages/harness-adapters/": { "e2e": ["conversation", "approvals", "activities"] },
+    "packages/harness-adapters/src/antigravity/": {},
+    "packages/harness-adapters/src/claude-code/": {},
+    "packages/harness-adapters/src/codex/": {},
+    "packages/harness-adapters/src/testing/": {},
+    "packages/oauth/": { "e2e": ["connectors", "repositories"] },
+    "packages/secrets/": { "e2e": ["secrets", "connectors"] },
+    "packages/testing/": {},
+    "packages/testing/fixtures/marker-mcp.mjs": { "e2e": ["connectors"], "steps": ["connectors"] },
+
+    "deploy/dex/": { "hosted": true, "steps": ["first-seconds"] },
+    "deploy/hosted/": { "hosted": true },
+    "e2e/hosted.sh": { "hosted": true },
+    "e2e/hosted-live.sh": {},
+    "e2e/run.sh": { "e2e": ["conversation"], "steps": ["chat"] },
+    "e2e/gallery/app.mjs": { "demo": true },
+    "e2e/gallery/caret.mjs": { "demo": ["markdown"], "steps": ["chat"] },
+    "e2e/gallery/gallery.mjs": { "gallery": true },
+    "e2e/gallery/harness.mjs": {},
+    "e2e/gallery/hosted.mjs": { "hosted": true },
+    "e2e/gallery/hosted-": {},
+    "e2e/gallery/real-browser.mjs": { "steps": true, "hosted": true },
+    "e2e/gallery/walk-through.mjs": { "steps": true },
+    "e2e/src/harness/": {},
+    "e2e/src/hosted/": {},
+    "assets/": {},
+    "scripts/": {}
+  },
+  "alsoTest": [
+    {
+      "comment": "The MCP server of the tests is started as a program.",
+      "changed": ["packages/testing/fixtures/"],
+      "unit": ["packages/harness-adapters/src/"],
+      "integration": ["apps/gateway/src/"]
+    },
+    {
+      "comment": "The local provider starts the runtime as a program, which imports do not show.",
+      "changed": ["apps/runtime/", "packages/harness-adapters/"],
+      "unit": ["packages/compute-adapters/src/local/"],
+      "integration": ["apps/worker/src/worker.integration", "apps/worker/src/gates/secrets.gate"]
+    },
+    {
+      "comment": "Reads the classes of every page.",
+      "changed": ["apps/web/src/"],
+      "unit": ["packages/ui/src/styles/motion.test.ts"]
+    }
+  ]
+}

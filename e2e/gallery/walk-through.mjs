@@ -172,7 +172,40 @@ async function firstSeconds(browser, name, options) {
   await page.context().close();
 }
 
+/** What `WALK_STEPS` names, or everything. CI chooses them with scripts/ci/map.json. */
+const chosen = (process.env.WALK_STEPS ?? '').split(' ').filter(Boolean);
+
+const STEPS = {
+  'first-seconds': ({ browser }) => logoFromTheStart(browser),
+  chat: ({ browser, admin, member }) => chat(browser, admin, member),
+  connectors: async ({ admin, member }) => {
+    await connectors(admin, member);
+    await signInToConnector(admin, member);
+  },
+  secrets: ({ admin, member }) => secrets(admin, member),
+  governance: ({ admin, member }) => governance(admin, member),
+  costs: ({ admin, member }) => costs(admin, member),
+  repositories: ({ admin, member }) => repositories(admin, member),
+  automation: ({ admin, member }) => automation(admin, member),
+  earlier: async ({ admin }) => {
+    await loadEarlier(admin);
+    done('earlier messages are loaded above, and what is being read does not move');
+  },
+  'sign-in-error': ({ browser }) => failedSignIn(browser),
+};
+
 async function walk(browser) {
+  const unknown = chosen.filter((name) => !(name in STEPS));
+  assert.deepEqual(unknown, [], `the steps are ${Object.keys(STEPS).join(', ')}`);
+  const member = await signIn(browser, 'member');
+  const admin = await signIn(browser, 'admin');
+  done('signed in through the form of the identity provider');
+  for (const [name, step] of Object.entries(STEPS)) {
+    if (chosen.length === 0 || chosen.includes(name)) await step({ browser, admin, member });
+  }
+}
+
+async function logoFromTheStart(browser) {
   for (const colorScheme of ['light', 'dark']) {
     await firstSeconds(browser, `${colorScheme}-desktop`, { colorScheme });
     await firstSeconds(browser, `${colorScheme}-mobile`, {
@@ -181,10 +214,18 @@ async function walk(browser) {
     });
   }
   done('the logo was there from the first moment to the form of the identity provider');
+}
 
-  const member = await signIn(browser, 'member');
-  done('signed in through the form of the identity provider');
+async function failedSignIn(browser) {
+  const stranger = await open(browser, 'stranger');
+  await stranger.goto(`${WEB_URL}/auth/callback?code=made-up&state=made-up`);
+  await stranger.waitForURL(/\/sign-in\/error\?reason=/);
+  await button(stranger, 'Try again').waitFor();
+  await look(stranger, 'm1-real-sign-in-error');
+  done('a sign-in that fails ends on a page');
+}
 
+async function chat(browser, admin, member) {
   // The common case: open, type, Enter. Everything else is chosen already.
   await member.keyboard.press('Alt+Shift+N');
   await member.waitForURL(`${WEB_URL}/o/acme/new`);
@@ -222,7 +263,6 @@ async function walk(browser) {
 
   await send(member, TOOL);
   await button(member, 'Allow').waitFor();
-  const admin = await signIn(browser, 'admin');
   await admin.goto(address);
   await log(admin).getByText('create_issue').first().waitFor();
   await admin.getByText('Only the owner of this session can answer.').waitFor();
@@ -384,6 +424,8 @@ async function walk(browser) {
   const site =
     '<!doctype html><html lang=en><title>Preview</title><h1>Made on the machine</h1><p id=live></p><script>fetch("/live").then(r=>r.text()).then(t=>live.textContent=t)</script>';
   const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.log("up-"+6*7))`;
+  // What is typed before the shell is there can be lost.
+  await printed.getByText('$').first().waitFor();
   await member.keyboard.type(`node -e '${program}'`);
   await member.keyboard.press('Enter');
   await printed.getByText('up-42', { exact: true }).waitFor();
@@ -458,24 +500,6 @@ async function walk(browser) {
   }
   await look(admin, 'm1-real-audit');
   done('an admin sees in the audit log who did what');
-
-  await connectors(admin, member);
-  await signInToConnector(admin, member);
-  await secrets(admin, member);
-  await governance(admin, member);
-  await costs(admin, member);
-  await repositories(admin, member);
-  await automation(admin, member);
-
-  await loadEarlier(admin);
-  done('earlier messages are loaded above, and what is being read does not move');
-
-  const stranger = await open(browser, 'stranger');
-  await stranger.goto(`${WEB_URL}/auth/callback?code=made-up&state=made-up`);
-  await stranger.waitForURL(/\/sign-in\/error\?reason=/);
-  await button(stranger, 'Try again').waitFor();
-  await look(stranger, 'm1-real-sign-in-error');
-  done('a sign-in that fails ends on a page');
 }
 
 /** Writes Markdown with the keys of the box, sends it, and copies it from the conversation. */
@@ -1104,7 +1128,7 @@ async function navigation(page) {
   done('pinned a session, found it by its title, saw a new answer in the sidebar, and folded the sidebar');
 }
 
-/** Subagents and a command that go on after the answer. */
+/** Subagents and a command that go on after the answer, for long enough to find them on a slow computer. */
 async function nextToTheAgent(page) {
   const agent = (title, ...steps) => `/agent ${JSON.stringify({ title, do: steps })}`;
   await send(
@@ -1113,10 +1137,10 @@ async function nextToTheAgent(page) {
       agent(
         'Find callers',
         { server: 'docs', tool: 'search', args: { query: 'login' } },
-        { wait: 8 },
+        { wait: 25 },
         'Three.',
       ),
-      agent('Read the guide', { wait: 14 }, 'All read.'),
+      agent('Read the guide', { wait: 40 }, 'All read.'),
       '/background {"command":"pnpm dev","seconds":600}',
       'They run.',
     ].join('\n'),

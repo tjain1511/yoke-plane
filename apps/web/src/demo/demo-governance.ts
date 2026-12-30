@@ -797,7 +797,7 @@ export function createDemoGovernance(now: number, me: Me) {
     acme: {
       'session.maxLifetimeSeconds': entry(604_800, { cap: 604_800 }),
       'tools.builtinEffect': entry('ask', { cap: ['deny', 'ask'] }),
-      'quota.maxConcurrentSessionsPerUser': entry(8),
+      'quota.maxConcurrentSessionsPerUser': entry(10),
       'quota.maxConcurrentSessionsPerOrganization': entry(20),
       'budget.monthlyMachineHours': entry(400),
       'budget.monthlyCostMicros': entry(100_000_000),
@@ -844,7 +844,7 @@ export function createDemoGovernance(now: number, me: Me) {
       { key: 'connector.defaultEffect', before: null, after: entry('allow', { locked: true }) },
     ]),
     change(1, -9 * DAY, demoId('001', 9), [
-      { key: 'quota.maxConcurrentSessionsPerUser', before: null, after: entry(8) },
+      { key: 'quota.maxConcurrentSessionsPerUser', before: null, after: entry(10) },
       {
         key: 'session.maxLifetimeSeconds',
         before: null,

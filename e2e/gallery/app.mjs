@@ -1,7 +1,8 @@
 // Opens every page of the app in demo mode, in both themes, on a desktop and on a phone, and in light on a
 // tablet. Fails on accessibility violations, console errors, sideways page scroll, and on a phone or tablet on
 // controls that are too small for a finger. Pictures go to /tmp/app. Arguments choose the pages whose name
-// contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile".
+// contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile", or several of these
+// with commas between them.
 /* global axe, document, getComputedStyle, sessionStorage */
 import { Buffer } from 'node:buffer';
 import { mkdirSync } from 'node:fs';
@@ -468,6 +469,8 @@ const PAGES = [
       await page.getByRole('option', { name: /^Daytona: team-eu/ }).click();
       await control(page, 'Agent').click();
       await page.getByRole('menuitemradio', { name: /^Sonnet/ }).click();
+      // A menu that closes gives the focus back, which would close what was opened in the meantime.
+      await page.getByRole('menu').waitFor({ state: 'detached' });
       await control(page, 'Connectors').click();
       await page.getByRole('checkbox', { name: 'GitHub' }).click();
       await page.keyboard.press('Escape');
@@ -1179,7 +1182,8 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('list', { name: 'What sessions get from it' }).waitFor();
-      return page.getByText('Vault refused the credential.');
+      // The status of the session says it too, for screen readers.
+      return page.getByText('Vault refused the credential.', { exact: true });
     },
   },
   {
@@ -1948,9 +1952,10 @@ async function check(
 const wanted = process.argv.slice(2);
 const isWanted = ({ name }) => wanted.length === 0 || wanted.some((part) => name.includes(part));
 const jobs = [];
+const looks = (process.env.VISUAL_ONLY ?? '').split(',');
 for (const colorScheme of ['light', 'dark']) {
   for (const size of Object.keys(SIZES)) {
-    if (process.env.VISUAL_ONLY && !`${colorScheme} ${size}`.includes(process.env.VISUAL_ONLY)) continue;
+    if (!looks.some((look) => `${colorScheme} ${size}`.includes(look))) continue;
     // The colours of a tablet are those of the others.
     if (size === 'tablet' && colorScheme === 'dark') continue;
     for (const page of PAGES) {

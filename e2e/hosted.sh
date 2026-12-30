@@ -7,11 +7,13 @@
 #
 #   YOKE_HOSTED_PROJECT  Compose project name, default yoke-hosted-e2e. It is deleted with its volumes.
 #   YOKE_IMAGE_TAG       tag of the images, default hosted-e2e. They are kept.
+#   YOKE_CONTAINER_ENGINE  podman (default) or docker
 set -eu
 pictures=
 if [ -n "${1:-}" ]; then pictures=$(cd "$1" && pwd); fi
 cd "$(dirname "$0")/.."
 
+engine=${YOKE_CONTAINER_ENGINE:-podman}
 project=${YOKE_HOSTED_PROJECT:-yoke-hosted-e2e}
 case $project in
   yoke-plane | yoke-hosted)
@@ -27,7 +29,7 @@ password=$(
 # The caller's variables would win over the file.
 unset YOKE_IMAGE_TAG
 
-base="podman compose -p $project --env-file $work/hosted.env -f deploy/compose/hosted.yaml -f deploy/compose/hosted-test.yaml"
+base="$engine compose -p $project --env-file $work/hosted.env -f deploy/compose/hosted.yaml -f deploy/compose/hosted-test.yaml"
 # Word splitting is wanted: no part has a space in it.
 hosted() { $base "$@"; }
 testing() { $base -f deploy/compose/hosted-fake.yaml "$@"; }
@@ -52,12 +54,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "== building"
-# With Podman itself, as podman-compose does on a server: one cache for all of them.
+# With the engine itself, as podman-compose does on a server: one cache for all of them.
 tag=$(sed -n 's/^YOKE_IMAGE_TAG=//p' "$work/hosted.env")
 for app in proxy idp db web gateway sign-in worker api; do
-  podman build -q -f deploy/containers/Containerfile.prod --build-arg "APP=$app" -t "localhost/yoke-hosted-$app:$tag" . >/dev/null
+  $engine build -q -f deploy/containers/Containerfile.prod --build-arg "APP=$app" -t "localhost/yoke-hosted-$app:$tag" . >/dev/null
 done
-podman build -q -t "localhost/yoke-plane-visual:$tag" e2e/gallery >/dev/null
+$engine build -q -f e2e/gallery/Containerfile -t "localhost/yoke-plane-visual:$tag" e2e/gallery >/dev/null
 
 echo "== as it is installed"
 hosted up -d --wait proxy idp web gateway sign-in worker api
@@ -102,7 +104,7 @@ fi
 
 echo "== with the fake harness and the local provider"
 # With Compose, whose builds share a cache with those of the development stack.
-YOKE_IMAGE_TAG=$tag podman compose -p "$project" -f compose.yaml build --quiet migrate
+YOKE_IMAGE_TAG=$tag $engine compose -p "$project" -f compose.yaml build --quiet migrate
 testing up -d --wait worker api
 step session
 testing restart api proxy

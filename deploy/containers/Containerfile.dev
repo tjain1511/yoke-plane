@@ -18,6 +18,7 @@ RUN corepack install && pnpm fetch
 
 COPY --chown=node:node .editorconfig .prettierignore .prettierrc eslint.config.js tsconfig.base.json tsconfig.json vitest.config.ts vitest.integration.config.ts vitest.live.config.ts compose.yaml ./
 COPY --chown=node:node scripts/ scripts/
+COPY --chown=node:node .github/ .github/
 COPY --chown=node:node assets/ assets/
 COPY --chown=node:node deploy/ deploy/
 COPY --chown=node:node e2e/ e2e/

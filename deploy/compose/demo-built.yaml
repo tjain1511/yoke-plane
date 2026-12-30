@@ -1,0 +1,11 @@
+# Added by scripts/ci/run.sh: the demo as a built app instead of the development server. Every page is opened
+# in a browser without a cache, and hundreds of single modules each time are most of the work on two CPUs.
+services:
+  web-demo:
+    command:
+      - sh
+      - -c
+      - vite build --configLoader native --outDir /tmp/dist --emptyOutDir --logLevel warn && exec vite preview --configLoader native --outDir /tmp/dist --host 0.0.0.0 --port 5173 --strictPort
+    healthcheck:
+      # The build comes first.
+      retries: 30

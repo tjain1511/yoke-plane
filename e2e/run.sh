@@ -4,11 +4,13 @@
 #
 #   YOKE_E2E_PROJECT  Compose project name, default yoke-e2e. It is deleted with its database.
 #   YOKE_IMAGE_TAG    tag of the image, default e2e
+#   YOKE_CONTAINER_ENGINE  podman (default) or docker
 #
 # Arguments go to Vitest: `e2e/run.sh approvals` runs the matching files.
 #
 # `e2e/run.sh --browser [directory]` drives the web app in Chromium instead (e2e/gallery/walk-through.mjs)
-# and puts its pictures into the directory, if one is given.
+# and puts its pictures into the directory, if one is given. Names of its parts after the directory run only
+# those: `e2e/run.sh --browser pictures connectors costs`.
 #
 # `e2e/run.sh --live-harness [directory]` runs real Claude Code, and Codex if it is signed in, through the
 # whole product on this machine: the tests in e2e/src/harness, then e2e/gallery/harness.mjs. It uses the
@@ -20,13 +22,16 @@ set -eu
 browser=no
 harness=no
 pictures=
+steps=
 if [ "${1:-}" = --browser ] || [ "${1:-}" = --live-harness ]; then
   if [ "$1" = --browser ]; then browser=yes; else harness=yes; fi
   # Made absolute before changing the directory.
   if [ -n "${2:-}" ]; then pictures=$(cd "$2" && pwd); fi
+  if [ $# -gt 2 ]; then shift 2; steps=$*; fi
 fi
 cd "$(dirname "$0")/.."
 
+engine=${YOKE_CONTAINER_ENGINE:-podman}
 project=${YOKE_E2E_PROJECT:-yoke-e2e}
 export YOKE_IMAGE_TAG="${YOKE_IMAGE_TAG:-e2e}"
 # New for every run, so a match in the logs is certainly from this one.
@@ -52,19 +57,19 @@ compose() {
   if [ "$harness" = yes ]; then
     set -- -f deploy/compose/e2e-browser.yaml -f deploy/compose/harness-local.yaml \
       -f deploy/compose/e2e-harness.yaml "$@"
-    podman compose --env-file "$YOKE_LIVE_ENV_FILE" -p "$project" -f compose.yaml \
+    $engine compose --env-file "$YOKE_LIVE_ENV_FILE" -p "$project" -f compose.yaml \
       -f deploy/compose/no-ports.yaml -f deploy/compose/e2e.yaml "$@"
     return
   fi
   if [ "$browser" = yes ]; then set -- -f deploy/compose/e2e-browser.yaml "$@"; fi
-  podman compose -p "$project" -f compose.yaml -f deploy/compose/no-ports.yaml -f deploy/compose/e2e.yaml "$@"
+  $engine compose -p "$project" -f compose.yaml -f deploy/compose/no-ports.yaml -f deploy/compose/e2e.yaml "$@"
 }
 
 remove() {
   compose --profile e2e down --timeout 5 >/dev/null 2>&1 || return 1
   # By name, because `down -v` would also delete volumes that this stack does not use.
   for volume in postgres-data machines; do
-    if podman volume exists "${project}_$volume"; then podman volume rm "${project}_$volume" >/dev/null; fi
+    if $engine volume inspect "${project}_$volume" >/dev/null 2>&1; then $engine volume rm "${project}_$volume" >/dev/null; fi
   done
 }
 
@@ -101,7 +106,7 @@ if [ "$harness" = yes ]; then
   compose run --rm -T e2e vitest run --config vitest.harness.config.ts ${only:+"$only"} || tests=FAILED
 fi
 if [ "$browser" = yes ] || { [ "$harness" = yes ] && [ "$tests" = passed ] && [ -z "$only" ]; }; then
-  compose run --rm -T browser >"$archive" || tests=FAILED
+  compose run --rm -T -e "WALK_STEPS=$steps" browser >"$archive" || tests=FAILED
   if [ -n "$pictures" ]; then tar -xf "$archive" -C "$pictures"; fi
 elif [ "$harness" = no ]; then
   compose run --rm -T e2e vitest run "$@" || tests=FAILED
