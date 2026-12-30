@@ -75,10 +75,12 @@ describe('a private network', () => {
         .where('revoked_at', 'is', null)
         .execute();
     expect(await stored()).toHaveLength(3);
+    const asMember = async () =>
+      (await member.call('GET', `${ORG}/secret-sources/${source.id}/peers`)).status;
+    expect(await asMember()).toBe(403);
     await ask(admin, 'DELETE', `/secret-sources/${source.id}`);
     expect(await stored()).toHaveLength(0);
-    const answer = await member.call('GET', `${ORG}/secret-sources/${source.id}/peers`);
-    expect(answer.status).toBe(403);
+    expect(await asMember()).toBe(404);
   });
 
   it('says that nobody answers, and is joined, not read', async () => {
