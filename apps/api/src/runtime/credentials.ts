@@ -2,6 +2,7 @@ import type { CredentialsKind, CredentialsResult } from '@yoke/contracts';
 import { getSession, listUnfinishedTurns, type RuntimeBinding, withTenant } from '@yoke/db';
 import { isTurnActive } from '@yoke/domain';
 import { planSecrets, readSecrets } from '../session-secrets.ts';
+import { loadSettings } from '../settings.ts';
 import type { RuntimeDeps } from './connection.ts';
 
 /**
@@ -9,7 +10,7 @@ import type { RuntimeDeps } from './connection.ts';
  * now, read again. Only for the turn that runs on this very machine.
  */
 export async function answerCredentialsRequest(
-  deps: Pick<RuntimeDeps, 'db' | 'clock' | 'secrets' | 'sources'>,
+  deps: Pick<RuntimeDeps, 'db' | 'clock' | 'config' | 'secrets' | 'sources'>,
   binding: RuntimeBinding,
   { turnId, kind }: { turnId: string; kind: CredentialsKind },
 ): Promise<CredentialsResult['result']> {
@@ -20,7 +21,9 @@ export async function answerCredentialsRequest(
     if (!session || !turn || !isTurnActive(turn.status) || turn.generation !== binding.generation) {
       return 'the turn is over';
     }
-    return planSecrets(trx, binding, deps, { session, turnId, purpose: 'refresh', only: kind });
+    const whose = { projectId: session.projectId, userId: session.ownerUserId };
+    const settings = await loadSettings(trx, binding, deps.config, whose);
+    return planSecrets(trx, binding, deps, { session, turnId, purpose: 'refresh', settings, only: kind });
   });
   if (typeof plan === 'string') return { ok: false, error: plan };
   if (!plan) return { ok: false, error: 'the session has no secret bindings any more' };

@@ -65,7 +65,7 @@ export async function chooseSecretBindings(
     const binding = offered.get(id);
     if (binding?.mode !== 'optional') throw notFound('secret binding');
     if (binding.source.disabledAt && !kept.has(id)) {
-      throw new ApiError('conflict', `the secret source "${binding.source.name}" is disabled`);
+      throw new ApiError('conflict', `the connection "${binding.source.name}" is disabled`);
     }
     for (const other of chosen) {
       const both = bindingConflict(other, binding);

@@ -17,7 +17,7 @@ export interface SecretsChoiceProps {
 }
 
 const countOf = (count: number) =>
-  count === 0 ? 'No secrets' : `${String(count)} ${count === 1 ? 'secret' : 'secrets'}`;
+  count === 0 ? 'No connections' : `${String(count)} ${count === 1 ? 'connection' : 'connections'}`;
 
 /**
  * The optional secrets of the project. Not there where it has none, or where they could not be loaded: they
@@ -34,7 +34,7 @@ export function SecretsChoice({ projectId, selected, onChange, invalid, classNam
     <Popover>
       <PopoverTrigger asChild>
         <ChoiceButton
-          label="Secrets"
+          label="Connections"
           value={countOf(selected.length)}
           hint="Values that programs in the machine can read"
           icon={KeyRound}
@@ -44,11 +44,11 @@ export function SecretsChoice({ projectId, selected, onChange, invalid, classNam
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="Secrets"
+        aria-label="Connections"
         className="max-h-[min(--spacing(80),var(--radix-popover-content-available-height))] w-96 overflow-y-auto"
       >
         <Section
-          title="Secrets"
+          title="Connections"
           hint="Read anew for every turn. Anything that runs in the machine during a turn can read them."
         >
           {always.length > 0 && (
@@ -57,7 +57,7 @@ export function SecretsChoice({ projectId, selected, onChange, invalid, classNam
             </p>
           )}
           <SecretChoices
-            label="Optional secrets"
+            label="Optional connections"
             bindings={optional}
             selected={selected}
             onChange={onChange}

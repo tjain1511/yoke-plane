@@ -8,6 +8,7 @@ import {
   SESSION_EVENTS_CHANNEL,
   startListener,
 } from '@yoke/db';
+import { createIdentityIssuer, keyringFrom } from '@yoke/secrets';
 import Fastify, { type FastifyInstance, LogController } from 'fastify';
 import { AccessHub } from './access/hub.ts';
 import { PageFront } from './access/page-front.ts';
@@ -36,6 +37,7 @@ import { registerGitCallback, registerGitRoutes } from './routes/git.ts';
 import { registerHarnessAccountRoutes } from './routes/harness-accounts.ts';
 import { registerHarnessSignInRoutes } from './routes/harness-sign-ins.ts';
 import { registerHarnessModelRoutes } from './routes/harness-models.ts';
+import { identityIssuerUrl, registerIdentityRoutes } from './routes/identity.ts';
 import { registerMeRoutes } from './routes/me.ts';
 import { registerMemberRoutes } from './routes/members.ts';
 import { registerProjectRoutes } from './routes/projects.ts';
@@ -50,6 +52,7 @@ import { registerPersonalTokenRoutes, registerTokenRoutes } from './routes/token
 import { registerUsageRoutes } from './routes/usage.ts';
 import { registerWebhookRoutes } from './routes/webhooks.ts';
 import { RuntimeHub } from './runtime/hub.ts';
+import { SecretLeases } from './secret-leases.ts';
 import { refuseUpgrade } from './sockets.ts';
 import { SourceReader } from './source-reader.ts';
 import { SessionStreams } from './stream/session-streams.ts';
@@ -74,9 +77,16 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
   }
   const keys = deriveKeys(config.YOKE_SESSION_SECRET);
   const streams = new SessionStreams();
-  const sources = new SourceReader(deps);
+  const identity = createIdentityIssuer({
+    db,
+    clock: deps.clock,
+    keyring: keyringFrom(config),
+    issuer: identityIssuerUrl(config),
+  });
+  const sources = new SourceReader({ ...deps, identity });
+  const leases = new SecretLeases({ ...deps, sources }, app.log);
   const git = new GitAccounts(deps);
-  const runtimes = new RuntimeHub({ ...deps, sources, git }, app.log);
+  const runtimes = new RuntimeHub({ ...deps, sources, leases, git }, app.log);
   const access = new AccessHub({ ...deps, parseCookies: (header) => app.parseCookie(header) }, app.log);
   const pages = new PageFront(deps, access, app.log);
 
@@ -118,7 +128,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerConnectorRoutes(organization, tenant, deps);
           registerConnectorOAuthRoutes(organization, deps, keys);
           registerGitRoutes(organization, tenant, deps, keys, git);
-          registerSecretSourceRoutes(organization, tenant, deps, sources);
+          registerSecretSourceRoutes(organization, tenant, deps, sources, leases);
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);
           registerSessionDefaultRoutes(organization, tenant, config);
@@ -146,6 +156,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
 
   // Describes the interface and nothing of what is behind it, so anybody may read it.
   app.get('/api/v1/openapi.json', () => openApiDocument());
+  registerIdentityRoutes(app, identity);
   app.register((scope, _options, done) => {
     registerWebhookReceiver(scope, deps);
     registerConnectorOAuthCallback(scope, deps, keys);
@@ -166,6 +177,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     });
     runtimes.start();
     access.start();
+    leases.start();
     listener = startListener({
       connectionString: config.DATABASE_URL,
       applicationName: 'yoke-api-listener',
@@ -210,7 +222,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     streams.closeAll();
     pages.close();
     await access.close();
-    await Promise.all([runtimes.close(), listener?.close()]);
+    await Promise.all([runtimes.close(), leases.close(), listener?.close()]);
   });
   return app;
 }

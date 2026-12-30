@@ -1,4 +1,5 @@
 export * from './errors.ts';
+export * from './identity.ts';
 export * from './keyring.ts';
 export * from './provider-credentials.ts';
 export * from './rewrap.ts';

@@ -306,7 +306,7 @@ function FailedTurn({ turnId, error, limit }: Omit<Extract<Notice, { type: 'turn
     >
       <span className="wrap-anywhere">
         {source
-          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start. If you chose this secret, you can take it out under “Secrets” above. Otherwise ask an administrator.`
+          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start. If you chose this connection, you can take it out under “Connections” above. Otherwise ask an administrator.`
           : limit
             ? limitText(limit, error)
             : (reason?.explanation ?? error)}

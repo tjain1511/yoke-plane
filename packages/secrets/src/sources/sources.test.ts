@@ -7,11 +7,25 @@ import {
 } from '@yoke/contracts';
 import { type FakeSts, startFakeSts } from '@yoke/testing/sts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { IdentityIssuer } from '../identity.ts';
 import { AWS_FIELDS, openSource, type SecretSource, SourceError } from './index.ts';
 
 const KEYS = { accessKeyId: 'AKIASYNTHETIC', secretAccessKey: 'synthetic-base-secret' };
 const ROLE = { kind: 'aws_role', region: 'eu-west-1', roleArn: 'arn:aws:iam::111122223333:role/agents' };
-const USE = { sessionId: '0193f3a0-0000-7000-8000-000000000001', userId: 'user-1' };
+const USE = {
+  organizationId: 'organization-1',
+  sourceId: 'source-1',
+  projectId: 'project-1',
+  sessionId: '0193f3a0-0000-7000-8000-000000000001',
+  userId: 'user-1',
+};
+const NONE = new Set<string>();
+/** Shows what it was asked to sign. */
+const identity: IdentityIssuer = {
+  issuer: 'https://yoke.example.test/api/v1/identity',
+  issue: (token) => Promise.resolve(JSON.stringify(token)),
+  publicKeys: () => Promise.resolve([]),
+};
 
 let sts: FakeSts;
 beforeEach(async () => {
@@ -19,12 +33,19 @@ beforeEach(async () => {
 });
 afterEach(() => sts.close());
 
-const open = (config: object, credential: SecretSourceCredential, allowPrivate = true): SecretSource =>
+const open = (
+  config: object,
+  credential?: SecretSourceCredential,
+  allowPrivate = true,
+  maxSeconds = 43_200,
+): SecretSource =>
   openSource(SecretSourceConfig.parse(config), credential, USE, {
     fetch: createOutboundFetch({ allowPrivate, timeoutMs: 2_000, maxResponseBytes: 100_000 }),
     now: () => new Date(),
     signal: AbortSignal.timeout(5_000),
     stsEndpoint: sts.url,
+    identity,
+    maxSeconds,
   });
 const problemOf = async (work: Promise<unknown>): Promise<string> => {
   const error = await work.then(
@@ -38,7 +59,7 @@ const problemOf = async (work: Promise<unknown>): Promise<string> => {
 describe('an AWS role', () => {
   it('gives new keys for every read, under the name of the session', async () => {
     const source = open({ ...ROLE, externalId: 'tenant-7', durationSeconds: 900 }, KEYS);
-    const [first, second] = [await source.resolve(), await source.resolve()];
+    const [first, second] = [await source.resolve(NONE), await source.resolve(NONE)];
     expect(sts.requests[0]).toMatchObject({
       Action: 'AssumeRole',
       RoleArn: ROLE.roleArn,
@@ -59,10 +80,50 @@ describe('an AWS role', () => {
     expect(seconds).toBeLessThanOrEqual(900);
   });
 
+  it('shows AWS an identity token when it has no key', async () => {
+    const policy = '{"Version":"2012-10-17","Statement":[]}';
+    const { values } = await open({ ...ROLE, auth: 'web_identity', sessionPolicy: policy }).resolve(NONE);
+    expect(values['AWS_ACCESS_KEY_ID']).toBe(sts.issued[0]?.accessKeyId);
+    const [request] = sts.requests;
+    expect(request).toMatchObject({ Action: 'AssumeRoleWithWebIdentity', Policy: policy });
+    // Nothing of this process is used instead.
+    expect(request?.['signedBy']).toBe('');
+    expect(JSON.parse(request?.['WebIdentityToken'] ?? '')).toEqual({
+      subject: 'organization:organization-1:connection:source-1',
+      audience: 'sts.amazonaws.com',
+      claims: {
+        'https://aws.amazon.com/tags': {
+          principal_tags: {
+            'yoke:organization': ['organization-1'],
+            'yoke:project': ['project-1'],
+            'yoke:user': ['user-1'],
+            'yoke:session': [USE.sessionId],
+          },
+        },
+      },
+    });
+    sts.refuseWith = 'AccessDenied';
+    expect(await problemOf(open({ ...ROLE, auth: 'web_identity' }).check())).toMatch(/^the trust policy/);
+  });
+
+  it('marks keys with who they are for, and keeps them as short as the settings say', async () => {
+    const keysOf = (config: object, most: number) => open({ ...ROLE, ...config }, KEYS, true, most);
+    await keysOf({ durationSeconds: 7_200 }, 1_800).resolve(NONE);
+    await keysOf({ sessionTags: false }, 1_800).resolve(NONE);
+    expect(sts.requests[0]).toMatchObject({
+      DurationSeconds: '1800',
+      'Tags.member.1.Key': 'yoke:organization',
+      'Tags.member.4.Value': USE.sessionId,
+    });
+    expect(Object.keys(sts.requests[1] ?? {}).filter((name) => name.startsWith('Tags'))).toEqual([]);
+  });
+
   it('explains a refusal in its own words', async () => {
     const source = open(ROLE, KEYS);
     sts.refuseWith = 'AccessDenied';
-    expect(await problemOf(source.resolve())).toMatch(/^AWS does not allow these keys to assume the role/);
+    expect(await problemOf(source.resolve(NONE))).toMatch(
+      /^AWS does not allow these keys to assume the role/,
+    );
     sts.refuseWith = 'SomethingNew';
     const other = await problemOf(source.check());
     expect(other).toBe('AWS refused to give keys for the role');
@@ -81,11 +142,13 @@ describe('any source', () => {
     expect(() => open(ROLE, { value: 'x' })).toThrow(SourceError);
     const vault = { kind: 'vault', address: 'https://vault.test', auth: 'approle', engine: 'kv2', path: 'a' };
     expect(() => open(vault, { token: 'x' })).toThrow(SourceError);
+    expect(() => open(ROLE)).toThrow(SourceError);
+    expect(() => open({ ...ROLE, auth: 'web_identity' }, KEYS)).toThrow(SourceError);
   });
 
   it('cannot reach a private address unless the operator allows it', async () => {
     const vault = { kind: 'vault', address: sts.url, auth: 'token', engine: 'kv2', path: 'a' };
-    const problem = await problemOf(open(vault, { token: 'synthetic' }, false).resolve());
+    const problem = await problemOf(open(vault, { token: 'synthetic' }, false).resolve(NONE));
     expect(problem).toBe('Vault did not answer: this installation does not allow its address');
     expect(sts.requests).toEqual([]);
   });

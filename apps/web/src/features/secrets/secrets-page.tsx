@@ -27,7 +27,7 @@ import { BindingList } from './binding-list.tsx';
 import { EXPOSURE, SOURCE_NAMES, sourcePlace } from './secrets.ts';
 
 export function SecretsPage() {
-  useDocumentTitle('Secrets');
+  useDocumentTitle('Connections');
   const { access } = useOrg();
   if (!access.useSecrets) return <NoPermission need="the member role to see what sessions get" />;
   return access.manageSecrets ? <ManageSecrets /> : <MySecrets />;
@@ -40,24 +40,24 @@ function ManageSecrets() {
     <Button asChild>
       <Link to="/o/$orgSlug/settings/secrets/new" params={{ orgSlug: slug }}>
         <Plus aria-hidden />
-        Add source
+        Add connection
       </Link>
     </Button>
   );
   return (
     <>
       <PageHeader
-        title="Secrets"
-        description="Values that sessions get as environment variables, from here, from Vault or from AWS."
+        title="Connections"
+        description="What sessions can reach without anybody pasting a key: AWS, Vault, and values that are kept here."
         actions={add}
       />
-      <Loaded query={sources} failure="The secret sources could not be loaded">
+      <Loaded query={sources} failure="The connections could not be loaded">
         {({ items }) =>
           items.length === 0 ? (
             <EmptyState
               headingAs="h2"
               icon={LockKeyhole}
-              title="No secret source yet"
+              title="No connection yet"
               description="Add one, and agents can deploy, query a database or call an API without anybody pasting a key into the chat."
               action={add}
             />
@@ -67,9 +67,9 @@ function ManageSecrets() {
               <Given sources={items} />
               <section aria-labelledby="sources" className="grid grid-cols-1 gap-4">
                 <h2 id="sources" className="text-base font-semibold">
-                  Sources
+                  Connections
                 </h2>
-                <ul aria-label="Secret sources" className="grid gap-4">
+                <ul aria-label="Connections" className="grid gap-4">
                   {items.map((source) => (
                     <SourceRow key={source.id} source={source} />
                   ))}
@@ -199,7 +199,7 @@ function MySecrets() {
   return (
     <>
       <PageHeader
-        title="Secrets"
+        title="Connections"
         description="What your sessions get as environment variables. Administrators decide about it."
       />
       <Loaded query={bindings} failure="What sessions get could not be loaded">
@@ -218,7 +218,8 @@ function MySecrets() {
                 <CardHeader>
                   <CardTitle as="h2">What sessions get</CardTitle>
                   <CardDescription>
-                    You choose the optional ones when you start a session, or under “Secrets” in its header.
+                    You choose the optional ones when you start a session, or under “Connections” in its
+                    header.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>

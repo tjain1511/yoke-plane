@@ -37,6 +37,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Connectors | `GET|POST /orgs/:org/connectors`, `POST …/:id/test`, grants, policies | M3 |
 | Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |
 | Secret sources | `GET|POST /orgs/:org/secret-sources`, `GET|PATCH|DELETE …/:id`, `PUT …/:id/configuration`, `POST …/:id/validate` (admin) | M3 |
+| Identity | `GET /identity/.well-known/openid-configuration`, `GET /identity/keys`: the public half of the key that signs identity tokens. No sign-in | M18 |
 | Secret bindings | `GET /orgs/:org/secret-bindings?projectId=…` (members), `POST` and `DELETE …/:id` (admin), `GET|PUT /orgs/:org/sessions/:id/secret-bindings` | M3 |
 | Git hosts | `GET /orgs/:org/git/hosts`: what the caller can do with each host. `GET|PUT|DELETE /orgs/:org/git/apps/:host`: the App (admin; never answers the secret) | M10 |
 | Git accounts | `GET /orgs/:org/git/accounts?owner=me|all` (`all`: admin), `POST` `{ host, token }`, `DELETE …/:id`; `POST …/git/accounts/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only); `GET /oauth/git/callback` (public; the state is the authority) | M10 |
