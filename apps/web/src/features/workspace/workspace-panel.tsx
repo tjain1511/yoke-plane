@@ -112,6 +112,7 @@ export default function WorkspacePanel(props: WorkspacePanelProps) {
           }}
         />
       )}
+      <h2 className="sr-only">Workspace</h2>
       <Views
         {...props}
         preferences={preferences}

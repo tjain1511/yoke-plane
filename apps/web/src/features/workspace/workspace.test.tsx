@@ -175,10 +175,9 @@ describe('changes and history', () => {
     const workspace = await panel();
     const diff = await workspace.findByRole('group', { name: 'Changes of src/export/report.ts' });
     expect(diff).toHaveTextContent(/added:.*return toCsv\(sorted, COLUMNS\)/);
-    expect(workspace.getByRole('button', { name: /^src\/legacy\/dump\.sh, deleted/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    expect(
+      workspace.getByRole('button', { name: /^deleted src\/legacy\/dump\.sh 0 lines added/ }),
+    ).toHaveAttribute('aria-expanded', 'false');
     await user.click(workspace.getByRole('button', { name: 'Before and after side by side' }));
     expect(within(diff).getAllByRole('row')[1]?.querySelectorAll('td')).toHaveLength(4);
     await user.click(workspace.getByRole('combobox', { name: 'What to compare' }));

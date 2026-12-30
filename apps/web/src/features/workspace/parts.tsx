@@ -72,7 +72,8 @@ export function ChangeLetter({ change }: { change: Change }) {
   const { letter, name, tone } = LETTERS[change];
   return (
     <span className={cn('w-3 shrink-0 font-mono text-xs', tone)} title={name}>
-      <span aria-hidden>{letter}</span>
+      {/* Not a text of the page: it says nothing that its name does not. */}
+      <span aria-hidden data-letter={letter} className="before:content-[attr(data-letter)]" />
       <span className="sr-only">{name} </span>
     </span>
   );

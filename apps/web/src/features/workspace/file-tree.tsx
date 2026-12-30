@@ -50,7 +50,7 @@ export function FileTree({
     else if (event.key === 'Home') focus(items[0]);
     else if (event.key === 'End') focus(items.at(-1));
     else if (event.key === 'ArrowRight' && expanded === 'false') directories.set(path, true);
-    else if (event.key === 'ArrowRight' && expanded === 'true') focus(item.querySelector(ITEM));
+    else if (event.key === 'ArrowRight' && expanded === 'true') focus(items[index + 1]);
     else if (event.key === 'ArrowLeft' && expanded === 'true') directories.set(path, false);
     else if (event.key === 'ArrowLeft') focus(items.find((one) => pathOf(one) === directoryOf(path)));
     else if (event.key === 'Enter' || event.key === ' ') {
@@ -208,50 +208,49 @@ function Entry({
     repository && 'repository',
     !canOpen && 'not shown',
   ];
+  // What is in a folder comes after it and not in it, so that its name is not that of everything below.
   return (
-    <li
-      role="treeitem"
-      aria-label={[name, ...notes.filter((note) => note !== false && note !== null)].join(', ')}
-      aria-level={depth + 1}
-      aria-selected={selected === path}
-      {...(isDirectory && { 'aria-expanded': open })}
-      data-path={path}
-      tabIndex={active === path || (active === null && first) ? 0 : -1}
-      className={itemClassName}
-    >
-      <div
-        className={cn(
-          rowClassName,
-          'cursor-pointer transition-colors hover:bg-accent',
-          selected === path && 'bg-accent font-medium',
-          (ignored || !canOpen) && 'text-muted-foreground',
-          !canOpen && 'cursor-default',
-        )}
-        style={indent(depth)}
-        onClick={() => {
-          if (isDirectory) directories.set(path, !open);
-          else if (canOpen) onSelect(path);
-        }}
+    <>
+      <li
+        role="treeitem"
+        aria-label={[name, ...notes.filter((note) => note !== false && note !== null)].join(', ')}
+        aria-level={depth + 1}
+        aria-selected={selected === path}
+        {...(isDirectory && { 'aria-expanded': open })}
+        data-path={path}
+        tabIndex={active === path || (active === null && first) ? 0 : -1}
+        className={itemClassName}
       >
-        <ChevronRight
-          aria-hidden
+        <div
           className={cn(
-            'size-3.5 shrink-0 text-muted-foreground transition-transform',
-            open && 'rotate-90',
-            !isDirectory && 'invisible',
+            rowClassName,
+            'cursor-pointer transition-colors hover:bg-accent',
+            selected === path && 'bg-accent font-medium',
+            (ignored || !canOpen) && 'text-muted-foreground',
+            !canOpen && 'cursor-default',
           )}
-        />
-        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate" title={name}>
-          {name}
-        </span>
-        {mark && <ChangeLetter change={mark} />}
-      </div>
-      {open && (
-        <ul role="group">
-          <Directory path={path} {...level} depth={depth + 1} />
-        </ul>
-      )}
-    </li>
+          style={indent(depth)}
+          onClick={() => {
+            if (isDirectory) directories.set(path, !open);
+            else if (canOpen) onSelect(path);
+          }}
+        >
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'size-3.5 shrink-0 text-muted-foreground transition-transform',
+              open && 'rotate-90',
+              !isDirectory && 'invisible',
+            )}
+          />
+          <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate" title={name}>
+            {name}
+          </span>
+          {mark && <ChangeLetter change={mark} />}
+        </div>
+      </li>
+      {open && <Directory path={path} {...level} depth={depth + 1} />}
+    </>
   );
 }

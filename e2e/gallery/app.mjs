@@ -882,7 +882,7 @@ const PAGES = [
     name: 'workspace-large-file',
     milestone: 'm14',
     path: `${chat(5)}?view=files&path=web/data/rows.csv`,
-    ready: (page) => workspace(page).getByText(/Download it to read the rest/),
+    ready: (page) => workspace(page).getByText(/^The first .* of /),
   },
   {
     name: 'workspace-picture',

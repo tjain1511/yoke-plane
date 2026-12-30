@@ -73,6 +73,7 @@ export function SessionHeader(props: SessionHeaderProps) {
   const { org, session, state, turnFailure, access, isBusy, terminalOpen, onTerminalOpenChange, onChanged } =
     props;
   const { detailsId, detailsOpen, onDetailsOpenChange, detailsToggle } = props;
+  const { workspaceId, workspaceOpen, onWorkspaceOpenChange, workspaceToggle } = props;
   const { machine, status } = session;
   const update = useUpdateSession(org, session.id);
   const [renaming, setRenaming] = useState(false);
@@ -158,10 +159,10 @@ export function SessionHeader(props: SessionHeaderProps) {
                 onOpenChange={onTerminalOpenChange}
               />
               <WorkspaceButton
-                ref={props.workspaceToggle}
-                panelId={props.workspaceId}
-                open={props.workspaceOpen}
-                onOpenChange={props.onWorkspaceOpenChange}
+                ref={workspaceToggle}
+                panelId={workspaceId}
+                open={workspaceOpen}
+                onOpenChange={onWorkspaceOpenChange}
               />
               <IconButton
                 ref={detailsToggle}

@@ -6,7 +6,7 @@ import { useWorkspace } from '../../api/workspace-queries.ts';
 import { counted } from '../git/repositories.ts';
 import { Lines } from '../git/changes-section.tsx';
 import { DiffView } from './diff-view.tsx';
-import { ChangeLetter, changeName, Failed, LoadingRows, Quiet } from './parts.tsx';
+import { ChangeLetter, Failed, LoadingRows, Quiet } from './parts.tsx';
 import { directoryOf, joined, nameOf } from './paths.ts';
 import { useWorkspaceContext } from './workspace-context.ts';
 
@@ -93,11 +93,6 @@ function File({
         <button
           type="button"
           aria-expanded={open}
-          aria-label={[
-            path,
-            changeName(change),
-            binary ? 'binary' : `${String(additions)} added, ${String(deletions)} removed`,
-          ].join(', ')}
           title={path}
           className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent focus-visible:-outline-offset-2 pointer-coarse:min-h-10"
           onClick={() => {
@@ -117,7 +112,7 @@ function File({
             <span className={cn('max-w-full shrink-0 truncate', change === 'deleted' && 'line-through')}>
               {nameOf(path)}
             </span>
-          </span>
+          </span>{' '}
           {binary ? (
             <span className="shrink-0 text-muted-foreground">binary</span>
           ) : (
