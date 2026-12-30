@@ -36,12 +36,25 @@ export const GIT_PROBLEMS: Record<GitProblem, SignInProblemText> = {
   },
   token_kind: {
     title: 'This is not the right kind of token',
-    description:
-      'Tokens of other kinds reach more than they have to, or nothing at all. Make one as the steps above say.',
+    description: 'Make one as the steps above say, and paste the whole text of it.',
   },
   no_access: {
     title: 'Not found',
     description: 'The repository does not exist, or this account may not read it.',
+  },
+  permission_missing: {
+    title: 'The token lacks a permission',
+    description:
+      'The account reaches the repository, but its token may not do this. Change the token at the git host, or replace it under “Git accounts”.',
+  },
+  address_unknown: {
+    title: 'This is not a repository',
+    description: 'Use owner/name, or any address of the repository at its git host.',
+  },
+  sso_required: {
+    title: 'The token is not authorized for this organization',
+    description:
+      'The organization uses single sign-on. Open the list of your tokens at the git host, choose “Configure SSO” at this one, and authorize it for the organization.',
   },
   rate_limited: {
     title: 'The git host was asked too often',
@@ -77,9 +90,17 @@ export function describeConnect({ connect, reason }: ConnectResult): SignInProbl
   return GIT_PROBLEMS[reason ?? (connect === 'denied' ? 'access_denied' : 'unexpected')];
 }
 
+/** As the page of the token at the host calls them. */
+export const permissionList = (permissions: readonly string[]) =>
+  permissions.map((permission) => `“${permission}”`).join(' and ');
+
 /** The reason in the answer of the API when a git host is involved. */
 export function gitProblem(error: unknown): SignInProblemText | null {
   if (!hasCode(error, 'git_account_required') && !hasCode(error, 'git_host_failed')) return null;
   const reason = GitProblem.safeParse(error.details['reason']);
-  return reason.success ? GIT_PROBLEMS[reason.data] : null;
+  if (!reason.success) return null;
+  const text = GIT_PROBLEMS[reason.data];
+  const permissions = z.array(z.string()).safeParse(error.details['permissions']);
+  if (!permissions.success || permissions.data.length === 0) return text;
+  return { ...text, description: `It needs ${permissionList(permissions.data)}. ${text.description}` };
 }

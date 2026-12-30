@@ -65,6 +65,9 @@ export const gitRepositories = (now: number): GitRepository[] => {
     defaultBranch: 'main',
     description: description === null ? null : String(description),
     pushedAt: at(-(index + 1) * 5 * HOUR),
+    archived: false,
+    fork: false,
+    canPush: isPrivate === true,
   }));
 };
 
@@ -93,6 +96,15 @@ export function createDemoGit(now: number) {
       }
       if (method === 'DELETE') app = null;
       return json(gitApp(now, { app }));
+    }
+    if (action === 'check') {
+      const account = accounts.find((one) => one.id === id);
+      return json({
+        account,
+        repository: 'acme/web',
+        missing: account?.auth === 'token' ? ['Pull requests: Read and write'] : [],
+        repositories: { total: 3, private: 2, truncated: false },
+      });
     }
     if (action === 'repositories') {
       const items = gitRepositories(now).filter(({ fullName }) => fullName.includes(query));

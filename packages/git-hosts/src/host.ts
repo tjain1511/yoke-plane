@@ -1,5 +1,6 @@
 import type { GitBranch, GitHostKind, GitRepository, PullRequest } from '@yoke/contracts';
 import type { OAuthGrant } from '@yoke/oauth';
+import type { RepositoryAddress } from './address.ts';
 
 /** The App with which people connect. */
 export interface GitHostApp {
@@ -16,6 +17,26 @@ export interface GitHostUser {
   displayName: string | null;
   /** When the token ends, if the host says so. */
   tokenExpiresAt: Date | null;
+  /** What the token says itself that it lacks, in the words of the host. */
+  missing: string[];
+}
+
+/** What came of trying a token, without changing anything at the host. */
+export interface GitHostCheck {
+  /** Where it was tried. Null: nothing that could be tried is reached. */
+  repository: string | null;
+  /** In the words of the host, as "Pull requests: Read and write". */
+  missing: string[];
+}
+
+/** What git itself says about a repository. */
+export interface GitAccess {
+  /** The name that it has now. */
+  fullName: string;
+  /** Null: not told, or the repository is empty. */
+  defaultBranch: string | null;
+  /** The first ones, by name. */
+  branches: string[];
 }
 
 /** What git sends to the host. */
@@ -56,8 +77,8 @@ export interface GitHost {
 
   /** Whether this can be the name of a repository here. */
   isRepositoryName: (fullName: string) => boolean;
-  /** The name of the repository at an address that somebody typed. Undefined for any other address. */
-  parseUrl: (url: string) => string | undefined;
+  /** The repository that somebody typed or pasted, in any usual form. Undefined for another host. */
+  parseAddress: (text: string) => RepositoryAddress | undefined;
   pageUrl: (fullName: string) => string;
   cloneUrl: (fullName: string) => string;
   /** Whether git means this host. `host` has the port, if it is not the usual one. */
@@ -81,6 +102,17 @@ export interface GitHost {
   /** Whether a pasted text is a kind of token that this platform takes. */
   isPersonalToken: (token: string) => boolean;
   viewer: (token: string) => Promise<GitHostUser>;
+  /** Tries what sessions need, on `fullName` or else on a repository that tells most. Only reads. */
+  check: (token: string, auth: 'app' | 'token', fullName?: string) => Promise<GitHostCheck>;
+  /**
+   * Whether git may read the repository, or push to it, with this credential, or as anybody. It asks as
+   * git does, so it never says something else than git. Changes nothing. Undefined: git may not.
+   */
+  gitAccess: (
+    fullName: string,
+    credential: GitCredential | null,
+    wants: 'read' | 'write',
+  ) => Promise<GitAccess | undefined>;
   /** What the token reaches, up to a limit. `app`: only where the App is installed. */
   listRepositories: (
     token: string,
