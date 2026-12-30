@@ -364,7 +364,7 @@ describe('the repositories of a session', () => {
     });
     await user.click((await section()).getByRole('button', { name: 'Add repository' }));
     const picker = within(await screen.findByRole('dialog', { name: 'Add a repository' }));
-    expect(await picker.findByRole('option', { name: 'acme/web, Is there already' })).toHaveAttribute(
+    expect(await picker.findByRole('option', { name: 'acme/web Is there already' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );

@@ -440,7 +440,7 @@ const PAGES = [
       await page
         .getByRole('combobox', { name: 'Search repositories' })
         .fill('https://github.com/octo-example/notes');
-      return page.getByRole('option', { name: /octo-example\/notes, Public/ });
+      return page.getByRole('option', { name: /octo-example\/notes Public/ });
     },
   },
   {

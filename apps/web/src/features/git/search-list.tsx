@@ -104,7 +104,6 @@ export function SearchList(props: SearchListProps) {
               id={idOf(option)}
               role="option"
               title={option.name}
-              aria-label={[option.name, option.detail].filter(Boolean).join(', ')}
               aria-selected={option.value === selected}
               aria-disabled={option.disabled === true}
               {...(option === current && { 'data-highlighted': '' })}
@@ -120,6 +119,7 @@ export function SearchList(props: SearchListProps) {
               {option.icon}
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="truncate">{option.title}</span>
+                {/* Between the two when they are read out. */ option.detail && ' '}
                 {option.detail && (
                   <span className="truncate text-xs text-muted-foreground">{option.detail}</span>
                 )}

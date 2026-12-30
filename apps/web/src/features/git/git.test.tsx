@@ -284,7 +284,7 @@ describe('the repository of a new session', () => {
     expect(await picker.findByRole('alert')).toHaveTextContent('Not found');
     await user.clear(search);
     await user.type(search, 'https://github.com/octo-example/notes.git');
-    await user.click(await picker.findByRole('option', { name: /octo-example\/notes, Public/ }));
+    await user.click(await picker.findByRole('option', { name: /octo-example\/notes Public/ }));
     const ref = await picker.findByLabelText('Branch, tag or commit');
     await user.type(ref, 'v1..2');
     expect(picker.getByRole('alert')).toHaveTextContent('Git does not accept this name.');
@@ -331,7 +331,7 @@ describe('the repository of a new session', () => {
     expect(await button('Repository: acme/web')).toBeInTheDocument();
     expect(await button('Repository: acme/api')).toBeInTheDocument();
     const picker = await dialog();
-    const again = await picker.findByRole('option', { name: 'acme/web, Is there already' });
+    const again = await picker.findByRole('option', { name: 'acme/web Is there already' });
     expect(again).toHaveAttribute('aria-disabled', 'true');
     await user.click(picker.getByRole('button', { name: 'Cancel' }));
     await user.type(composer(), 'Hello{Enter}');

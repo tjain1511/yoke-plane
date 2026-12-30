@@ -102,7 +102,7 @@ function Repository({
           href={url}
           target="_blank"
           rel="noreferrer noopener"
-          className="justify-self-start rounded-sm wrap-anywhere underline-offset-4 hover:underline"
+          className="touch-target relative justify-self-start rounded-sm wrap-anywhere underline-offset-4 hover:underline"
         >
           {fullName}
         </a>
