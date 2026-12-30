@@ -28,6 +28,8 @@ export interface Machine {
   failure: string | null;
   /** What interactive access its runtime offers. Null when it never said so. */
   access: AccessKind[] | null;
+  /** Which questions about its files its runtime answers (`WORKSPACE_VERSION`). Null: none. */
+  workspace: number | null;
   createdAt: Date;
   destroyedAt: Date | null;
   /** When its session gave it up for one at another provider. It no longer stands in the way of that. */
@@ -67,6 +69,7 @@ const toMachine = (row: Row): Machine => ({
   harnessSessionRef: row.harness_session_ref,
   failure: row.failure,
   access: row.runtime_access,
+  workspace: row.runtime_workspace,
   createdAt: row.created_at,
   destroyedAt: row.destroyed_at,
   supersededAt: row.superseded_at,
@@ -245,6 +248,7 @@ export async function updateMachine(
     providerRef?: JsonObject;
     harnessSessionRef?: string;
     access?: AccessKind[] | null;
+    workspace?: number | null;
     /** Only for a machine in `destroying`. */
     supersededAt?: Date;
   },
@@ -259,6 +263,7 @@ export async function updateMachine(
       provider_ref: patch.providerRef && toJson(patch.providerRef),
       harness_session_ref: patch.harnessSessionRef,
       runtime_access: patch.access,
+      runtime_workspace: patch.workspace,
       superseded_at: patch.supersededAt,
     })
     .where('organization_id', '=', tenant.organizationId)
