@@ -1,6 +1,7 @@
 // Steps of `HOSTED_CHECK=experience` for connections to real services. The connections are there already,
 // because the other side has to trust them first: HOSTED_CONNECTIONS names them, as in `aws=<name>,vault=<name>`.
-// A step gives its session one of them, and takes it away again. No value is printed, only what it leads to.
+// A step gives its session one of them, and takes it away again. `vpn=<name>` also needs HOSTED_VPN_PAGE,
+// an http address that is reached only through that network. No value is printed, only what it leads to.
 import assert from 'node:assert/strict';
 import { log, send } from './real-browser.mjs';
 
@@ -18,8 +19,10 @@ const out = execSync("curl -s --config -", { input: [
   "header = \\"x-amz-security-token: " + k.SessionToken + "\\""].join("\\n") });
 console.log("arn", (String(out).match(/assumed-role[^<]*/) || ["none"])[0], "until", k.Expiration);'`;
 const TOKEN =
-  `curl -s -H "X-Vault-Token: $VAULT_TOKEN" "$VAULT_ADDR/v1/auth/token/lookup-self" | ` +
-  `node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log("ttl",JSON.parse(t).data.ttl))'`;
+  `echo "token \${VAULT_TOKEN:+set}"; printf %s "$VAULT_CACERT_BYTES" > /tmp/ca.pem; ` +
+  `curl -s -m 8 \${VAULT_CACERT_BYTES:+--cacert /tmp/ca.pem} -H "X-Vault-Token: $VAULT_TOKEN" ` +
+  `"$VAULT_ADDR/v1/auth/token/lookup-self" | node -e 'let t="";process.stdin.on("data",d=>t+=d)` +
+  `.on("end",()=>console.log("ttl",t?JSON.parse(t).data.ttl:"unknown"))'`;
 /** What keys of AWS, tokens of Vault and signed tokens look like. */
 const SECRET = /\b(ASIA|AKIA)[A-Z0-9]{16}\b|\bhvs\.[\w-]{20,}|\beyJ[\w-]+\.[\w-]+\.[\w-]{40,}/;
 
@@ -88,8 +91,12 @@ export function connections(context, tools) {
       const source = await connection('vault');
       await given(source, { type: 'vault_token' }, async () => {
         const answer = await ask(run(TOKEN), 'with the token');
-        assert.match(answer, /ttl \d+/);
-        assert.ok(Number(/ttl (\d+)/.exec(answer)[1]) <= source.config.tokenSeconds, answer);
+        assert.match(answer, /token set/);
+        // A Vault that lets in only the installation cannot be asked from the machine.
+        const ttl = /ttl (\d+|unknown)/.exec(answer)?.[1];
+        if (ttl === 'unknown')
+          note('the machine does not reach Vault itself, so its token was not tried there');
+        else assert.ok(Number(ttl) <= source.config.tokenSeconds, answer);
       });
       await eventually('the end of the token in the audit log', START, async () => {
         const { items } = await api('GET', '/audit?limit=50');
@@ -98,6 +105,33 @@ export function connections(context, tools) {
             action === 'secret_source.end' && targetId === source.id && detail.how === 'revoked',
         );
       });
+    });
+  const REACH = `curl -s -m 8 -o /dev/null -w 'page %{http_code}' ${process.env.HOSTED_VPN_PAGE}; echo`;
+  const vpn = () =>
+    check('a machine reaches a private page through its network, and not without it', async () => {
+      assert.match(process.env.HOSTED_VPN_PAGE ?? '', /^http:\/\/[\w.:/-]+$/);
+      const source = await connection('vpn');
+      assert.match(await ask(run(REACH), 'without the network'), /page 000/);
+      const networks = () => api('GET', `/sessions/${session()}/networks`).then(({ items }) => items);
+      await given(source, { type: 'private_network', required: true }, async () => {
+        assert.match(await ask(run(REACH), 'with the network'), /page 200/);
+        const [joined] = await networks();
+        assert.equal(joined?.state, 'connected');
+        const keys = await ask(
+          run(
+            'sudo -n wg show all private-key 2>&1 | head -c 60; wg show all private-key 2>&1 | head -c 60; echo end',
+          ),
+          'looking for the key',
+        );
+        note(`asking for the key of the network says ${JSON.stringify(keys)}`);
+        assert.doesNotMatch(keys, /[A-Za-z0-9+/]{43}=/);
+      });
+      await eventually(
+        'the machine to leave the network',
+        START,
+        async () => (await networks()).length === 0,
+      );
+      assert.match(await ask(run(REACH), 'after leaving'), /page 000/);
     });
   const leak = () =>
     check('no key and no token is in what the product shows and wrote down', async () => {
@@ -111,5 +145,5 @@ export function connections(context, tools) {
       const found = SECRET.exec(JSON.stringify(written) + (await log(page).innerText()));
       assert.equal(found && `${found[0].slice(0, 4)}…`, null);
     });
-  return { awsRole, vault, leak };
+  return { awsRole, vault, vpn, leak };
 }

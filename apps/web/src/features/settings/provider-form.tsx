@@ -1,5 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { ComputeKind, CreateProviderProfile, ProviderProfileDetail } from '@yoke/contracts';
+import {
+  type ComputeKind,
+  type CreateProviderProfile,
+  type ProviderProfileDetail,
+  SUPPORTED_HARNESS_VERSIONS,
+} from '@yoke/contracts';
 import {
   Alert,
   Button,
@@ -11,9 +16,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
 } from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, type UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
 import { useAddProviderProfileVersion, useCreateProviderProfile } from '../../api/queries.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
@@ -22,6 +28,8 @@ import { useOrg } from '../shell/org-context.ts';
 import {
   fieldOf,
   INSTALLABLE,
+  type Installable,
+  newProviderValues,
   PROVIDER_FORMS,
   type ProviderFormValues,
   providerFormSchema,
@@ -59,7 +67,7 @@ export function CreateProviderForm({ kind, ...props }: FormProps & { kind: Compu
       {...props}
       kind={kind}
       command={create}
-      initial={toValues(kind, '', {})}
+      initial={newProviderValues(kind)}
       submitLabel="Create"
       toInput={(values) => {
         const { name } = values;
@@ -239,18 +247,12 @@ function ProviderForm<Input extends object>({
         <fieldset className="grid gap-5">
           <legend className="mb-1 text-sm font-semibold">Harnesses to install</legend>
           <p className="text-xs text-muted-foreground">
-            Installed on every new machine at the version you enter, which makes it start later. Leave a field
-            empty when the image has the harness, or nobody needs it.
+            Installed on every new machine at the version you choose, which makes it start later. Leave a
+            field empty when the image has the harness, or nobody needs it.
           </p>
           <div className="grid items-start gap-5 sm:grid-cols-2">
             {INSTALLABLE.map((harness) => (
-              <Field
-                key={harness}
-                label={`${HARNESS_NAMES[harness]} version`}
-                error={errors.harnesses?.[harness]?.message}
-              >
-                <Input {...form.register(`harnesses.${harness}`)} autoComplete="off" placeholder="1.2.3" />
-              </Field>
+              <HarnessVersionFields key={harness} form={form} harness={harness} />
             ))}
           </div>
         </fieldset>
@@ -300,5 +302,46 @@ function Choices({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/** An exact version, or the switch that takes the newest release instead. */
+function HarnessVersionFields({
+  form,
+  harness,
+}: {
+  form: UseFormReturn<ProviderFormValues>;
+  harness: Installable;
+}) {
+  const { errors, isSubmitted } = form.formState;
+  const latest = useWatch({ control: form.control, name: `latest.${harness}` });
+  const name = HARNESS_NAMES[harness];
+  return (
+    <div className="grid gap-3">
+      <Field label={`${name} version`} error={errors.harnesses?.[harness]?.message}>
+        <Input
+          {...form.register(`harnesses.${harness}`)}
+          autoComplete="off"
+          disabled={latest}
+          {...(!latest && { placeholder: '1.2.3' })}
+        />
+      </Field>
+      <Field
+        layout="inline"
+        label="Always latest"
+        hint={latest && 'New releases are not tested with the platform.'}
+      >
+        <Switch
+          aria-label={`Always latest: ${name}`}
+          checked={latest}
+          onCheckedChange={(checked) => {
+            form.setValue(`latest.${harness}`, checked);
+            // Never empty after switching off: that would install nothing.
+            const version = checked ? '' : SUPPORTED_HARNESS_VERSIONS[harness];
+            form.setValue(`harnesses.${harness}`, version, { shouldValidate: isSubmitted });
+          }}
+        />
+      </Field>
+    </div>
   );
 }

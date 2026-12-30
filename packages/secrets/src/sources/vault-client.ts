@@ -5,6 +5,7 @@ import { SourceError } from './errors.ts';
 export interface VaultServer {
   address: string;
   namespace?: string | undefined;
+  caCertificate?: string | undefined;
 }
 
 /** What ends something that Vault gave out: a token ends itself and all that was made with it. */
@@ -12,6 +13,7 @@ export const VaultEnding = z.object({
   kind: z.literal('vault'),
   address: z.string(),
   namespace: z.string().optional(),
+  caCertificate: z.string().optional(),
   token: z.string(),
   /** Ends this lease alone, and leaves the token. */
   leaseId: z.string().optional(),
@@ -27,7 +29,7 @@ export interface VaultCall {
 /** One request to the HTTP API. Rejects with a `SourceError` when there is no answer. */
 export async function callVault(
   fetch: OutboundFetch,
-  { address, namespace }: VaultServer,
+  { address, namespace, caCertificate }: VaultServer,
   path: string,
   { token, body, signal }: VaultCall,
 ): Promise<Response> {
@@ -42,6 +44,7 @@ export async function callVault(
       },
       ...(body && { body: JSON.stringify(body) }),
       signal,
+      ca: caCertificate,
     });
   } catch (error) {
     if (error instanceof OutboundError) throw new SourceError(`Vault did not answer: ${error.message}`);

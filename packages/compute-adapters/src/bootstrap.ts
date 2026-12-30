@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { LATEST_VERSION } from '@yoke/contracts';
 import type { BootstrapReport, RuntimeBootstrap } from './adapter.ts';
 import { desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
 import { ComputeNotAllowedError, ComputeTimeoutError } from './errors.ts';
@@ -120,8 +121,31 @@ fi
 `;
 
 /**
+ * Installs the npm packages in `$HARNESSES`, each once per requested version: a machine that is started again
+ * keeps the release that `latest` gave it. Needs `now`, `report`, `fail`, and Node.js on the `PATH`.
+ */
+export const INSTALL_PACKAGES = `
+install_packages() {
+  for harness in $HARNESSES; do
+    installed="$HARNESS_STATE/harness-$(echo "$harness" | tr '/' '_')"
+    [ -e "$installed" ] && continue
+    since=$(now)
+    package=\${harness%@*}
+    npm install --global --prefix "$HARNESS_PREFIX" --no-fund --no-audit --loglevel=error "$harness" >/dev/null ||
+      fail "could not install $harness"
+    # Only for the report, so not knowing it is no reason to stop.
+    release=$(node -p 'require(process.argv[1]).version' "$HARNESS_PREFIX/lib/node_modules/$package/package.json" 2>/dev/null) ||
+      release=\${harness##*@}
+    touch "$installed"
+    report "harness:$package@$release" "$since"
+  done
+}
+`;
+
+/**
  * Puts the Antigravity CLI of one version into `$AGY_BIN`. Needs `now`, `report` and `fail`. A version that
  * the platform does not know is taken only while Google's own manifest names it, with the checksum there.
+ * For `latest` that is whatever version the manifest names.
  */
 export const INSTALL_ANTIGRAVITY = `
 install_antigravity() {
@@ -142,11 +166,14 @@ install_antigravity() {
     fi || fail "could not download $1"
   }
   url="$AGY_DOWNLOADS/$AGY_VERSION-$AGY_BUILD/$folder.tar.gz"
+  release=$AGY_VERSION
   if [ -z "$AGY_BUILD" ]; then
     fetch "$AGY_MANIFESTS/$platform.json" "$work/manifest"
     value() { sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$work/manifest"; }
-    [ "$(value version)" = "$AGY_VERSION" ] ||
-      fail "Antigravity $AGY_VERSION cannot be installed: the platform does not know it, and Google serves $(value version)"
+    release=$(value version)
+    [ -n "$release" ] || fail "Antigravity $AGY_VERSION cannot be installed: Google's manifest names no version"
+    [ "$AGY_VERSION" = ${LATEST_VERSION} ] || [ "$AGY_VERSION" = "$release" ] ||
+      fail "Antigravity $AGY_VERSION cannot be installed: the platform does not know it, and Google serves $release"
     url=$(value url) sum=$(value sha512)
     case $url in "$AGY_DOWNLOADS/"*) ;; *) fail 'the Antigravity download has an unexpected address' ;; esac
   fi
@@ -159,11 +186,12 @@ install_antigravity() {
   mv "$work/antigravity" "$AGY_BIN/agy"
   rm -rf "$work"
   touch "$installed"
-  report "harness:antigravity@$AGY_VERSION" "$since"
+  report "harness:antigravity@$release" "$since"
 }
 `;
 
 const START = `${COMMON}
+${INSTALL_PACKAGES}
 ${INSTALL_ANTIGRAVITY}
 ${PREPARE_DESKTOP}
 now() { date +%s%3N; }
@@ -211,15 +239,7 @@ if [ ! -x "$node_home/bin/node" ]; then
 fi
 PATH="/opt/yoke/harness/bin:$node_home/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-for harness in $HARNESSES; do
-  installed="/var/lib/yoke/harness-$(echo "$harness" | tr '/' '_')"
-  [ -e "$installed" ] && continue
-  since=$(now)
-  npm install --global --prefix /opt/yoke/harness --no-fund --no-audit --loglevel=error "$harness" >/dev/null ||
-    fail "could not install $harness"
-  touch "$installed"
-  report "harness:$harness" "$since"
-done
+install_packages
 if [ -n "$AGY_VERSION" ]; then install_antigravity; fi
 
 # For the repositories of sessions. Without it the machine still works: only a clone says that git is missing.
@@ -292,15 +312,24 @@ const startScript = (bundle: RuntimeBundle, config: MachineSettings, boot: Runti
     NODE_URL: config.node.downloadUrl,
     NODE_SHA_X64: config.node.sha256.x64,
     NODE_SHA_ARM64: config.node.sha256.arm64,
-    HARNESSES: config.harnesses
-      .flatMap(({ kind, version }) =>
-        kind === 'antigravity' ? [] : [`${HARNESS_PACKAGES[kind]}@${version}`],
-      )
-      .join(' '),
+    ...packagesEnv(config.harnesses),
     ...desktopEnv(config),
     ...antigravityEnv(config.harnesses.find(({ kind }) => kind === 'antigravity')?.version),
   },
 });
+
+/** The variables of `INSTALL_PACKAGES`. Antigravity is not a package. */
+export function packagesEnv(harnesses: MachineSettings['harnesses']): Record<string, string> {
+  return {
+    HARNESSES: harnesses
+      .flatMap(({ kind, version }) =>
+        kind === 'antigravity' ? [] : [`${HARNESS_PACKAGES[kind]}@${version}`],
+      )
+      .join(' '),
+    HARNESS_PREFIX: '/opt/yoke/harness',
+    HARNESS_STATE: '/var/lib/yoke',
+  };
+}
 
 /** The variables of `INSTALL_ANTIGRAVITY`. Without a version nothing is installed. */
 export function antigravityEnv(version: string | undefined): Record<string, string> {

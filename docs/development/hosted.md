@@ -92,7 +92,7 @@ sudo yoke-hosted exec api node -e 'fetch("http://127.0.0.1:8080/metrics", { head
 
 No image has to be prepared. The worker carries the runtime as one file (`YOKE_RUNTIME_BUNDLE`, `/opt/yoke/runtime/main.mjs` in its image). On every new machine it uploads that file, downloads Node.js 22.24.0 from `nodejs.org` and checks its checksum, and installs the CLIs that the profile lists: Claude Code and Codex with npm, Antigravity from Google's storage, with a checksum (`packages/compute-adapters/src/bootstrap.ts`). Its SSH client for EC2 is a library, so its image needs no other program.
 
-**The profile must list the CLIs**, under "harnesses" in **Settings**, **Compute providers**. A profile with the default image and without them is refused for real harnesses (`packages/domain/src/compatibility.ts`). These versions are the tested ones:
+**The profile must list the CLIs**, under "harnesses" in **Settings**, **Compute providers**. A profile with the default image and without them is refused for real harnesses (`packages/domain/src/compatibility.ts`). A new profile in the web app has these versions filled in, the tested ones:
 
 ```json
 "harnesses": [
@@ -107,6 +107,8 @@ No image has to be prepared. The worker carries the runtime as one file (`YOKE_R
 | Daytona | nothing else is required; set `region`, or each machine may be in another country | `apiKey` | Daytona's default (Debian 13). Your own needs a shell, `setpriv`, `setsid`, `flock`, `tar`, `sha256sum`, and curl or wget |
 | AWS EC2 | `region`. The default type is `t3.small` | `accessKeyId`, `secretAccessKey` | Canonical's newest Ubuntu 26.04 server image, found by name. Your own `imageId` must run cloud-init and systemd and have the user `ubuntu` with `sudo` |
 | Railway | `projectId`; `environment` if it is not `production` | `token` | Railway's default. Your own needs bash, `useradd`, `gzip` and what Daytona's needs |
+
+**Always latest**, a switch for each CLI and off by default, stores `latest` instead of a version: every new machine then installs the newest release at that time. New releases are not tested with the platform, so one that breaks an adapter breaks new sessions. To go back to the tested version, switch it off in a new version of the profile, then check and enable that. It applies to new machines only: a session whose machine already has a release keeps it. Two machines of one profile can have different versions. The worker's log line `runtime started` names what was installed. A CLI whose field is empty is not installed, and saved profiles stay as they are.
 
 With an image of your own nobody checks whether the CLI is in it. Installing took 3 to 19 seconds for each CLI in the runs of 2026-12-29.
 
@@ -134,7 +136,7 @@ Check Google's terms for stored subscription logins first; storing them is off b
    ```
 
    If somebody saved **Harnesses** under **Settings** for the platform or an organization, that value wins: add Antigravity there too.
-2. **Settings → Compute providers →** your profile: enter `1.6.6` as **Antigravity version**, save, check the new version and turn it on. Only new machines have it.
+2. **Settings → Compute providers →** your profile, **New version**: enter `1.6.6` as **Antigravity version**, or turn on **Always latest** for it. A new profile has it filled in. Save, check the new version and turn it on. Only new machines have it.
 3. **Settings → Harness accounts → Add account**, Antigravity, a label, **Sign in with Antigravity**. Open Google's page from there, sign in, copy the code that it shows at the end, and paste it. There are five minutes for that, because Google's program waits no longer; after that, start again.
 4. **New chat**, choose Antigravity, and send a message.
 

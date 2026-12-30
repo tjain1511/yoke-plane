@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { Id, Timestamp } from './common.ts';
+import { WireGuardConfig, WireGuardKey } from './private-networks.ts';
 import { CredentialView } from './providers.ts';
 
 /**
  * What gives sessions access to something outside: a connection, as people see it (ADR 0042). It is set up
  * once and asked again for every turn, so a machine that slept gets new values.
  */
-export const SecretSourceKind = z.enum(['static', 'vault', 'aws_role']);
+export const SecretSourceKind = z.enum(['static', 'vault', 'aws_role', 'vpn_wireguard']);
 export type SecretSourceKind = z.infer<typeof SecretSourceKind>;
 /** Those that an organization can turn off. A typed-in value is none: it is only stored here. */
 export const ConnectionKind = SecretSourceKind.exclude(['static']);
@@ -32,11 +33,21 @@ const VaultPath = z
 /** Whom an identity token of this installation is meant for. The other side compares it. */
 const Audience = line(200).regex(/^[\x21-\x7e]+$/, { error: 'must be one word' });
 
+const Certificates = z
+  .string()
+  .trim()
+  .max(20_000)
+  .regex(/^(?:-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*)+$/, {
+    error: 'must be certificates in PEM',
+  });
+
 const VaultConfig = z
   .strictObject({
     kind: z.literal('vault'),
     address: z.url({ protocol: /^https?$/, error: 'must be an http(s) URL' }).max(500),
     namespace: VaultPath.optional(),
+    /** Certificates in PEM that its certificate is checked against, instead of the public authorities. */
+    caCertificate: Certificates.optional(),
     /**
      * `jwt` signs in with an identity token of this installation, so nothing is stored. AppRole logs in for
      * every read. A token is used as it is, and nobody renews it.
@@ -122,7 +133,12 @@ const AwsRoleConfig = z.strictObject({
 const StaticConfig = z.strictObject({ kind: z.literal('static') });
 
 /** What is known about a source besides its credential. */
-export const SecretSourceConfig = z.discriminatedUnion('kind', [StaticConfig, VaultConfig, AwsRoleConfig]);
+export const SecretSourceConfig = z.discriminatedUnion('kind', [
+  StaticConfig,
+  VaultConfig,
+  AwsRoleConfig,
+  WireGuardConfig,
+]);
 export type SecretSourceConfig = z.infer<typeof SecretSourceConfig>;
 
 /** What a source needs to be read. Write-only: it is in the secret store and never sent back. */
@@ -131,6 +147,7 @@ export const SecretSourceCredential = z.union([
   z.strictObject({ token: line(4_000) }),
   z.strictObject({ roleId: line(4_000), secretId: line(4_000) }),
   z.strictObject({ accessKeyId: line(200), secretAccessKey: line(200) }),
+  z.strictObject({ presharedKey: WireGuardKey }),
 ]);
 export type SecretSourceCredential = z.infer<typeof SecretSourceCredential>;
 
@@ -145,6 +162,8 @@ export const credentialFits = (
   credential: SecretSourceCredential | undefined,
 ): boolean => {
   if (usesIdentity(config)) return credential === undefined;
+  // The keys of machines are made here. A server may ask for one more, which it shares with all of them.
+  if (config.kind === 'vpn_wireguard') return credential === undefined || 'presharedKey' in credential;
   if (credential === undefined) return false;
   if (config.kind === 'static') return 'value' in credential;
   if (config.kind === 'aws_role') return 'accessKeyId' in credential;
@@ -246,18 +265,29 @@ export const SecretDelivery = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('aws_container') }),
   /**
    * Only for `vault`: a short-lived token of Vault for programs that speak to it themselves, as
-   * `VAULT_ADDR`, `VAULT_TOKEN` and `VAULT_NAMESPACE`. It is revoked when the turn ends.
+   * `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` and `VAULT_CACERT_BYTES`. It is revoked when the turn ends.
    */
   z.strictObject({ type: z.literal('vault_token') }),
+  /**
+   * Only for a private network: the machine joins it when it starts or wakes, and leaves when it sleeps.
+   * Turns do not start without a `required` one.
+   */
+  z.strictObject({ type: z.literal('private_network'), required: z.boolean().default(false) }),
 ]);
 export type SecretDelivery = z.infer<typeof SecretDelivery>;
 
 /** The fields of every Vault source that are not in what it reads. */
-export const VAULT_FIELDS = { address: '@address', token: '@token', namespace: '@namespace' } as const;
+export const VAULT_FIELDS = {
+  address: '@address',
+  token: '@token',
+  namespace: '@namespace',
+  ca: '@ca',
+} as const;
 const VAULT_VARIABLES = {
   VAULT_ADDR: VAULT_FIELDS.address,
   VAULT_TOKEN: VAULT_FIELDS.token,
   VAULT_NAMESPACE: VAULT_FIELDS.namespace,
+  VAULT_CACERT_BYTES: VAULT_FIELDS.ca,
 };
 /** The field for each variable that a delivery sets. */
 export const deliveredVariables = (delivery: SecretDelivery): Record<string, string> =>

@@ -34,7 +34,7 @@
       "demo": ["provider", "new-session", "chat-move"],
       "steps": ["repositories"]
     },
-    "apps/web/src/features/secrets/": { "demo": ["secrets"], "steps": ["secrets"] },
+    "apps/web/src/features/secrets/": { "demo": ["secrets", "connections"], "steps": ["secrets"] },
     "apps/web/src/features/sessions/": { "demo": ["sessions", "sidebar"], "steps": ["chat"] },
     "apps/web/src/features/settings/": { "demo": ["settings", "provider", "harness"], "steps": ["costs"] },
     "apps/web/src/features/shell/": { "demo": ["sidebar", "sessions", "settings"], "steps": ["chat"] },
@@ -50,7 +50,7 @@
       "demo": ["rules", "usage", "members", "model-prices"],
       "steps": ["governance", "costs"]
     },
-    "apps/web/src/api/secrets": { "demo": ["secrets"], "steps": ["secrets"] },
+    "apps/web/src/api/secrets": { "demo": ["secrets", "connections"], "steps": ["secrets"] },
     "apps/web/src/api/skills": { "demo": ["skill"], "steps": ["chat"] },
     "apps/web/src/api/stored-events.ts": { "demo": ["chat", "activity"], "steps": ["chat", "earlier"] },
     "apps/web/src/demo/": { "demo": true },

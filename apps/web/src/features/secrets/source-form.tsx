@@ -117,7 +117,7 @@ export function SourceForm({
               change({ kind: kind as SourceValues['kind'] });
             }}
           >
-            {(['static', 'vault', 'aws_role'] as const).map((kind) => (
+            {(['static', 'vault', 'aws_role', 'vpn_wireguard'] as const).map((kind) => (
               <RadioGroupItem
                 key={kind}
                 value={kind}
@@ -140,6 +140,13 @@ export function SourceForm({
           </Field>
           <Field label="Namespace" hint="Only for Vault Enterprise and HCP." error={problems.namespace}>
             <Input {...text('namespace')} />
+          </Field>
+          <Field
+            label="CA certificate"
+            hint="In PEM, for a Vault whose certificate no public authority signed. Then only this one counts."
+            error={problems.caCertificate}
+          >
+            <Textarea rows={3} className="font-mono text-xs" {...text('caCertificate')} />
           </Field>
           <Field label="What to read">
             <RadioGroup
@@ -316,6 +323,63 @@ export function SourceForm({
           </label>
         </>
       )}
+      {values.kind === 'vpn_wireguard' && (
+        <>
+          <Field
+            label="Server"
+            required
+            hint="Its public address and UDP port, for example vpn.example.com:51820."
+            error={problems.endpoint}
+          >
+            <Input {...text('endpoint')} />
+          </Field>
+          <Field
+            label="Public key of the server"
+            required
+            hint="What wg show prints for its interface."
+            error={problems.serverPublicKey}
+          >
+            <Input className="font-mono" {...text('serverPublicKey')} />
+          </Field>
+          <Field
+            label="Routes"
+            required
+            hint="Private ranges that machines reach through the network, for example 10.20.0.0/16. Everything else goes the usual way."
+            error={problems.routes}
+          >
+            <Input {...text('routes')} />
+          </Field>
+          <Field
+            label="First address of a machine"
+            required
+            hint="In the network, for example 10.70.0.10. The next machines get the addresses after it."
+            error={problems.firstAddress}
+          >
+            <Input {...text('firstAddress')} />
+          </Field>
+          <Field
+            label="Machines at the same time"
+            hint="At most 64. Each address gets its own key pair, which you add to the server next."
+            error={problems.machines}
+          >
+            <Input inputMode="numeric" {...text('machines')} />
+          </Field>
+          <Field
+            label="DNS servers"
+            hint="In the network, if it has names of its own."
+            error={problems.dnsServers}
+          >
+            <Input {...text('dnsServers')} />
+          </Field>
+          <Field
+            label="Domains"
+            hint="Only names below these are looked up there, for example corp.example."
+            error={problems.dnsDomains}
+          >
+            <Input {...text('dnsDomains')} />
+          </Field>
+        </>
+      )}
       <CredentialInputs
         values={values}
         credential={credential}
@@ -347,12 +411,14 @@ const CREDENTIAL_LABELS: Record<keyof CredentialValues, string> = {
   secretId: 'Secret ID',
   accessKeyId: 'Access key ID',
   secretAccessKey: 'Secret access key',
+  presharedKey: 'Preshared key',
 };
 const STORED = 'Stored encrypted and never shown again.';
 const CREDENTIAL_HINTS: Partial<Record<keyof CredentialValues, string>> = {
   value: `It can have several lines, for example a key file. ${STORED}`,
   token: STORED,
   secretId: STORED,
+  presharedKey: `Only if the server asks machines for one. ${STORED}`,
   secretAccessKey: `Of a user that may only assume the role. ${STORED}`,
 };
 
@@ -378,7 +444,7 @@ function CredentialInputs({
       <Field
         key={field}
         label={CREDENTIAL_LABELS[field]}
-        required
+        required={field !== 'presharedKey'}
         hint={CREDENTIAL_HINTS[field]}
         error={problems[field]}
       >

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bindingConflict, type BindingRule, effectiveSecrets } from './secret-bindings.ts';
+import { bindingConflict, type BindingRule, effectiveSecrets, privateNetworks } from './secret-bindings.ts';
 
 const rule = (id: string, extra: Partial<BindingRule> = {}): BindingRule => ({
   id,
@@ -34,6 +34,22 @@ describe('secret bindings', () => {
       rule('b', { projectId: 'p', ...aws }),
     ]);
     expect([environment.size, awsSourceId]).toEqual([0, 'source-b']);
+  });
+
+  it('join every private network once, and need it when one of them does', () => {
+    const joins = (required: boolean) => ({ delivery: { type: 'private_network', required } }) as const;
+    const bindings = [
+      rule('a', joins(false)),
+      rule('b', { sourceId: 'source-a', projectId: 'p', ...joins(true) }),
+      rule('c', { mode: 'optional', ...joins(false) }),
+      rule('d'),
+    ];
+    expect([...privateNetworks(bindings)]).toEqual([
+      ['source-a', { required: true }],
+      ['source-c', { required: false }],
+    ]);
+    expect(effectiveSecrets(bindings).environment.size).toBe(1);
+    expect(bindingConflict(rule('a', joins(true)), rule('c', joins(true)))).toBeNull();
   });
 
   it('conflict only when nothing says which one counts', () => {
