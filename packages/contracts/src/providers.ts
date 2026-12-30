@@ -73,6 +73,22 @@ export type ProviderProfileDetail = z.infer<typeof ProviderProfileDetail>;
 /** The local provider has nothing to configure. */
 export const LocalProviderConfig = z.strictObject({});
 
+/** Asks for the newest release at the time a machine is made, instead of an exact version. */
+export const LATEST_VERSION = 'latest';
+
+/** An exact version or `LATEST_VERSION`. */
+export const HarnessVersion = z
+  .string()
+  .regex(/^(?:\d+\.\d+\.\d+(?:-[\w.]+)?|latest)$/, 'must be an exact version or latest');
+export type HarnessVersion = z.infer<typeof HarnessVersion>;
+
+/** The versions that were tried with the platform. A test compares them with the harness images. */
+export const SUPPORTED_HARNESS_VERSIONS: Record<'claude-code' | 'codex' | 'antigravity', string> = {
+  'claude-code': '2.1.358',
+  codex: '0.179.0',
+  antigravity: '1.6.6',
+};
+
 /**
  * Installed on every new machine. An image may contain them already. Of Antigravity only the versions
  * that the platform knows, and the one that Google serves at the moment, can be installed.
@@ -81,7 +97,7 @@ const InstalledHarnesses = z
   .array(
     z.strictObject({
       kind: z.enum(['claude-code', 'codex', 'antigravity']),
-      version: z.string().regex(/^\d+\.\d+\.\d+(?:-[\w.]+)?$/, 'must be an exact version'),
+      version: HarnessVersion,
     }),
   )
   .max(10);

@@ -189,7 +189,7 @@ describe('compute providers', () => {
     await user.paste(SECRET);
     await user.type(screen.getByRole('textbox', { name: 'Region' }), 'us-west-9');
     await user.type(screen.getByRole('textbox', { name: 'Memory (MiB)' }), 'lots');
-    await user.type(screen.getByRole('textbox', { name: 'Codex version' }), 'latest');
+    await user.type(screen.getByRole('textbox', { name: 'Codex version' }), 'newest');
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Enter a whole number above 0.')).toBeInTheDocument();
     expect(screen.getByText('Enter an exact version, for example 1.2.3.')).toBeInTheDocument();
