@@ -13,6 +13,7 @@ export * from './identity.ts';
 export * from './members.ts';
 export * from './models.ts';
 export * from './modes.ts';
+export * from './private-networks.ts';
 export * from './providers.ts';
 export * from './runtime.ts';
 export * from './secret-sources.ts';

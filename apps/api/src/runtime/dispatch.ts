@@ -44,6 +44,7 @@ import { loginForTurn } from '../harness-accounts.ts';
 import type { GitHostConfig } from '../git-hosts.ts';
 import { turnRepository } from '../git-repositories.ts';
 import { loadSettings, type SettingsConfig, withLoginSettings } from '../settings.ts';
+import { networksForTurn } from '../private-networks.ts';
 import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '../session-secrets.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { modeOf } from '../turn-choice.ts';
@@ -185,6 +186,7 @@ async function takeNextTurn(
   for (const [index, turn] of turns.entries()) {
     const start = await buildTurnStart(trx, context, machine, turn, turns.slice(index), read);
     if ('plan' in start) return start;
+    if ('wait' in start) return undefined;
     if (start.ok) {
       await moveTurn(trx, binding, turn, 'dispatched', now(), { generation: binding.generation });
       return start.frame;
@@ -209,6 +211,7 @@ async function undeliveredTurn(
   if (!machine) return undefined;
   const start = await buildTurnStart(trx, context, machine, turn, turns, read);
   if ('plan' in start) return start;
+  if ('wait' in start) return undefined;
   if (start.ok) return start.frame;
   await failTurn(trx, binding, turn, start.error, now());
   // It may have arrived the first time.
@@ -216,7 +219,12 @@ async function undeliveredTurn(
 }
 
 /** `plan`: first read these secret sources, then build it again. */
-type BuiltTurn = { ok: true; frame: TurnStart } | { ok: false; error: string } | { plan: SecretsPlan };
+type BuiltTurn =
+  | { ok: true; frame: TurnStart }
+  | { ok: false; error: string }
+  | { plan: SecretsPlan }
+  /** Something is still on its way. Whoever finishes it says so. */
+  | { wait: true };
 
 async function buildTurnStart(
   trx: Trx,
@@ -239,6 +247,11 @@ async function buildTurnStart(
   // Read now: what is turned off counts from the next turn.
   const whose = { projectId: session.projectId, userId: session.ownerUserId };
   const settings = await loadSettings(trx, binding, config, whose);
+  // One that was sent already began with its networks.
+  if (turn.status === 'queued') {
+    const networks = await networksForTurn(trx, binding, session, machine.id, now());
+    if (!('ok' in networks) || !networks.ok) return networks;
+  }
   const wanted = { session, turnId: turn.id, purpose: 'turn', settings, read } as const;
   const plan = await planSecrets(trx, binding, context, wanted);
   if (plan && plan.key !== read?.key) return { plan };

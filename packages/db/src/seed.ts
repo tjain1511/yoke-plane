@@ -118,6 +118,7 @@ async function seedLocalProvider(trx: Trx, organizationId: string): Promise<void
         maxLifetimeSeconds: null,
         egressPolicy: false,
         nestedContainers: false,
+        privateNetworks: false,
         desktop: false,
         idempotency: 'key',
         maxCpu: 1,

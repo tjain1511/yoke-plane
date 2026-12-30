@@ -1,4 +1,4 @@
-import { ConnectionKind, type CredentialsKind } from '@yoke/contracts';
+import type { ConnectionKind, CredentialsKind } from '@yoke/contracts';
 import {
   appendAudit,
   createSecretLease,
@@ -10,7 +10,13 @@ import {
   type Trx,
   withTenant,
 } from '@yoke/db';
-import { type Clock, effectiveSecrets, type EffectiveSecrets, type ResolvedSettings } from '@yoke/domain';
+import {
+  type Clock,
+  connectionProblem,
+  effectiveSecrets,
+  type EffectiveSecrets,
+  type ResolvedSettings,
+} from '@yoke/domain';
 import { type SecretStore, SecretUnavailableError } from '@yoke/secrets';
 import { AWS_FIELDS } from '@yoke/secrets/sources';
 import type { SourceReader, SourceReading, SourceRequest } from './source-reader.ts';
@@ -126,9 +132,7 @@ export function unavailable(
   { config: { kind }, disabledAt }: Pick<SecretSourceRecord, 'config' | 'disabledAt'>,
   enabled: readonly ConnectionKind[],
 ): string | null {
-  if (disabledAt) return 'it is disabled';
-  if (kind === 'static' || enabled.includes(kind)) return null;
-  return 'the settings do not allow connections of its kind';
+  return connectionProblem({ kind, disabled: disabledAt !== null }, enabled);
 }
 
 async function openCredential(

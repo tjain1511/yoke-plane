@@ -4,6 +4,7 @@ import {
   CreateSecretSource,
   deliveredVariables,
   Id,
+  type NetworkPeerList,
   PutSecretSourceConfiguration,
   PutSessionSecretBindings,
   type SecretBindingList,
@@ -19,6 +20,7 @@ import {
   createSecretBinding,
   createSecretSource,
   getProject,
+  listNetworkPeers,
   listSecretBindings,
   listSecretSources,
   lockSecretSources,
@@ -32,7 +34,7 @@ import {
 } from '@yoke/db';
 import { bindingConflict } from '@yoke/domain';
 import { identitySubject, SecretUnavailableError } from '@yoke/secrets';
-import { AWS_FIELDS } from '@yoke/secrets/sources';
+import { AWS_FIELDS, greetWireGuardServer, SourceError } from '@yoke/secrets/sources';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
@@ -49,6 +51,12 @@ import {
   writableSession,
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
+import {
+  sessionNetworks,
+  setNetworkPeers,
+  updateMachinesOf,
+  updateSessionNetworks,
+} from '../private-networks.ts';
 import { bindingView, chooseSecretBindings, sessionBindings } from '../secret-bindings.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import { unavailable } from '../session-secrets.ts';
@@ -93,7 +101,7 @@ export function registerSecretSourceRoutes(
       version: source.version,
       credential: secret ? credentialView(secret) : null,
       identity:
-        settings.kind !== 'static' && usesIdentity(settings)
+        (settings.kind === 'vault' || settings.kind === 'aws_role') && usesIdentity(settings)
           ? { issuer, subject, audience: settings.audience, reachable }
           : null,
       lastUsedAt: source.lastUsedAt?.toISOString() ?? null,
@@ -132,6 +140,27 @@ export function registerSecretSourceRoutes(
     const settings = await loadSettings(trx, ctx, config, projectId === null ? {} : { projectId });
     const problem = unavailable(source, settings['connections.enabledKinds'].value);
     if (problem !== null) throw new ApiError('conflict', `the connection cannot be used: ${problem}`);
+  };
+
+  /** Of a private network: one of its keys, to greet the server with. A free one, if there is any. */
+  const checkNetwork = async (
+    source: SecretSourceRecord,
+    credential: string | null,
+    peer: { privateKey: string } | null,
+  ): Promise<string | null> => {
+    if (source.config.kind !== 'vpn_wireguard') return null;
+    if (!peer) return 'machines use all of its addresses, so there is none to try it with';
+    const { presharedKey } = credential === null ? {} : (JSON.parse(credential) as { presharedKey?: string });
+    const { privateKey } = peer;
+    try {
+      const allowPrivate = config.YOKE_ALLOW_PRIVATE_SECRET_SOURCES;
+      const now = () => deps.clock.now();
+      await greetWireGuardServer(source.config, { privateKey, presharedKey }, { allowPrivate, now });
+      return null;
+    } catch (error) {
+      if (error instanceof SourceError) return error.message;
+      throw error;
+    }
   };
 
   /** Ends what the source gave out, once the change is stored. */
@@ -173,6 +202,8 @@ export function registerSecretSourceRoutes(
         now,
       });
       if (!created.ok) throw nameTaken();
+      const added = { id: created.value, name: input.name, config: input.config };
+      await setNetworkPeers(trx, ctx, secrets, added, now);
       await audit(call, 'create', created.value, { kind: input.config.kind, projectId });
       call.reply.code(201);
       return detailOf(call, created.value);
@@ -205,6 +236,7 @@ export function registerSecretSourceRoutes(
         await audit(call, disabledAt === null ? 'enable' : 'disable', id, {});
       }
       if (disabledAt) wakeLater(call);
+      if (disabledAt !== undefined) await updateMachinesOf(trx, ctx, id, now);
       return detailOf(call, id);
     }),
   );
@@ -213,7 +245,7 @@ export function registerSecretSourceRoutes(
   app.put(
     '/secret-sources/:sourceId/configuration',
     tenant(async (call) => {
-      const { trx, ctx } = call;
+      const { trx, ctx, now } = call;
       requirePermission(call, 'secret_source.manage');
       const input = parse(PutSecretSourceConfiguration, call.request.body);
       requireAddress(input.config);
@@ -225,6 +257,8 @@ export function registerSecretSourceRoutes(
       const credentialSecretId = await store(call, source.name, input.credential);
       await replaceSecretSourceConfig(trx, ctx, { id: source.id, config: input.config, credentialSecretId });
       if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
+      await setNetworkPeers(trx, ctx, secrets, { ...source, config: input.config }, now);
+      await updateMachinesOf(trx, ctx, source.id, now);
       await audit(call, 'configure', source.id, { version: source.version + 1 });
       return detailOf(call, source.id);
     }),
@@ -232,7 +266,7 @@ export function registerSecretSourceRoutes(
 
   // No transaction stays open while the source answers, so this runs one before and one after.
   app.post('/secret-sources/:sourceId/validate', async (request, reply) => {
-    const { source, credential, use } = await runInTenant(deps, request, reply, async (call) => {
+    const { source, credential, use, peer } = await runInTenant(deps, request, reply, async (call) => {
       requirePermission(call, 'secret_source.manage');
       const chosen = await sourceOf(call, sourceIdOf(call));
       await requireKind(call, { config: chosen.config, disabledAt: null }, chosen.projectId);
@@ -246,25 +280,42 @@ export function registerSecretSourceRoutes(
         sessionId: sourceId,
         userId,
       };
-      if (chosen.credentialSecretId === null) return { source: chosen, credential: null, use: none };
       const context = { secretSourceId: chosen.id };
       const purpose = 'secret_source.validate';
+      const free = (await listNetworkPeers(call.trx, call.ctx, sourceId)).find(({ inUse }) => !inUse);
       try {
+        const found = {
+          source: chosen,
+          use: none,
+          // One that a machine uses would lose its connection to this.
+          peer: free
+            ? {
+                privateKey: await secrets.resolve(call.trx, call.ctx, free.privateSecretId, {
+                  purpose,
+                  userId,
+                  context,
+                }),
+              }
+            : null,
+        };
+        if (chosen.credentialSecretId === null) return { ...found, credential: null };
         const value = await secrets.resolve(call.trx, call.ctx, chosen.credentialSecretId, {
           purpose,
           userId,
           context,
         });
-        return { source: chosen, credential: value, use: none };
+        return { ...found, credential: value };
       } catch (error) {
         if (!(error instanceof SecretUnavailableError)) throw error;
-        return { source: chosen, credential: undefined, use: none };
+        return { source: chosen, credential: undefined, use: none, peer: null };
       }
     });
     const problem =
       credential === undefined
         ? 'its stored credential cannot be read'
-        : await reader.check(source, credential, use);
+        : source.config.kind === 'vpn_wireguard'
+          ? await checkNetwork(source, credential, peer)
+          : await reader.check(source, credential, use);
     return runInTenant(deps, request, reply, async (call) => {
       requirePermission(call, 'secret_source.manage');
       const { trx, ctx, now } = call;
@@ -282,11 +333,27 @@ export function registerSecretSourceRoutes(
       requirePermission(call, 'secret_source.manage');
       await lockSecretSources(trx, ctx);
       const source = await sourceOf(call, sourceIdOf(call));
+      await updateMachinesOf(trx, ctx, source.id, now);
+      await setNetworkPeers(trx, ctx, secrets, { ...source, config: null }, now);
       await removeSecretSource(trx, ctx, { id: source.id, now });
       if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
       await audit(call, 'remove', source.id, {});
       wakeLater(call);
       call.reply.code(204);
+    }),
+  );
+
+  // What has to be entered at the server of a private network. Public keys only.
+  app.get(
+    '/secret-sources/:sourceId/peers',
+    tenant(async (call): Promise<NetworkPeerList> => {
+      requirePermission(call, 'secret_source.manage');
+      const { id } = await sourceOf(call, sourceIdOf(call));
+      const peers = await listNetworkPeers(call.trx, call.ctx, id);
+      return {
+        items: peers.map(({ address, publicKey, inUse }) => ({ address, publicKey, inUse })),
+        nextCursor: null,
+      };
     }),
   );
 
@@ -348,6 +415,7 @@ export function registerSecretSourceRoutes(
       if (!binding || !(await removeSecretBinding(trx, ctx, { id: bindingId, now }))) {
         throw notFound('secret binding');
       }
+      await updateMachinesOf(trx, ctx, binding.sourceId, now);
       await audit(call, 'unbind', binding.sourceId, { bindingId });
       call.reply.code(204);
     }),
@@ -367,7 +435,26 @@ export function registerSecretSourceRoutes(
       const session = await writableSession(call, sessionIdOf(call.request), 'secret_source.use');
       const { bindingIds } = parse(PutSessionSecretBindings, call.request.body);
       await chooseSecretBindings(call, session, bindingIds);
+      await updateSessionNetworks(call.trx, call.ctx, session, call.now);
       return sessionBindings(call.trx, call.ctx, session);
+    }),
+  );
+
+  app.get(
+    '/sessions/:sessionId/networks',
+    tenant(async (call) =>
+      sessionNetworks(call.trx, call.ctx, await readableSession(call, sessionIdOf(call.request))),
+    ),
+  );
+
+  // Has the machine join again what it should be in.
+  app.post(
+    '/sessions/:sessionId/networks/join',
+    tenant(async (call) => {
+      const session = await writableSession(call, sessionIdOf(call.request), 'secret_source.use');
+      await updateSessionNetworks(call.trx, call.ctx, session, call.now);
+      call.reply.code(202);
+      return sessionNetworks(call.trx, call.ctx, session);
     }),
   );
 }
@@ -405,6 +492,13 @@ function requireFields(config: SecretSourceConfig, delivery: SecretDelivery): vo
   if (delivery.type === 'aws_container') {
     if (kind === 'aws_role') return;
     throw new ApiError('validation_failed', 'only an AWS role gives keys to AWS SDKs');
+  }
+  if (delivery.type === 'private_network') {
+    if (kind === 'vpn_wireguard') return;
+    throw new ApiError('validation_failed', 'only a private network can be joined');
+  }
+  if (kind === 'vpn_wireguard') {
+    throw new ApiError('validation_failed', 'machines join a private network; it has no values');
   }
   if (delivery.type === 'vault_token') {
     if (kind === 'vault') return;

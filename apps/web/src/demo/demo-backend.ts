@@ -471,6 +471,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);
     }
+    if (resource === 'networks') return secrets.networksRoute(target.session);
     if (resource === 'secret-bindings') return secrets.sessionRoute(target.session, method, body);
     if (resource === 'messages') {
       const message = PostMessage.parse(body);

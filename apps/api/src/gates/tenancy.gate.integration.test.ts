@@ -139,6 +139,7 @@ const CASES: Record<string, Case> = {
     { body: { config: { kind: 'static' }, credential: { value: 'v' } } },
   ],
   'POST /secret-sources/:sourceId/validate': plain,
+  'GET /secret-sources/:sourceId/peers': plain,
   'DELETE /secret-sources/:sourceId': plain,
   'GET /secret-bindings': (them) => [
     { allowed: true },
@@ -157,6 +158,8 @@ const CASES: Record<string, Case> = {
   ],
   'DELETE /secret-bindings/:bindingId': plain,
   'GET /sessions/:sessionId/secret-bindings': plain,
+  'GET /sessions/:sessionId/networks': plain,
+  'POST /sessions/:sessionId/networks/join': plain,
   'PUT /sessions/:sessionId/secret-bindings': (them, us) => [
     { body: { bindingIds: [] } },
     { params: { sessionId: us.sessionId }, body: { bindingIds: [them.bindingId] } },

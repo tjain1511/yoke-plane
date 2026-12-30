@@ -27,6 +27,7 @@ export * from './messages.ts';
 export * from './page.ts';
 export * from './projects.ts';
 export * from './provider-profiles.ts';
+export * from './private-networks.ts';
 export * from './rate-limits.ts';
 export * from './runtime-control.ts';
 export * from './rights-changes.ts';

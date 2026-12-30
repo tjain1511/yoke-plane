@@ -4,6 +4,7 @@ import { handleBootTimeout } from '../controller/boot-timeout.ts';
 import type { ControllerDeps } from '../controller/deps.ts';
 import { destroyMachine } from '../controller/destroy.ts';
 import { dispatchTurn } from '../controller/dispatch.ts';
+import { abandonNetworks, updateNetworks } from '../controller/networks.ts';
 import { abandonPause, pauseMachine } from '../controller/pause.ts';
 import { abandonProvisioning, continueProvisioning } from '../controller/provision.ts';
 import { abandonEvent, deliverEvent } from '../events/deliver.ts';
@@ -53,6 +54,11 @@ export const createHandlers = (deps: ControllerDeps): Record<JobKind, JobHandler
   'vm.boot_timeout': bind(deps, 'vm.boot_timeout', { run: handleBootTimeout, maxAttempts: Infinity }),
   'vm.rearm_backstop': bind(deps, 'vm.rearm_backstop', { run: rearmBackstop, maxAttempts: Infinity }),
   'vm.pause': bind(deps, 'vm.pause', { run: pauseMachine, maxAttempts: 6, onGiveUp: abandonPause }),
+  'vm.networks': bind(deps, 'vm.networks', {
+    run: updateNetworks,
+    maxAttempts: 3,
+    onGiveUp: abandonNetworks,
+  }),
   'vm.destroy': bind(deps, 'vm.destroy', { run: destroyMachine, maxAttempts: Infinity }),
   // Counts only failures of the platform. The delivery counts those of the receiver.
   'event.deliver': bind(deps, 'event.deliver', {
