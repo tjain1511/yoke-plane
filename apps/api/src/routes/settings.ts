@@ -240,7 +240,8 @@ export function registerSettingsRoutes(app: FastifyInstance, tenant: TenantRoute
       const { trx, ctx } = call;
       const { changes, ...where } = parse(UpdateSettings, call.request.body);
       const place = await editablePlace(call, where);
-      await requireKnownProfiles(call, changes);
+      await lockSettings(call.trx);
+      await requireKnownProfiles(call, changes, await storedRates(call, config, place));
       const layers = await layersFor(call, config, place);
       return previewOf(trx, ctx, place, layers, evaluate(config, layers, place.scope, changes));
     }),
@@ -251,7 +252,8 @@ export function registerSettingsRoutes(app: FastifyInstance, tenant: TenantRoute
     tenant(async (call) => {
       const { changes, ...where } = parse(UpdateSettings, call.request.body);
       const place = await editablePlace(call, where);
-      await requireKnownProfiles(call, changes);
+      await lockSettings(call.trx);
+      await requireKnownProfiles(call, changes, await storedRates(call, config, place));
       await apply(call, config, place, changes);
       return viewPlace(call, config, place);
     }),
@@ -275,7 +277,9 @@ export function registerSettingsRoutes(app: FastifyInstance, tenant: TenantRoute
   app.post(
     '/settings/rollback/preview',
     tenant(async (call) => {
+      await lockSettings(call.trx);
       const { place, changes } = await readRollback(call);
+      await requireKnownProfiles(call, changes, 'any');
       const layers = await layersFor(call, config, place);
       return previewOf(call.trx, call.ctx, place, layers, evaluate(config, layers, place.scope, changes));
     }),
@@ -286,6 +290,7 @@ export function registerSettingsRoutes(app: FastifyInstance, tenant: TenantRoute
     tenant(async (call) => {
       await lockSettings(call.trx);
       const { place, changes, entryId } = await readRollback(call);
+      await requireKnownProfiles(call, changes, 'any');
       const changed = await apply(call, config, place, changes, entryId);
       if (!changed) throw new ApiError('conflict', NOTHING_TO_RESTORE);
       return viewPlace(call, config, place);
@@ -331,17 +336,32 @@ async function editablePlace(
   return { scope, scopeId: id };
 }
 
-/** Refuses ids that name no profile here, which would look like a rule and do nothing. */
-async function requireKnownProfiles({ trx, ctx }: TenantCall, changes: readonly SettingChange[]) {
-  const named = changes.flatMap(({ key, value }): unknown[] =>
-    key === 'provider.allowedProfileIds' && Array.isArray(value)
-      ? value
-      : key === 'provider.defaultProfileId' && typeof value === 'string'
-        ? [value]
-        : key === 'usage.hourlyRateMicros' && typeof value === 'object' && value !== null
-          ? Object.keys(value)
-          : [],
-  );
+const RATES = 'usage.hourlyRateMicros';
+const idsOf = (rates: unknown): string[] =>
+  typeof rates === 'object' && rates !== null ? Object.keys(rates) : [];
+
+/** The profiles whose rates the scope has already. Some may have been deleted. */
+async function storedRates(call: TenantCall, config: SettingsConfig, place: ScopeRef): Promise<string[]> {
+  const layers = await layersFor(call, config, place);
+  return idsOf(layers.find(({ scope }) => scope === place.scope)?.entries[RATES]?.value);
+}
+
+/**
+ * Refuses ids that name no profile here, which would look like a rule and do nothing. Rates may also be
+ * of `ratesOf`, because past costs are calculated from them. Call `lockSettings` first, so that no
+ * profile is deleted before the change is written.
+ */
+async function requireKnownProfiles(
+  { trx, ctx }: TenantCall,
+  changes: readonly SettingChange[],
+  ratesOf: readonly string[] | 'any',
+) {
+  const named = changes.flatMap(({ key, value }): unknown[] => {
+    if (key === 'provider.allowedProfileIds') return Array.isArray(value) ? value : [];
+    if (key === 'provider.defaultProfileId') return typeof value === 'string' ? [value] : [];
+    if (key !== RATES || ratesOf === 'any') return [];
+    return idsOf(value).filter((id) => !ratesOf.includes(id));
+  });
   if (named.length === 0) return;
   const known = new Set<unknown>((await listProviderProfiles(trx, ctx)).map(({ id }) => id));
   if (named.some((id) => !known.has(id))) {

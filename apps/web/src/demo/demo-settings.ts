@@ -182,6 +182,7 @@ function detail(
   return {
     disabled: false,
     projectId: null,
+    credentialsReplaced: false,
     ...profile,
     version,
     capabilities,
@@ -195,6 +196,7 @@ export const listProfiles = (details: ProviderProfileDetail[]): ProviderProfileL
   items: details.map((profile) => ProviderProfileView.parse(profile)),
   nextCursor: null,
   offeredKinds: ['daytona', 'aws-ec2', 'railway', 'local'],
+  removing: [],
 });
 
 export function harnessAccounts(now: number): HarnessAccountView[] {

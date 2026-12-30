@@ -38,15 +38,38 @@ export const ProviderProfileView = z.object({
   validation: ProfileValidation,
   /** Null when the provider needs none, or none is stored. */
   credential: CredentialView.nullable(),
+  /**
+   * Whether earlier versions ever got a newer credential. If that was of another account at the provider,
+   * machines left in the old account cannot be found when the profile is deleted.
+   */
+  credentialsReplaced: z.boolean(),
 });
 export type ProviderProfileView = z.infer<typeof ProviderProfileView>;
 
-/** Every profile of the organization, disabled ones included. */
+/** A deleted profile whose provider is still being cleaned up. Its credentials are needed until then. */
+export const RemovingProfile = ProviderProfileView.pick({
+  id: true,
+  kind: true,
+  name: true,
+  credentialsReplaced: true,
+}).extend({
+  /** Why the cleanup cannot finish yet. It is tried again. */
+  error: z.string().nullable(),
+  requestedAt: Timestamp,
+});
+export type RemovingProfile = z.infer<typeof RemovingProfile>;
+
+/** `removed`: gone, and its credentials are revoked. `removing`: after its provider was cleaned up. */
+export const ProfileDeletion = z.object({ state: z.enum(['removed', 'removing']) });
+export type ProfileDeletion = z.infer<typeof ProfileDeletion>;
+
+/** Every profile of the organization, disabled ones included, deleted ones not. */
 export const ProviderProfileList = z.object({
   items: z.array(ProviderProfileView),
   nextCursor: z.null(),
   /** The kinds a new profile can have on this installation. */
   offeredKinds: z.array(ComputeKind),
+  removing: z.array(RemovingProfile),
 });
 export type ProviderProfileList = z.infer<typeof ProviderProfileList>;
 

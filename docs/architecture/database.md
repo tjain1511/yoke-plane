@@ -205,5 +205,5 @@ The partial unique index on `session_vms` is what makes "two sessions never shar
 ## Migrations and seed
 
 - `pnpm --filter @yoke/db migrate` applies pending files and records them in `schema_migrations`. In Compose it runs as a one-shot service that the api and worker wait for.
-- `0175_provider_profile_removal` contracts in the same release: it replaces the unique constraint on the names of provider profiles. An api or development seed of the previous release cannot create a provider profile after it, so stop the old services first, as the hosted installer does.
+- The migration that adds removal of provider profiles contracts in the same release: it replaces the unique constraint on the names of provider profiles. An api or development seed of the previous release cannot create a provider profile after it, so stop the old services first, as the hosted installer does.
 - `seed` is idempotent and development-only: one organization (`acme`), a second one (`globex`) to make tenancy visible, a project in each, and memberships for the three local identity-provider users.

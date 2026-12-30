@@ -9,6 +9,7 @@ import {
   notifyRuntimeControl,
   setMachineStatus,
   setSessionProfile,
+  shareProviderProfile,
   toMachineView,
   updateMachine,
 } from '@yoke/db';
@@ -58,6 +59,8 @@ export async function moveSession(
   const settings = await loadSettings(trx, ctx, config, { projectId, userId: ownerUserId });
   requireProfile(config, settings, profile, before);
   await requireCapacity(trx, ctx, settings, { ownerUserId, sessionId, now });
+  // It may have been deleted since it was read. From here on it cannot be.
+  if (!(await shareProviderProfile(trx, ctx, profile.id))) throw notFound('provider profile');
 
   if (machine && plan.value.machine !== null) await giveUp(call, machine, plan.value.machine);
   const session = await setSessionProfile(trx, ctx, sessionId, profile);
