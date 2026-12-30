@@ -10,7 +10,7 @@ import { bindingProblem, deliveryText, SOURCE_NAMES, variablesOf } from './secre
 /** The names of variables, which are safe to show to everybody who may start a session. */
 export function Delivered({ delivery }: Pick<SecretBindingView, 'delivery'>) {
   const variables = variablesOf(delivery);
-  if (variables === null) return <span className="font-medium">Keys for AWS programs</span>;
+  if (variables === null) return <span className="font-medium">{deliveryText(delivery)}</span>;
   return (
     <span className="flex flex-wrap gap-1.5">
       {variables.map((name) => (

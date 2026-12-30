@@ -35,6 +35,8 @@ export interface ChoiceRowProps {
 
 /** With room, a long name gives way. Without, the chips keep a width that says something and scroll. */
 const chipClassName = 'max-w-44 @max-lg:shrink-0';
+/** A count says nothing once it is cut. The names beside it give way. */
+const countClassName = 'shrink-0';
 
 /** Where a session runs and what it can reach, each already chosen, in one line. */
 export function ChoiceRow({
@@ -113,21 +115,21 @@ export function ChoiceRow({
           selected={connectorIds}
           onChange={onConnectorsChange}
           invalid={refused === 'connectors'}
-          className={chipClassName}
+          className={countClassName}
         />
         <SkillsChoice
           projectId={project?.id}
           selected={skillIds}
           onChange={onSkillsChange}
           invalid={refused === 'skills'}
-          className={chipClassName}
+          className={countClassName}
         />
         <SecretsChoice
           projectId={project?.id}
           selected={secretBindingIds}
           onChange={onSecretsChange}
           invalid={refused === 'secrets'}
-          className={chipClassName}
+          className={countClassName}
         />
         {/* With only one there is nothing to choose, and the session still belongs to it. */}
         {project && projects.length > 1 && (

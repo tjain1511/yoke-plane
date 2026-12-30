@@ -270,6 +270,7 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
       maxLifetimeSeconds: limits.idleMinutes * 60,
       egressPolicy: false,
       nestedContainers: true,
+      privateNetworks: false,
       desktop: true,
       idempotency: 'unique-name',
       maxCpu: limits.cpu,

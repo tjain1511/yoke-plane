@@ -65,6 +65,7 @@ describe('the overview', () => {
       ),
       expect.stringMatching(/^Keys for AWS programsFrom Reports bucket.*Platform: sessions/),
       expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
+      expect.stringMatching(/^A private networkFrom Office network \(Private network\)/),
     ]);
     expect(items('Connections')).toEqual([
       expect.stringMatching(/^Deploy tokenFixed valueWorksEnabled/),
@@ -74,6 +75,7 @@ describe('the overview', () => {
       expect.stringMatching(/^Reports bucketAWS roleNot checkedEnabled/),
       expect.stringMatching(/^Old registry key.*Disabled/),
       expect.stringMatching(/^Staging accountAWS roleWorksEnabled/),
+      expect.stringMatching(/^Office networkPrivate networkWorksEnabled.*vpn\.example\.test:51820/),
     ]);
     // What everybody has to know who gives a value away.
     expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();
@@ -101,7 +103,7 @@ describe('the overview', () => {
   it('shows members only what their sessions get', async () => {
     const { server, container } = open('', { role: 'member' });
     await screen.findByRole('list', { name: 'What sessions get' });
-    expect(items('What sessions get')).toHaveLength(4);
+    expect(items('What sessions get')).toHaveLength(5);
     expect(screen.queryByRole('button', { name: /Remove|Give/ })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Add connection' })).toBeNull();
     expect(server.callsTo(`GET ${SOURCES}`)).toEqual([]);
@@ -184,6 +186,74 @@ describe('a new source', () => {
     expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toMatchObject({
       config: { kind: 'vault', auth: 'token', engine: 'kv2', path: 'team/app' },
       credential: { token: SECRET },
+    });
+  });
+});
+
+describe('a private network', () => {
+  const [office] = examples.filter(({ config }) => config.kind === 'vpn_wireguard');
+  if (!office) throw new Error('no example network');
+  const peers = [
+    { address: '10.70.0.10', publicKey: 'first-public-key', inUse: true },
+    { address: '10.70.0.11', publicKey: 'second-public-key', inUse: false },
+  ];
+
+  it('asks for the server and the ranges, and takes no whole internet', async () => {
+    const { server, user, container } = open('/new');
+    await heading('Add a connection');
+    await user.click(screen.getByRole('radio', { name: 'Private network' }));
+    expect(await axeViolations(container)).toEqual([]);
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Office');
+    await user.type(screen.getByRole('textbox', { name: 'Server' }), 'vpn.example.test:51820');
+    const key = 'c2VydmVyLXB1YmxpYy1rZXktZm9yLWEtdGVzdC0wMDA=';
+    await user.type(screen.getByRole('textbox', { name: 'Public key of the server' }), key);
+    const routes = screen.getByRole('textbox', { name: 'Routes' });
+    await user.type(routes, '0.0.0.0/0');
+    await user.type(screen.getByRole('textbox', { name: 'First address of a machine' }), '10.70.0.10');
+    await user.click(button('Add connection'));
+    expect(routes).toHaveAccessibleDescription(/Must be a private range/);
+    await user.clear(routes);
+    await user.type(routes, '10.20.0.0/16, 10.30.0.0/16');
+    server.on(`POST ${SOURCES}`, () => Response.json(office, { status: 201 }));
+    server.on(`GET ${SOURCES}/${office.id}/peers`, () => page(peers));
+    await user.click(button('Add connection'));
+    await heading(/^Office network/);
+    const body = server.callsTo(`POST ${SOURCES}`).at(-1)?.body as { config: object };
+    expect(body).toEqual({
+      name: 'Office',
+      config: {
+        kind: 'vpn_wireguard',
+        endpoint: 'vpn.example.test:51820',
+        serverPublicKey: key,
+        routes: ['10.20.0.0/16', '10.30.0.0/16'],
+        firstAddress: '10.70.0.10',
+        machines: 10,
+        dnsServers: [],
+        dnsDomains: [],
+      },
+    });
+  });
+
+  it('shows what the server has to know, and lets sessions join', async () => {
+    const { server, user, container } = open(`/${office.id}`, { bindings: [] });
+    server.on(`GET ${SOURCES}/${office.id}/peers`, () => page(peers));
+    await heading(/^Office network/);
+    expect(await screen.findByText(/PublicKey = first-public-key/)).toHaveTextContent(
+      /AllowedIPs = 10\.70\.0\.10\/32/,
+    );
+    expect(screen.getByText(/^1 of 2 addresses are in use/)).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(button('Give it to sessions'));
+    const dialog = await screen.findByRole('dialog', { name: 'Let machines join' });
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Do not run turns without it/ }));
+    server.on(`POST ${BINDINGS}`, () => apiError(409, 'conflict', 'not now'));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(server.callsTo(`POST ${BINDINGS}`)[0]?.body).toEqual({
+        sourceId: office.id,
+        mode: 'always',
+        delivery: { type: 'private_network', required: true },
+      });
     });
   });
 });

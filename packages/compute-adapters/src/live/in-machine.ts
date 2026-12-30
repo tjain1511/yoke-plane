@@ -2,6 +2,7 @@
 // outside has to reach this computer.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { SUPPORTED_HARNESS_VERSIONS } from '@yoke/contracts';
 import { build } from 'esbuild';
 import { execute, type MachineShell } from '../bootstrap.ts';
 import type { StubCommand } from './control-plane-stub.ts';
@@ -163,8 +164,8 @@ export const HIDDEN = {
   files: '',
 };
 export const HARNESSES = [
-  { kind: 'claude-code', version: '2.1.358' },
-  { kind: 'codex', version: '0.179.0' },
+  { kind: 'claude-code', version: SUPPORTED_HARNESS_VERSIONS['claude-code'] },
+  { kind: 'codex', version: SUPPORTED_HARNESS_VERSIONS.codex },
 ];
 export const TURNS = [1, 2, 3].map((n) => `0193f3a0-0000-7000-8000-00000000000${String(n)}`) as [
   string,

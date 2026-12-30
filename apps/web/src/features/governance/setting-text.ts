@@ -47,6 +47,7 @@ const OPTION_NAMES: Record<string, string> = {
   git: 'Repository',
   vault: 'HashiCorp Vault',
   aws_role: 'AWS role',
+  vpn_wireguard: 'Private network',
 };
 export const optionName = (setting: AboutIds, option: string, names: Names) =>
   namesFor(setting, names).get(option) ??
