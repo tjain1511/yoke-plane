@@ -193,7 +193,11 @@ function Branches({ repository, linked }: { repository: WorkspaceRepository; lin
     <ul aria-label="Branches" className="grid grid-cols-1 gap-3 text-sm">
       {repository.branches.map(({ name, published, ahead, behind, unpushed, subject }) => {
         const facts = [
-          ahead !== null && ahead > 0 && `${counted(ahead, 'commit')} ahead of ${base ?? 'the base'}`,
+          // The base itself is only ahead of what the host has, which is what was not pushed.
+          name !== base &&
+            ahead !== null &&
+            ahead > 0 &&
+            `${counted(ahead, 'commit')} ahead of ${base ?? 'the base'}`,
           behind !== null && behind > 0 && `${String(behind)} behind`,
           unpushed > 0 && `${String(unpushed)} not pushed`,
         ].filter((fact) => fact !== false);
@@ -216,7 +220,7 @@ function Branches({ repository, linked }: { repository: WorkspaceRepository; lin
                 <span className="min-w-0 truncate">{name}</span>
               )}
               <Badge variant={published ? 'secondary' : 'outline'}>
-                {published ? 'Pushed' : 'Only here'}
+                {!published ? 'Only here' : unpushed > 0 ? 'Partly pushed' : 'Pushed'}
               </Badge>
             </span>
             <span className="truncate pl-6 text-xs text-muted-foreground">
