@@ -49,6 +49,7 @@ const OPTION_NAMES: Record<string, string> = {
   account: 'All that the git account reaches',
   vault: 'HashiCorp Vault',
   aws_role: 'AWS role',
+  aws_sso: 'AWS Identity Center',
   vpn_wireguard: 'Private network',
 };
 export const optionName = (setting: AboutIds, option: string, names: Names) =>

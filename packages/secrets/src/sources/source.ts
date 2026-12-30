@@ -74,6 +74,8 @@ export function openSource(
       if ('accessKeyId' in credential) return createAwsRoleSource(config, credential, use, deps);
     }
   }
+  // The api opens those itself, with the login that it keeps.
+  if (config.kind === 'aws_sso') throw new SourceError('nobody has signed in to AWS for it yet');
   if (config.kind === 'vpn_wireguard') throw new SourceError('it is a private network and has no values');
   throw new SourceError('its credential does not belong to its configuration');
 }

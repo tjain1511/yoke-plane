@@ -10,6 +10,7 @@ export const SOURCE_NAMES: Record<SecretSourceKind, string> = {
   static: 'Fixed value',
   vault: 'HashiCorp Vault',
   aws_role: 'AWS role',
+  aws_sso: 'AWS Identity Center',
   vpn_wireguard: 'Private network',
 };
 
@@ -17,6 +18,8 @@ export const SOURCE_DESCRIPTIONS: Record<SecretSourceKind, string> = {
   static: 'One value that you enter here, such as a token.',
   vault: 'Secrets and new credentials from your Vault, or a short-lived token for it.',
   aws_role: 'Temporary keys of a role in your AWS account, made for every turn.',
+  aws_sso:
+    'Somebody signs in to AWS in their browser. Sessions get temporary keys for one of their accounts.',
   vpn_wireguard: 'Machines join your network over WireGuard, and reach only the ranges that you name.',
 };
 
@@ -25,6 +28,20 @@ export const EXPOSURE =
   'Values are read anew for every turn. Anything that runs in the machine during a turn can read them, the agent included.';
 
 export const AWS_KEYS = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'] as const;
+
+/** Whether AWS programs can fetch keys from it. */
+export const givesAwsKeys = (kind: SecretSourceKind | undefined): boolean =>
+  kind === 'aws_role' || kind === 'aws_sso';
+
+/** What a connection waits for before it can give anything, or null. */
+export function awaitsSignIn({
+  config,
+  signIn,
+}: Pick<SecretSourceView, 'config' | 'signIn'>): 'sign_in' | 'account' | null {
+  if (config.kind !== 'aws_sso') return null;
+  if (signIn?.status !== 'signed_in') return 'sign_in';
+  return config.accountId === undefined ? 'account' : null;
+}
 
 /** The fields of a source as far as they are known. What a Vault holds is known only to the Vault. */
 export function fieldsOf(kind: SecretSourceKind): readonly string[] | null {
@@ -59,6 +76,10 @@ export function sourcePlace({ config }: Pick<SecretSourceView, 'config'>): strin
       : `${engine === 'kv2' ? `${mount}/` : ''}${path}`;
   }
   if (config.kind === 'vpn_wireguard') return config.endpoint;
+  if (config.kind === 'aws_sso') {
+    const { accountId, accountName, roleName, startUrl } = config;
+    return roleName === undefined ? startUrl : `${accountName ?? accountId ?? ''} / ${roleName}`;
+  }
   return config.kind === 'aws_role' ? config.roleArn : null;
 }
 

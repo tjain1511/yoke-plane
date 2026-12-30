@@ -158,7 +158,9 @@ it('takes a machine out when the connection is turned off, and back in after tha
   const sourceId = await network(h, 1);
   const { sessionId, machine } = await h.runningSession();
   const turn = (disabledAt: Date | null) =>
-    h.in((trx) => updateSecretSource(trx, acme, { id: sourceId, projectId: null }, { disabledAt }));
+    h.in((trx) =>
+      updateSecretSource(trx, acme, { id: sourceId, ownerUserId: null, projectId: null }, { disabledAt }),
+    );
   await turn(h.clock.now());
   await update(h, sessionId);
   expect(machines.joined.get(machine.machineKey)).toEqual([]);

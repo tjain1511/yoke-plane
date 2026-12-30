@@ -5,6 +5,7 @@ import type {
   AccountLimits,
   ApiTokenView,
   Approval,
+  AwsSignInStatus,
   AuditEntry,
   ComputeKind,
   ConnectorAuth,
@@ -625,6 +626,7 @@ export interface Database {
     id: string;
     organization_id: string;
     project_id: string | null;
+    owner_user_id: string | null;
     name: string;
     kind: SecretSourceKind;
     config: Json<SecretSourceConfig>;
@@ -637,6 +639,22 @@ export interface Database {
     disabled_at: Date | null;
     removed_at: Date | null;
     last_used_at: Date | null;
+  };
+  aws_sign_ins: {
+    id: string;
+    organization_id: string;
+    source_id: string;
+    user_id: string;
+    status: AwsSignInStatus;
+    secret_id: string;
+    user_code: string | null;
+    verification_uri: string | null;
+    expires_at: Date;
+    poll_seconds: number;
+    next_ask_at: Date;
+    problem: string | null;
+    created_at: Date;
+    signed_in_at: Date | null;
   };
   secret_leases: {
     id: string;

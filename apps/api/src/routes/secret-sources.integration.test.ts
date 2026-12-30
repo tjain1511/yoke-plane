@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ErrorEnvelope } from '@yoke/contracts';
+import type { ErrorEnvelope, Me } from '@yoke/contracts';
 import { SecretBindingView, SecretSourceView, SessionSecretBindingList } from '@yoke/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApi, type TestApi, type TestBrowser } from '../testing/api.ts';
@@ -128,7 +128,8 @@ describe('secret sources', () => {
       bind: 'ok',
       bindings: 'ok',
     });
-    expect(await attempts(member)).toEqual({ ...nothing, bindings: 'ok' });
+    // The list has only their own.
+    expect(await attempts(member)).toEqual({ ...nothing, list: 'ok', bindings: 'ok' });
     expect(await attempts(viewer)).toEqual({ ...nothing, bindings: no });
     for (const [method, path] of [
       ['PATCH', `/secret-sources/${id}`],
@@ -154,6 +155,88 @@ describe('secret sources', () => {
     } finally {
       await strict.close();
     }
+  });
+});
+
+describe('personal sources', () => {
+  const personal = (extra: object = {}) => fixed({ scope: 'personal', ...extra });
+  const mine = async (browser = member) =>
+    SecretSourceView.parse((await ask(browser, 'POST', '/secret-sources', personal())).body);
+  const idsOf = async (browser: TestBrowser, path: string) =>
+    (await ask<{ items: { id: string }[] }>(browser, 'GET', path)).body.items.map(({ id }) => id);
+
+  it('are for their owner alone', async () => {
+    const source = await mine();
+    const path = `/secret-sources/${source.id}`;
+    expect(source).toMatchObject({ scope: 'personal', projectId: null });
+    const own = SecretBindingView.parse(
+      (await ask(member, 'POST', '/secret-bindings', binding(source.id, 'APP_MINE'))).body,
+    );
+    expect(own.source.scope).toBe('personal');
+    expect(await idsOf(member, '/secret-sources')).toEqual([source.id]);
+    expect(await idsOf(member, '/secret-bindings')).toContain(own.id);
+    // Administrators neither see it nor give it to anybody.
+    expect(await idsOf(admin, '/secret-sources')).not.toContain(source.id);
+    expect(await idsOf(admin, '/secret-bindings')).not.toContain(own.id);
+    for (const [method, address, body] of [
+      ['GET', path, undefined],
+      ['PATCH', path, { name: 'x' }],
+      ['PUT', `${path}/configuration`, { config: { kind: 'static' }, credential: { value: MARK } }],
+      ['POST', `${path}/validate`, undefined],
+      ['DELETE', path, undefined],
+      ['POST', '/secret-bindings', binding(source.id, 'APP_THEIRS')],
+      ['DELETE', `/secret-bindings/${own.id}`, undefined],
+    ] as const) {
+      expect(await outcome(admin, method, address, body), `${method} ${address}`).toBe('404 not_found');
+    }
+    // Only sessions of the owner get it.
+    const [ours, theirs] = [await api.createSession(member), await api.createSession(admin)];
+    expect(await idsOf(member, `/sessions/${ours.id}/secret-bindings`)).toContain(own.id);
+    expect(await idsOf(admin, `/sessions/${theirs.id}/secret-bindings`)).not.toContain(own.id);
+    const choice = SecretBindingView.parse(
+      (await ask(member, 'POST', '/secret-bindings', binding(source.id, 'APP_PICK', { mode: 'optional' })))
+        .body,
+    );
+    const choose = (browser: TestBrowser, sessionId: string) =>
+      outcome(browser, 'PUT', `/sessions/${sessionId}/secret-bindings`, { bindingIds: [choice.id] });
+    expect(await choose(admin, theirs.id)).toBe('404 not_found');
+    expect(await choose(member, ours.id)).toBe('ok');
+    expect(await outcome(member, 'POST', `${path}/validate`)).toBe('ok');
+    expect(await outcome(member, 'DELETE', path)).toBe('ok');
+  });
+
+  it('are of kinds that lead to no address a member enters', async () => {
+    const add = (input: object, browser = member) => outcome(browser, 'POST', '/secret-sources', input);
+    const secret = { config: VAULT, credential: { token: `${MARK}-token` } };
+    expect(await add(personal(secret))).toBe('400 validation_failed');
+    expect(await add(personal({ projectId: api.acme.projectId }))).toBe('400 validation_failed');
+    expect(await add(personal(), viewer)).toBe('403 forbidden');
+    // Everybody has their own names.
+    const { name } = await mine();
+    expect(await add(personal({ name }))).toBe('409 conflict');
+    expect(await add(personal({ name }), admin)).toBe('ok');
+    expect(await add(fixed({ name }), admin)).toBe('ok');
+  });
+
+  it('end when the settings say so, and with the membership', async () => {
+    const set = (change: object) =>
+      ask(admin, 'PUT', '/settings', { scope: 'organization', changes: [change] });
+    const key = 'connections.allowPersonal';
+    await set({ key, value: false });
+    expect(await outcome(member, 'POST', '/secret-sources', personal())).toBe('422 not_allowed_by_policy');
+    await set({ key, clear: true });
+
+    const leaving = await api.browser('member2@example.test');
+    const source = await mine(leaving);
+    const { user } = (await leaving.get<Me>('/api/v1/me')).body;
+    expect(await outcome(admin, 'DELETE', `/members/${user.id}`)).toBe('ok');
+    const left = await api.db.owner
+      .selectFrom('secret_sources as s')
+      .innerJoin('secrets as c', 'c.id', 's.credential_secret_id')
+      .select(['s.removed_at', 'c.revoked_at'])
+      .where('s.id', '=', source.id)
+      .executeTakeFirstOrThrow();
+    expect([left.removed_at, left.revoked_at]).not.toContain(null);
   });
 });
 
@@ -239,6 +322,9 @@ describe('secret bindings', () => {
     const always = await bind(binding(one.id, 'APP_ALWAYS'));
     const first = await bind(binding(one.id, 'APP_CHOICE', { mode: 'optional' }));
     const second = await bind(binding(two.id, 'APP_CHOICE', { mode: 'optional' }));
+    const choices = async () =>
+      (await api.audit()).filter(({ action }) => action === 'session.secret_bindings').length;
+    const before = await choices();
     const session = await api.createSession(member, { secretBindingIds: [first.id] });
     const path = `/sessions/${session.id}/secret-bindings`;
     const listed = SessionSecretBindingList.parse((await ask(member, 'GET', path)).body).items;
@@ -260,8 +346,7 @@ describe('secret bindings', () => {
     expect(await choose(member, second.id)).toBe('ok');
     expect(await choose(member)).toBe('ok');
     expect(await choose(member, second.id)).toBe('409 conflict');
-    const actions = (await api.audit()).map(({ action }) => action);
-    expect(actions.filter((action) => action === 'session.secret_bindings')).toHaveLength(3);
+    expect((await choices()) - before).toBe(3);
   });
 });
 

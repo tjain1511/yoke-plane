@@ -43,6 +43,7 @@ import { EnabledBadge, type Fact, Facts, Fingerprint, LastUsed } from '../settin
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
+import { AwsSignIn } from './aws-sign-in.tsx';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
 import { IdentitySetup } from './identity-setup.tsx';
@@ -54,7 +55,7 @@ import { sourceValues } from './source-values.ts';
 export function SecretSourcePage() {
   useDocumentTitle('Connection');
   const { access } = useOrg();
-  if (!access.manageSecrets) return <NoPermission need="the admin role to manage connections" />;
+  if (!access.useSecrets) return <NoPermission need="the member role to manage connections" />;
   return <LoadSource />;
 }
 
@@ -62,6 +63,9 @@ function LoadSource() {
   const { sourceId } = useParams({ from: '/o/$orgSlug/settings/secrets/$sourceId' });
   const { slug } = useOrg();
   const source = useSecretSource(slug, sourceId);
+  if (hasCode(source.error, 'forbidden')) {
+    return <NoPermission need="the admin role to manage this connection" />;
+  }
   if (hasCode(source.error, 'not_found') || hasCode(source.error, 'validation_failed')) {
     return (
       <EmptyState
@@ -187,6 +191,7 @@ function Source({ source }: { source: SecretSourceView }) {
                 setReplacing(true);
               }}
             />
+            {source.config.kind === 'aws_sso' && <AwsSignIn source={source} config={source.config} />}
             <IdentitySetup source={source} />
             {source.config.kind === 'vpn_wireguard' && <NetworkSetup source={source} />}
             <GivenTo source={source} />
@@ -272,6 +277,26 @@ function settingFacts({ config }: SecretSourceView): Fact[] {
       },
     ];
   }
+  if (config.kind === 'aws_sso') {
+    const { accountName, accountId, roleName } = config;
+    return [
+      { name: 'Access portal', value: code(config.startUrl) },
+      { name: 'Its region', value: config.ssoRegion },
+      {
+        name: 'Account',
+        value:
+          accountId === undefined ? (
+            'Not chosen yet'
+          ) : (
+            <>
+              {accountName} {code(accountId)}
+            </>
+          ),
+      },
+      { name: 'Permission set', value: roleName === undefined ? 'Not chosen yet' : code(roleName) },
+      { name: 'Region', value: config.region },
+    ];
+  }
   return [
     { name: 'Role', value: code(config.roleArn) },
     { name: 'Region', value: config.region },
@@ -304,16 +329,20 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
             {
               name: 'Can be used by',
               value:
-                projectId === null
-                  ? 'Every project'
-                  : (projects.data?.items.find(({ id }) => id === projectId)?.name ??
-                    (projects.data ? 'A removed project' : '…')),
+                source.scope === 'personal'
+                  ? 'Your sessions, and nobody else'
+                  : projectId === null
+                    ? 'Every project'
+                    : (projects.data?.items.find(({ id }) => id === projectId)?.name ??
+                      (projects.data ? 'A removed project' : '…')),
             },
             {
               // Of the record that is stored, so for a fixed value it is not the hash of the value.
               name: 'Stored credential',
               value:
-                identity || (config.kind === 'vpn_wireguard' && !credential) ? (
+                config.kind === 'aws_sso' ? (
+                  'The sign-in below'
+                ) : identity || (config.kind === 'vpn_wireguard' && !credential) ? (
                   'None is needed'
                 ) : (
                   <Fingerprint credential={credential} />
@@ -401,9 +430,11 @@ function Replace({ source, onClose }: { source: SecretSourceView; onClose: () =>
             ? 'Machines that are awake join again with the new settings. Addresses that stay keep their keys. Enter a preshared key again, if there is one.'
             : isStatic
               ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
-              : source.identity
-                ? 'Turns that start from now on use the new settings.'
-                : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
+              : source.config.kind === 'aws_sso'
+                ? 'Turns that start from now on use the new settings. For another access portal, somebody has to sign in again.'
+                : source.identity
+                  ? 'Turns that start from now on use the new settings.'
+                  : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -454,7 +485,7 @@ function GivenTo({ source }: { source: SecretSourceView }) {
                   : 'Nothing yet. Say which sessions get it, and under which name.'}
               </p>
             ) : (
-              <BindingList label="What sessions get from it" bindings={own} manage showSource={false} />
+              <BindingList label="What sessions get from it" bindings={own} showSource={false} />
             );
           }}
         </Loaded>

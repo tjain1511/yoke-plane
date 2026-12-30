@@ -1,4 +1,4 @@
-import type { PutSecretSourceConfiguration } from '@yoke/contracts';
+import { type PutSecretSourceConfiguration, SecretSourceKind } from '@yoke/contracts';
 import {
   Alert,
   Button,
@@ -31,6 +31,8 @@ export interface SourceFormProps {
   initial: SourceValues;
   /** The kind stays as it is once there is a source. */
   exists: boolean;
+  /** Those to choose from. */
+  kinds?: readonly SecretSourceKind[];
   /** Fields above these ones, which the caller checks in `accept`. */
   children?: ReactNode;
   submitLabel: string;
@@ -50,6 +52,7 @@ export interface SourceFormProps {
 export function SourceForm({
   initial,
   exists,
+  kinds = SecretSourceKind.options,
   children,
   submitLabel,
   failure,
@@ -60,7 +63,9 @@ export function SourceForm({
   onSubmit,
   accept = () => true,
 }: SourceFormProps) {
-  const [values, setValues] = useState(initial);
+  const [entered, setValues] = useState(initial);
+  // Who can use it is chosen above, and decides which kinds there are.
+  const values = kinds.includes(entered.kind) ? entered : { ...entered, kind: kinds[0] ?? entered.kind };
   const [credential, setCredential] = useState(NO_CREDENTIAL);
   const [found, setFound] = useState<SourceProblems>({});
   const [attempt, setAttempt] = useState<unknown>(null);
@@ -117,7 +122,7 @@ export function SourceForm({
               change({ kind: kind as SourceValues['kind'] });
             }}
           >
-            {(['static', 'vault', 'aws_role', 'vpn_wireguard'] as const).map((kind) => (
+            {kinds.map((kind) => (
               <RadioGroupItem
                 key={kind}
                 value={kind}
@@ -321,6 +326,39 @@ export function SourceForm({
               </span>
             </span>
           </label>
+        </>
+      )}
+      {values.kind === 'aws_sso' && (
+        <>
+          <Field
+            label="AWS access portal"
+            required
+            hint="Where people of your organization open AWS, for example https://example.awsapps.com/start."
+            error={problems.startUrl}
+          >
+            <Input type="url" {...text('startUrl')} />
+          </Field>
+          <Field
+            label="Region of the Identity Center"
+            required
+            hint="As its settings in AWS say, for example eu-west-1."
+            error={problems.ssoRegion}
+          >
+            <Input {...text('ssoRegion')} />
+          </Field>
+          <Field
+            label="Region"
+            required
+            hint="Where AWS programs in sessions work. Often another one."
+            error={problems.region}
+          >
+            <Input {...text('region')} />
+          </Field>
+          {!exists && (
+            <p className="text-sm text-muted-foreground">
+              You sign in next, then choose the account and the permission set.
+            </p>
+          )}
         </>
       )}
       {values.kind === 'vpn_wireguard' && (

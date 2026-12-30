@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { bindingConflict, type BindingRule, effectiveSecrets, privateNetworks } from './secret-bindings.ts';
+import {
+  bindingConflict,
+  type BindingRule,
+  connectionProblem,
+  effectiveSecrets,
+  privateNetworks,
+} from './secret-bindings.ts';
+import { resolveSettings } from './settings.ts';
 
 const rule = (id: string, extra: Partial<BindingRule> = {}): BindingRule => ({
   id,
   sourceId: `source-${id}`,
+  ownerUserId: null,
   projectId: null,
   mode: 'always',
   delivery: { type: 'environment', variables: { TOKEN: 'value' } },
@@ -26,6 +34,18 @@ describe('secret bindings', () => {
       'ONLY_HERE',
       'TOKEN',
     ]);
+  });
+
+  it('of members only fill what administrators left open', () => {
+    const own = rule('c', { ownerUserId: 'u', mode: 'optional' });
+    const ownProject = rule('d', { ownerUserId: 'u', projectId: 'p' });
+    const from = (bindings: BindingRule[]) => effectiveSecrets(bindings).environment.get('TOKEN')?.sourceId;
+    expect(from([own, ownProject, rule('a')])).toBe('source-a');
+    expect(from([ownProject, own])).toBe('source-c');
+    expect(from([rule('e', { ownerUserId: 'u' }), ownProject])).toBe('source-d');
+    expect(bindingConflict(rule('a'), rule('b', { ownerUserId: 'u' }))).toBeNull();
+    expect(bindingConflict(rule('a', { ownerUserId: 'v' }), rule('b', { ownerUserId: 'u' }))).toBeNull();
+    expect(bindingConflict(rule('a', { ownerUserId: 'u' }), rule('b', { ownerUserId: 'u' }))).toBe('TOKEN');
   });
 
   it('keep the keys for AWS SDKs apart from the variables', () => {
@@ -63,4 +83,19 @@ describe('secret bindings', () => {
     const other = { type: 'environment', variables: { toString: 'x' } } as const;
     expect(bindingConflict(rule('a', { delivery: other }), rule('b'))).toBeNull();
   });
+});
+
+it('a connection says why it gives nothing', () => {
+  const settings = (value: boolean) => {
+    const defaults = resolveSettings([]);
+    return {
+      ...defaults,
+      'connections.allowPersonal': { ...defaults['connections.allowPersonal'], value },
+    };
+  };
+  const personal = { kind: 'static', disabled: false, personal: true } as const;
+  expect(connectionProblem(personal, settings(true))).toBeNull();
+  expect(connectionProblem(personal, settings(false))).toMatch(/do not allow personal/);
+  expect(connectionProblem({ ...personal, personal: false }, settings(false))).toBeNull();
+  expect(connectionProblem({ ...personal, disabled: true }, settings(true))).toBe('it is disabled');
 });

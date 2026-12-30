@@ -11,6 +11,7 @@ import {
   type SourceUse,
   type SourceValues,
 } from '@yoke/secrets/sources';
+import type { AwsSignIns } from './aws-sign-ins.ts';
 import type { ApiConfig } from './config.ts';
 
 export type SourceReading =
@@ -41,19 +42,23 @@ export class SourceReader {
   readonly #fetch: OutboundFetch;
   readonly #stsEndpoint: string | undefined;
   readonly #identity: IdentityIssuer;
+  readonly #awsSignIns: AwsSignIns;
   readonly #kept = new Map<string, { reading: SourceReading; until: number }>();
 
   constructor({
     config,
     clock,
     identity,
+    awsSignIns,
   }: {
     config: Pick<ApiConfig, 'YOKE_ALLOW_PRIVATE_SECRET_SOURCES' | 'YOKE_STS_ENDPOINT'>;
     clock: Clock;
     identity: IdentityIssuer;
+    awsSignIns: AwsSignIns;
   }) {
     this.#clock = clock;
     this.#identity = identity;
+    this.#awsSignIns = awsSignIns;
     this.#stsEndpoint = config.YOKE_STS_ENDPOINT;
     this.#fetch = createOutboundFetch({
       allowPrivate: config.YOKE_ALLOW_PRIVATE_SECRET_SOURCES,
@@ -90,9 +95,14 @@ export class SourceReader {
   }
 
   /** Why the source could not be read, or null. */
-  async check(source: SecretSourceRecord, credential: string | null, use: SourceUse): Promise<string | null> {
+  async check(
+    source: SecretSourceRecord,
+    credential: string | null,
+    use: SourceUse,
+    maxSeconds: number,
+  ): Promise<string | null> {
     const reading = await this.#attempt(async () => {
-      await this.#open(source, credential, use, Infinity).check();
+      await this.#open(source, credential, use, maxSeconds).check();
       return { ok: true, values: {}, expiresAt: null };
     });
     return reading.ok ? null : reading.error;
@@ -109,6 +119,7 @@ export class SourceReader {
     use: SourceUse,
     maxSeconds: number,
   ): SecretSource {
+    if (source.config.kind === 'aws_sso') return this.#awsSignIns.open(source.config, use, maxSeconds);
     const parsed = credential === null ? undefined : SecretSourceCredential.parse(JSON.parse(credential));
     return openSource(source.config, parsed, use, {
       fetch: this.#fetch,

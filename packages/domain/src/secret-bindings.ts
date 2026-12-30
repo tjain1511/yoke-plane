@@ -5,11 +5,14 @@ import {
   type SecretDelivery,
   type SecretSourceKind,
 } from '@yoke/contracts';
+import type { ResolvedSettings } from './settings.ts';
 
 /** A binding as far as it matters which one decides about a variable. */
 export interface BindingRule {
   id: string;
   sourceId: string;
+  /** The member whose own connection it is. Null when administrators set it up. */
+  ownerUserId: string | null;
   /** Null when it is for the whole organization. */
   projectId: string | null;
   mode: SecretBindingMode;
@@ -22,9 +25,14 @@ export interface EffectiveSecrets {
   awsSourceId: string | null;
 }
 
-/** What the session chose comes first, then what is set for its project, then for the organization. */
-const rank = ({ mode, projectId }: BindingRule): number =>
-  mode === 'optional' ? 2 : projectId !== null ? 1 : 0;
+/** How many ranks there are below, for the connections of administrators and for those of members each. */
+const RANKS = 3;
+/**
+ * What the session chose comes first, then what is set for its project, then for the organization. What
+ * members add themselves never replaces what administrators decided.
+ */
+const rank = ({ mode, projectId, ownerUserId }: BindingRule): number =>
+  (mode === 'optional' ? 2 : projectId !== null ? 1 : 0) - (ownerUserId === null ? 0 : RANKS);
 
 /** Which source each variable comes from. Pass only the bindings that count for the session. */
 export function effectiveSecrets(bindings: readonly BindingRule[]): EffectiveSecrets {
@@ -54,12 +62,18 @@ export function privateNetworks(bindings: readonly BindingRule[]): Map<string, {
   return networks;
 }
 
+type ConnectionSettings = Pick<ResolvedSettings, 'connections.allowPersonal' | 'connections.enabledKinds'>;
+
 /** Why a connection gives nothing now, whatever the other side would say, or null. */
 export function connectionProblem(
-  { kind, disabled }: { kind: SecretSourceKind; disabled: boolean },
-  enabled: readonly ConnectionKind[],
+  { kind, disabled, personal }: { kind: SecretSourceKind; disabled: boolean; personal: boolean },
+  settings: ConnectionSettings,
 ): string | null {
   if (disabled) return 'it is disabled';
+  if (personal && !settings['connections.allowPersonal'].value) {
+    return 'the settings do not allow personal connections';
+  }
+  const enabled: readonly ConnectionKind[] = settings['connections.enabledKinds'].value;
   if (kind === 'static' || enabled.includes(kind)) return null;
   return 'the settings do not allow connections of its kind';
 }
@@ -69,7 +83,7 @@ export function connectionProblem(
  * matters only for the ones that are chosen together.
  */
 export function bindingConflict(a: BindingRule, b: BindingRule): string | null {
-  if (rank(a) !== rank(b)) return null;
+  if (rank(a) !== rank(b) || a.ownerUserId !== b.ownerUserId) return null;
   if (a.mode === 'always' && a.projectId !== b.projectId) return null;
   if (a.delivery.type === 'aws_container' || b.delivery.type === 'aws_container') {
     return a.delivery.type === b.delivery.type ? 'the keys for AWS SDKs' : null;

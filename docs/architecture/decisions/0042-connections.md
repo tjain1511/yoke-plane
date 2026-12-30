@@ -14,6 +14,9 @@
 6. **A token of Vault is a delivery of its own** (`vault_token`): `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE`. A token that an admin entered is never handed out: sessions get a new one below it.
 7. **What a source made for a turn is written down as a lease**, with what it takes to end it in the secret store. The api ends leases when their turn is over or an admin disabled or removed the source. It finds them in the database, so it does not matter which process ran the turn. After ten failed attempts, or a refusal, the credential is left to end by itself, and the audit log says so.
 8. **`connections.enabledKinds`** turns kinds off for the platform, an organization or a project, and can be locked. Turns that need such a connection fail with the reason.
+9. **A connection can belong to one person** (`scope: personal`). Only they see and change it, and only their own sessions get it. It ends with their membership. When two connections give the same variable, the one of an administrator wins, so nobody can replace what the organization has set. Members may only make kinds whose address is fixed by AWS or that have none (`PERSONAL_KINDS`): a member must not make the api call an address of their choice. `connections.allowPersonal` turns them off.
+10. **AWS IAM Identity Center is signed in to with a device code.** One person confirms a code on a page of AWS and chooses one of their accounts and permission sets; the connection keeps the login in the secret store and asks for keys at every turn. There is one login for each connection, and only the person who made it can use it to look at accounts or to choose another one. Sessions act in AWS as that person, which the page says. A login is renewed by one process at a time, because AWS may take each refresh token only once. It ends when they sign out, when the portal changes, when the connection is removed, or when they leave the organization.
+11. **Keys of the Identity Center cannot be shortened or tagged.** The permission set fixes how long they work. When that is longer than `connections.maxCredentialSeconds`, the connection gives none and says why.
 
 **Alternatives.** _An access key for every role_ stays possible, for installations that AWS cannot reach. _Keys in `~/.aws/credentials`:_ outlive the turn. _Revoking in the worker:_ it has no code that talks to sources, and the api hears first that a turn ended.
 
@@ -22,4 +25,5 @@
 - The public address of the installation is a part of every trust policy. Changing it breaks them.
 - Vault needs the right `update` on `sys/leases/revoke` to end credentials of a dynamic path early when a token was entered. With AppRole or the identity of the installation it ends the login, which takes everything with it.
 - A credential that was made just before the api died, and not yet written down, ends by itself.
-- Connections of one person (instead of the organization or a project), private networks and AWS IAM Identity Center are not a part of this yet.
+- A login to the Identity Center lasts as long as the session in the access portal, which its administrator sets. After that somebody has to sign in again: for work without people, an AWS role is the better kind.
+- Members cannot connect a Vault or a private network of their own.
