@@ -96,7 +96,8 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
         return items.length === 0;
       });
       await say('The harbour code has changed. Which skills do you have now, and what is the new code?');
-      const turn = await finished('skill-off');
+      // The agent may look for it by itself, which asks like every other command. Nothing is there.
+      const turn = await finished('skill-off', 'Allow');
       assert.deepEqual(turn.used, []);
       assert.ok(!turn.text.includes(second), 'the agent still reads the skill');
       await look(page, picture('skill-off'));
