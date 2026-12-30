@@ -1,4 +1,5 @@
 import {
+  type CloneProgress,
   type Activity,
   type Approval,
   type Attachment,
@@ -189,6 +190,8 @@ export type Notice =
       problem: GitCloneProblem | null;
       /** It was on a machine before, which is gone. */
       replaced: boolean;
+      /** Of one that goes on, once the machine said how far it is. */
+      progress: CloneProgress | null;
       seconds: number | null;
       missingRef: string | null;
     }
@@ -495,6 +498,12 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       const { fullName } = repository;
       const next = { ...withoutRepository(timeline, repository), repositorySeq: seq };
       return addNotice(next, `removed:${String(seq)}`, { type: 'repository_removed', fullName, deleteFiles });
+    }
+    case 'repository.progress': {
+      const { repositoryId, phase, percent } = event;
+      const cloning = cloneOf(timeline, repositoryId);
+      if (!cloning) return timeline;
+      return patchNotice(timeline, cloning.key, { ...cloning.notice, progress: { phase, percent } });
     }
     case 'repository.changes':
       return { ...timeline, repositorySeq: seq };
@@ -935,6 +944,7 @@ function withRepository(timeline: Timeline, event: RepositoryStatus, seq: number
     repository,
     problem: repository.problem,
     replaced,
+    progress: null,
     seconds: seconds ?? null,
     missingRef: missingRef ?? null,
   };
@@ -944,6 +954,21 @@ function withRepository(timeline: Timeline, event: RepositoryStatus, seq: number
   const begun = next.items.findLast(({ key }) => key.startsWith(`${start}:`));
   const isNew = change === 'cloning' || !begun;
   return patchNotice(next, isNew ? `${start}:${String(seq)}` : begun.key, notice);
+}
+
+type RepositoryNotice = Extract<Notice, { type: 'repository' }>;
+
+/** The notice of the clone of this repository that goes on now. */
+export function cloneOf(
+  timeline: Timeline,
+  repositoryId: string | undefined,
+): { key: string; notice: RepositoryNotice } | undefined {
+  for (const item of timeline.items.toReversed()) {
+    if (item.kind !== 'notice' || item.notice.type !== 'repository') continue;
+    const { key, notice } = item;
+    if (notice.state === 'cloning' && notice.repository.id === repositoryId) return { key, notice };
+  }
+  return undefined;
 }
 
 /** How the keys of what a turn cloned begin. Null: between turns. */

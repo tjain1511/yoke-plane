@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { Activity, ActivityHarnessEvent, ActivityId, ACTIVITY_OUTPUT_CHARS } from './activities.ts';
 import { ListeningPort } from './access.ts';
 import { Id, Timestamp } from './common.ts';
-import { PullRequestState, RepositoryChangeCounts, RepositoryCommit, SessionRepository } from './git.ts';
+import {
+  CloneProgress,
+  PullRequestState,
+  RepositoryChangeCounts,
+  RepositoryCommit,
+  SessionRepository,
+} from './git.ts';
 import { ModelChoice, TurnChoice } from './models.ts';
 import { PermissionMode } from './modes.ts';
 import {
@@ -237,6 +243,15 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     seconds: z.number().nonnegative().optional(),
     /** Where the machine before was, which was never pushed. */
     missingRef: z.string().optional(),
+  }),
+  /** How far a clone is. Only the newest of each repository is kept. */
+  z.object({
+    ...base,
+    type: z.literal('repository.progress'),
+    /** Null: between turns. */
+    turnId: Id.nullable(),
+    repositoryId: Id,
+    ...CloneProgress.shape,
   }),
   /** What the session changed in a repository, by the numbers. Ask for the report itself. */
   z.object({

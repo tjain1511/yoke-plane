@@ -1,4 +1,5 @@
 import {
+  type CloneProgress,
   type CommitAuthor,
   GitCloneProblem,
   type PullRequest,
@@ -397,6 +398,21 @@ function cloneEvent(outcome: RepositoryOutcome): RepositoryEvent | null {
   if (outcome.problem === 'not_cloned') return null;
   const { data: problem = 'failed' } = GitCloneProblem.safeParse(outcome.problem);
   return { type: 'repository.clone_failed', problem };
+}
+
+/** Tells how far a clone between turns is. */
+export async function noteProgress(
+  { db, clock }: Pick<Deps, 'db' | 'clock'>,
+  binding: RuntimeBinding,
+  { repositoryId, phase, percent }: CloneProgress & { repositoryId: string },
+): Promise<void> {
+  const { sessionId } = binding;
+  await withTenant(db, binding, async (trx) => {
+    await lockSession(trx, binding, sessionId);
+    const said = { type: 'repository.clone_progress', repositoryId, phase, percent } as const;
+    const event = await recordRepository(trx, binding, null, said, clock.now());
+    if (event) await appendEvent(trx, binding, { sessionId, event });
+  });
 }
 
 /**

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  type CloneProgress,
   type CommitAuthor,
   type GitCloneProblem,
   GitCommit,
@@ -114,6 +115,47 @@ export async function untilAborted(work: Promise<unknown>, signal: AbortSignal):
 }
 
 type Emit = (event: RepositoryEvent) => Promise<void>;
+
+type Report = (progress: CloneProgress) => Promise<void>;
+
+/** A clone that is over by then says nothing. */
+const PROGRESS_EVERY_MS = 1_000;
+const PROGRESS_STEP = 5;
+
+/** Passes on how far a clone is: now and then, and only what is worth a look. */
+export class ProgressReport {
+  readonly #report: Report;
+  readonly #onError: (error: unknown) => void;
+  #at = performance.now();
+  #last: CloneProgress | undefined;
+  /** Ends when all of it is sent. Never rejects. */
+  sent: Promise<void> = Promise.resolve();
+
+  constructor(report: Report, onError: (error: unknown) => void) {
+    this.#report = report;
+    this.#onError = onError;
+  }
+
+  /** For the lines of git in this phase, which begins now. */
+  reader(phase: CloneProgress['phase']): (line: string) => void {
+    this.#tell({ phase, percent: null });
+    return (line) => {
+      const percent = /^(?:Receiving objects|Updating files): +(\d+)%/.exec(line)?.[1];
+      if (percent !== undefined) this.#tell({ phase, percent: Math.min(100, Number(percent)) });
+    };
+  }
+
+  #tell(progress: CloneProgress): void {
+    const now = performance.now();
+    const last = this.#last;
+    const isStep =
+      last?.phase !== progress.phase || (progress.percent ?? 0) >= (last.percent ?? 0) + PROGRESS_STEP;
+    if (!isStep || now - this.#at < PROGRESS_EVERY_MS) return;
+    this.#at = now;
+    this.#last = progress;
+    this.sent = this.sent.then(() => this.#report(progress)).catch(this.#onError);
+  }
+}
 
 /** One that the turn has to do without. */
 interface Missing {
@@ -261,7 +303,9 @@ export class SessionRepositories {
       }
       await emit({ type: 'repository.cloning' });
       try {
-        await emit({ type: 'repository.cloned', ...(await this.#cloneInTime(repository, signal)) });
+        const report = (progress: CloneProgress) => emit({ type: 'repository.clone_progress', ...progress });
+        const cloned = await this.#cloneInTime(repository, signal, report);
+        await emit({ type: 'repository.cloned', ...cloned });
       } catch (error) {
         if (error instanceof CloneFailedError) {
           await emit({ type: 'repository.clone_failed', problem: error.problem });
@@ -283,11 +327,18 @@ export class SessionRepositories {
   }
 
   /** Rejects with a `CloneFailedError`, or with the reason of the signal. */
-  async #cloneInTime(repository: TurnRepository, signal: AbortSignal): Promise<RepositoryClone> {
+  async #cloneInTime(
+    repository: TurnRepository,
+    signal: AbortSignal,
+    report: Report,
+  ): Promise<RepositoryClone> {
     const since = performance.now();
     const limit = AbortSignal.timeout(CLONE_LIMIT_MS);
+    const progress = new ProgressReport(report, (error) => {
+      this.#log.warn({ err: error }, 'could not say how far a clone is');
+    });
     try {
-      const cloned = await this.#clone(repository, AbortSignal.any([signal, limit]));
+      const cloned = await this.#clone(repository, AbortSignal.any([signal, limit]), progress);
       const { branch, commit, directory, base: baseBranch, missingRef } = cloned;
       const seconds = Math.round((performance.now() - since) / 100) / 10;
       return { branch, commit, seconds, missingRef, baseBranch, directory };
@@ -300,18 +351,25 @@ export class SessionRepositories {
         (limit.aborted ? 'unreachable' : error instanceof GitError ? error.problem : 'failed');
       this.#log.warn({ err: error, problem }, 'could not clone the repository');
       throw new CloneFailedError(repository.fullName, refusal?.error ?? SENTENCES[problem], problem);
+    } finally {
+      // What comes next is about how it ended.
+      await progress.sent;
     }
   }
 
   /** Clones one that a person added between turns, or while a turn works on others. Never rejects. */
-  async add(repository: TurnRepository, signal: AbortSignal): Promise<RepositoryOutcome> {
+  async add(
+    repository: TurnRepository,
+    signal: AbortSignal,
+    report: Report = () => Promise.resolve(),
+  ): Promise<RepositoryOutcome> {
     const { id = null } = repository;
     try {
       if (repository.authenticated) await this.#credentials.open();
       const clone = await this.#alone(async (): Promise<RepositoryClone> => {
         const known = this.#find(repository);
         if (!known || !existsSync(this.#pathOf(known))) {
-          const cloned = await this.#cloneInTime(repository, signal);
+          const cloned = await this.#cloneInTime(repository, signal, report);
           const now = this.#find(repository);
           if (now) await this.#replace(now, { ...now, id, added: true });
           return cloned;
@@ -531,6 +589,7 @@ export class SessionRepositories {
   async #clone(
     repository: TurnRepository,
     signal: AbortSignal,
+    progress: ProgressReport,
   ): Promise<Position & { directory: string; base: string | null; missingRef: string | null }> {
     const { id = null, fullName, cloneUrl, ref, fallbackRef, authenticated, author } = repository;
     await mkdir(this.#stateDir, { recursive: true, mode: 0o700 });
@@ -547,11 +606,16 @@ export class SessionRepositories {
     );
     try {
       // Files come with the checkout, and older versions of them when somebody looks at them.
-      const args = ['clone', '--quiet', '--no-checkout', '--filter=blob:none', ...options];
-      await this.#online(() => git(parent, [...args, '--', cloneUrl, target], { signal }), signal);
+      const args = ['clone', '--progress', '--no-checkout', '--filter=blob:none', ...options];
+      const onProgress = progress.reader('history');
+      await this.#online(
+        () => git(parent, [...args, '--', cloneUrl, target], { signal, onProgress }),
+        signal,
+      );
+      const onFiles = progress.reader('files');
       let missingRef: string | null = null;
-      if (!(await checkOut(target, ref, signal))) {
-        if (ref === fallbackRef || !(await checkOut(target, fallbackRef, signal))) {
+      if (!(await checkOut(target, ref, signal, onFiles))) {
+        if (ref === fallbackRef || !(await checkOut(target, fallbackRef, signal, onFiles))) {
           throw new GitError('ref_not_found', 'the repository does not have the ref');
         }
         missingRef = ref;
@@ -663,10 +727,15 @@ async function makeBranch(directory: string, wanted: string, signal: AbortSignal
 }
 
 /** Checks out a branch, a tag or a commit, or the default branch. False when there is no such thing. */
-async function checkOut(directory: string, ref: string | null, signal: AbortSignal): Promise<boolean> {
+async function checkOut(
+  directory: string,
+  ref: string | null,
+  signal: AbortSignal,
+  onProgress: (line: string) => void,
+): Promise<boolean> {
   const has = (name: string) => hasCommit(directory, name);
   const run = async (...args: string[]) => {
-    await git(directory, ['checkout', '--quiet', '--force', ...args], { signal });
+    await git(directory, ['checkout', '--quiet', '--progress', '--force', ...args], { signal, onProgress });
     return true;
   };
   if (ref === null) {

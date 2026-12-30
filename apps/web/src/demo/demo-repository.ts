@@ -231,9 +231,16 @@ export function createDemoRepositories(now: number) {
           });
         };
         say('cloning');
+        const far = (phase: 'history' | 'files', percent: number | null) => {
+          const repositoryId = repository.id ?? '';
+          send({ v: 1, type: 'repository.progress', turnId: null, repositoryId, phase, percent });
+        };
+        setTimeout(far, 800, 'history', 35);
+        setTimeout(far, 1_800, 'history', 80);
+        setTimeout(far, 3_000, 'files', null);
         setTimeout(() => {
           say('ready');
-        }, 3_000);
+        }, 4_500);
       }
       operations.set(operation.id, operation);
       setTimeout(() => {

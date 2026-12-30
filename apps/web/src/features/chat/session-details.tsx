@@ -31,7 +31,7 @@ import type { DetailsState } from './details-state.ts';
 import { NetworksSection } from './networks-section.tsx';
 import { SecretsSection } from './secrets-section.tsx';
 import { SkillsSection } from './skills-section.tsx';
-import type { Timeline } from './timeline.ts';
+import { cloneOf, type Timeline } from './timeline.ts';
 
 export interface SessionDetailsProps {
   /** For `aria-controls` of the button that shows and hides them. */
@@ -70,7 +70,10 @@ export function SessionDetails({
   const sections = (
     <>
       <EnvironmentSection {...{ org, session, sessionState, isBusy }} />
-      <RepositoriesSection {...{ org, session, access, isBusy, repositorySeq }} />
+      <RepositoriesSection
+        {...{ org, session, access, isBusy, repositorySeq }}
+        progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
+      />
       <ActivitySection
         timeline={timeline}
         onJump={() => {

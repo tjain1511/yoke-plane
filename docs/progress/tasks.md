@@ -197,7 +197,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M13-06 · review · Adding and removing a repository while a session is open, from its details and the composer. The agent hears of it with the next message, git's access ends at once, and files are deleted only when somebody says so
 - M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
 - M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
-- M13-09 · todo · How far a clone is, as git reports it, and trying again after a failure
+- M13-09 · review · How far a clone is, as git reports it, in the conversation and the details, and trying again after a failure
 
 ## M17 · Skills
 

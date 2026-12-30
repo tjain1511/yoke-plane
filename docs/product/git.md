@@ -32,7 +32,7 @@ When the page says **Connect again**, the host does not accept the account any m
 
 Choose the repository when you start a session, with **Add repository** below the message, or in a webhook: search by name, or paste any address of one, also of a page inside it or for ssh. A public repository needs no account. The branch is the default one unless you choose another; a tag or a commit works too.
 
-The transcript says what happens: "Cloned: acme/web at main in 8 s." If it fails, it says why. Fix that, for example by installing the App on the repository, and choose **Clone again**, or send a message. The details of the session show the repository and the branch that the agent is on.
+The transcript says what happens, with how far a longer clone is, and then: "Cloned: acme/web at main in 8 s." If it fails, it says why. Fix that, for example by installing the App on the repository, and choose **Clone again**, or send a message. The details of the session show the repository and the branch that the agent is on.
 
 A new session can have up to ten repositories: after the first, **Add repository** is there again. They are cloned side by side, and the agent starts in the first and is told where the others are. If the first cannot be cloned, the turn fails; without one of the others it goes on, and you both are told. Webhooks start sessions with one.
 

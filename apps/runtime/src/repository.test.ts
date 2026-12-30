@@ -103,7 +103,7 @@ async function start(
       repository,
       toolRules: [{ server: 'fake', tool: 'shell', effect: 'allow' }],
     });
-    return (await plane.turnEnd(id)).map(({ event }) => event);
+    return withoutProgress((await plane.turnEnd(id)).map(({ event }) => event));
   };
   return { plane, runtime, workdir: directory, logs, asked, run };
 }
@@ -116,6 +116,9 @@ const good = (token: string): Answer => ({
 });
 const reply = (events: TurnEvent[]) =>
   events.flatMap((event) => (event.type === 'message.completed' ? [event.text] : []));
+/** On a busy machine even a small clone can take long enough to be reported. */
+const withoutProgress = (events: TurnEvent[]) =>
+  events.filter(({ type }) => type !== 'repository.clone_progress');
 const kinds = (events: TurnEvent[]) =>
   events.map(({ type }) => type).filter((type) => type.startsWith('repository.'));
 const git = (cwd: string, ...args: string[]) =>
@@ -676,7 +679,7 @@ it('clones several repositories side by side, and keeps apart what is done in ea
       ...{ harnessSessionId, repositories, toolRules },
       ...(repository && { repository }),
     });
-    return (await plane.turnEnd(id)).map(({ event }) => event);
+    return withoutProgress((await plane.turnEnd(id)).map(({ event }) => event));
   };
   const work = await realpath(workdir);
   const began = await run('/shell pwd; ls ..', undefined, null);
@@ -742,7 +745,7 @@ it('signs git in outside of the clones only where the control plane says so', as
     const id = turnId(++count);
     const toolRules = [{ server: 'fake', tool: 'shell', effect: 'allow' } as const];
     plane.startTurn(id, `/shell ${command}`, { toolRules, ...more });
-    return reply((await plane.turnEnd(id)).map(({ event }) => event))[0];
+    return reply(withoutProgress((await plane.turnEnd(id)).map(({ event }) => event)))[0];
   };
   const clone = (name: string) =>
     `GIT_TERMINAL_PROMPT=0 git clone -q ${host.url}/acme/web.git ${name} && ls ${name}`;
@@ -794,7 +797,7 @@ it('takes another repository and gives one up while the session goes on', async 
     const id = turnId(++count);
     const toolRules = [{ server: 'fake', tool: 'shell', effect: 'allow' } as const];
     plane.startTurn(id, input, { harnessSessionId, repositories, toolRules });
-    return (await plane.turnEnd(id)).map(({ event }) => event);
+    return withoutProgress((await plane.turnEnd(id)).map(({ event }) => event));
   };
   const work = await realpath(workdir);
   const [first, second] = [web({ id: WEB }), open()];

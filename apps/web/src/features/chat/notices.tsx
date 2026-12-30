@@ -32,7 +32,14 @@ import {
 import { describeEnd } from '../../lib/end-reasons.ts';
 import { formatDateTime, sentence } from '../../lib/format.ts';
 import { CloneAgain } from '../git/repositories-section.tsx';
-import { checkedOut, CLONE_PROBLEMS, counted, needsAccount, repositoriesOf } from '../git/repositories.ts';
+import {
+  checkedOut,
+  CLONE_PROBLEMS,
+  counted,
+  needsAccount,
+  progressText,
+  repositoriesOf,
+} from '../git/repositories.ts';
 import { choiceLabel } from '../models/models.ts';
 import { MODE_NAMES } from '../models/modes.ts';
 import { providerTitle } from '../providers/providers.ts';
@@ -165,12 +172,14 @@ function RepositoryNotice(props: Extract<Notice, { type: 'repository' }>) {
   // What is left to do is known by the session: another try may have worked since.
   const now = repositoriesOf(session).find(({ id }) => id !== undefined && id === repository.id);
   const canRetry = access === 'write' && session.status === 'open' && now?.status === 'failed';
+  const progress = progressText(props.progress);
   const at = checkedOut(repository);
   const name = at === null ? repository.fullName : `${repository.fullName} at ${at}`;
   if (state === 'cloning') {
     return (
       <Line icon={FolderGit2} busy="cloning">
         <StatusText>{`Cloning ${name}`}</StatusText>
+        {progress !== null && <span className="tabular-nums">{` · ${progress}`}</span>}
       </Line>
     );
   }

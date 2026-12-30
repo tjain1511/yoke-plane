@@ -1,4 +1,4 @@
-import type { Session, SessionRepository } from '@yoke/contracts';
+import type { CloneProgress, Session, SessionRepository } from '@yoke/contracts';
 import { Alert, Button, Checkbox, IconButton, LoadingLine, Tooltip } from '@yoke/ui';
 import {
   FolderGit2,
@@ -21,7 +21,7 @@ import {
 import type { SessionAccess } from '../../lib/access.ts';
 import { DetailsSection } from '../chat/details-section.tsx';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { CLONE_PROBLEMS, checkedOut, choiceOf, repositoriesOf } from './repositories.ts';
+import { CLONE_PROBLEMS, checkedOut, choiceOf, progressText, repositoriesOf } from './repositories.ts';
 import { RepositoryDialog } from './repository-dialog.tsx';
 import { useHasGitHost } from './repository-picker.tsx';
 
@@ -32,6 +32,8 @@ interface RepositoriesSectionProps {
   isBusy: boolean;
   /** Changes with every event about the repositories. */
   repositorySeq: number;
+  /** How far the clone of one is. */
+  progressOf: (repositoryId: string | undefined) => CloneProgress | null;
 }
 
 /** What the session works in, and for its owner a way to change that while it runs. */
@@ -41,6 +43,7 @@ export function RepositoriesSection({
   access,
   isBusy,
   repositorySeq,
+  progressOf,
 }: RepositoriesSectionProps) {
   const repositories = repositoriesOf(session);
   const canChange = access === 'write' && session.status === 'open';
@@ -54,6 +57,7 @@ export function RepositoriesSection({
             <Repository
               key={repository.id ?? repository.fullName}
               {...{ org, session, repository, canChange, isBusy }}
+              progress={progressText(progressOf(repository.id))}
             />
           ))}
         </ul>
@@ -79,9 +83,11 @@ function Repository({
   repository,
   canChange,
   isBusy,
+  progress,
 }: Pick<RepositoriesSectionProps, 'org' | 'session' | 'isBusy'> & {
   repository: SessionRepository;
   canChange: boolean;
+  progress: string | null;
 }) {
   const [removing, setRemoving] = useState(false);
   const { id, fullName, status, url, problem } = repository;
@@ -101,7 +107,11 @@ function Repository({
           {fullName}
         </a>
         {status === 'cloning' ? (
-          <LoadingLine glyph="cloning" className="text-xs">
+          <LoadingLine
+            glyph="cloning"
+            className="text-xs"
+            detail={progress !== null && <span className="tabular-nums">{progress}</span>}
+          >
             Cloning
           </LoadingLine>
         ) : status === 'failed' ? (

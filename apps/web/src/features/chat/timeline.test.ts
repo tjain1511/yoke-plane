@@ -149,10 +149,15 @@ const addedStatus = (change: 'cloning' | 'failed' | 'cloned'): StoredSessionEven
   ...{ v: 1, type: 'repository.status', turnId: null, change, replaced: false },
   repository: { ...added, status: change === 'cloned' ? 'ready' : change },
 });
+const progressed = (phase: 'history' | 'files', percent: number | null): StoredSessionEvent => ({
+  ...{ v: 1, type: 'repository.progress', turnId: null, repositoryId: added.id, phase, percent },
+});
 /** Another repository comes and goes between turns. */
 const ANOTHER: StoredSessionEvent[] = [
   { v: 1, type: 'repository.added', repository: added },
   addedStatus('cloning'),
+  progressed('history', 40),
+  progressed('files', null),
   addedStatus('cloned'),
   { v: 1, type: 'repository.removed', repository: { ...added, status: 'ready' }, deleteFiles: false },
 ];
@@ -1056,6 +1061,12 @@ it('follows repositories that are added, cloned again and removed between turns'
     { notice: { type: 'repository_added', fullName: 'acme/api' } },
     { notice: { type: 'repository', state: 'failed' } },
   ]);
+  // Late news of a clone that is over.
+  expect(receive(failed, progressed('files', 10)).items).toEqual(failed.items);
+  const half = receive(failed, addedStatus('cloning'), progressed('history', 50));
+  expect(half.items.at(-1)).toMatchObject({
+    notice: { state: 'cloning', progress: { phase: 'history', percent: 50 } },
+  });
   // Another try is news of its own.
   const again = receive(failed, addedStatus('cloning'), addedStatus('cloned'));
   expect(again.items.slice(2)).toMatchObject([

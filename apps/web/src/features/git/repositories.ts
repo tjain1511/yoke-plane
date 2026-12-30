@@ -1,5 +1,6 @@
 import { isAtGitHost } from '@yoke/contracts';
 import type {
+  CloneProgress,
   GitCloneProblem,
   GitHostKind,
   RepositoryProblem,
@@ -38,6 +39,14 @@ export const choiceOf = ({ host, fullName }: SessionRepository): SessionReposito
 /** What is checked out, as short as possible. */
 export const checkedOut = ({ branch, commit, requestedRef }: SessionRepository) =>
   branch ?? commit?.slice(0, 7) ?? requestedRef;
+
+/** How far a clone is, behind the words that it goes on. */
+export const progressText = (progress: CloneProgress | null): string | null => {
+  if (!progress) return null;
+  const { phase, percent } = progress;
+  const what = phase === 'history' ? 'the history' : 'the files';
+  return percent === null ? what : `${what}, ${String(percent)}%`;
+};
 
 /** Why a clone failed and what somebody can do about it. */
 export const CLONE_PROBLEMS: Record<GitCloneProblem, string> = {

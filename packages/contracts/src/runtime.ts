@@ -5,6 +5,7 @@ import { Attachment } from './attachments.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
 import {
+  CloneProgress,
   CommitAuthor,
   GitCloneProblem,
   MAX_SESSION_REPOSITORIES,
@@ -354,6 +355,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
   }),
   /** The socket of `access.open` could not be opened: wrong instance, no network, refused token. */
   z.object({ type: z.literal('access.failed'), grantId: Id }),
+  /** How far the clone is that a `repository.request` asked for. In a turn it is an event of the turn. */
+  z.object({ type: z.literal('repository.progress'), repositoryId: Id, ...CloneProgress.shape }),
   z.object({ type: z.literal('repository.result'), requestId: Id, outcome: RepositoryOutcome }),
   /** What is true of the machine now. Sent after each connection, and when it changes. */
   z.object({

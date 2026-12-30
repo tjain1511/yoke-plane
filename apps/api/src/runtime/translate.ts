@@ -72,6 +72,7 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
     case 'limits.reported':
       return { kind: 'limits', limits: event.limits };
     case 'repository.cloning':
+    case 'repository.clone_progress':
     case 'repository.cloned':
     case 'repository.clone_failed':
     case 'repository.moved':

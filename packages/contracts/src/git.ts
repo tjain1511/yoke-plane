@@ -378,12 +378,24 @@ export type RemoveRepositoryQuery = z.infer<typeof RemoveRepositoryQuery>;
 export const RepositoryRemoval = z.object({ operation: RepositoryOperation.nullable() });
 export type RepositoryRemoval = z.infer<typeof RepositoryRemoval>;
 
+/**
+ * How far a clone is, as git says it. First comes the history, then the files of what is checked out.
+ * `percent` is null while git does not say.
+ */
+export const CloneProgress = z.object({
+  phase: z.enum(['history', 'files']),
+  percent: z.number().int().min(0).max(100).nullable(),
+});
+export type CloneProgress = z.infer<typeof CloneProgress>;
+
 /** Missing from a runtime of before a session could have several: the first. */
 const which = { repositoryId: Id.optional() };
 
 /** What the runtime says about a repository of a turn. The api adds the rest from the database. */
 export const RepositoryEvent = z.discriminatedUnion('type', [
   z.object({ ...which, type: z.literal('repository.cloning') }),
+  /** Only of a clone that takes longer, and not more than once a second. */
+  z.object({ ...which, type: z.literal('repository.clone_progress'), ...CloneProgress.shape }),
   z.object({ ...which, type: z.literal('repository.cloned'), ...RepositoryClone.shape }),
   z.object({ ...which, type: z.literal('repository.clone_failed'), problem: GitCloneProblem }),
   /** The turn left another branch or commit checked out. */

@@ -32,7 +32,7 @@ import { type RawData, WebSocket } from 'ws';
 import { z } from 'zod';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { GitAccounts } from '../git-accounts.ts';
-import { dueRequests, finishOperation, refreshPullRequest } from '../session-repository.ts';
+import { dueRequests, finishOperation, noteProgress, refreshPullRequest } from '../session-repository.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { answerCredentialsRequest } from './credentials.ts';
@@ -362,6 +362,11 @@ export class RuntimeConnection {
 
     if (frame.data.type === 'machine.report') {
       await ingestMachineReport(this.#deps.db, this.#binding, frame.data);
+      return;
+    }
+
+    if (frame.data.type === 'repository.progress') {
+      await noteProgress(this.#deps, this.#binding, frame.data);
       return;
     }
 

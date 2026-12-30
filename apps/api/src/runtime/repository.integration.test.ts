@@ -506,7 +506,8 @@ it('gets another repository and loses one while it is open', async () => {
     20_000,
   );
   expect(await readFile(`${directory}-too/b.txt`, 'utf8')).toBe('two\n');
-  expect((await events(sessionId)).slice(-3)).toMatchObject([
+  const news = (await events(sessionId)).filter(({ type }) => type !== 'repository.progress');
+  expect(news.slice(-3)).toMatchObject([
     { type: 'repository.added', repository: { fullName: other } },
     { type: 'repository.status', change: 'cloning', turnId: null },
     { type: 'repository.status', change: 'cloned', turnId: null, repository: { id } },
@@ -562,4 +563,42 @@ it('leaves a clone to the next turn when the machine cannot do it alone, or is n
   const { workdir } = await boot(session.id);
   await run(session.id, 'hello');
   expect(await readFile(join(workdir, fullName.split('/')[1] ?? '', 'a.txt'), 'utf8')).toBe('one\n');
+});
+
+it('tells how far a clone is, as long as it goes on', async () => {
+  const session = await api.createSession(member);
+  const { token } = await bootMachine(api, session.id);
+  const raw = await RawRuntime.connect(api, token, { repositories: true });
+  cleanups.push(() => {
+    raw.drop();
+  });
+  await raw.next('welcome');
+  await until(async () => (await currentMachine(api, session.id)).status === 'running', 'machine to run');
+  const added = await member.post<SessionRepository>(`${ORG}/sessions/${session.id}/repositories`, {
+    fullName,
+  });
+  const repositoryId = added.body.id ?? '';
+  const { requestId } = await raw.next('repository.request');
+  const far = (percent: number) => {
+    raw.send({ type: 'repository.progress', repositoryId, phase: 'history', percent });
+  };
+  far(40);
+  raw.send({
+    ...{ type: 'repository.result', requestId },
+    outcome: { ok: false, problem: 'unreachable', error: 'gone' },
+  });
+  // It is over, so this is no news.
+  far(80);
+  raw.send({ type: 'repository.progress', repositoryId: session.id, phase: 'files', percent: null });
+  // Another try. What it says comes after all of the above.
+  await until(async () => (await events(session.id)).at(-1)?.['change'] === 'failed', 'the clone to fail');
+  await member.post(`${at(session.id, '/operations')}?repositoryId=${repositoryId}`, { kind: 'clone' });
+  await raw.next('repository.request', 2);
+  far(10);
+  const seen = () => events(session.id, 'repository.progress');
+  await until(async () => (await seen()).some((one) => one['percent'] === 10), 'the second try');
+  expect(await seen()).toMatchObject([
+    { turnId: null, repositoryId, phase: 'history', percent: 40 },
+    { percent: 10 },
+  ]);
 });

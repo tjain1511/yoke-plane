@@ -623,7 +623,14 @@ export class Runtime {
       await this.#resumed;
       if (action.kind === 'clone') {
         const { repository } = request;
-        if (repository) return this.#repositories.add(repository, signal);
+        if (repository) {
+          return this.#repositories.add(repository, signal, async (progress) => {
+            // Old news is no use after a new connection.
+            if (repositoryId === undefined || !this.#connection.ready) return;
+            const frame: RuntimeFrame = { type: 'repository.progress', repositoryId, ...progress };
+            await this.#connection.send(JSON.stringify(frame));
+          });
+        }
         return { ok: false, problem: 'failed', error: 'the request does not say what to clone' };
       }
       if (action.kind === 'forget') {

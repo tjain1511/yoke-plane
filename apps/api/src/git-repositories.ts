@@ -293,6 +293,12 @@ export async function recordRepository(
     case 'repository.cloning':
       await update({ status: 'cloning', problem: null });
       break;
+    case 'repository.clone_progress': {
+      // It comes too late when somebody stopped the clone.
+      if (before.status !== 'cloning') return undefined;
+      const { phase, percent } = event;
+      return { v: 1, type: 'repository.progress', turnId, repositoryId: before.id, phase, percent };
+    }
     case 'repository.cloned': {
       const { branch, commit, baseBranch, directory } = event;
       await clearRepositoryChanges(trx, binding, before.id);
