@@ -26,6 +26,7 @@ import { AccessTunnels } from './access.ts';
 import { Connection } from './connection.ts';
 import { type CredentialsAnswer, openCredentialEndpoint } from './credential-endpoint.ts';
 import { watchForFreeze } from './freeze-watch.ts';
+import type { Desktop } from './desktop/desktop.ts';
 import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import type { Redactor } from './redactor.ts';
@@ -41,6 +42,8 @@ export interface RuntimeOptions {
   harnesses: HarnessKind[];
   /** What interactive access this machine can offer. */
   access: MachineAccessKind[];
+  /** Its display is also for what the agent starts. */
+  desktop?: Desktop;
   getAdapter: (kind: HarnessKind) => HarnessAdapter;
   redactor: Redactor;
   log: Logger;
@@ -127,6 +130,7 @@ export class Runtime {
     this.#tunnels = new AccessTunnels({
       controlPlaneUrl: options.controlPlaneUrl,
       workdir: () => this.#repository.directory,
+      desktop: options.desktop,
       log: options.log,
       onFailed: (grantId) => {
         const frame: RuntimeFrame = { type: 'access.failed', grantId };
@@ -207,6 +211,7 @@ export class Runtime {
     clearInterval(this.#heartbeat);
     this.#stopFreezeWatch?.();
     await tunnels;
+    await this.#options.desktop?.close();
     await this.#repository.close();
     await this.#connection.stop();
     for (const turn of this.#turns.values()) turn.spool.close();
@@ -447,8 +452,16 @@ export class Runtime {
     await this.#repository.prepare(repository, emit, control.signal);
   }
 
+  /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
+  #withDisplay(options: RunTurnOptions): RunTurnOptions {
+    const { start } = options;
+    const secretEnv = { ...this.#options.desktop?.env, ...start.secretEnv };
+    return { ...options, start: { ...start, secretEnv } };
+  }
+
   /** `runTurn`, with an endpoint for credentials next to it when the session has any. */
-  async #runWithCredentials(options: RunTurnOptions): Promise<void> {
+  async #runWithCredentials(asked: RunTurnOptions): Promise<void> {
+    const options = this.#withDisplay(asked);
     const { start } = options;
     if (!start.credentials) return runTurn(options);
     const { aws } = start.credentials;

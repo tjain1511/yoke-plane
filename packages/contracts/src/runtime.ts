@@ -158,8 +158,10 @@ export const AccessOpen = z.object({
   type: z.literal('access.open'),
   grantId: Id,
   kind: MachineAccessKind,
-  /** On the machine's own 127.0.0.1. Null for a terminal. */
+  /** On the machine's own 127.0.0.1. Null for a terminal and a desktop. */
   port: AccessPort.nullable(),
+  /** For a desktop. The machine holds to it, whatever the browser sends. Missing means the least. */
+  desktop: z.object({ viewOnly: z.boolean(), clipboard: z.boolean() }).optional(),
   /** The api instance that waits for the socket. Null: where the control channel goes. */
   url: z.string().nullable(),
   /** Works once. Never logged. */
@@ -167,7 +169,7 @@ export const AccessOpen = z.object({
   /** The runtime ends it by itself after that, should the control plane not. */
   maxSeconds: z.number().int().positive(),
   /**
-   * Bytes of a terminal's output that may wait for an `ack`. An older control plane sends none and never
+   * Bytes of output that may wait for an `ack`. An older control plane sends none and never
    * acknowledges anything, so without it there is no limit.
    */
   window: z.number().int().positive().optional(),

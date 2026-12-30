@@ -10,7 +10,7 @@ import {
   type Trx,
   withTenant,
 } from '@yoke/db';
-import { accessEnd, type AccessRequest, type Actor } from '@yoke/domain';
+import { accessEnd, type AccessRequest, type Actor, canAccessSession } from '@yoke/domain';
 import type { ApiConfig } from '../config.ts';
 import { loadSettings } from '../settings.ts';
 
@@ -24,18 +24,21 @@ export async function accessRequest(
     session,
     kind,
     port = null,
-  }: { actor: Actor; session: Session; kind: AccessKind; port?: number | null },
+    viewOnly = false,
+  }: { actor: Actor; session: Session; kind: AccessKind; port?: number | null; viewOnly?: boolean },
 ) {
   const machine = await getCurrentMachine(trx, tenant, session.id);
   const settings = await loadSettings(trx, tenant, config, { projectId: session.projectId });
-  return { actor, session, machine, settings, kind, port } satisfies AccessRequest;
+  return { actor, session, machine, settings, kind, port, viewOnly } satisfies AccessRequest;
 }
 
 export interface Standing {
   /** Why the access has to end now. */
   end: AccessEndReason | null;
-  /** Whether what is typed keeps the machine awake. */
+  /** Whether what is typed keeps the machine awake. For a desktop: that somebody has it open. */
   inputIsActivity: boolean;
+  /** How long a desktop may stay open without somebody who uses it. */
+  desktopIdleMs?: number;
 }
 
 /** Whether an open grant may go on, judged from the database as it is now. */
@@ -53,10 +56,23 @@ export async function standingOf(
     const actor = role && { userId: held.userId, role };
     const request =
       actor &&
-      (await accessRequest(trx, tenant, config, { actor, session, kind: grant.kind, port: grant.port }));
+      (await accessRequest(trx, tenant, config, {
+        actor,
+        session,
+        kind: grant.kind,
+        port: grant.port,
+        viewOnly: grant.viewOnly,
+      }));
+    const settings = request?.settings;
+    // Whoever watches the session of somebody else is not at work in it.
+    const isAtWork = actor !== undefined && canAccessSession(actor, session, 'session.access');
     return {
       end: accessEnd({ now: now(), grant, signedIn, request }),
-      inputIsActivity: request?.settings['access.terminalInputIsActivity'].value ?? false,
+      inputIsActivity:
+        grant.kind === 'desktop'
+          ? isAtWork && (settings?.['access.desktopIsActivity'].value ?? false)
+          : (settings?.['access.terminalInputIsActivity'].value ?? false),
+      ...(settings && { desktopIdleMs: settings['access.desktopIdleSeconds'].value * 1_000 }),
     };
   });
 }

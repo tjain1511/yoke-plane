@@ -4,6 +4,7 @@ export * from './account-pools.ts';
 export * from './clocks.ts';
 export * from './compatibility.ts';
 export * from './connectors.ts';
+export * from './desktop.ts';
 export * from './event-delivery.ts';
 export * from './git.ts';
 export * from './id.ts';

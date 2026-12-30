@@ -22,6 +22,8 @@ export type ActivityKind =
   | 'approval_answer'
   | 'interactive_reconnect'
   | 'terminal_input'
+  /** Somebody who may use it is connected to the desktop (ADR 0040). */
+  | 'desktop_open'
   | 'runtime_working'
   | 'passive_connection'
   | 'keepalive';
@@ -31,6 +33,7 @@ const COUNTS: Record<ActivityKind, boolean> = {
   approval_answer: true,
   interactive_reconnect: true,
   terminal_input: true,
+  desktop_open: true,
   runtime_working: true,
   passive_connection: false,
   keepalive: false,
