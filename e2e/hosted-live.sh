@@ -30,9 +30,10 @@
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
-#                       With HOSTED_CONNECTIONS=aws=<name>,vault=<name>, connections that the other side
+#                       With HOSTED_CONNECTIONS=aws=<name>,vault=<name>,vpn=<name>, connections that the other side
 #                       trusts already: `conn-aws-role` (two turns), `conn-vault` (one), `conn-leak` (one),
-#                       and one turn to begin with
+#                       `conn-vpn` (four, with HOSTED_VPN_PAGE, an http address that only the network leads
+#                       to, and a provider whose machines can join), and one turn to begin with
 #   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
 #   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev
 #
@@ -57,6 +58,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -e "HOSTED_PROFILE=${HOSTED_PROFILE:-features $provider $harness}" \
     -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
     -e "HOSTED_STEPS=${HOSTED_STEPS:-}" -e "HOSTED_CONNECTIONS=${HOSTED_CONNECTIONS:-}" \
+    -e "HOSTED_VPN_PAGE=${HOSTED_VPN_PAGE:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \

@@ -1239,6 +1239,25 @@ const PAGES = [
     ready: (page) => page.getByRole('heading', { name: 'Let it in on the other side' }),
   },
   {
+    name: 'connections-new-network',
+    milestone: 'm18',
+    path: '/o/acme/settings/secrets/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'Private network' }).click();
+      const routes = page.getByRole('textbox', { name: 'Routes' });
+      await routes.scrollIntoViewIfNeeded();
+      return routes;
+    },
+  },
+  {
+    name: 'connections-network',
+    milestone: 'm18',
+    path: `/o/acme/settings/secrets/${demoId('020', 6)}`,
+    mobile: true,
+    ready: (page) => page.getByText('[Peer]').first(),
+  },
+  {
     name: 'secrets-give',
     milestone: 'm3',
     path: `/o/acme/settings/secrets/${demoId('020', 3)}`,
