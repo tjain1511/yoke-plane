@@ -464,8 +464,8 @@ describe('a connection that breaks', () => {
     await until(() => /\^C[^]*\$ /.test(second.text), 'the prompt');
     second.type('exit\r');
     expect(await second.ended()).toBe('closed');
-    // The browser hears it before it is written down.
-    expect(await ending(body.grant.id)).toMatchObject({ reason: 'closed' });
+    // Whoever saw it end finds that in the audit log.
+    expect((await auditOf(body.grant.id)).at(-1)?.detail).toMatchObject({ reason: 'closed' });
     const { bytes_from_machine: bytes } = await grantRow(body.grant.id);
     expect(bytes).toBe(first.received + second.received);
     expect((await auditOf(body.grant.id)).map(({ action }) => action)).toEqual([
