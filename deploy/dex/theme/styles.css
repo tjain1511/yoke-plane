@@ -1,0 +1,178 @@
+/*
+ * The sign-in page of Dex in the look of the app. Dex has its own templates, so only what its classes
+ * reach can change. The values are those of packages/ui/src/styles/tokens.css. The page follows the
+ * system between light and dark: Dex cannot know what somebody chose in the app.
+ */
+:root {
+  color-scheme: light dark;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.16 0 0);
+  --card: oklch(1 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --border: oklch(0.92 0 0);
+  --input: oklch(0.65 0 0);
+  --primary: oklch(0.21 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --brand: oklch(0.5454 0.2512 264.86);
+  --destructive: oklch(0.53 0.2 27);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.155 0 0);
+    --foreground: oklch(0.97 0 0);
+    --card: oklch(0.19 0 0);
+    --muted-foreground: oklch(0.72 0 0);
+    --border: oklch(0.3 0 0);
+    --input: oklch(0.52 0 0);
+    --primary: oklch(0.93 0 0);
+    --primary-foreground: oklch(0.21 0 0);
+    --brand: oklch(0.6503 0.1856 266.56);
+    --destructive: oklch(0.71 0.17 24);
+  }
+}
+
+.theme-body {
+  /* Read by the pages of Dex that share static/main.css. */
+  --dex-fg: var(--foreground);
+  --dex-fg-muted: var(--muted-foreground);
+  --dex-border: var(--border);
+  --dex-accent: var(--brand);
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    'Noto Sans',
+    sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The header of the app: the logo in the same place and size, so that signing in does not jump. */
+.theme-navbar {
+  align-items: center;
+  display: flex;
+  height: 56px;
+  padding: 0 16px;
+}
+.theme-navbar__logo-wrap {
+  display: flex;
+}
+.theme-navbar__logo {
+  display: block;
+  height: 28px;
+  width: auto;
+}
+@media (min-width: 48rem) {
+  .theme-navbar {
+    padding: 0 32px;
+  }
+}
+
+.dex-container {
+  color: inherit;
+  margin: 12vh auto 60px;
+  max-width: 416px;
+}
+
+.theme-panel {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px 0 oklch(0 0 0 / 8%);
+  padding: 28px;
+  text-align: left;
+}
+.theme-heading {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0 0 20px;
+}
+
+.theme-form-row {
+  margin: 16px 0;
+}
+.theme-form-label {
+  font-weight: 500;
+  margin: 0 0 6px;
+}
+.theme-form-input {
+  background-color: var(--background);
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  color: var(--foreground);
+  display: block;
+  font: inherit;
+  /* Below 16 pixels iOS zooms into the field. */
+  font-size: 16px;
+  height: 40px;
+  padding: 8px 12px;
+  width: 100%;
+}
+.theme-form-input::placeholder {
+  color: var(--muted-foreground);
+}
+.theme-remember-me {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+}
+
+.theme-form-input:focus-visible,
+.dex-btn:focus-visible,
+.theme-body a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.theme-btn--primary,
+.theme-btn--success {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 16px;
+  font-weight: 500;
+  height: 44px;
+  margin-top: 8px;
+  padding: 0 24px;
+  width: 100%;
+}
+.theme-btn--primary:hover,
+.theme-btn--success:hover {
+  background-color: color-mix(in oklab, var(--primary) 90%, transparent);
+}
+.theme-btn-provider {
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  width: 100%;
+}
+.theme-btn-provider:hover {
+  background-color: color-mix(in oklab, var(--foreground) 5%, var(--background));
+}
+
+.dex-error-box {
+  background-color: color-mix(in oklab, var(--destructive) 10%, var(--card));
+  border: 1px solid color-mix(in oklab, var(--destructive) 25%, transparent);
+  color: var(--destructive);
+  margin: 16px 0;
+  max-width: none;
+}
+.theme-link-back {
+  margin-top: 16px;
+}
+.dex-subtle-text {
+  color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dex-btn {
+    transition: none;
+  }
+}

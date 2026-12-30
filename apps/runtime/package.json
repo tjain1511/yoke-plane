@@ -1,0 +1,22 @@
+{
+  "name": "@yoke/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "build": "node ../../scripts/bundle.mjs --standalone src/main.ts"
+  },
+  "dependencies": {
+    "@yoke/config": "workspace:*",
+    "@yoke/contracts": "workspace:*",
+    "@yoke/harness-adapters": "workspace:*",
+    "pino": "catalog:",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/ws": "catalog:",
+    "@yoke/testing": "workspace:*"
+  }
+}

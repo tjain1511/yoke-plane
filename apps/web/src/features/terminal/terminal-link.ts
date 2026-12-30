@@ -1,0 +1,301 @@
+import {
+  type AccessClientFrame,
+  type AccessEndReason,
+  type AccessOpened,
+  AccessServerFrame,
+  TERMINAL_ACK_BYTES,
+} from '@yoke/contracts';
+import { errorMessage } from '../../api/api-error.ts';
+import { withQuery } from '../../api/client.ts';
+import type { AccessSocket } from '../../services.tsx';
+import { END_TEXTS, type EndText, LOST } from './end-texts.ts';
+
+export type TerminalState =
+  | { status: 'connecting' }
+  | { status: 'connected' }
+  /** The shell goes on, and what it says meanwhile comes later. */
+  | { status: 'reconnecting' }
+  | ({ status: 'ended' } & EndText);
+
+/** How long a key takes to the machine and back, without what the shell does with it. */
+export interface Latency {
+  totalMs: number;
+  /** The part of it between the platform and the machine. Null while it is not known. */
+  machineMs: number | null;
+}
+
+export interface TerminalLinkOptions {
+  open: () => Promise<AccessOpened>;
+  openSocket: (path: string) => AccessSocket;
+  /** Why a grant ended, or null while it is open. */
+  endReason: (grantId: string) => Promise<AccessEndReason | null>;
+  /** Ends a grant whose socket is gone. */
+  abandon: (grantId: string) => void;
+  /** `drawn` has to be called once this is on the screen, for the shell to go on. */
+  onOutput: (data: Uint8Array, drawn: () => void) => void;
+  onState: (state: TerminalState) => void;
+  onLatency: (latency: Latency) => void;
+}
+
+const OPEN = 1;
+/** The largest message of the api is 1 MiB, but smaller ones let Ctrl+C pass sooner. */
+const PIECE_BYTES = 64 * 1024;
+const PING_MS = 4_000;
+/** Without an answer for that long the connection is dead, although nobody said so. */
+const SILENCE_MS = 8_000;
+/** The api keeps the shell for 60 seconds. */
+const COME_BACK_MS = 55_000;
+const RETRY_MS = { first: 250, longest: 4_000 };
+/** Not a goodbye: the api waits for a new connection. */
+const DEAD = 4000;
+/** What may be typed ahead while there is no connection. */
+const TYPED_AHEAD_BYTES = 4 * 1024;
+
+const encoder = new TextEncoder();
+
+/**
+ * The browser's end of one shell. Sends at once, says how much was drawn, measures the distance, and gets
+ * the connection back when the network drops it: the api keeps what was on its way, and so does this.
+ */
+export class TerminalLink {
+  readonly #options: TerminalLinkOptions;
+  #socket: AccessSocket | undefined;
+  #grant: { id: string; path: string } | undefined;
+  #over = false;
+  #joined = false;
+  #size: { cols: number; rows: number } | undefined;
+  /** What it may come back with. An older api gives none. */
+  #resumeKey: string | undefined;
+  #received = 0;
+  #drawn = 0;
+  #acknowledged = 0;
+  /** Input that the api has not confirmed, and how much came before it. */
+  #unconfirmed: Uint8Array<ArrayBuffer>[] = [];
+  #confirmed = 0;
+  #typedAhead = 0;
+  #ping: { id: number; at: number } | undefined;
+  #pings = 0;
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+  #lostAt: number | undefined;
+  #attempts = 0;
+
+  constructor(options: TerminalLinkOptions) {
+    this.#options = options;
+  }
+
+  start(): void {
+    this.#options.open().then(
+      ({ grant, ticket, streamPath }) => {
+        // Nobody uses this ticket, so it ends by itself.
+        if (this.#over) return;
+        this.#grant = { id: grant.id, path: streamPath };
+        this.#connect({ ticket, flow: '1' });
+        window.addEventListener('online', this.#online);
+      },
+      (error: unknown) => {
+        this.#end({ title: 'The terminal could not be opened', explanation: errorMessage(error) });
+      },
+    );
+  }
+
+  type(text: string): void {
+    if (this.#over || !this.#joined) return;
+    const bytes = encoder.encode(text);
+    if (this.#lostAt !== undefined) {
+      this.#typedAhead += bytes.length;
+      if (this.#typedAhead > TYPED_AHEAD_BYTES) return;
+    }
+    for (let from = 0; from < bytes.length; from += PIECE_BYTES) {
+      const piece = bytes.subarray(from, from + PIECE_BYTES);
+      if (this.#resumeKey !== undefined) this.#unconfirmed.push(piece);
+      if (this.#lostAt === undefined) this.#socket?.send(piece);
+    }
+  }
+
+  resize(size: { cols: number; rows: number }): void {
+    this.#size = size;
+    if (this.#joined) this.#tell({ type: 'resize', ...size });
+  }
+
+  /** The person leaves. The shell ends. */
+  close(): void {
+    // Without a connection the api would keep the shell for a while.
+    if (this.#lostAt !== undefined && this.#grant && !this.#over) this.#options.abandon(this.#grant.id);
+    this.#finish();
+  }
+
+  #finish(): void {
+    this.#over = true;
+    clearInterval(this.#timer);
+    clearTimeout(this.#retry);
+    window.removeEventListener('online', this.#online);
+    this.#socket?.close();
+  }
+
+  #end(text: EndText): void {
+    if (this.#over) return;
+    this.#finish();
+    this.#options.onState({ status: 'ended', ...text });
+  }
+
+  #tell(frame: AccessClientFrame): void {
+    if (this.#lostAt === undefined && this.#socket?.readyState === OPEN) {
+      this.#socket.send(JSON.stringify(frame));
+    }
+  }
+
+  #connect(query: Record<string, string>): void {
+    if (!this.#grant) return;
+    const socket = this.#options.openSocket(withQuery(this.#grant.path, query));
+    socket.binaryType = 'arraybuffer';
+    this.#socket = socket;
+    const isCurrent = () => !this.#over && this.#socket === socket;
+    socket.addEventListener('message', (event) => {
+      if (!isCurrent()) return;
+      const { data } = event as MessageEvent<string | ArrayBuffer>;
+      if (typeof data === 'string') this.#hear(data);
+      else this.#receive(new Uint8Array(data));
+    });
+    socket.addEventListener('close', () => {
+      if (isCurrent()) this.#lost();
+    });
+  }
+
+  #receive(data: Uint8Array): void {
+    this.#received += data.length;
+    this.#options.onOutput(data, () => {
+      this.#drawn += data.length;
+      if (this.#resumeKey === undefined || this.#drawn - this.#acknowledged < TERMINAL_ACK_BYTES) return;
+      this.#acknowledged = this.#drawn;
+      this.#tell({ type: 'ack', bytes: this.#drawn });
+    });
+  }
+
+  #hear(data: string): void {
+    const frame = AccessServerFrame.safeParse(JSON.parse(data)).data;
+    if (frame?.type === 'ended') this.#end(END_TEXTS[frame.reason]);
+    else if (frame?.type === 'pong') this.#measure(frame);
+    else if (frame?.type === 'ready') {
+      this.#joined = true;
+      this.#lostAt = undefined;
+      this.#attempts = 0;
+      this.#typedAhead = 0;
+      this.#resumeKey = frame.flow?.resumeKey;
+      if (this.#size) this.#tell({ type: 'resize', ...this.#size });
+      if (frame.flow) {
+        this.#confirm(frame.flow.received);
+        for (const piece of this.#unconfirmed) this.#socket?.send(piece);
+        clearInterval(this.#timer);
+        this.#timer = setInterval(() => {
+          this.#probe();
+        }, PING_MS);
+        this.#ping = undefined;
+        this.#probe();
+      }
+      this.#options.onState({ status: 'connected' });
+    }
+  }
+
+  /** The api has that much of the input. */
+  #confirm(bytes: number): void {
+    while (this.#confirmed < bytes) {
+      const oldest = this.#unconfirmed.shift();
+      if (!oldest) break;
+      const rest = oldest.subarray(bytes - this.#confirmed);
+      if (rest.length > 0) this.#unconfirmed.unshift(rest);
+      this.#confirmed += oldest.length - rest.length;
+    }
+  }
+
+  #probe(): void {
+    const now = performance.now();
+    if (this.#ping === undefined) {
+      this.#ping = { id: ++this.#pings, at: now };
+      this.#tell({ type: 'ping', id: this.#ping.id });
+    } else if (now - this.#ping.at >= SILENCE_MS) {
+      this.#lost();
+    }
+  }
+
+  #measure({ id, received, machineMs }: { id: number; received: number; machineMs: number | null }): void {
+    this.#confirm(received);
+    if (this.#ping?.id !== id) return;
+    const platformMs = performance.now() - this.#ping.at;
+    this.#ping = undefined;
+    // The first answer comes before the platform knows its part.
+    if (machineMs === null) {
+      setTimeout(() => {
+        if (this.#ping === undefined && !this.#over) this.#probe();
+      }, 500);
+    }
+    this.#options.onLatency({ totalMs: platformMs + (machineMs ?? 0), machineMs });
+  }
+
+  #online = (): void => {
+    if (this.#lostAt === undefined) return;
+    this.#attempts = 0;
+    this.#comeBack(0);
+  };
+
+  /** The connection is gone, with or without a word. */
+  #lost(): void {
+    const socket = this.#socket;
+    this.#socket = undefined;
+    socket?.close(DEAD);
+    clearInterval(this.#timer);
+    if (this.#lostAt === undefined) {
+      this.#lostAt = performance.now();
+      if (this.#resumeKey !== undefined) this.#options.onState({ status: 'reconnecting' });
+      this.#comeBack(0);
+      return;
+    }
+    // The last attempt failed.
+    const delay = Math.min(RETRY_MS.longest, RETRY_MS.first * 2 ** this.#attempts++);
+    this.#comeBack(delay * (0.75 + Math.random() / 2));
+  }
+
+  #comeBack(delayMs: number): void {
+    clearTimeout(this.#retry);
+    this.#retry = setTimeout(() => {
+      void this.#tryAgain();
+    }, delayMs);
+  }
+
+  async #tryAgain(): Promise<void> {
+    const { endReason } = this.#options;
+    if (this.#over || !this.#grant || this.#lostAt === undefined) return;
+    const first = this.#attempts === 0;
+    const waitedMs = performance.now() - this.#lostAt;
+    if (this.#resumeKey !== undefined && first) {
+      this.#attemptResume();
+      return;
+    }
+    // Refused, or still no network. The grant may know that it is over.
+    let reason: AccessEndReason | null | undefined;
+    try {
+      reason = await endReason(this.#grant.id);
+    } catch {
+      reason = undefined;
+    }
+    if (!this.#isAway()) return;
+    if (reason) this.#end(END_TEXTS[reason]);
+    else if (this.#resumeKey === undefined || waitedMs > COME_BACK_MS) this.#end(LOST);
+    else this.#attemptResume();
+  }
+
+  #isAway(): boolean {
+    return !this.#over && this.#lostAt !== undefined;
+  }
+
+  #attemptResume(): void {
+    if (this.#resumeKey === undefined) return;
+    this.#connect({ resume: this.#resumeKey, from: String(this.#received) });
+    // A connection that is never made does not say so for a long time.
+    const socket = this.#socket;
+    clearTimeout(this.#retry);
+    this.#retry = setTimeout(() => {
+      if (this.#socket === socket && this.#lostAt !== undefined) this.#lost();
+    }, SILENCE_MS);
+  }
+}

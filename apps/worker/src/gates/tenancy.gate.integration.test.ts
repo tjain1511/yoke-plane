@@ -1,0 +1,98 @@
+import { randomUUID } from 'node:crypto';
+import {
+  createMigratedDatabase,
+  dumpOrganization,
+  loadTenants,
+  type MigratedDatabase,
+  populateTenant,
+  resetSessions,
+  type TestTenant,
+} from '@yoke/db/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createHandlers } from '../jobs/handlers.ts';
+import { JOB_PAYLOADS, type JobKind } from '../jobs/kinds.ts';
+import { BOOT_SECONDS, Harness, IDLE_SECONDS } from '../test-support.ts';
+
+// Rollout gate 1, in the worker: a job says which organization it is for, and its payload names a row.
+// A payload that names another organization's row must do nothing.
+
+let db: MigratedDatabase;
+let acme: TestTenant;
+let globex: TestTenant;
+beforeAll(async () => {
+  db = await createMigratedDatabase();
+  ({ acme, globex } = await loadTenants(db.owner));
+});
+afterAll(() => db.drop());
+beforeEach(() => resetSessions(db.owner));
+
+/** For each kind a payload of acme that has something to do. */
+const WORK: Record<JobKind, (h: Harness) => Promise<Record<string, string>>> = {
+  'turn.dispatch': (h) => h.session(),
+  'vm.continue_provision': async (h) => {
+    const { sessionId } = await h.session();
+    h.adapter.failNext('create', 'timeout-before-effect');
+    await h.runner().tick();
+    return { machineId: await provisioning(h, sessionId) };
+  },
+  'vm.boot_timeout': async (h) => {
+    const { sessionId } = await h.session();
+    await h.drain();
+    h.clock.advance(BOOT_SECONDS);
+    return { machineId: (await h.machine(sessionId)).id };
+  },
+  'vm.rearm_backstop': async (h) => ({ machineId: (await h.runningSession()).machine.id }),
+  'vm.pause': async (h) => {
+    const { machine } = await h.runningSession();
+    h.clock.advance(IDLE_SECONDS);
+    return { machineId: machine.id };
+  },
+  'vm.destroy': async (h) => ({ machineId: (await h.runningSession()).machine.id, reason: 'user_ended' }),
+  'event.deliver': async (h) => {
+    await populateTenant(db.app, acme, h.clock.now());
+    const { id } = await db.owner.selectFrom('event_deliveries').select('id').executeTakeFirstOrThrow();
+    return { deliveryId: id };
+  },
+};
+const provisioning = async (h: Harness, sessionId: string): Promise<string> => {
+  await expect.poll(async () => (await h.machine(sessionId)).status).toBe('provisioning');
+  return (await h.machine(sessionId)).id;
+};
+
+describe('gate 1: tenant isolation in jobs', () => {
+  it.each(Object.keys(JOB_PAYLOADS) as JobKind[])(
+    '%s does nothing with a row of another organization',
+    async (kind) => {
+      const h = new Harness(db.app, acme);
+      let sent = 0;
+      const deps = {
+        ...h.deps,
+        sendEvent: () => {
+          sent++;
+          return Promise.resolve({ ok: true as const, responseStatus: 200 });
+        },
+      };
+      const handler = createHandlers(deps)[kind];
+      const payload = await WORK[kind](h);
+      const before = await dumpOrganization(db.owner, acme.organizationId);
+      const calls = h.adapter.calls.length;
+      const run = async (organizationId: string) => {
+        const now = h.clock.now();
+        const job = { id: randomUUID(), organizationId, kind, key: 'gate', payload, runAt: now };
+        const claimed = { ...job, attempts: 1, workerId: 'gate', leasedUntil: now };
+        await handler.run(claimed).catch(() => undefined);
+        await handler.onGiveUp?.(claimed, 'gate');
+      };
+      await run(globex.organizationId);
+      expect(await dumpOrganization(db.owner, acme.organizationId)).toEqual(before);
+      expect(h.adapter.calls).toHaveLength(calls);
+      expect(sent).toBe(0);
+
+      // The same payload in the right organization does have an effect.
+      await run(acme.organizationId);
+      const after = await dumpOrganization(db.owner, acme.organizationId);
+      const acted = h.adapter.calls.length > calls || sent > 0;
+      expect(acted || JSON.stringify(after) !== JSON.stringify(before)).toBe(true);
+    },
+  );
+});

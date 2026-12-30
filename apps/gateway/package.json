@@ -1,0 +1,26 @@
+{
+  "name": "@yoke/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "typecheck": "tsc -p .",
+    "build": "node ../../scripts/bundle.mjs src/main.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@yoke/config": "workspace:*",
+    "@yoke/contracts": "workspace:*",
+    "@yoke/db": "workspace:*",
+    "@yoke/domain": "workspace:*",
+    "@yoke/oauth": "workspace:*",
+    "@yoke/secrets": "workspace:*",
+    "fastify": "catalog:",
+    "undici": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@yoke/testing": "workspace:*"
+  }
+}

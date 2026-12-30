@@ -1,0 +1,21 @@
+{
+  "name": "@yoke/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@yoke/contracts": "workspace:*",
+    "pg": "catalog:",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/pg": "catalog:",
+    "@types/ws": "catalog:",
+    "@yoke/testing": "workspace:*"
+  }
+}

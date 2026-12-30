@@ -1,0 +1,390 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { SecretBindingView, SecretSourceView } from '@yoke/contracts';
+import { type FakeSts, startFakeSts } from '@yoke/testing/sts';
+import { testVault } from '@yoke/testing/vault';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { startTestApi, type TestApi, type TestBrowser, until } from '../testing/api.ts';
+import {
+  bootMachine,
+  currentMachine,
+  moveMachine,
+  notifyMachine,
+  RawRuntime,
+  startRuntime,
+} from '../testing/runtime.ts';
+
+const ORG = '/api/v1/orgs/acme';
+/** Every value that a source gives in these tests contains this. */
+const MARK = 'synthetic-dynamic-value';
+
+let api: TestApi;
+let sts: FakeSts;
+let admin: TestBrowser;
+let member: TestBrowser;
+const cleanups: (() => unknown)[] = [];
+beforeAll(async () => {
+  sts = await startFakeSts();
+  api = await startTestApi({ env: { YOKE_STS_ENDPOINT: sts.url } });
+  sts.now = () => api.clock.now();
+  admin = await api.browser('admin@example.test');
+  member = await api.browser('member@example.test');
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+afterAll(async () => {
+  await api.close();
+  await sts.close();
+});
+
+const fingerprint = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 8);
+
+async function ask<T>(browser: TestBrowser, method: string, path: string, body?: object): Promise<T> {
+  const answer = await browser.call<T>(method, `${ORG}${path}`, body);
+  if (answer.status >= 400) throw new Error(`${method} ${path}: ${JSON.stringify(answer)}`);
+  return answer.body;
+}
+
+/** A source and a binding that ends with the test. */
+async function bind(
+  { config, credential }: { config: object; credential: object },
+  delivery: object,
+  extra: object = { mode: 'always' },
+) {
+  const source = await ask<SecretSourceView>(admin, 'POST', '/secret-sources', {
+    name: `source-${randomUUID().slice(0, 8)}`,
+    config,
+    credential,
+  });
+  const binding = await ask<SecretBindingView>(admin, 'POST', '/secret-bindings', {
+    sourceId: source.id,
+    delivery,
+    ...extra,
+  });
+  cleanups.push(() => admin.call('DELETE', `${ORG}/secret-sources/${source.id}`));
+  return { source, binding };
+}
+const environment = (variables: Record<string, string>) => ({ type: 'environment', variables });
+const fixed = (value: string) => ({ config: { kind: 'static' }, credential: { value } });
+const change = (sourceId: string, input: object) =>
+  ask(admin, 'PUT', `/secret-sources/${sourceId}/configuration`, input);
+
+/** A session with a running machine and the real runtime in it. */
+async function running(input: object = {}) {
+  const session = await api.createSession(member, input);
+  const { token, machine } = await bootMachine(api, session.id);
+  const client = await startRuntime(api, token);
+  cleanups.push(client.stop);
+  await until(async () => (await currentMachine(api, session.id)).status === 'running', 'machine to run');
+  return { sessionId: session.id, machine, client };
+}
+async function runningRaw() {
+  const session = await api.createSession(member);
+  const { token } = await bootMachine(api, session.id);
+  const client = await RawRuntime.connect(api, token);
+  cleanups.push(() => {
+    client.drop();
+  });
+  const { resumeToken } = await client.next('welcome');
+  return { sessionId: session.id, client, resumeToken };
+}
+
+async function send(sessionId: string, body: string): Promise<string> {
+  const { turnId } = await api.post(member, sessionId, body);
+  await notifyMachine(api, await currentMachine(api, sessionId));
+  return turnId;
+}
+async function eventsOf(turnId: string) {
+  return api.db.owner
+    .selectFrom('events')
+    .select(['type', 'payload'])
+    .where('turn_id', '=', turnId)
+    .orderBy('seq')
+    .execute();
+}
+/** One entry for each step of the script, in full or as far as it got. */
+const said = async (turnId: string): Promise<string[]> =>
+  (await eventsOf(turnId))
+    .flatMap(({ type, payload }) => (type === 'message.delta' ? (payload as { text: string }).text : []))
+    .join('')
+    .split('\n\n');
+const ended = (turnId: string) =>
+  until(async () => {
+    const turn = await api.db.owner
+      .selectFrom('turns')
+      .select(['status', 'error', 'generation'])
+      .where('id', '=', turnId)
+      .executeTakeFirstOrThrow();
+    return ['completed', 'failed'].includes(turn.status) && turn;
+  }, 'the turn to end');
+/** What the harness said, or why the turn failed. */
+async function run(sessionId: string, body: string): Promise<string[]> {
+  const turnId = await send(sessionId, body);
+  const { status, error } = await ended(turnId);
+  if (status === 'failed') return [`failed: ${String(error)}`];
+  return said(turnId);
+}
+const sleepAndWake = async (sessionId: string) => {
+  await moveMachine(api, await currentMachine(api, sessionId), ['idle_deadline', 'paused', 'wake']);
+};
+const resolutions = async (sourceId: string) =>
+  (
+    await api.db.owner
+      .selectFrom('audit_log')
+      .select(['outcome', 'detail'])
+      .where('action', '=', 'secret_source.resolve')
+      .where('target_id', '=', sourceId)
+      .orderBy('id')
+      .execute()
+  ).map(({ outcome, detail }) => `${outcome} ${String(detail['purpose'])}`);
+
+const vault = testVault();
+
+describe('values from secret sources', () => {
+  it('are in the environment of the turn, and nowhere else', async () => {
+    const value = `${MARK} "quoted" ${randomUUID()}`;
+    const { source } = await bind(fixed(value), environment({ APP_TOKEN: 'value', APP_SAME: 'value' }));
+    const { sessionId, client } = await running();
+    const turnId = await send(
+      sessionId,
+      '/fingerprint APP_TOKEN\n/env APP_SAME\n/env APP_OTHER\n/remember a=b',
+    );
+    expect((await ended(turnId)).status).toBe('completed');
+    expect((await said(turnId)).slice(0, 3)).toEqual([fingerprint(value), 'set', 'unset']);
+
+    const files = await readdir(client.workdir, { recursive: true, withFileTypes: true });
+    const contents = await Promise.all(
+      files.filter((file) => file.isFile()).map((file) => readFile(join(file.parentPath, file.name), 'utf8')),
+    );
+    expect(contents.join('')).toContain('"a":"b"');
+    const audit = JSON.stringify(await api.audit());
+    expect(audit).toContain('secret_source.resolve');
+    for (const [where, text] of Object.entries({
+      events: JSON.stringify(await eventsOf(turnId)),
+      answers: (await said(turnId)).join(),
+      disk: contents.join('\n'),
+      audit,
+      api: api.logs.join(''),
+      runtime: client.logs.join(''),
+    })) {
+      expect(text.includes(MARK), where).toBe(false);
+    }
+    expect(await resolutions(source.id)).toEqual(['ok turn']);
+  });
+
+  it('are new for a machine that slept', async () => {
+    const [before, after] = [`${MARK}-before`, `${MARK}-after`];
+    const { source } = await bind(fixed(before), environment({ APP_TOKEN: 'value' }));
+    const { sessionId, machine } = await running();
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(before)]);
+
+    await moveMachine(api, await currentMachine(api, sessionId), ['idle_deadline', 'paused']);
+    await change(source.id, fixed(after));
+    await moveMachine(api, await currentMachine(api, sessionId), ['wake']);
+    // The test clock stands still, so nothing here is new because time passed.
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(after)]);
+    expect((await currentMachine(api, sessionId)).id).toBe(machine.id);
+  });
+
+  it('come and go with their binding, from the next turn on the same machine', async () => {
+    const { sessionId, machine } = await running();
+    expect(await run(sessionId, '/env APP_TOKEN\n/env YOKE_CREDENTIALS_URL')).toEqual(['unset', 'unset']);
+    const offer = { mode: 'optional' };
+    const { binding } = await bind(fixed(`${MARK}-late`), environment({ APP_TOKEN: 'value' }), offer);
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['unset']);
+    const choose = (bindingIds: string[]) =>
+      ask(member, 'PUT', `/sessions/${sessionId}/secret-bindings`, { bindingIds });
+    await choose([binding.id]);
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-late`)]);
+    await choose([]);
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['unset']);
+    expect((await currentMachine(api, sessionId)).id).toBe(machine.id);
+  });
+
+  it('prefer what the session chose to what its project gets, and that to the organization', async () => {
+    const variables = environment({ APP_TOKEN: 'value' });
+    await bind(fixed(`${MARK}-organization`), variables);
+    const { sessionId } = await running();
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-organization`)]);
+    await bind(fixed(`${MARK}-project`), variables, { mode: 'always', projectId: api.acme.projectId });
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-project`)]);
+    const { binding } = await bind(fixed(`${MARK}-chosen`), variables, { mode: 'optional' });
+    const other = await running({ secretBindingIds: [binding.id] });
+    expect(await run(other.sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-chosen`)]);
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-project`)]);
+  });
+
+  it('fail the turn before the harness starts when their source has none, and only that session', async () => {
+    const dead = {
+      kind: 'vault',
+      address: 'http://127.0.0.1:9',
+      auth: 'token',
+      engine: 'kv2',
+      path: 'app',
+    };
+    const { source, binding } = await bind(
+      { config: dead, credential: { token: `${MARK}-token` } },
+      environment({ APP_TOKEN: 'password' }),
+      { mode: 'optional' },
+    );
+    const [broken, healthy] = [await running({ secretBindingIds: [binding.id] }), await running()];
+    const turnId = await send(broken.sessionId, 'hello');
+    const { status, error } = await ended(turnId);
+    expect([status, error]).toEqual([
+      'failed',
+      `The secret source "${source.name}" cannot be used: Vault did not answer: it cannot be reached.`,
+    ]);
+    // The runtime was never given the turn.
+    expect(broken.client.logs.join('')).not.toContain(turnId);
+    expect(await run(healthy.sessionId, 'hello')).toEqual(['Echo: hello']);
+    expect(await resolutions(source.id)).toEqual(['failed turn']);
+
+    await ask(admin, 'PATCH', `/secret-sources/${source.id}`, { status: 'disabled' });
+    expect(await run(broken.sessionId, 'hello')).toEqual([
+      `failed: The secret source "${source.name}" cannot be used: it is disabled.`,
+    ]);
+  });
+
+  it.runIf(vault)('name a field that the source does not have', async () => {
+    if (!vault) return;
+    const path = `fields-${randomUUID()}`;
+    await vault.put(path, { password: `${MARK}-x` });
+    const token = await vault.token(await vault.policy([`secret/data/${path}`]));
+    const { source } = await bind(
+      {
+        config: { kind: 'vault', address: vault.address, auth: 'token', engine: 'kv2', path },
+        credential: { token },
+      },
+      environment({ APP_TOKEN: 'passwort' }),
+    );
+    const { sessionId } = await running();
+    expect(await run(sessionId, 'hello')).toEqual([
+      `failed: The secret source "${source.name}" cannot be used: it has no field "passwort".`,
+    ]);
+  });
+
+  it.runIf(vault)('follow a real Vault, and stop when its token expired between two turns', async () => {
+    if (!vault) return;
+    const path = `turns-${randomUUID()}`;
+    const policy = await vault.policy([`secret/data/${path}`]);
+    const config = { kind: 'vault', address: vault.address, engine: 'kv2', path };
+    const put = async (value: string) => {
+      await vault.put(path, { password: value });
+    };
+    await put(`${MARK}-vault-1`);
+    const role = await bind(
+      { config: { ...config, auth: 'approle' }, credential: await vault.appRole(policy, '1s') },
+      environment({ APP_ROLE: 'password' }),
+    );
+    const { sessionId } = await running();
+    expect(await run(sessionId, '/fingerprint APP_ROLE')).toEqual([fingerprint(`${MARK}-vault-1`)]);
+
+    const token = await bind(
+      { config: { ...config, auth: 'token' }, credential: { token: await vault.token(policy, '2s') } },
+      environment({ APP_TOKEN: 'password' }),
+    );
+    expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-vault-1`)]);
+    await put(`${MARK}-vault-2`);
+    await sleep(3_500);
+    await sleepAndWake(sessionId);
+    expect(await run(sessionId, 'hello')).toEqual([
+      `failed: The secret source "${token.source.name}" cannot be used: Vault refused the secret.`,
+    ]);
+    await ask(admin, 'DELETE', `/secret-bindings/${token.binding.id}`);
+    // The role logs in again each time.
+    expect(await run(sessionId, '/fingerprint APP_ROLE')).toEqual([fingerprint(`${MARK}-vault-2`)]);
+    expect((await resolutions(role.source.id)).every((entry) => entry === 'ok turn')).toBe(true);
+  });
+});
+
+describe('a program that asks during the turn', () => {
+  it('gets what the source has by then, until the binding ends', async () => {
+    const { source, binding } = await bind(fixed(`${MARK}-1`), environment({ APP_TOKEN: 'value' }));
+    const { sessionId } = await running();
+    const script = (seconds: number) =>
+      `/fingerprint APP_TOKEN\n/slow ${String(seconds)}\n/refresh APP_TOKEN\n/slow ${String(seconds)}\n/refresh APP_TOKEN`;
+    const turnId = await send(sessionId, script(1.5));
+    const steps = (count: number) =>
+      until(async () => (await said(turnId)).length > count, `the end of step ${String(count)}`);
+    await steps(1);
+    await change(source.id, fixed(`${MARK}-2`));
+    await steps(3);
+    await ask(admin, 'DELETE', `/secret-bindings/${binding.id}`);
+    expect((await ended(turnId)).status).toBe('completed');
+    const answers = await said(turnId);
+    expect([answers[0], answers[2], answers[4]]).toEqual([
+      fingerprint(`${MARK}-1`),
+      fingerprint(`${MARK}-2`),
+      'refused: the session has no secret bindings any more',
+    ]);
+    expect(await resolutions(source.id)).toEqual(['ok turn', 'ok refresh']);
+  });
+
+  it('gets keys of an AWS role that are not in the environment', async () => {
+    const role = {
+      config: { kind: 'aws_role', region: 'eu-west-1', roleArn: 'arn:aws:iam::111122223333:role/agents' },
+      credential: { accessKeyId: 'AKIASYNTHETIC', secretAccessKey: `${MARK}-base` },
+    };
+    const { source } = await bind(role, { type: 'aws_container' });
+    const issuedBefore = sts.issued.length;
+    const { sessionId, client, resumeToken } = await runningRaw();
+    const turnId = await send(sessionId, 'hello');
+    const start = await client.next('turn.start');
+    expect([start.secretEnv, start.credentials]).toEqual([{}, { aws: true }]);
+    expect(sts.requests.at(-1)?.['RoleSessionName']).toBe(`yoke-${sessionId}`);
+
+    // Sent again after a lost connection, the same turn uses what was read a moment ago.
+    client.drop();
+    const second = await RawRuntime.connect(api, resumeToken);
+    cleanups.push(() => {
+      second.drop();
+    });
+    expect((await second.next('turn.start')).turnId).toBe(turnId);
+    expect(sts.issued.length - issuedBefore).toBe(1);
+
+    second.event(turnId, 1, { type: 'session.started', harnessSessionId: 'raw' });
+    const request = (turn: string, kind: 'aws' | 'environment') => {
+      const requestId = randomUUID();
+      second.send({ type: 'credentials.request', turnId: turn, requestId, kind });
+      return until(
+        () => second.all('credentials.result').find((frame) => frame.requestId === requestId)?.result,
+        'the credentials',
+      );
+    };
+    api.clock.advance(11);
+    const answer = await request(turnId, 'aws');
+    const keys = sts.issued.at(-1);
+    expect(sts.issued.length - issuedBefore).toBe(2);
+    expect(answer).toEqual({
+      ok: true,
+      values: {
+        AWS_ACCESS_KEY_ID: keys?.accessKeyId,
+        AWS_SECRET_ACCESS_KEY: keys?.secretAccessKey,
+        AWS_SESSION_TOKEN: keys?.sessionToken,
+      },
+      expiresAt: new Date(api.clock.now().getTime() + 3_600_000).toISOString(),
+    });
+    expect(await request(turnId, 'environment')).toEqual({ ok: true, values: {}, expiresAt: null });
+
+    sts.refuseWith = 'AccessDenied';
+    api.clock.advance(11);
+    const refused = await request(turnId, 'aws');
+    sts.refuseWith = null;
+    expect(refused).toEqual({
+      ok: false,
+      error: `The secret source "${source.name}" cannot be used: AWS does not allow these keys to assume the role, or the external ID is wrong.`,
+    });
+    // A turn that is over, or of somebody else, gets nothing.
+    second.event(turnId, 2, { type: 'turn.completed', ok: true, denied: [] });
+    await ended(turnId);
+    for (const turn of [turnId, randomUUID()]) {
+      expect(await request(turn, 'aws')).toEqual({ ok: false, error: 'the turn is over' });
+    }
+    const written = JSON.stringify(await api.audit()) + api.logs.join('');
+    expect(sts.issued.filter(({ sessionToken }) => written.includes(sessionToken))).toEqual([]);
+    expect(await resolutions(source.id)).toEqual(['ok turn', 'ok refresh', 'failed refresh']);
+  });
+});

@@ -1,0 +1,427 @@
+name: yoke-plane
+
+# Product:     `podman compose up -d --build` starts everything without a profile.
+# Gate:        `podman compose run --rm --build gate` runs every quality check.
+# End to end:  `e2e/run.sh` runs the walk-through in a project of its own.
+
+x-product: &product # Built once, by `migrate`, which every other product service waits for.
+  image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+  pull_policy: never
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  networks: [product]
+  # Sources only, so dependencies always match the image. A new workspace needs a line here.
+  volumes:
+    - ./apps/api/src:/workspace/apps/api/src:ro,z
+    - ./apps/gateway/src:/workspace/apps/gateway/src:ro,z
+    - ./apps/runtime/src:/workspace/apps/runtime/src:ro,z
+    - ./apps/sign-in/src:/workspace/apps/sign-in/src:ro,z
+    - ./apps/web/src:/workspace/apps/web/src:ro,z
+    - ./apps/worker/src:/workspace/apps/worker/src:ro,z
+    - ./packages/compute-adapters/src:/workspace/packages/compute-adapters/src:ro,z
+    - ./packages/config/src:/workspace/packages/config/src:ro,z
+    - ./packages/contracts/src:/workspace/packages/contracts/src:ro,z
+    - ./packages/db/migrations:/workspace/packages/db/migrations:ro,z
+    - ./packages/db/src:/workspace/packages/db/src:ro,z
+    - ./packages/domain/src:/workspace/packages/domain/src:ro,z
+    - ./packages/git-hosts/src:/workspace/packages/git-hosts/src:ro,z
+    - ./packages/harness-adapters/src:/workspace/packages/harness-adapters/src:ro,z
+    - ./packages/oauth/src:/workspace/packages/oauth/src:ro,z
+    - ./packages/secrets/src:/workspace/packages/secrets/src:ro,z
+    - ./packages/ui/src:/workspace/packages/ui/src:ro,z
+
+x-product-build: &product-build
+  context: .
+  dockerfile: deploy/containers/Containerfile.dev
+
+x-product-env: &product-env
+  LOG_LEVEL: ${YOKE_LOG_LEVEL:-info}
+  CHOKIDAR_USEPOLLING: ${YOKE_WATCH_POLLING:-true}
+
+x-secrets-env:
+  &secrets-env # DEVELOPMENT ONLY and public: protects nothing. Refused unless YOKE_ENV is `development`.
+  YOKE_SECRETS_KEK: ${YOKE_SECRETS_KEK:-dev-only:eW9rZS1kZXZlbG9wbWVudC1vbmx5LWtlay0wMDAwMDA=}
+  YOKE_SECRETS_KEKS: ${YOKE_SECRETS_KEKS:-}
+  YOKE_METRICS_TOKEN: ${YOKE_METRICS_TOKEN:-}
+
+# The owner's connection: migrations, seed and tests only.
+x-owner-database-url: &owner-database-url postgres://${YOKE_POSTGRES_USER:-yoke}:${YOKE_POSTGRES_PASSWORD:-yoke-dev-only}@postgres:5432/${YOKE_POSTGRES_DB:-yoke}
+# What the services use: a role that row-level security always applies to. `migrate` sets its password.
+x-app-database-url: &app-database-url postgres://yoke_app:${YOKE_APP_DB_PASSWORD:-yoke-app-dev-only}@postgres:5432/${YOKE_POSTGRES_DB:-yoke}
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 4s
+  retries: 12
+  start_period: 5s
+
+services:
+  # ---------------------------------------------------------------- Product stack
+  postgres:
+    image: docker.io/library/postgres:17.12-alpine3.25
+    user: postgres
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${YOKE_POSTGRES_USER:-yoke}
+      POSTGRES_PASSWORD: ${YOKE_POSTGRES_PASSWORD:-yoke-dev-only}
+      POSTGRES_DB: ${YOKE_POSTGRES_DB:-yoke}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [product]
+    healthcheck:
+      <<: *healthcheck
+      # Over TCP, because the temporary server used during initialization has only a socket.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+
+  # One-shot: applies pending migrations and exits.
+  migrate:
+    <<: *product
+    build: *product-build
+    working_dir: /workspace/packages/db
+    command: ["tsx", "src/cli/migrate.ts"]
+    environment:
+      DATABASE_URL: *owner-database-url
+      YOKE_APP_DB_PASSWORD: ${YOKE_APP_DB_PASSWORD:-yoke-app-dev-only}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # One-shot: loads development data once and exits.
+  seed:
+    <<: *product
+    working_dir: /workspace/packages/db
+    command: ["tsx", "src/cli/seed.ts"]
+    environment:
+      DATABASE_URL: *owner-database-url
+      YOKE_ENV: development
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    <<: *product
+    working_dir: /workspace/apps/api
+    command: ["tsx", "watch", "--clear-screen=false", "src/main.ts"]
+    environment:
+      <<: [*product-env, *secrets-env]
+      DATABASE_URL: *app-database-url
+      YOKE_ENV: development
+      YOKE_PUBLIC_URL: ${YOKE_PUBLIC_URL:-http://127.0.0.1:5173}
+      YOKE_SESSION_SECRET: ${YOKE_SESSION_SECRET:-yoke-dev-only-session-secret-0123456789}
+      YOKE_WEB_SESSION_TTL_SECONDS: ${YOKE_WEB_SESSION_TTL_SECONDS:-}
+      YOKE_API_INSTANCE_URL: ${YOKE_API_INSTANCE_URL:-}
+      # Browsers find every name below localhost on this machine, so each page gets one of its own.
+      YOKE_PORTS_URL: ${YOKE_PORTS_URL:-http://ports.localhost:8080}
+      YOKE_ACCESS_IDLE_TIMEOUT_SECONDS: ${YOKE_ACCESS_IDLE_TIMEOUT_SECONDS:-}
+      # Browsers and ID tokens name the first address; this container reaches Dex at the second.
+      OIDC_ISSUER: http://127.0.0.1:5556/dex
+      OIDC_INTERNAL_URL: http://idp:5556/dex
+      OIDC_CLIENT_ID: yoke-plane
+      OIDC_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:-yoke-dev-only-client-secret}
+      # The GitHub App of this installation. Organizations can enter their own in the dashboard.
+      YOKE_GITHUB_APP_SLUG: ${YOKE_GITHUB_APP_SLUG:-}
+      YOKE_GITHUB_APP_CLIENT_ID: ${YOKE_GITHUB_APP_CLIENT_ID:-}
+      YOKE_GITHUB_APP_CLIENT_SECRET: ${YOKE_GITHUB_APP_CLIENT_SECRET:-}
+      YOKE_GITHUB_URL: ${YOKE_GITHUB_URL:-}
+      YOKE_GITHUB_API_URL: ${YOKE_GITHUB_API_URL:-}
+      YOKE_GITLAB_URL: ${YOKE_GITLAB_URL:-}
+      YOKE_GITLAB_API_URL: ${YOKE_GITLAB_API_URL:-}
+      YOKE_IDLE_TIMEOUT_SECONDS: ${YOKE_IDLE_TIMEOUT_SECONDS:-}
+      YOKE_MAX_LIFETIME_SECONDS: ${YOKE_MAX_LIFETIME_SECONDS:-}
+      YOKE_APPROVAL_TIMEOUT_SECONDS: ${YOKE_APPROVAL_TIMEOUT_SECONDS:-}
+      YOKE_API_TOKEN_RATE_PER_MINUTE: ${YOKE_API_TOKEN_RATE_PER_MINUTE:-300}
+      YOKE_API_ORGANIZATION_RATE_PER_MINUTE: ${YOKE_API_ORGANIZATION_RATE_PER_MINUTE:-1200}
+      YOKE_RESTORE_BUDGET_CHARS: ${YOKE_RESTORE_BUDGET_CHARS:-}
+      YOKE_ENABLED_HARNESSES: ${YOKE_ENABLED_HARNESSES:-}
+      YOKE_ALLOW_STORED_SUBSCRIPTIONS: ${YOKE_ALLOW_STORED_SUBSCRIPTIONS:-}
+      YOKE_PLATFORM_ADMINS: ${YOKE_PLATFORM_ADMINS:-}
+      YOKE_DEV_TOOL_RULES: ${YOKE_DEV_TOOL_RULES:-}
+      YOKE_DEV_TURN_ENV: ${YOKE_DEV_TURN_ENV:-}
+      YOKE_GATEWAY_URL: ${YOKE_GATEWAY_URL:-http://gateway:8090}
+      YOKE_GATEWAY_INTERNAL_URL: http://gateway:8090
+      YOKE_ALLOW_STDIO_CONNECTORS: ${YOKE_ALLOW_STDIO_CONNECTORS:-}
+      YOKE_ALLOW_PRIVATE_CONNECTORS: ${YOKE_ALLOW_PRIVATE_CONNECTORS:-}
+      YOKE_ALLOW_PRIVATE_SECRET_SOURCES: ${YOKE_ALLOW_PRIVATE_SECRET_SOURCES:-}
+      YOKE_STS_ENDPOINT: ${YOKE_STS_ENDPOINT:-}
+      # Only with the profile `sign-in`: see that service.
+      YOKE_SIGN_IN_URL: ${YOKE_SIGN_IN_URL:-}
+      YOKE_SIGN_IN_TOKEN: ${YOKE_SIGN_IN_TOKEN:-}
+      # Both only to validate provider profiles with real machines. The same values as the worker's.
+      YOKE_CONTROL_PLANE_URL: ${YOKE_CONTROL_PLANE_URL:-http://api:8080}
+      YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8080/readyz"]
+
+  # Connects subscriptions by signing in at the vendor (ADR 0032). Not started by itself, because its image
+  # downloads the vendors' programs. How: docs/development/setup.md.
+  sign-in:
+    build:
+      context: .
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: sign-in }
+    image: localhost/yoke-plane-sign-in:${YOKE_IMAGE_TAG:-dev}
+    profiles: [sign-in]
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      YOKE_SIGN_IN_TOKEN: ${YOKE_SIGN_IN_TOKEN:-}
+    networks: [product]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8082/healthz"]
+
+  worker:
+    <<: *product
+    working_dir: /workspace/apps/worker
+    # The local provider runs session runtimes as child processes, with their files in /tmp.
+    command: ["tsx", "watch", "--clear-screen=false", "src/main.ts"]
+    environment:
+      <<: [*product-env, *secrets-env]
+      DATABASE_URL: *app-database-url
+      YOKE_ENV: development
+      YOKE_CONTROL_PLANE_URL: ${YOKE_CONTROL_PLANE_URL:-http://api:8080}
+      YOKE_RUNTIME_VERSION: ${YOKE_RUNTIME_VERSION:-dev}
+      YOKE_MACHINES_DIR: ${YOKE_MACHINES_DIR:-/tmp/yoke-machines}
+      # Needed only for provider profiles with real machines.
+      YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:-}
+      DAYTONA_API_KEY: ${DAYTONA_API_KEY:-}
+      YOKE_JOB_CONCURRENCY: ${YOKE_JOB_CONCURRENCY:-5}
+      YOKE_JOB_LEASE_SECONDS: ${YOKE_JOB_LEASE_SECONDS:-60}
+      YOKE_JOB_POLL_SECONDS: ${YOKE_JOB_POLL_SECONDS:-2}
+      YOKE_CLOCK_INTERVAL_SECONDS: ${YOKE_CLOCK_INTERVAL_SECONDS:-15}
+      YOKE_RECONCILE_INTERVAL_SECONDS: ${YOKE_RECONCILE_INTERVAL_SECONDS:-60}
+      YOKE_CREDENTIAL_CACHE_SECONDS: ${YOKE_CREDENTIAL_CACHE_SECONDS:-300}
+      YOKE_BOOT_TIMEOUT_SECONDS: ${YOKE_BOOT_TIMEOUT_SECONDS:-120}
+      YOKE_RUNTIME_SILENCE_SECONDS: ${YOKE_RUNTIME_SILENCE_SECONDS:-60}
+      YOKE_RECONCILE_GRACE_SECONDS: ${YOKE_RECONCILE_GRACE_SECONDS:-120}
+      YOKE_CLEANUP_ALERT_SECONDS: ${YOKE_CLEANUP_ALERT_SECONDS:-900}
+      YOKE_ALLOW_PRIVATE_CONNECTORS: ${YOKE_ALLOW_PRIVATE_CONNECTORS:-}
+      YOKE_EVENT_DELIVERY_CONCURRENCY: ${YOKE_EVENT_DELIVERY_CONCURRENCY:-5}
+      YOKE_EVENT_DELIVERY_TIMEOUT_SECONDS: ${YOKE_EVENT_DELIVERY_TIMEOUT_SECONDS:-10}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8081/healthz"]
+
+  gateway:
+    <<: *product
+    working_dir: /workspace/apps/gateway
+    # Runs the commands of `stdio` connectors as child processes, with their files in /tmp.
+    command: ["tsx", "watch", "--clear-screen=false", "src/main.ts"]
+    environment:
+      <<: [*product-env, *secrets-env]
+      DATABASE_URL: *app-database-url
+      YOKE_ENV: development
+      YOKE_ALLOW_STDIO_CONNECTORS: ${YOKE_ALLOW_STDIO_CONNECTORS:-}
+      YOKE_ALLOW_PRIVATE_CONNECTORS: ${YOKE_ALLOW_PRIVATE_CONNECTORS:-}
+      YOKE_CONNECTOR_CONNECT_TIMEOUT_SECONDS: ${YOKE_CONNECTOR_CONNECT_TIMEOUT_SECONDS:-}
+      YOKE_CONNECTOR_CALL_TIMEOUT_SECONDS: ${YOKE_CONNECTOR_CALL_TIMEOUT_SECONDS:-}
+      YOKE_CONNECTOR_IDLE_SECONDS: ${YOKE_CONNECTOR_IDLE_SECONDS:-}
+      YOKE_CONNECTOR_MAX_RESPONSE_BYTES: ${YOKE_CONNECTOR_MAX_RESPONSE_BYTES:-}
+    ports:
+      - "127.0.0.1:8090:8090"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8090/readyz"]
+
+  web:
+    <<: *product
+    working_dir: /workspace/apps/web
+    command: ["vite", "--configLoader", "native"]
+    environment:
+      <<: *product-env
+      API_URL: http://api:8080
+      VITE_CACHE_DIR: /tmp/vite
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:5173/"]
+
+  # The web app with invented data inside the browser: no API, no sign-in. For looking at pages and
+  # for the browser check below.
+  web-demo:
+    <<: *product
+    # Its own build, because it does not wait for `migrate`.
+    build: *product-build
+    profiles: [demo, visual]
+    working_dir: /workspace/apps/web
+    command: ["vite", "--configLoader", "native"]
+    environment:
+      <<: *product-env
+      VITE_DEMO: "1"
+      VITE_CACHE_DIR: /tmp/vite
+    ports:
+      - "127.0.0.1:5174:5173"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:5173/"]
+
+  # DEVELOPMENT ONLY identity provider with public test users; see deploy/dex/config.yaml.
+  idp:
+    image: ghcr.io/dexidp/dex:v2.46.1-alpine
+    command: ["dex", "serve", "/etc/yoke/config.yaml"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      YOKE_OIDC_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:-yoke-dev-only-client-secret}
+    ports:
+      - "127.0.0.1:5556:5556"
+    volumes:
+      - ./deploy/dex:/etc/yoke:ro,z
+      - ./deploy/dex/theme:/srv/dex/web/themes/yoke:ro,z
+    networks: [product]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "sh", "/etc/yoke/healthcheck.sh"]
+
+  # A real Vault for the integration tests of the gate: in memory, unsealed, with a public root token.
+  vault:
+    image: docker.io/hashicorp/vault:2.2.3
+    profiles: [gate]
+    command: ["server", "-dev"]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Without file capabilities the server starts as a normal user and cannot lock its memory.
+      SKIP_SETCAP: "true"
+      SKIP_CHOWN: "true"
+      VAULT_DEV_ROOT_TOKEN_ID: yoke-test-only-vault-root
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
+    networks: [product]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "vault", "status"]
+
+  # Quality gate: format, lint, types, unit and integration tests, build. Uses the sources in
+  # the image, not mounts, so always pass --build.
+  gate:
+    build: *product-build
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    profiles: [gate]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["pnpm", "run", "gate"]
+    environment:
+      CI: "true"
+      NO_COLOR: "1"
+      TEST_DATABASE_URL: *owner-database-url
+      TEST_DEX_URL: http://idp:5556/dex
+      TEST_DEX_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:-yoke-dev-only-client-secret}
+      TEST_VAULT_ADDR: http://vault:8200
+      TEST_VAULT_TOKEN: yoke-test-only-vault-root
+    networks: [product]
+    depends_on:
+      postgres: { condition: service_healthy }
+      idp: { condition: service_healthy }
+      vault: { condition: service_healthy }
+
+  # The walk-through against the real services, over HTTP. Start it with e2e/run.sh, which adds the
+  # short timers it needs. Like the gate it uses the sources in the image.
+  e2e:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    working_dir: /workspace/e2e
+    command: ["vitest", "run"]
+    environment:
+      CI: "true"
+      NO_COLOR: "1"
+      # To look at rows only. The tests open every connection read-only.
+      E2E_DATABASE_URL: *owner-database-url
+    networks: [product]
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      idp: { condition: service_healthy }
+      web: { condition: service_healthy }
+      worker: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+
+  # Billable tests of the product against real providers; see docs/development/testing.md. Start it
+  # with scripts/live.sh. The tests refuse to run without YOKE_LIVE_BUDGET_USD.
+  live:
+    build: *product-build
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    profiles: [live]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["vitest", "run", "--config", "vitest.live.config.ts", "packages/compute-adapters"]
+    environment:
+      NO_COLOR: "1"
+      YOKE_LIVE_BUDGET_USD: ${YOKE_LIVE_BUDGET_USD:-}
+      DAYTONA_API_KEY: ${DAYTONA_API_KEY:-}
+      DAYTONA_REGION: ${DAYTONA_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_REGION: ${AWS_REGION:-}
+      RAILWAY_TOKEN: ${RAILWAY_TOKEN:-}
+      RAILWAY_PROJECT_ID: ${RAILWAY_PROJECT_ID:-}
+      RAILWAY_ENVIRONMENT: ${RAILWAY_ENVIRONMENT:-}
+    networks: [product]
+
+  # Browser check of the component gallery: accessibility with real layout and colours. The new
+  # pictures come out as a tar archive on stdout, so no writable mount is needed.
+  visual:
+    build:
+      context: e2e/gallery
+      dockerfile: Containerfile
+    image: localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}
+    profiles: [visual]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Reaches the server as 127.0.0.1, because Chromium upgrades http://web to HTTPS.
+    network_mode: service:web
+    depends_on:
+      web: { condition: service_healthy }
+
+  # The same check for the pages of the app, with the invented data of web-demo.
+  visual-app:
+    build:
+      context: e2e/gallery
+      dockerfile: Containerfile
+    image: localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}
+    profiles: [visual]
+    command: ["sh", "-c", "node app.mjs; code=$$?; tar -cC /tmp/app .; exit $$code"]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    network_mode: service:web-demo
+    depends_on:
+      web-demo: { condition: service_healthy }
+
+networks:
+  product: {}
+
+volumes:
+  postgres-data: {}

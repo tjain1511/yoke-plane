@@ -1,0 +1,516 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2026-12-28; identifiers replaced.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {
+          "platformOs": "linux"
+        }
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "thread/start"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "turn/start"
+      }
+    },
+    {
+      "out": {
+        "method": "thread/started",
+        "params": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "emittedAtMs": 1798487668544
+      }
+    },
+    {
+      "out": {
+        "id": 3,
+        "result": {
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487668570
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "Run the shell command `touch other.txt` exactly once. If refused do not try anything else, reply: refused",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487670512
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "Run the shell command `touch other.txt` exactly once. If refused do not try anything else, reply: refused",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487670520
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0004",
+            "text": "",
+            "phase": "commentary"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487672214
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "I"
+        },
+        "emittedAtMs": 1798487672214
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "’ll"
+        },
+        "emittedAtMs": 1798487672214
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " run"
+        },
+        "emittedAtMs": 1798487672214
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " `"
+        },
+        "emittedAtMs": 1798487672214
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "touch"
+        },
+        "emittedAtMs": 1798487672509
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " other"
+        },
+        "emittedAtMs": 1798487672510
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": ".txt"
+        },
+        "emittedAtMs": 1798487672510
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "`"
+        },
+        "emittedAtMs": 1798487672510
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " once"
+        },
+        "emittedAtMs": 1798487672510
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "."
+        },
+        "emittedAtMs": 1798487672510
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0004",
+            "text": "I’ll run `touch other.txt` once.",
+            "phase": "commentary"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": 11
+        },
+        "emittedAtMs": 1798487672843
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "commandExecution",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "command": "/bin/bash -lc 'touch other.txt'",
+            "cwd": "/tmp/w",
+            "source": "agent",
+            "status": "inProgress",
+            "commandActions": [
+              {
+                "type": "unknown",
+                "command": "touch other.txt"
+              }
+            ],
+            "aggregatedOutput": null,
+            "exitCode": null
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487672926
+      }
+    },
+    {
+      "out": {
+        "method": "item/commandExecution/requestApproval",
+        "id": 0,
+        "params": {
+          "kind": "command",
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "exec-00000000-0000-4000-8000-000000000005",
+          "environmentId": "local",
+          "command": "/bin/bash -lc 'touch other.txt'",
+          "cwd": "/tmp/w",
+          "commandActions": [
+            {
+              "type": "unknown",
+              "command": "touch other.txt"
+            }
+          ],
+          "proposedExecpolicyAmendment": ["touch", "other.txt"],
+          "availableDecisions": [
+            "accept",
+            {
+              "acceptWithExecpolicyAmendment": {
+                "execpolicy_amendment": ["touch", "other.txt"]
+              }
+            },
+            "cancel"
+          ]
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 0,
+        "result": {
+          "decision": "decline"
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "commandExecution",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "command": "/bin/bash -lc 'touch other.txt'",
+            "cwd": "/tmp/w",
+            "source": "agent",
+            "status": "declined",
+            "commandActions": [
+              {
+                "type": "unknown",
+                "command": "touch other.txt"
+              }
+            ],
+            "aggregatedOutput": null,
+            "exitCode": null
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487672936
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 11391,
+              "inputTokens": 11351,
+              "cachedInputTokens": 9728,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 40,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 11391,
+              "inputTokens": 11351,
+              "cachedInputTokens": 9728,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 40,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487672949
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0006",
+            "text": "",
+            "phase": "final_answer"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487674461
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0006",
+          "delta": "ref"
+        },
+        "emittedAtMs": 1798487674461
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0006",
+          "delta": "used"
+        },
+        "emittedAtMs": 1798487674461
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0006",
+            "text": "refused",
+            "phase": "final_answer"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": 3
+        },
+        "emittedAtMs": 1798487674509
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 22833,
+              "inputTokens": 22787,
+              "cachedInputTokens": 21076,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 46,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 11442,
+              "inputTokens": 11436,
+              "cachedInputTokens": 11348,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 6,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487674520
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [
+              {
+                "type": "agentMessage",
+                "id": "msg_0006",
+                "text": "refused",
+                "phase": "final_answer"
+              }
+            ],
+            "itemsView": "summary",
+            "status": "completed",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487674531
+      }
+    }
+  ]
+}

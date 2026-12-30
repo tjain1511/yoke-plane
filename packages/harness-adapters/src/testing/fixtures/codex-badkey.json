@@ -1,0 +1,378 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2026-12-28; identifiers replaced.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {
+          "platformOs": "linux"
+        }
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "thread/start"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "turn/start"
+      }
+    },
+    {
+      "out": {
+        "method": "thread/started",
+        "params": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "emittedAtMs": 1798487698713
+      }
+    },
+    {
+      "out": {
+        "id": 3,
+        "result": {
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487698736
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "hi",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487699733
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "hi",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487699737
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 2/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: wss://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487701398
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 3/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: wss://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487702449
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 4/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: wss://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487703706
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 5/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: wss://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487706038
+      }
+    },
+    {
+      "out": {
+        "method": "warning",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "message": "Falling back from WebSockets to HTTPS transport. unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: wss://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key"
+        },
+        "emittedAtMs": 1798487709905
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 1/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487710186
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 2/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487710699
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 3/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487711439
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 4/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487712573
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "Reconnecting... 5/5",
+            "codexErrorInfo": {
+              "responseStreamDisconnected": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "misalignment": null
+          },
+          "willRetry": true,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487714467
+      }
+    },
+    {
+      "out": {
+        "method": "error",
+        "params": {
+          "error": {
+            "message": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+            "codexErrorInfo": {
+              "httpConnectionFailed": {
+                "httpStatusCode": 401
+              }
+            },
+            "additionalDetails": null,
+            "misalignment": null
+          },
+          "willRetry": false,
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487717739
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "failed",
+            "error": {
+              "message": "unexpected status 401 Unauthorized: Incorrect API key provided: sk-synth************-key. You can find your API key at https://platform.openai.com/account/api-keys., url: https://api.openai.com/v1/responses, auth error: 401, auth error code: invalid_api_key",
+              "codexErrorInfo": {
+                "httpConnectionFailed": {
+                  "httpStatusCode": 401
+                }
+              },
+              "additionalDetails": null,
+              "misalignment": null
+            }
+          }
+        },
+        "emittedAtMs": 1798487717766
+      }
+    }
+  ]
+}

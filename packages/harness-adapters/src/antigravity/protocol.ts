@@ -1,0 +1,462 @@
+import type { ModelUsage, ReasoningEffort, ToolRule } from '@yoke/contracts';
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import type { TurnImage } from '../adapter.ts';
+import type { JsonObject } from '../cli/json-lines.ts';
+import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
+import type { ActivityEnd } from '../cli/running-activities.ts';
+import { DENIED_BY_POLICY, NOT_IN_PLAN_MODE, type ToolCall } from '../cli/turn-output.ts';
+import { TurnInterruptedError } from '../control.ts';
+import { toolEffect } from '../tool-rules.ts';
+import { toolCall, type Args } from './calls.ts';
+import { toolsKnown } from './connectors.ts';
+import { byModel, commandEnd, Conversations, nothingUsed } from './conversations.ts';
+import { limitOf, parseUsage, planOf, USAGE_ARGS } from './limits.ts';
+import { chosenModel, offeredModels } from './models.ts';
+import { commandResult, readsOwnFile, savedResult, textArg } from './results.ts';
+
+/** How often its own records are read, for what the protocol does not say. */
+const RECORDS_MS = 500;
+/** What the CLI does with a refusal is end its turn. The agent then has to be told to go on. */
+const GO_ON = 'The last action was declined. Do not try it again. Go on without it, or say what you need.';
+/** In case an agent is refused without end. */
+const MOST_REFUSALS = 25;
+const MODEL_ERROR = /^\s*⚠ agent executor error:\s*/;
+
+const RequestId = z.union([z.string(), z.number()]);
+type RequestId = z.infer<typeof RequestId>;
+const Response = z.object({
+  id: RequestId,
+  result: z.unknown().optional(),
+  error: z.object({ message: z.string() }).optional(),
+});
+const Opened = z.object({ sessionId: z.string().optional() });
+
+const ToolUpdate = z.object({
+  toolCallId: z.string(),
+  name: z.string().default('tool'),
+  rawInput: z.record(z.string(), z.unknown()).default({}),
+  status: z.string().optional(),
+  rawOutput: z.unknown().optional(),
+});
+const TurnUsage = z.object({
+  inputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
+  cachedReadTokens: z.number().default(0),
+  thoughtTokens: z.number().default(0),
+});
+type TurnUsage = z.infer<typeof TurnUsage>;
+const Update = z.discriminatedUnion('sessionUpdate', [
+  z.object({
+    sessionUpdate: z.literal('agent_message_chunk'),
+    content: z.object({ text: z.string() }),
+    messageId: z.string().optional(),
+  }),
+  ToolUpdate.extend({ sessionUpdate: z.literal('tool_call') }),
+  ToolUpdate.extend({ sessionUpdate: z.literal('tool_call_update') }),
+  z.object({
+    sessionUpdate: z.literal('usage_update'),
+    _meta: z.object({ antigravity: z.object({ turnUsage: TurnUsage }) }),
+  }),
+]);
+const Permission = z.object({ toolCall: ToolUpdate });
+/** A call of a subagent has the conversation of that one in front. */
+const OF_AGENT = /^([0-9a-f-]{36}):(.+)$/;
+const CommandOutput = z.object({
+  output: z.string().default(''),
+  exit_code: z.number().nullable().default(null),
+});
+
+export interface AntigravityTurn {
+  text: string;
+  images: readonly TurnImage[];
+  cwd: string;
+  home: string;
+  /** The conversation to continue, or null for a new one. */
+  sessionId: string | null;
+  model: string | null;
+  effort: ReasoningEffort | null;
+  rules: readonly ToolRule[];
+  /** The gateway is there, whose tools the CLI has to know before the message. */
+  connectors: boolean;
+  /** Signed in with a plan, which has limits. */
+  subscribed: boolean;
+}
+
+interface OpenCall {
+  call: ToolCall & { args: Args };
+  background: boolean;
+}
+
+/** The Agent Client Protocol, as `agy acp` speaks it: JSON-RPC, one process for each turn. */
+export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProtocol {
+  const { output, activities } = io;
+  const pending = new Map<
+    RequestId,
+    { resolve: (result: unknown) => void; reject: (error: Error) => void }
+  >();
+  /** Calls of the main agent that are not done. */
+  const calls = new Map<string, OpenCall>();
+  /** Calls whose refusal has its reason already. */
+  const answered = new Set<string>();
+  /** Commands that a person stopped. */
+  const stopped = new Set<string>();
+  /** What the answers of the main agent used, in their order, and the last count of the CLI. */
+  const used: TurnUsage[] = [];
+  let counted: TurnUsage = TurnUsage.parse({});
+  let message: { id: string | undefined; text: string } | undefined;
+  let session: string | undefined;
+  let defaultModel: string | null = null;
+  let nextId = 0;
+  let prompting = false;
+  let declined = false;
+  let failure: string | undefined;
+  let idleSince = 0;
+  const closing = new AbortController();
+
+  const ended = (id: string, end: ActivityEnd) => {
+    // The agent hears of it, and goes on by itself: in this prompt, or without one.
+    if (prompting) activities.working();
+    else activities.expectFollowUp(id);
+    activities.ended(id, end);
+  };
+  const conversations = new Conversations(turn.home, {
+    output,
+    activities,
+    ended,
+    findCommand: (line) => io.findCommand(line),
+  });
+  /** What the agent goes on about, once a prompt is over. */
+  const goesOn = () => {
+    idleSince = 0;
+    for (const id of expected) activities.followedUp(id);
+    expected.clear();
+    activities.working();
+  };
+  const expected = new Set<string>();
+
+  const request = (method: string, params: JsonObject): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const id = ++nextId;
+      pending.set(id, { resolve, reject });
+      io.send({ jsonrpc: '2.0', id, method, params });
+    });
+
+  const settleMessage = () => {
+    if (message) output.message(message.text.trimEnd());
+    message = undefined;
+  };
+
+  const reportUsage = () => {
+    let last = conversations.models.find((name) => name !== null) ?? defaultModel;
+    const parts = used.map((tokens, index): ModelUsage => {
+      last = conversations.models[index] ?? last;
+      return {
+        ...nothingUsed(last),
+        inputTokens: tokens.inputTokens,
+        cacheReadTokens: tokens.cachedReadTokens,
+        outputTokens: tokens.outputTokens,
+        reasoningTokens: tokens.thoughtTokens,
+      };
+    });
+    const sums = byModel([...parts, ...conversations.used]);
+    output.usage(sums);
+    output.usageSoFar(sums);
+  };
+
+  const readRecords = () => {
+    conversations.scan();
+    const answering = conversations.models.findLast((name) => name !== null);
+    if (answering) output.model(answering);
+    // One whose call the protocol has not told of yet waits for it.
+    const left = conversations.tasks.splice(0);
+    for (const task of left) {
+      const { tool, args, output: read } = task;
+      const line = textArg(args, 'CommandLine');
+      const [id, open] =
+        [...calls].find(
+          ([, one]) =>
+            !one.background && one.call.tool === tool && textArg(one.call.args, 'CommandLine') === line,
+        ) ?? [];
+      if (id === undefined || !open) {
+        conversations.tasks.push(task);
+        continue;
+      }
+      open.background = true;
+      const title = line ?? tool;
+      const end = line === undefined ? undefined : io.findCommand(line);
+      activities.started(
+        {
+          ...{ id, kind: 'background_command', title, detail: title, callId: id, parentId: null },
+          reports: 'progress',
+        },
+        end &&
+          (() => {
+            stopped.add(id);
+            end();
+          }),
+      );
+      activities.reportOutput(id, read);
+    }
+    if (used.length > 0) reportUsage();
+  };
+
+  const timer = setInterval(() => {
+    readRecords();
+    if (!conversations.idle) idleSince = 0;
+    // Its words may still be on their way when they are in the record.
+    else if (++idleSince >= 2 && (prompting ? activities.any : session !== undefined)) {
+      settleMessage();
+      activities.answered({ ok: true });
+    }
+  }, RECORDS_MS);
+
+  const prompt = async (parts: readonly object[]) => {
+    conversations.idle = false;
+    counted = TurnUsage.parse({});
+    declined = false;
+    prompting = true;
+    try {
+      await request('session/prompt', { sessionId: session, prompt: parts });
+    } finally {
+      prompting = false;
+    }
+    settleMessage();
+    readRecords();
+    conversations.endAgents();
+    for (const [id, { background }] of calls) {
+      if (background) continue;
+      // It asked in words, because nobody can answer a form here.
+      output.toolCompleted(id, { ok: true, text: '' });
+      calls.delete(id);
+    }
+  };
+
+  const run = async () => {
+    await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    // The connectors are in a file, which can also say how long a call may take.
+    const place = { cwd: turn.cwd, mcpServers: [] };
+    const opened = await (turn.sessionId === null
+      ? request('session/new', place)
+      : request('session/resume', { sessionId: turn.sessionId, ...place }));
+    const id = Opened.parse(opened).sessionId ?? turn.sessionId;
+    if (id === null) throw new Error('Antigravity did not name its session');
+    output.session(id);
+    conversations.open(id, turn.sessionId !== null);
+    const offered = offeredModels(opened);
+    const modelId = chosenModel(turn.model, turn.effort, offered);
+    if (modelId !== null) await request('session/set_model', { sessionId: id, modelId });
+    defaultModel = modelId ?? offered?.models.currentModelId ?? null;
+    if (turn.connectors) await toolsKnown(turn.home, closing.signal);
+    session = id;
+    if (turn.subscribed) {
+      io.ask(USAGE_ARGS)
+        .then((answer) => {
+          output.limits(parseUsage(answer, planOf(opened)));
+        })
+        .catch(() => undefined);
+    }
+    const images = turn.images.map(async ({ path, mediaType }) => ({
+      type: 'image',
+      mimeType: mediaType,
+      data: await readFile(path, 'base64'),
+    }));
+    const text = plainText(turn.text);
+    await prompt([...(await Promise.all(images)), ...(text === '' ? [] : [{ type: 'text', text }])]);
+    for (let refusals = 1; declined && failure === undefined && refusals < MOST_REFUSALS; refusals++) {
+      await prompt([{ type: 'text', text: GO_ON }]);
+    }
+    if (failure !== undefined) throw new Error(failure);
+    activities.answered({ ok: true });
+  };
+
+  io.background(async () => {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof TurnInterruptedError) throw error;
+      const words = error instanceof Error ? error.message : 'unknown error';
+      const limit = limitOf(words);
+      io.finish({ ok: false, error: reasonOf(words), ...(limit && { limit }) });
+    }
+  });
+
+  const onPermission = (id: RequestId, params: unknown) => {
+    const asked = Permission.safeParse(params);
+    const respond = (outcome: object) => {
+      io.send({ jsonrpc: '2.0', id, result: { outcome } });
+    };
+    if (!asked.success) {
+      respond({ outcome: 'cancelled' });
+      return;
+    }
+    const { toolCallId, name, rawInput } = asked.data.toolCall;
+    const [, agent, inner] = OF_AGENT.exec(toolCallId) ?? [];
+    const known = toolCall(toolCallId, name, rawInput);
+    const call: ToolCall =
+      agent === undefined || inner === undefined
+        ? known
+        : { ...known, callId: conversations.callOf(agent, toolCallId, known), activityId: agent };
+    if (agent === undefined) settleMessage();
+    if (
+      readsOwnFile(known.tool, known.args, turn.home) &&
+      toolEffect(turn.rules, known.server, known.tool) !== 'deny'
+    ) {
+      respond({ outcome: 'selected', optionId: 'allow' });
+      return;
+    }
+    io.background(async () => {
+      try {
+        const { allow } = await output.authorize(call);
+        if (!allow) {
+          declined = true;
+          answered.add(call.callId);
+        }
+        respond({ outcome: 'selected', optionId: allow ? 'allow' : 'deny' });
+      } catch (error) {
+        respond({ outcome: 'cancelled' });
+        throw error;
+      }
+    });
+  };
+
+  const onTool = (
+    { toolCallId: id, name, rawInput, status, rawOutput }: z.infer<typeof ToolUpdate>,
+    isNew: boolean,
+  ) => {
+    if (OF_AGENT.test(id)) return;
+    if (isNew && !calls.has(id)) {
+      settleMessage();
+      if (!prompting) goesOn();
+      const call = toolCall(id, name, rawInput);
+      calls.set(id, { call, background: false });
+      output.toolRequested(call);
+      if (name === 'invoke_subagent') conversations.startsAgent(id);
+    }
+    const open = calls.get(id);
+    // One of an earlier turn, that was never answered.
+    if (!open || (status !== 'completed' && status !== 'failed')) return;
+    const { call } = open;
+    // Whether it went on in the background must be known before it is forgotten.
+    readRecords();
+    calls.delete(id);
+    const command = name === 'run_command' ? CommandOutput.safeParse(rawOutput).data : undefined;
+    if (command) {
+      const { result, exitCode } = commandResult(command.output, command.exit_code);
+      output.toolCompleted(
+        id,
+        status === 'failed' && result.ok ? { ok: false, error: notRun(result.text) } : result,
+      );
+      if (open.background) endBackground(id, exitCode);
+      return;
+    }
+    const text = typeof rawOutput === 'string' ? rawOutput : undefined;
+    if (status === 'completed') {
+      const full = text === undefined ? {} : { text: savedResult(text, turn.home) };
+      output.toolCompleted(id, { ok: true, ...full });
+    } else {
+      if (text?.startsWith('permission check failed') && !answered.has(id)) {
+        const denied = toolEffect(turn.rules, call.server, call.tool) === 'deny';
+        output.refuse(call, denied ? DENIED_BY_POLICY : NOT_IN_PLAN_MODE);
+      }
+      output.toolCompleted(id, { ok: false, error: notRun(text) });
+    }
+    if (open.background) endBackground(id, null);
+  };
+  const notRun = (text = ''): string =>
+    text || (declined ? 'not run, because another action was declined' : 'the tool failed');
+  const endBackground = (id: string, exitCode: number | null) => {
+    if (!prompting) expected.add(id);
+    ended(id, commandEnd(exitCode, stopped.delete(id)));
+  };
+
+  const onUpdate = (update: z.infer<typeof Update>) => {
+    switch (update.sessionUpdate) {
+      case 'agent_message_chunk': {
+        const { messageId } = update;
+        const { text } = update.content;
+        if (MODEL_ERROR.test(text)) {
+          failure = text.replace(MODEL_ERROR, '').trim();
+          return;
+        }
+        if (!prompting) goesOn();
+        declined = false;
+        if (message && message.id !== messageId) settleMessage();
+        // It may be about something that the records say has ended.
+        if (!message && activities.any) readRecords();
+        const added = message ? text : text.trimStart();
+        if (added === '') return;
+        message = { id: messageId, text: (message?.text ?? '') + added };
+        output.delta(added);
+        return;
+      }
+      case 'usage_update': {
+        const now = update._meta.antigravity.turnUsage;
+        const more = {
+          inputTokens: now.inputTokens - counted.inputTokens,
+          outputTokens: now.outputTokens - counted.outputTokens,
+          cachedReadTokens: now.cachedReadTokens - counted.cachedReadTokens,
+          thoughtTokens: now.thoughtTokens - counted.thoughtTokens,
+        };
+        counted = now;
+        if (Object.values(more).every((tokens) => tokens >= 0) && Object.values(more).some(Boolean)) {
+          used.push(more);
+          readRecords();
+        }
+        return;
+      }
+      default:
+        onTool(update, update.sessionUpdate === 'tool_call');
+    }
+  };
+
+  return {
+    onMessage: (received) => {
+      const { method, params } = received;
+      if (typeof method !== 'string') {
+        const answer = Response.safeParse(received);
+        if (!answer.success) return;
+        const { id, result, error } = answer.data;
+        const waiting = pending.get(id);
+        pending.delete(id);
+        if (error) waiting?.reject(new Error(error.message));
+        else waiting?.resolve(result);
+        return;
+      }
+      const id = RequestId.safeParse(received['id']);
+      if (id.success) {
+        if (method === 'session/request_permission') onPermission(id.data, params);
+        else {
+          const error = { code: -32601, message: 'not supported' };
+          io.send({ jsonrpc: '2.0', id: id.data, error });
+        }
+        return;
+      }
+      if (method !== 'session/update') return;
+      const update = Update.safeParse((params as { update?: unknown } | undefined)?.update);
+      if (update.success) onUpdate(update.data);
+    },
+    interrupt: () => {
+      if (session === undefined) io.finish({ ok: false, error: 'interrupted' });
+      else io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: session } });
+      // Between two prompts there is nothing that would confirm it.
+      if (!prompting) io.finish({ ok: false, error: 'interrupted' });
+    },
+    close: () => {
+      clearInterval(timer);
+      closing.abort();
+    },
+  };
+}
+
+/**
+ * The CLI runs a message that starts with `/name` as a command of its own, which can change the settings of
+ * the session or answer in place of the agent. Something that nobody sees in front of it prevents that.
+ */
+export const plainText = (text: string): string => (/^\s*\//.test(text) ? `\u200b${text}` : text);
+
+/** Google refuses a login that was revoked, or not used for six months. Its own words do not say so. */
+const reasonOf = (error: string): string =>
+  /^authentication (?:failed|required)/i.test(error)
+    ? 'Google did not accept the stored login of Antigravity (authentication failed). Sign in again under Settings, Harness accounts.'
+    : error;

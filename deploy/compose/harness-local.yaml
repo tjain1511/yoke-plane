@@ -1,0 +1,25 @@
+# Opt-in: real Claude Code and Codex in sessions of the local provider, on this machine. A session
+# needs a harness account, added under Settings. Nothing else changes, and nothing is opened to the
+# internet. The default stack stays offline.
+#   podman compose build migrate
+#   podman compose -f compose.yaml -f deploy/compose/harness-local.yaml build worker
+#   podman compose -f compose.yaml -f deploy/compose/harness-local.yaml up -d
+services:
+  api:
+    environment:
+      YOKE_ENABLED_HARNESSES: fake,claude-code,codex
+
+  worker:
+    # The local provider starts runtimes here, and they start the CLIs.
+    build:
+      context: deploy/containers
+      dockerfile: Containerfile.harness-local
+      args:
+        PRODUCT_IMAGE: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    image: localhost/yoke-plane-harness-local:${YOKE_IMAGE_TAG:-dev}
+    # Codex leaves a helper behind when it exits. Without an init nobody would collect it.
+    init: true
+    environment:
+      YOKE_MACHINES_DIR: /machines
+    # Not below /tmp, where Codex refuses to put its helper programs.
+    tmpfs: [/tmp, "/machines:mode=1777"]

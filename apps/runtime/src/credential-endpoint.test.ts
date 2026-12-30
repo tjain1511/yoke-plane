@@ -1,0 +1,103 @@
+import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  type CredentialEndpoint,
+  type CredentialEndpointOptions,
+  openCredentialEndpoint,
+} from './credential-endpoint.ts';
+
+let endpoint: CredentialEndpoint | undefined;
+afterEach(() => endpoint?.close());
+
+const EXPIRES = '2026-12-29T10:00:00.000Z';
+const VALUES = { AWS_ACCESS_KEY_ID: 'id', AWS_SECRET_ACCESS_KEY: 'key', AWS_SESSION_TOKEN: 'session' };
+
+async function open(options: Partial<CredentialEndpointOptions> = {}): Promise<CredentialEndpoint> {
+  const asked = { ok: true, values: VALUES, expiresAt: EXPIRES } as const;
+  endpoint = await openCredentialEndpoint({ aws: true, ask: () => Promise.resolve(asked), ...options });
+  return endpoint;
+}
+const variable = ({ env }: CredentialEndpoint, name: string): string => env[name] ?? '';
+async function get(url: string, authorization?: string, method = 'GET') {
+  const response = await fetch(url, {
+    method,
+    headers: authorization === undefined ? {} : { authorization },
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+describe('the credential endpoint', () => {
+  it('answers in its own form and in the one that AWS SDKs read', async () => {
+    const opened = await open();
+    const url = variable(opened, 'YOKE_CREDENTIALS_URL');
+    expect(await get(url, `Bearer ${variable(opened, 'YOKE_CREDENTIALS_TOKEN')}`)).toEqual({
+      status: 200,
+      body: { values: VALUES, expiresAt: EXPIRES },
+    });
+    const aws = variable(opened, 'AWS_CONTAINER_CREDENTIALS_FULL_URI');
+    // The SDKs send the variable as it is.
+    expect(await get(aws, variable(opened, 'AWS_CONTAINER_AUTHORIZATION_TOKEN'))).toEqual({
+      status: 200,
+      body: { AccessKeyId: 'id', SecretAccessKey: 'key', Token: 'session', Expiration: EXPIRES },
+    });
+  });
+
+  it('refuses whoever does not have the token of this turn', async () => {
+    let asked = 0;
+    const ask = () => Promise.resolve({ ok: false, error: String(++asked) } as const);
+    const first = await open({ ask });
+    const url = variable(first, 'YOKE_CREDENTIALS_URL');
+    for (const authorization of [undefined, '', 'Bearer ', 'Bearer wrong', `${first.token}x`]) {
+      expect((await get(url, authorization)).status).toBe(401);
+    }
+    const second = await openCredentialEndpoint({ aws: false, ask });
+    expect((await get(variable(second, 'YOKE_CREDENTIALS_URL'), first.token)).status).toBe(401);
+    second.close();
+    expect(asked).toBe(0);
+  });
+
+  it('serves nothing else', async () => {
+    const opened = await open({ aws: false });
+    expect(Object.keys(opened.env)).toEqual(['YOKE_CREDENTIALS_URL', 'YOKE_CREDENTIALS_TOKEN']);
+    const url = variable(opened, 'YOKE_CREDENTIALS_URL');
+    expect((await get(url.replace('environment', 'aws'), opened.token)).status).toBe(404);
+    expect((await get(url, opened.token, 'POST')).status).toBe(405);
+  });
+
+  it('is reached from this machine only', async () => {
+    const { hostname, port } = new URL(variable(await open(), 'YOKE_CREDENTIALS_URL'));
+    expect(hostname).toBe('127.0.0.1');
+    const others = Object.values(networkInterfaces()).flatMap((all) =>
+      (all ?? []).filter(({ family, internal }) => family === 'IPv4' && !internal),
+    );
+    for (const { address } of others) {
+      const refused = await new Promise((resolve) => {
+        const socket = connect(Number(port), address);
+        socket.once('error', () => {
+          resolve(true);
+        });
+        socket.once('connect', () => {
+          socket.destroy();
+          resolve(false);
+        });
+      });
+      expect(refused).toBe(true);
+    }
+  });
+
+  it('asks once for requests at the same time, and limits how many there are', async () => {
+    let asked = 0;
+    const ask = async () => {
+      asked++;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return { ok: false, error: 'the source is away' } as const;
+    };
+    const opened = await open({ ask, limits: { burst: 3, perSecond: 0.001 } });
+    const url = variable(opened, 'YOKE_CREDENTIALS_URL');
+    const answers = await Promise.all(Array.from({ length: 5 }, () => get(url, opened.token)));
+    expect(answers.map(({ status }) => status).sort()).toEqual([429, 429, 503, 503, 503]);
+    expect(answers).toContainEqual({ status: 503, body: { error: 'the source is away' } });
+    expect(asked).toBe(1);
+  });
+});

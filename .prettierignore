@@ -1,0 +1,7 @@
+dist/
+node_modules/
+pnpm-lock.yaml
+.claude/
+# Owned outside the product workspace.
+docs/
+*.md

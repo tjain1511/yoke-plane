@@ -1,0 +1,465 @@
+# Components
+
+## Deployable services
+
+| Service | Path | Responsibility | Talks to |
+| --- | --- | --- | --- |
+| **web** | `apps/web` | Single-page dashboard. No business rules; renders what the api returns. | api |
+| **api** | `apps/api` | Authentication, tenancy context, REST resources, SSE streams, webhook ingress, runtime WebSocket endpoint, relay for terminals and ports. Stateless, except for the sockets it holds. | PostgreSQL, identity provider |
+| **worker** | `apps/worker` | Session controller: job consumer, provisioning, turn dispatch, idle and lifetime clocks, reconciliation. Stateless; several may run. | PostgreSQL, compute provider APIs |
+| **gateway** | `apps/gateway` | MCP connector gateway: session-scoped endpoint, tool catalogue, policy, approvals, upstream credentials, audit. | PostgreSQL, upstream MCP servers |
+| **sign-in** | `apps/sign-in` | Runs the vendors' own programs: to sign in, which connects a subscription, and to read the limits of a plan ([ADR 0032](decisions/0032-harness-sign-in.md), [0029](decisions/0029-live-limits.md)). Optional. Has no key, no database and no route from outside; only the api reaches it. | the vendors, through their programs |
+| **runtime** | `apps/runtime` | Runs inside each session VM. Dials out to the api, runs harness turns, relays events, approvals and interrupts. Holds no long-lived secrets. | api (outbound only), local harness CLI |
+
+The api and worker are separate processes built from shared packages. They scale independently: api by request load, worker by active sessions.
+
+## Packages
+
+```
+packages/
+  contracts          zod schemas and types for every API payload, event and runtime message. The only package web may import from the server side.
+  domain             Pure rules, no IO: session and VM state machines, clock arithmetic, settings resolution, policy checks, restore budgeting.
+  db                 SQL migrations, Kysely types, repositories. Every repository method takes a tenancy context.
+  config             Environment parsing and validation.
+  harness-adapters   One adapter per harness + the fake harness. Runs inside the runtime.
+  compute-adapters   One adapter per provider + the local provider. Runs inside the worker.
+  git-hosts          One implementation per git host (GitHub, GitLab): signing in, listing repositories, credentials, pull requests. Used by the api.
+  secrets            SecretStore interface, envelope-encrypted PostgreSQL implementation; Vault implementation later.
+  ui                 The component system (Radix primitives, Tailwind, our theme tokens) used by web.
+  testing            Fixtures, builders, throwaway-database helpers.
+```
+
+Dependency rule, enforced by lint: `domain` imports nothing but `contracts`. `db`, `secrets`, adapters import `domain` and `contracts`. Apps import packages. Packages never import apps. `web` imports only `contracts` and `ui`.
+
+```mermaid
+flowchart BT
+    contracts
+    domain --> contracts
+    db --> domain
+    secrets --> domain
+    harness[harness-adapters] --> domain
+    compute[compute-adapters] --> domain
+    ui
+    githosts[git-hosts] --> contracts
+    api --> db & secrets & domain & githosts
+    worker --> db & secrets & compute & domain
+    gateway --> db & secrets & domain
+    runtime --> harness & contracts
+    signin[sign-in] --> harness & contracts
+    web --> contracts & ui
+```
+
+## Compute adapter
+
+A compute adapter makes and destroys isolated machines. It does not run turns. As measured on Daytona, EC2 and Railway, the common surface is small:
+
+```ts
+interface ComputeAdapter {
+  readonly kind: string;                    // 'daytona' | 'local' today; 'aws-ec2' and 'railway' planned
+  // Every call takes the provider context: the profile and its credentials, resolved for this call.
+  capabilities(ctx: ProviderContext): Promise<ComputeCapabilities>;
+  validateProfile(ctx: ProviderContext): Promise<ProfileValidation>;   // never provisions
+
+  // Idempotent on machineKey: a repeat returns the same machine.
+  create(ctx, req: { machineKey: string; lifetimeDeadlineAt: Date }): Promise<MachineRef>;
+  get(ctx, ref: MachineRef): Promise<MachineObservation | null>;       // authoritative
+  // Find everything this platform created, for reconciliation. May lag behind `get`.
+  list(ctx): AsyncIterable<MachineObservation>;
+
+  pause(ctx, ref): Promise<void>;           // keep disk; memory kept only if capabilities say so
+  // Providers reset their own timer on resume, so resume re-arms the backstop.
+  // After a pause that keeps only the disk, the caller must follow resume with bootstrap.
+  resume(ctx, ref, lifetimeDeadlineAt: Date): Promise<Backstop>;
+  // For machines that outlive the longest timer the provider accepts in one call.
+  rearmBackstop(ctx, ref, lifetimeDeadlineAt: Date): Promise<Backstop>;
+  destroy(ctx, ref): Promise<void>;         // machine, disk and network resources; idempotent
+
+  // Start the runtime inside a fresh or restarted machine. Idempotent: a live runtime with the
+  // same token is left alone. The only "exec" the platform asks of a provider.
+  bootstrap(ctx, ref, boot: RuntimeBootstrap): Promise<{ started: boolean; timings: Record<string, number> }>;
+}
+
+interface ProviderContext {
+  profile: { id: string; kind: string; config: unknown };
+  credentials: Record<string, string>;      // from the CredentialResolver; never logged
+}
+type Backstop = { firesAt: Date | null; refused?: string };
+
+interface ComputeCapabilities {
+  isolation: 'vm' | 'microvm' | 'process';   // 'process' is the local dev provider only
+  pause: 'memory' | 'disk' | 'none';
+  maxLifetimeSeconds: number | null;         // provider ceiling, e.g. Daytona 86400 per timeout
+  egressPolicy: boolean;                     // can block or allow-list outbound traffic
+  nestedContainers: boolean;
+  desktop: boolean;
+  idempotency: 'key' | 'unique-name' | 'none';
+  maxCpu: number; maxMemoryMib: number;
+}
+```
+
+`machineKey` is `<sessionId>:<generation>`. Each adapter maps it to what its provider offers: an idempotency key on Daytona, a client token on EC2, a unique name on Railway. Every created resource also carries the key as a tag, label or name so `list` can find orphans.
+
+Adapters set the provider's own timer as a backstop (deadline plus a margin) and never rely on it.
+
+The `local` adapter starts the runtime as a child process of the worker. It exists so the whole product runs offline. It reports `isolation: 'process'` and the api refuses to use it outside development.
+
+## Harness adapter
+
+A harness adapter runs inside the runtime and turns one harness CLI into a common stream.
+
+```ts
+interface HarnessAdapter {
+  readonly kind: string;                       // 'claude-code' | 'codex' | 'antigravity' | 'fake'
+  capabilities(): HarnessCapabilities;         // liveApproval, interrupt, resume, authModes, permissionModes
+  models(): ModelCatalogue;                    // what the CLI offers, read from it once per version
+  // Write harness configuration for this turn: gateway endpoint, tool policy, credentials.
+  prepare(ctx: TurnContext): Promise<void>;
+  // Run one turn. Yields events; accepts approvals and interrupts while running.
+  run(turn: TurnInput, control: TurnControl): AsyncIterable<HarnessEvent>;
+}
+
+type HarnessEvent =
+  | { type: 'session.started'; harnessSessionId: string }
+  | { type: 'message.delta'; text: string }
+  | { type: 'message.completed'; text: string; final: boolean }
+  | { type: 'tool.requested'; callId: string; server: string; tool: string; args: unknown; activityId?: string }
+  | { type: 'tool.completed'; callId: string; ok: boolean; text?: string; error?: string }
+  | { type: 'approval.required'; approvalId: string; callId: string; server: string; tool: string; args: unknown; activityId?: string }
+  | { type: 'activity.started'; activity: ActivityStart }
+  | { type: 'activity.message'; activityId: string; text: string }
+  | { type: 'activity.output'; activityId: string; tail: string }
+  | { type: 'activity.ended'; activityId: string; status; ending; exitCode; result }
+  | { type: 'agent.state'; state: 'working' | 'waiting' }
+  | { type: 'limits.reported'; limits: PlanLimits }
+  | { type: 'usage.reported'; modelUsage: ModelUsage[] }
+  | { type: 'turn.completed'; ok: boolean; denied: string[]; usage?: Usage; modelUsage?: ModelUsage[] }
+  | { type: 'turn.failed'; error: string; modelUsage?: ModelUsage[]; limit?: LimitHit };
+```
+
+Known quirks the adapters absorb (seen with the real CLIs): Codex emits no closing event on interrupt, so the adapter synthesises `turn.failed` from the exit; Antigravity ends its turn when a person declines an action, so the adapter sends a second prompt that tells the agent to go on ([0034](decisions/0034-antigravity-over-acp.md)).
+
+`turn.start` carries the model, the reasoning effort and the permission mode of the turn ([0021](decisions/0021-model-choice.md), [0022](decisions/0022-auto-by-default.md)). The adapter turns them into the arguments of its CLI, for every turn, because the CLIs remember different things about a resumed conversation. The table is in the [README of the package](../../packages/harness-adapters/README.md).
+
+What a turn used comes as `modelUsage`, one item for each model and only for this turn, although Claude Code and Codex count over the whole resumed conversation. While a turn runs, `usage.reported` gives its total until then: from the messages in the stream of Claude Code, from `thread/tokenUsage/updated` of Codex and from `usage_update` of Antigravity. It counts only for a turn that ends without a final report, because it was interrupted, its CLI broke off, or the platform gave its machine up. Whoever ends a turn records its tokens once, in the same transaction (`recordTurnCost` in `packages/db`), and a report that arrives later is dropped. Limits of a plan come as `limits.reported`, as far as the CLI says them by itself ([0023](decisions/0023-reported-cost-and-limits.md)). `unreported` names the counts of the cache that a CLI said nothing about, so that a 0 there is not taken for "none". The api adds the price and stores both. When somebody opens the limits, the api also asks the vendor through `readLimits` of the adapter, which exists for Codex only ([0029](decisions/0029-live-limits.md)).
+
+| | Tokens | Model | Cost | Limits of a plan |
+| --- | --- | --- | --- | --- |
+| Claude Code | yes | each one, subagents too | yes, at list price | 5 hours and 7 days with every answer; no name of the plan |
+| Codex | yes | the one of the turn | no | every window with its reset, and the plan |
+| Antigravity | yes, with subagents | the one of each answer, from the CLI's own records ([0033](decisions/0033-models-of-antigravity.md)) | no | each window with its reset, with a stored login |
+
+Images of a message come as files in `TurnInput.images`. How the CLI gets them is up to the adapter, and `capabilities().images` says whether it can: all three can ([0028](decisions/0028-images-in-postgresql.md)).
+
+A harness whose vendor has a sign-in for the command line can implement `startSignIn`: it starts that program, returns the address to open, and takes the code. Only the sign-in service calls it. Antigravity has one. The same service calls `readLimitsWithCli`, for a harness whose login only its own program may use.
+
+The fake harness is scripted: it echoes, asks for a tool, waits for approval, can be told to run long or fail. Every dashboard state can be reached with it offline.
+
+### What runs next to the agent
+
+Subagents and commands in the background are **activities** ([0031](decisions/0031-activities-next-to-the-agent.md)). Each adapter turns what its CLI says into the same events; `RunningActivities` in `packages/harness-adapters` decides from them when the turn is over. What each harness reports is in the [README of the package](../../packages/harness-adapters/README.md#what-runs-next-to-the-agent).
+
+```mermaid
+sequenceDiagram
+    participant H as CLI
+    participant R as runtime + adapter
+    participant A as api
+    participant D as PostgreSQL
+    participant B as browser
+    H-->>R: a subagent, a command
+    R-->>A: activity.started
+    A->>D: tx: session_activities (domain), event activity.updated
+    A-->>B: activity.updated
+    H-->>R: its calls, texts, output
+    R-->>A: tool.requested, activity.message, activity.output (activityId)
+    A-->>B: the same, shown inside its card
+    H-->>R: the main agent's answer
+    R-->>A: message.completed, agent.state waiting
+    Note over R,A: the turn stays open
+    opt a person stops one
+        B->>A: POST …/activities/:id/stop
+        A->>D: stopping, event activity.updated
+        A->>R: activity.stop
+    end
+    opt another message is queued
+        A->>R: turn.finish
+        Note over R: subagents end by themselves, commands are ended
+    end
+    H-->>R: it ends
+    R-->>A: activity.ended, turn.completed
+    A->>D: tx: end what is left, then the turn
+```
+
+## Runtime protocol
+
+The runtime opens one WebSocket to `api` at `/runtime/v1/connect`, authenticating with a short-lived bootstrap token that the worker minted for that machine generation. The api exchanges it for a connection bound to (organization, session, generation).
+
+```mermaid
+sequenceDiagram
+    participant W as worker
+    participant A as api
+    participant R as runtime (in VM)
+    participant H as harness
+    W->>A: (via DB) job: dispatch turn
+    R->>A: connect(bootstrapToken)
+    A-->>R: hello(sessionId, generation)
+    A->>R: turn.start(turnId, input, restoreContext?, policy, secrets[for this turn])
+    R->>H: prepare + run
+    H-->>R: events
+    R-->>A: event(turnId, seq, HarnessEvent)
+    A->>A: persist event, fan out SSE
+    R-->>A: approval.required
+    A->>R: approval.resolve(approvalId, allow|deny)
+    A->>R: turn.interrupt(turnId)
+    A->>R: activity.stop(turnId, activityId), turn.finish(turnId)
+    R-->>A: turn.completed
+    R-->>A: heartbeat(working: true|false)
+```
+
+Messages are defined in `packages/contracts/runtime.ts`. Rules:
+
+- Events carry a per-turn sequence number. The api acknowledges the highest persisted one; after a reconnect the runtime resends from there. Persisting is idempotent on (turn, seq).
+- `heartbeat.working` is how the controller knows an agent is busy. It is the platform's activity signal, replacing provider timers.
+- Secrets arrive only inside `turn.start` and in answers to `credentials.request`, are held in memory for that turn, and are passed to the harness process environment through the clean-environment launcher. They are never written to disk unless a harness can only read a file, in which case the file is removed when the turn ends.
+- If the socket drops, the turn keeps running; the runtime buffers events to a bounded local spool and resumes delivery.
+
+- **After a pause** the runtime replaces its connection at once. A pause that keeps the memory can cut every connection without telling either side (seen on Daytona), and the api may send the next turn to the dead one; it is sent again on the new one. The runtime knows from its clocks, which jump, that it was frozen.
+- **Tokens.** Every `welcome` carries a fresh `resumeToken` that the runtime presents on its next reconnect, so a dropped socket never needs a new bootstrap. The token of the `hello`, bootstrap or resume, stays valid until that successor is presented or it expires, because a `welcome` can get lost. Presenting a token revokes the machine's older ones and any other successor of the same token, so of two parties that hold successors only the first to come back keeps access. A refused handshake gets a `rejected` frame (`bad_token`, `unsupported_protocol`, `machine_gone`) and the runtime stops instead of retrying.
+
+### Secrets for a turn
+
+Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values and their end, `check()` finds out whether that would work.
+
+```mermaid
+sequenceDiagram
+    participant S as Vault or AWS STS
+    participant A as api
+    participant DB as PostgreSQL
+    participant R as runtime (in VM)
+    participant H as harness and its tools
+
+    Note over A,R: a turn is due, also after the machine slept
+    A->>DB: bindings of the session, credentials of their sources
+    A->>S: read, at most 10 s, no transaction open
+    S-->>A: values and when they end
+    A->>DB: audit; same bindings? mark the turn as dispatched
+    alt a source cannot be read
+        A->>DB: the turn fails and names the source
+    else
+        A->>R: turn.start(secretEnv, credentials)
+        R->>R: open 127.0.0.1 with a random port and token
+        R->>H: start with the values, the address and the token
+    end
+    H->>R: GET /v1/environment or /v1/aws
+    R->>A: credentials.request(turnId, kind)
+    A->>DB: does this turn run on this machine? bindings now
+    A->>S: read again, unless it was read less than 10 s ago
+    A-->>R: credentials.result(values, expiresAt)
+    R-->>H: values
+    H-->>R: the turn ends
+    R->>R: close the port, forget the values
+```
+
+### Credentials for git
+
+git in the machine is configured with a helper that knows nothing but the socket of the runtime ([ADR 0025](decisions/0025-git-credentials-on-demand.md)).
+
+```mermaid
+sequenceDiagram
+    participant G as git (harness, terminal, runtime)
+    participant H as helper
+    participant R as runtime
+    participant A as api
+    participant DB as PostgreSQL
+    participant X as git host
+
+    G->>X: fetch or push
+    X-->>G: 401
+    G->>H: get (protocol, host, path)
+    H->>R: the same, over a socket of mode 0700
+    R->>A: git.credentials.request
+    A->>DB: session, machine, repository, account, owner, settings
+    alt allowed
+        A->>X: a token for this repository, unless one is younger than 10 min
+        A->>DB: audit
+        A-->>R: git.credentials.result
+        R-->>H: user name and token
+        H-->>G: over a pipe
+        G->>X: again, signed in
+    else
+        A-->>R: refused, and why
+        R-->>H: nothing
+        H-->>G: git fails
+    end
+```
+
+When the host refuses a token that git was just given, git tells the helper, and the next request asks for a fresh one. That also renews what the person authorized, or finds out that it ended.
+
+### Images of a turn
+
+`turn.start` lists the images of the message: ID, name, type and size. A runtime that can fetch them says `images: true` in its `hello`; for an older one the api fails the turn with a sentence instead of leaving them out.
+
+```mermaid
+sequenceDiagram
+    participant R as runtime
+    participant A as api
+    participant H as harness
+    A->>R: turn.start(images: [id, name, type, bytes])
+    loop each image, up to 512 KiB at a time
+        R->>A: image.request(turnId, attachmentId, offset)
+        A-->>R: image.result(data)
+    end
+    R->>H: run with files in .yoke/images/<turnId>/
+    H-->>R: end of the turn
+    R->>R: delete the files
+```
+
+The api answers only while the turn is the one that this machine works on, and only for images of its message. A request that a lost connection swallowed is repeated. If an image cannot be had, the turn fails and says so.
+
+### Who sends what to a runtime
+
+Any api instance may hold a runtime's socket, so nothing is addressed to an instance. Delivery is derived from database state:
+
+1. Whoever changes something a runtime should hear about (the worker after a machine is ready for a queued turn; the api after an approval is answered or an interrupt is requested) commits the change and sends `NOTIFY runtime_control '<organizationId>:<machineId>'`.
+2. The api instance holding that machine's socket runs a **pump**: read what is due for that machine and send it. Due means: the oldest `queued` turn when no turn is active (sent as `turn.start`, then marked `dispatched`), answered approvals not yet delivered, interrupts requested and not yet delivered.
+3. The pump also runs on every successful handshake, so anything that became due while the runtime was disconnected is sent on reconnect.
+
+Delivery is at least once and every frame is idempotent at the runtime (a repeated `turn.start` for a known turn is ignored). Secrets are never stored in a command: the pump resolves secret references when it builds `turn.start`.
+
+See [ADR 0005](decisions/0005-in-vm-runtime-dials-out.md).
+
+### Terminals and ports
+
+Interactive access is relayed by the api ([ADR 0018](decisions/0018-remote-access-relay.md)). The code is in `apps/api/src/access` (`hub` owns the grants of this process, `relay` pipes one pair of sockets, `policy` decides whether a grant may live), `apps/runtime/src/access.ts` and `terminal.ts`, and `apps/web/src/features/terminal`. The rules are in `packages/domain/src/access.ts`.
+
+```mermaid
+sequenceDiagram
+    participant B as browser
+    participant A as api
+    participant DB as PostgreSQL
+    participant C as api with the control channel
+    participant R as runtime (in VM)
+
+    B->>A: POST …/access { kind: terminal }
+    A->>DB: role, owner, settings, machine? grant and ticket hash
+    A-->>B: grant, ticket (30 s, once)
+    B->>A: WebSocket …/access/:grantId/stream?ticket=…
+    A->>A: Origin and cookie
+    A->>DB: use the ticket, NOTIFY runtime_control
+    DB-->>C: this machine has a grant to open
+    C->>DB: make a token, once
+    C->>R: access.open(grantId, kind, port, url, token, maxSeconds)
+    R->>A: WebSocket /runtime/v1/access/:grantId with the token
+    R->>R: start a shell, or connect to 127.0.0.1:port
+    R-->>A: opened
+    A-->>B: ready
+    B->>R: input (binary), resize (text), through the api
+    R->>B: output, through the api
+    Note over DB: anything that takes the access away commits
+    DB-->>A: NOTIFY access_changes
+    A->>DB: may this grant live?
+    A-->>B: ended(reason), close
+    A-xR: close
+    R->>R: kill the processes of the terminal
+    A->>DB: audit: reason and byte counts
+```
+
+- A port in a browser tab goes through `page-front` ([ADR 0024](decisions/0024-pages-of-ports.md)): it takes HTTP requests for hosts below `YOKE_PORTS_URL` before the routes of the api see them, checks the cookie of the page, and opens connections in the hub, each a `port` grant that belongs to the `page` grant.
+- `hello.access` lists what the machine can offer: `terminal` needs `script` and `stty`, `port` nothing.
+- The runtime ends a connection by itself after `maxSeconds`, and when the api has not pinged it for a minute.
+- `url` is the api's `YOKE_API_INSTANCE_URL`, or null for the address the runtime always dials. With more than one api it must lead to the process that holds the browser's socket.
+
+What happens to a key and its echo ([ADR 0030](decisions/0030-typing-into-a-terminal-far-away.md)):
+
+```mermaid
+sequenceDiagram
+    participant P as prediction (browser)
+    participant E as emulator (browser)
+    participant A as api
+    participant R as runtime
+    participant S as shell
+
+    E->>A: "l" (binary), at once
+    E->>P: typed "l", with the screen as it is
+    P-->>P: draws "l" above the emulator, if this shell echoes
+    A->>R: "l"
+    R->>S: "l"
+    S-->>R: "l", or something else
+    R-->>A: the bytes
+    A-->>E: the bytes. The api keeps them until they are drawn
+    E->>P: the real screen
+    P-->>P: as expected: draws less. Otherwise: draws nothing more
+    E->>A: ack(bytes drawn), about every 64 KiB
+    A->>R: ack
+    Note over R,S: with 512 KiB not drawn, the runtime reads no more
+    A--xE: the network goes away
+    Note over A,S: the shell goes on until the window is full
+    E->>A: the same address with resume=key and from=bytes received
+    A-->>E: ready(new key, input received), then the output it missed
+    E->>A: the input that did not arrive
+```
+
+- In `apps/web/src/features/terminal`, `terminal-link.ts` is the connection, `prediction.ts` the state machine without a screen, `screen-view.ts` and `prediction-layer.ts` connect it to the emulator, and `terminal-screen.tsx` is the emulator (xterm.js, drawn with WebGL where there is it). All of the emulator is loaded when somebody opens a terminal.
+- The number beside "Connected" is the time to the machine and back: the browser pings the api, and the api adds its own ping to the machine.
+
+## Connector gateway
+
+One MCP endpoint per session: `https://gateway/mcp/v1/sessions/<sessionId>?token=<per-turn token>` ([ADR 0015](decisions/0015-gateway-token-and-stdio-placement.md)). The harness is configured with that URL and nothing else.
+
+- **Catalogue.** `tools/list` returns the union of tools from every connector the session's user may use in the active organization, namespaced `connector__tool` so duplicate names stay distinct.
+- **Per call:** resolve token to session, load policy, decide `allow | deny | ask`. The permission mode of the turn comes on top: `auto` allows what would ask only by the connector's general default, `plan` refuses what is not marked as reading. `ask` creates an approval row and waits (bounded) for the user's answer. Then resolve the user's upstream credential through the secret store, forward, audit.
+- **Stdio connectors** run inside the VM, started by the runtime through the clean-environment launcher, and are exposed to the harness directly. Their definitions and policy still come from the control plane.
+- **OAuth connectors** ([ADR 0016](decisions/0016-oauth-for-connectors.md)): the api signs people in, the gateway sends the access token and renews it.
+- **Revocation** takes effect on the next call because every call re-reads grants.
+- **Protocol versions.** The gateway speaks MCP `2025-11-25` and earlier, which begin with `initialize`. Claude Code (2.1.358) first asks with `server/discover` whether a server speaks `2026-07-28`, which has no handshake. The gateway answers `400 Bad Request`, as both revisions demand, and the client then sends `initialize`. So **one 400 at the start of each turn of Claude Code is normal**; the gateway logs the reason next to it as `MCP request refused`. The error code must stay outside the ones `2026-07-28` defines (`-32020` to `-32022`): they mark a server of that protocol, which a client need not try the older way. Codex (0.179.0) begins with `initialize` and sees no refusal.
+
+The gateway never sends an upstream secret to a harness, and audit rows never contain one.
+
+### Signing in with OAuth
+
+```mermaid
+sequenceDiagram
+    actor U as User's browser
+    participant A as api
+    participant DB as PostgreSQL
+    participant C as Connector (MCP server)
+    participant S as Its authorization server
+    participant G as gateway
+
+    U->>A: POST …/connectors/:id/oauth/start
+    A->>C: request without a token
+    C-->>A: 401, where its metadata is
+    A->>C: protected resource metadata
+    A->>S: server metadata, and registration if there is no client
+    A->>DB: hash of the state, bound to user and connector
+    A-->>U: authorizationUrl (state, PKCE challenge, resource)
+    U->>S: signs in and agrees
+    S-->>U: back to /oauth/connectors/callback with code, state, iss
+    U->>A: callback, with the product's own cookie
+    A->>DB: claim the state (once)
+    A->>S: code and PKCE verifier
+    S-->>A: access and refresh token
+    A->>DB: grant in the secret store, audit
+    A-->>U: back to the connector's page with the result
+
+    G->>C: tool call with the access token
+    C-->>G: 401, it has ended
+    G->>DB: lock the credential, compare its version
+    G->>S: refresh token
+    S-->>G: new tokens
+    G->>DB: store them, unlock
+    G->>C: the same call, once more
+```
+
+## Worker loops
+
+| Loop | Trigger | Does |
+| --- | --- | --- |
+| Job consumer | new row in `jobs` (`NOTIFY`) or poll | `turn.dispatch` (make sure the session has a running machine), `vm.continue_provision`, `vm.boot_timeout`, `vm.pause`, `vm.destroy`; `webhook.deliver` later |
+| Clock | every 15 s | finds sessions past idle or lifetime deadline, enqueues pause or destroy; gives up running machines whose runtime went silent |
+| Reconciler | every 60 s and at start | compares `session_vms` with provider `list`; adopts, repairs or destroys; finishes pending teardowns |
+| Outbox | new row | delivers webhooks with retry and backoff |
+| Uploads | every hour | deletes images that no message was sent with within a day |
+
+Job keys are the machine ID, except `turn.dispatch`, which is keyed by turn. `vm.destroy` and `vm.boot_timeout` never give up; the others stop after six attempts and clean up. Waiting on another transition (for example a machine still `destroying`) defers the job without using an attempt. The clock, reconciler and maintenance loops each take a PostgreSQL advisory lock, so several workers never run the same loop at once.
+
+Every job is idempotent and keyed. A worker that dies mid-job leaves a lease that expires; another worker repeats the job safely.

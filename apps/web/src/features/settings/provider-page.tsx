@@ -1,0 +1,256 @@
+import type { ProviderProfileDetail, ProviderProfileVersionView } from '@yoke/contracts';
+import { Link, useParams } from '@tanstack/react-router';
+import {
+  Alert,
+  Badge,
+  Breadcrumb,
+  BreadcrumbItem,
+  Button,
+  Card,
+  CardContent,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  PageHeader,
+  RelativeTime,
+  toast,
+} from '@yoke/ui';
+import { Server } from 'lucide-react';
+import { useState } from 'react';
+import { hasCode } from '../../api/api-error.ts';
+import { useProviderProfile } from '../../api/queries.ts';
+import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
+import { PROVIDER_NAMES } from '../providers/providers.ts';
+import { Loaded } from '../shell/loaded.tsx';
+import { useOrg } from '../shell/org-context.ts';
+import { DisableDialog, EnableDialog } from './provider-change-dialogs.tsx';
+import { INSTALLABLE, PROVIDER_FORMS, toValues } from './provider-form-values.ts';
+import { NewVersionForm } from './provider-form.tsx';
+import {
+  EnabledBadge,
+  type Fact,
+  Facts,
+  Fingerprint,
+  LastUsed,
+  ValidationBadge,
+  VersionCheck,
+} from './provider-status.tsx';
+
+export function ProviderPage() {
+  useDocumentTitle('Compute provider');
+  const { profileId } = useParams({ from: '/o/$orgSlug/settings/providers/$profileId' });
+  const { slug } = useOrg();
+  const profile = useProviderProfile(slug, profileId);
+  if (hasCode(profile.error, 'not_found') || hasCode(profile.error, 'validation_failed')) {
+    return (
+      <EmptyState
+        headingAs="h1"
+        icon={Server}
+        title="Compute provider not found"
+        description="The address may be wrong, or it belongs to another organization."
+        action={
+          <Button asChild variant="outline">
+            <Link to="/o/$orgSlug/settings/providers" params={{ orgSlug: slug }}>
+              All compute providers
+            </Link>
+          </Button>
+        }
+      />
+    );
+  }
+  return (
+    <Loaded query={profile} failure="The compute provider could not be loaded" headingAs="h1">
+      {(data) => <Provider profile={data} />}
+    </Loaded>
+  );
+}
+
+type Open = { dialog: 'version' | 'disable' } | { dialog: 'enable'; version: number };
+
+function Provider({ profile }: { profile: ProviderProfileDetail }) {
+  const { slug, access } = useOrg();
+  const [open, setOpen] = useState<Open | null>(null);
+  const close = () => {
+    setOpen(null);
+  };
+  const { name, kind, disabled, versions } = profile;
+  return (
+    <>
+      <Breadcrumb className="mb-3">
+        <BreadcrumbItem>
+          <Link to="/o/$orgSlug/settings/providers" params={{ orgSlug: slug }}>
+            Compute providers
+          </Link>
+        </BreadcrumbItem>
+        <BreadcrumbItem current>{name}</BreadcrumbItem>
+      </Breadcrumb>
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-3 break-words">
+            {name}
+            <EnabledBadge disabled={disabled} />
+          </span>
+        }
+        description={`${PROVIDER_NAMES[kind]}. A version never changes: to change a setting, add another one.`}
+        actions={
+          access.manageProviders && (
+            <>
+              {!disabled && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setOpen({ dialog: 'disable' });
+                  }}
+                >
+                  Disable
+                </Button>
+              )}
+              {kind !== 'local' && (
+                <Button
+                  onClick={() => {
+                    setOpen({ dialog: 'version' });
+                  }}
+                >
+                  New version
+                </Button>
+              )}
+            </>
+          )
+        }
+      />
+      {disabled && (
+        <Alert className="mb-6" title="New sessions cannot use this provider">
+          {access.manageProviders
+            ? 'Validate a version and enable it.'
+            : 'An administrator can enable a version that passed validation.'}
+        </Alert>
+      )}
+      <ul aria-label="Versions" className="grid gap-4">
+        {versions.map((version) => (
+          <Version
+            key={version.version}
+            profile={profile}
+            version={version}
+            onEnable={() => {
+              setOpen({ dialog: 'enable', version: version.version });
+            }}
+          />
+        ))}
+      </ul>
+      {open?.dialog === 'disable' && <DisableDialog profile={profile} onClose={close} />}
+      {open?.dialog === 'enable' && <EnableDialog profile={profile} version={open.version} onClose={close} />}
+      {open?.dialog === 'version' && <NewVersionDialog profile={profile} onClose={close} />}
+    </>
+  );
+}
+
+function Version({
+  profile,
+  version,
+  onEnable,
+}: {
+  profile: ProviderProfileDetail;
+  version: ProviderProfileVersionView;
+  onEnable: () => void;
+}) {
+  const { access } = useOrg();
+  const { credential, validation, createdAt } = version;
+  const { credentialName } = PROVIDER_FORMS[profile.kind];
+  const inUse = version.current && !profile.disabled;
+  const canEnable = access.manageProviders && validation.state === 'valid' && !inUse;
+  return (
+    <li>
+      <Card>
+        <CardContent className="grid gap-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 className="text-base font-semibold">Version {version.version}</h2>
+            <span className="text-xs text-muted-foreground">
+              Created <RelativeTime value={createdAt} />
+            </span>
+            <span className="flex gap-2 sm:ml-auto">
+              {inUse && <Badge variant="info">Used by new sessions</Badge>}
+              <ValidationBadge state={validation.state} />
+            </span>
+          </div>
+          <div className="grid items-start gap-x-8 gap-y-4 lg:grid-cols-2">
+            {profile.kind !== 'local' && (
+              <Facts
+                label={`Settings of version ${String(version.version)}`}
+                facts={[
+                  ...settingFacts(profile, version),
+                  { name: credentialName, value: <Fingerprint credential={credential} /> },
+                  { name: `${credentialName} last used`, value: <LastUsed at={credential?.lastUsedAt} /> },
+                ]}
+              />
+            )}
+            <VersionCheck profile={profile} version={version} />
+          </div>
+          {canEnable && (
+            <Button
+              className="justify-self-start"
+              aria-label={`Enable: version ${String(version.version)}`}
+              onClick={onEnable}
+            >
+              Enable
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    </li>
+  );
+}
+
+/** Only what somebody chose. */
+function settingFacts({ kind }: ProviderProfileDetail, { config }: ProviderProfileVersionView): Fact[] {
+  const { settings, harnesses } = toValues(kind, '', config);
+  return [
+    ...PROVIDER_FORMS[kind].settings.map(({ name, label }) => ({ name: label, value: settings[name] ?? '' })),
+    ...INSTALLABLE.map((kind) => ({ name: `Installs ${HARNESS_NAMES[kind]}`, value: harnesses[kind] })),
+  ].filter(({ value }) => value !== '');
+}
+
+export function NewVersionDialog({
+  profile,
+  onClose,
+}: {
+  profile: ProviderProfileDetail;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>New version of {profile.name}</DialogTitle>
+          <DialogDescription>
+            Nothing changes until you have validated and enabled it. Existing sessions keep their version.
+          </DialogDescription>
+        </DialogHeader>
+        <NewVersionForm
+          profile={profile}
+          leave={
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+          }
+          onSaved={({ versions }) => {
+            toast({
+              variant: 'success',
+              title: `Version ${String(versions[0]?.version)} was created`,
+              description: 'Validate it next.',
+            });
+            onClose();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}

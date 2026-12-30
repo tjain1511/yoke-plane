@@ -1,0 +1,286 @@
+import {
+  AwsEc2ProviderConfig,
+  AwsEc2ProviderCredentials,
+  type ComputeKind,
+  DaytonaProviderConfig,
+  DaytonaProviderCredentials,
+  LocalProviderConfig,
+  RailwayProviderConfig,
+  RailwayProviderCredentials,
+} from '@yoke/contracts';
+import { z } from 'zod';
+
+type Installable = NonNullable<DaytonaProviderConfig['harnesses']>[number]['kind'];
+export const INSTALLABLE = DaytonaProviderConfig.shape.harnesses.unwrap().element.shape.kind.options;
+
+interface FieldText {
+  label: string;
+  hint?: string;
+  /** Shown when the contract refuses the value, or when a required one is missing. */
+  problem: string;
+}
+export interface FormField extends FieldText {
+  name: string;
+  required: boolean;
+  numeric: boolean;
+}
+export interface ProviderKindForm {
+  config: z.ZodObject;
+  settings: readonly FormField[];
+  /** All of them are secret. */
+  credentials: readonly FormField[];
+  /** What to call the credentials as a whole. */
+  credentialName: string;
+  installsHarnesses: boolean;
+}
+
+/** The contract says which fields there are, which are required and which are numbers. */
+function fieldsOf({ shape }: z.ZodObject, texts: Record<string, FieldText>): FormField[] {
+  return Object.entries(texts).map(([name, text]) => {
+    const schema = shape[name] as z.ZodType;
+    const required = !schema.safeParse(undefined).success;
+    const inner = schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodType) : schema;
+    return { ...text, name, required, numeric: inner instanceof z.ZodNumber };
+  });
+}
+
+type Names<Schema extends z.ZodObject> = Exclude<Extract<keyof z.infer<Schema>, string>, 'harnesses'>;
+
+/** Needs a text for every field of the contract; a new one there does not compile without one here. */
+const formOf = <Config extends z.ZodObject, Credentials extends z.ZodObject>(
+  config: Config,
+  settings: Record<Names<Config>, FieldText>,
+  credentials: Credentials,
+  credentialTexts: Record<Names<Credentials>, FieldText>,
+  credentialName: string,
+): ProviderKindForm => ({
+  config,
+  settings: fieldsOf(config, settings),
+  credentials: fieldsOf(credentials, credentialTexts),
+  credentialName,
+  installsHarnesses: 'harnesses' in config.shape,
+});
+
+const ABOVE_ZERO = 'Enter a number above 0.';
+const WHOLE = 'Enter a whole number above 0.';
+
+export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
+  local: formOf(LocalProviderConfig, {}, z.strictObject({}), {}, 'Credentials'),
+  daytona: formOf(
+    DaytonaProviderConfig,
+    {
+      region: {
+        label: 'Region',
+        hint: 'A region ID of Daytona. Without one, Daytona chooses, and may choose another country each time.',
+        problem: 'This region ID is too long.',
+      },
+      image: {
+        label: 'Image',
+        hint: 'A container image to start machines from. Leave it empty for the default.',
+        problem: 'This image name is too long.',
+      },
+      cpu: { label: 'CPU cores', hint: 'Leave it empty for the default.', problem: ABOVE_ZERO },
+      memoryMib: { label: 'Memory (MiB)', hint: 'For example 2048.', problem: WHOLE },
+      diskMib: { label: 'Disk (MiB)', hint: 'For example 10240.', problem: WHOLE },
+    },
+    DaytonaProviderCredentials,
+    { apiKey: { label: 'API key', problem: 'Enter the API key.' } },
+    'API key',
+  ),
+  'aws-ec2': formOf(
+    AwsEc2ProviderConfig,
+    {
+      region: {
+        label: 'Region',
+        hint: 'For example eu-west-1.',
+        problem: 'Enter an AWS region, for example eu-west-1.',
+      },
+      instanceType: {
+        label: 'Instance type',
+        hint: 'Leave it empty for t3.small.',
+        problem: 'Enter an instance type, for example t3.small.',
+      },
+      imageId: {
+        label: 'Machine image (AMI)',
+        hint: 'Ubuntu, or something close to it. Leave it empty for the newest Ubuntu LTS.',
+        problem: 'Enter an AMI ID. It starts with ami-.',
+      },
+      subnetId: {
+        label: 'Subnet',
+        hint: 'It must give machines a public address. Leave it empty for the default network.',
+        problem: 'Enter a subnet ID. It starts with subnet-.',
+      },
+      volumeGib: {
+        label: 'Disk (GiB)',
+        hint: 'Leave it empty for 16.',
+        problem: 'Enter a whole number from 8 to 1000.',
+      },
+    },
+    AwsEc2ProviderCredentials,
+    {
+      accessKeyId: { label: 'Access key ID', problem: 'Enter the access key ID.' },
+      secretAccessKey: { label: 'Secret access key', problem: 'Enter the secret access key.' },
+      sessionToken: {
+        label: 'Session token',
+        hint: 'Only for temporary credentials. The provider stops working when they expire.',
+        problem: 'This session token is too long.',
+      },
+    },
+    'Access key',
+  ),
+  railway: formOf(
+    RailwayProviderConfig,
+    {
+      projectId: {
+        label: 'Project ID',
+        hint: 'Use a project with nothing else in it.',
+        problem: 'Enter the ID of the project, a UUID.',
+      },
+      environment: {
+        label: 'Environment',
+        hint: 'Leave it empty for production.',
+        problem: 'This name is too long.',
+      },
+      environmentId: {
+        label: 'Environment ID',
+        hint: 'Instead of the name, for an environment that may be renamed.',
+        problem: 'Enter the ID of the environment, a UUID.',
+      },
+      region: {
+        label: 'Region',
+        hint: 'Leave it empty for the preferred region of the workspace.',
+        problem: 'This region is too long.',
+      },
+      image: {
+        label: 'Image',
+        hint: 'A container image to start machines from. Leave it empty for the default.',
+        problem: 'This image name is too long.',
+      },
+      cpu: { label: 'CPU cores', hint: 'Leave it empty for the default of the plan.', problem: ABOVE_ZERO },
+      memoryMib: {
+        label: 'Memory (MiB)',
+        hint: 'Leave it empty for the default of the plan.',
+        problem: WHOLE,
+      },
+    },
+    RailwayProviderCredentials,
+    { token: { label: 'Workspace token', problem: 'Enter the workspace token.' } },
+    'Token',
+  ),
+};
+
+/** Every field as the text that is in it. The contract judges the result. */
+export interface ProviderFormValues {
+  name: string;
+  credentials: Record<string, string>;
+  settings: Record<string, string>;
+  harnesses: Record<Installable, string>;
+}
+
+const Texts = z.record(z.string(), z.string());
+const CREDENTIAL_LIMIT = 10_000;
+
+/** `isVersion`: credentials are only needed when some are entered, since the current ones can stay. */
+export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion: boolean }) =>
+  z
+    .object({
+      name: z.string().trim().min(1, 'Enter a name.').max(120, 'The name can have at most 120 characters.'),
+      credentials: Texts,
+      settings: Texts,
+      harnesses: z.object(
+        Object.fromEntries(INSTALLABLE.map((name) => [name, z.string()])) as Record<Installable, z.ZodString>,
+      ),
+    })
+    .superRefine((values, ctx) => {
+      const { credentials, settings, config: schema } = PROVIDER_FORMS[kind];
+      const problem = (path: string[], message: string) => {
+        ctx.addIssue({ code: 'custom', path, message });
+      };
+      const entered = toCredentials(kind, values);
+      const needed = !isVersion || Object.keys(entered).length > 0;
+      for (const field of credentials) {
+        const { length } = entered[field.name] ?? '';
+        if (length > CREDENTIAL_LIMIT) problem(['credentials', field.name], 'This is too long.');
+        if (length === 0 && field.required && needed) problem(['credentials', field.name], field.problem);
+      }
+      const config = toConfig(kind, values);
+      for (const { path } of schema.safeParse(config).error?.issues ?? []) {
+        const [name, index] = path;
+        if (name === 'harnesses') {
+          const installed = INSTALLABLE.filter((harness) => values.harnesses[harness].trim() !== '');
+          const harness = installed[Number(index)];
+          if (harness) problem(['harnesses', harness], 'Enter an exact version, for example 1.2.3.');
+        } else {
+          const field = settings.find((item) => item.name === name);
+          if (field) problem(['settings', field.name], field.problem);
+        }
+      }
+    });
+
+const filled = (texts: Record<string, string>, { name }: FormField): string => (texts[name] ?? '').trim();
+
+/** Leaves out what is empty, so that the adapter's defaults apply. */
+export function toConfig(
+  kind: ComputeKind,
+  { settings, harnesses }: Pick<ProviderFormValues, 'settings' | 'harnesses'>,
+): Record<string, unknown> {
+  const form = PROVIDER_FORMS[kind];
+  const chosen = form.settings.flatMap((field) => {
+    const text = filled(settings, field);
+    return text === '' ? [] : [[field.name, field.numeric ? Number(text) : text] as const];
+  });
+  const installed = INSTALLABLE.flatMap((harness) => {
+    const version = harnesses[harness].trim();
+    return version === '' ? [] : [{ kind: harness, version }];
+  });
+  return {
+    ...Object.fromEntries(chosen),
+    ...(form.installsHarnesses && installed.length > 0 && { harnesses: installed }),
+  };
+}
+
+/** Only what was entered. */
+export const toCredentials = (
+  kind: ComputeKind,
+  { credentials }: Pick<ProviderFormValues, 'credentials'>,
+): Record<string, string> =>
+  Object.fromEntries(
+    PROVIDER_FORMS[kind].credentials.flatMap((field) => {
+      const text = filled(credentials, field);
+      return text === '' ? [] : [[field.name, text]];
+    }),
+  );
+
+const Installed = z.array(z.object({ kind: z.string(), version: z.string() })).catch([]);
+
+export function toValues(
+  kind: ComputeKind,
+  name: string,
+  config: Record<string, unknown>,
+): ProviderFormValues {
+  const { settings, credentials } = PROVIDER_FORMS[kind];
+  const installed = Installed.parse(config['harnesses']);
+  const shown = (value: unknown) =>
+    typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  return {
+    name,
+    credentials: Object.fromEntries(credentials.map((field) => [field.name, ''])),
+    settings: Object.fromEntries(settings.map((field) => [field.name, shown(config[field.name])])),
+    harnesses: Object.fromEntries(
+      INSTALLABLE.map((harness) => [harness, installed.find((item) => item.kind === harness)?.version ?? '']),
+    ) as Record<Installable, string>,
+  };
+}
+
+/** The field that a path of the API's answer belongs to. */
+export function fieldOf(
+  kind: ComputeKind,
+  path: string,
+): 'name' | `credentials.${string}` | `settings.${string}` | null {
+  if (path === 'name') return 'name';
+  const { credentials, settings } = PROVIDER_FORMS[kind];
+  const secret = credentials.find(({ name }) => path === `credentials.${name}`);
+  if (secret) return `credentials.${secret.name}`;
+  const setting = settings.find(({ name }) => path === `config.${name}` || path === name);
+  return setting ? `settings.${setting.name}` : null;
+}

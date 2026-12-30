@@ -1,0 +1,81 @@
+import type {
+  GitCloneProblem,
+  GitHostKind,
+  RepositoryProblem,
+  SessionRepository,
+  SessionRepositoryInput,
+} from '@yoke/contracts';
+
+/** `owner/name` of an address, or the address when it has another form. */
+export function nameOfAddress(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const path = new URL(url).pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
+  return path === '' ? url : path;
+}
+
+export const repositoryName = ({ fullName, url }: SessionRepositoryInput) =>
+  fullName ?? nameOfAddress(url ?? '');
+
+/** What is checked out, as short as possible. */
+export const checkedOut = ({ branch, commit, requestedRef }: SessionRepository) =>
+  branch ?? commit?.slice(0, 7) ?? requestedRef;
+
+/** Why a clone failed and what somebody can do about it. */
+export const CLONE_PROBLEMS: Record<GitCloneProblem, string> = {
+  no_access:
+    'It does not exist, or the git account may not read it. Check the access there, then send a message to try again.',
+  ref_not_found:
+    'The branch, tag or commit does not exist there. Create it, then send a message to try again.',
+  account_unavailable:
+    'The git account was disconnected or has expired. Connect it again, then send a message to try again.',
+  not_allowed: 'The rules of the organization do not allow this repository.',
+  unreachable: 'The git host did not answer. Send a message to try again.',
+  git_missing: 'The machine has no git. An administrator has to use an image that has it.',
+  failed: 'Something went wrong while cloning. Send a message to try again.',
+};
+/** Those that connecting the account again can solve. */
+export const needsAccount = (problem: GitCloneProblem | null) =>
+  problem === 'no_access' || problem === 'account_unavailable';
+
+/** Why the machine did not do what was asked of the repository. Null: its own words say it. */
+export const WORK_PROBLEMS: Record<RepositoryProblem, string | null> = {
+  no_access: 'The repository is gone, or the git account may not write to it. Check the access there.',
+  ref_not_found: null,
+  account_unavailable: 'The git account was disconnected or has expired. Connect it again, then try again.',
+  not_allowed: 'The rules of the organization do not allow this repository.',
+  unreachable: 'The git host did not answer. Try again in a moment.',
+  git_missing: 'The machine has no git. An administrator has to use an image that has it.',
+  failed: null,
+  busy: 'The agent is working. Wait until it is done.',
+  not_cloned: 'The repository is not on the machine. Send a message, and it is cloned.',
+  no_work_branch:
+    'The session is not on a branch of its own. Ask the agent to make one: nothing is committed or pushed to the base branch from here.',
+  nothing_to_commit: 'Everything is committed already.',
+  nothing_to_push: 'Everything is pushed already.',
+  no_author:
+    'Nobody is known to attribute the commit to. Connect a git account, or enter a name and an email address in the settings.',
+  push_rejected:
+    'The git host has commits on this branch that the machine does not have, or protects it. Ask the agent to pull first.',
+  hook_refused: 'A hook of the repository refused.',
+  file_unchanged: 'This file has no changes any more.',
+  timed_out: 'The machine did not answer in time. Look at the changes again before you repeat it.',
+};
+
+export const counted = (count: number, noun: string) => `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+
+/** How to make a token that sessions can work with, at each host. */
+export const TOKEN_STEPS: Record<GitHostKind, { what: string; make: string; then: string[] }> = {
+  github: {
+    what: 'A fine-grained token reaches only the repositories that you choose for it.',
+    make: 'Make a fine-grained token',
+    then: [
+      'Choose the owner, the repositories and a short life.',
+      'Under “Repository permissions”, set “Contents” and “Pull requests” to “Read and write”.',
+    ],
+  },
+  gitlab: {
+    what: 'A personal access token reaches every project that you can reach, so give it a short life.',
+    make: 'Make a personal access token',
+    then: ['Choose the scopes “api” and “write_repository”.', 'Choose an expiry date that is not far away.'],
+  },
+};

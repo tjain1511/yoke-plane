@@ -1,0 +1,361 @@
+import { AddressNotAllowedError, checkPublicUrl } from '@yoke/config';
+import {
+  CreateSecretBinding,
+  CreateSecretSource,
+  Id,
+  PutSecretSourceConfiguration,
+  PutSessionSecretBindings,
+  type SecretBindingList,
+  SecretBindingQuery,
+  type SecretDelivery,
+  type SecretSourceConfig,
+  type SecretSourceList,
+  type SecretSourceView,
+  UpdateSecretSource,
+} from '@yoke/contracts';
+import {
+  createSecretBinding,
+  createSecretSource,
+  getProject,
+  listSecretBindings,
+  listSecretSources,
+  lockSecretSources,
+  recordSecretSourceCheck,
+  removeSecretBinding,
+  removeSecretSource,
+  replaceSecretSourceConfig,
+  type SecretBinding,
+  type SecretSourceRecord,
+  updateSecretSource,
+} from '@yoke/db';
+import { bindingConflict } from '@yoke/domain';
+import { SecretUnavailableError } from '@yoke/secrets';
+import { AWS_FIELDS } from '@yoke/secrets/sources';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { appendUserAction } from '../audit.ts';
+import { credentialView } from '../credential-view.ts';
+import type { ApiDependencies } from '../dependencies.ts';
+import { ApiError, notFound } from '../http/errors.ts';
+import {
+  readableSession,
+  requirePermission,
+  runInTenant,
+  sessionIdOf,
+  type TenantCall,
+  type TenantRoutes,
+  writableSession,
+} from '../http/tenant.ts';
+import { parse } from '../http/validation.ts';
+import { bindingView, chooseSecretBindings, sessionBindings } from '../secret-bindings.ts';
+import type { SourceReader } from '../source-reader.ts';
+
+const SourceParams = z.object({ sourceId: Id });
+const BindingParams = z.object({ bindingId: Id });
+
+type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets'>;
+
+/**
+ * Where secrets of sessions come from, and which sessions get them. Routes that take a credential take
+ * no `Idempotency-Key`: its record would hold a hash of the credential.
+ */
+export function registerSecretSourceRoutes(
+  app: FastifyInstance,
+  tenant: TenantRoutes,
+  deps: Deps,
+  reader: SourceReader,
+): void {
+  const { config, secrets } = deps;
+
+  const viewOf = async (
+    { trx, ctx }: TenantCall,
+    source: SecretSourceRecord,
+    bindings: readonly SecretBinding[],
+  ): Promise<SecretSourceView> => {
+    const secret = await secrets.describe(trx, ctx, source.credentialSecretId);
+    return {
+      id: source.id,
+      name: source.name,
+      projectId: source.projectId,
+      status: source.disabledAt ? 'disabled' : 'active',
+      config: source.config,
+      version: source.version,
+      credential: secret ? credentialView(secret) : null,
+      validation: { checkedAt: source.checkedAt?.toISOString() ?? null, problem: source.problem },
+      bindings: bindings.filter(({ sourceId }) => sourceId === source.id).length,
+      createdAt: source.createdAt.toISOString(),
+    };
+  };
+  const detailOf = async (call: TenantCall, id: string): Promise<SecretSourceView> =>
+    viewOf(call, await sourceOf(call, id), await listSecretBindings(call.trx, call.ctx));
+
+  /** The address is checked again when a request is made, by where its name leads then. */
+  const requireAddress = (settings: SecretSourceConfig): void => {
+    if (settings.kind !== 'vault' || config.YOKE_ALLOW_PRIVATE_SECRET_SOURCES) return;
+    try {
+      checkPublicUrl(new URL(settings.address));
+    } catch (error) {
+      if (!(error instanceof AddressNotAllowedError)) throw error;
+      throw new ApiError('validation_failed', 'this installation does not allow the address of this Vault');
+    }
+  };
+  const store = ({ trx, ctx }: TenantCall, name: string, credential: object): Promise<string> =>
+    secrets.put(trx, ctx, { kind: 'secret_source', name, value: JSON.stringify(credential) });
+
+  app.get(
+    '/secret-sources',
+    tenant(async (call): Promise<SecretSourceList> => {
+      requirePermission(call, 'secret_source.manage');
+      const bindings = await listSecretBindings(call.trx, call.ctx);
+      const items: SecretSourceView[] = [];
+      for (const source of await listSecretSources(call.trx, call.ctx)) {
+        items.push(await viewOf(call, source, bindings));
+      }
+      return { items, nextCursor: null };
+    }),
+  );
+
+  app.post(
+    '/secret-sources',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'secret_source.manage');
+      const input = parse(CreateSecretSource, call.request.body);
+      const projectId = input.projectId ?? null;
+      await requireProject(call, projectId);
+      requireAddress(input.config);
+      await lockSecretSources(trx, ctx);
+      const created = await createSecretSource(trx, ctx, {
+        projectId,
+        name: input.name,
+        config: input.config,
+        credentialSecretId: await store(call, input.name, input.credential),
+        now,
+      });
+      if (!created.ok) throw nameTaken();
+      await audit(call, 'create', created.value, { kind: input.config.kind, projectId });
+      call.reply.code(201);
+      return detailOf(call, created.value);
+    }),
+  );
+
+  app.get(
+    '/secret-sources/:sourceId',
+    tenant((call) => {
+      requirePermission(call, 'secret_source.manage');
+      return detailOf(call, sourceIdOf(call));
+    }),
+  );
+
+  app.patch(
+    '/secret-sources/:sourceId',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'secret_source.manage');
+      const { name, status } = parse(UpdateSecretSource, call.request.body);
+      await lockSecretSources(trx, ctx);
+      const source = await sourceOf(call, sourceIdOf(call));
+      const disabledAt =
+        status === undefined ? undefined : status === 'active' ? null : (source.disabledAt ?? now);
+      const updated = await updateSecretSource(trx, ctx, source, { name, disabledAt });
+      if (!updated.ok) throw nameTaken();
+      const { id } = source;
+      if (name !== undefined && name !== source.name) await audit(call, 'rename', id, {});
+      if (disabledAt !== undefined && (disabledAt === null) !== (source.disabledAt === null)) {
+        await audit(call, disabledAt === null ? 'enable' : 'disable', id, {});
+      }
+      return detailOf(call, id);
+    }),
+  );
+
+  // Turns that start from now on use it. One that runs keeps what it has.
+  app.put(
+    '/secret-sources/:sourceId/configuration',
+    tenant(async (call) => {
+      const { trx, ctx } = call;
+      requirePermission(call, 'secret_source.manage');
+      const input = parse(PutSecretSourceConfiguration, call.request.body);
+      requireAddress(input.config);
+      await lockSecretSources(trx, ctx);
+      const source = await sourceOf(call, sourceIdOf(call));
+      if (input.config.kind !== source.config.kind) {
+        throw new ApiError('conflict', 'a source cannot become one of another kind; add another one');
+      }
+      const credentialSecretId = await store(call, source.name, input.credential);
+      await replaceSecretSourceConfig(trx, ctx, { id: source.id, config: input.config, credentialSecretId });
+      await secrets.revoke(trx, ctx, source.credentialSecretId);
+      await audit(call, 'configure', source.id, { version: source.version + 1 });
+      return detailOf(call, source.id);
+    }),
+  );
+
+  // No transaction stays open while the source answers, so this runs one before and one after.
+  app.post('/secret-sources/:sourceId/validate', async (request, reply) => {
+    const { source, credential, use } = await runInTenant(deps, request, reply, async (call) => {
+      requirePermission(call, 'secret_source.manage');
+      const chosen = await sourceOf(call, sourceIdOf(call));
+      const { userId } = call.ctx;
+      const context = { secretSourceId: chosen.id };
+      const purpose = 'secret_source.validate';
+      try {
+        const value = await secrets.resolve(call.trx, call.ctx, chosen.credentialSecretId, {
+          purpose,
+          userId,
+          context,
+        });
+        // There is no session, so AWS shows the source in its place.
+        return { source: chosen, credential: value, use: { sessionId: chosen.id, userId } };
+      } catch (error) {
+        if (!(error instanceof SecretUnavailableError)) throw error;
+        return { source: chosen, credential: undefined, use: undefined };
+      }
+    });
+    const problem =
+      credential === undefined
+        ? 'its stored credential cannot be read'
+        : await reader.check(source, credential, use);
+    return runInTenant(deps, request, reply, async (call) => {
+      requirePermission(call, 'secret_source.manage');
+      const { trx, ctx, now } = call;
+      const { id, version } = source;
+      await recordSecretSourceCheck(trx, ctx, { id, version, problem, now });
+      await audit(call, 'validate', id, { version }, problem !== null);
+      return detailOf(call, id);
+    });
+  });
+
+  app.delete(
+    '/secret-sources/:sourceId',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'secret_source.manage');
+      await lockSecretSources(trx, ctx);
+      const source = await sourceOf(call, sourceIdOf(call));
+      await removeSecretSource(trx, ctx, { id: source.id, now });
+      await secrets.revoke(trx, ctx, source.credentialSecretId);
+      await audit(call, 'remove', source.id, {});
+      call.reply.code(204);
+    }),
+  );
+
+  app.get(
+    '/secret-bindings',
+    tenant(async (call): Promise<SecretBindingList> => {
+      requirePermission(call, 'secret_source.use');
+      const { projectId } = parse(SecretBindingQuery, call.request.query);
+      const bindings = await listSecretBindings(
+        call.trx,
+        call.ctx,
+        projectId === undefined ? {} : { projectId },
+      );
+      return { items: bindings.map(bindingView), nextCursor: null };
+    }),
+  );
+
+  app.post(
+    '/secret-bindings',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'secret_source.manage');
+      const { sourceId, mode, delivery, ...input } = parse(CreateSecretBinding, call.request.body);
+      await lockSecretSources(trx, ctx);
+      const source = await sourceOf(call, sourceId);
+      const projectId = input.projectId ?? source.projectId;
+      await requireProject(call, projectId);
+      if (source.projectId !== null && projectId !== source.projectId) {
+        throw new ApiError('validation_failed', 'the source belongs to another project');
+      }
+      requireFields(source.config, delivery);
+      const others = await listSecretBindings(trx, ctx);
+      const candidate = { id: '', sourceId, projectId, mode, delivery };
+      // Optional ones may overlap: whoever chooses for a session cannot choose both.
+      for (const other of mode === 'always' ? others : []) {
+        const both = bindingConflict(other, candidate);
+        if (both === null) continue;
+        throw new ApiError('conflict', `the secret source "${other.source.name}" already sets ${both} here`);
+      }
+      const id = await createSecretBinding(trx, ctx, { sourceId, projectId, mode, delivery, now });
+      const variables = delivery.type === 'environment' ? Object.keys(delivery.variables) : [];
+      const detail = { bindingId: id, projectId, mode, delivery: delivery.type, variables };
+      await audit(call, 'bind', sourceId, detail);
+      call.reply.code(201);
+      const created = (await listSecretBindings(trx, ctx)).find((binding) => binding.id === id);
+      if (!created) throw new Error(`binding ${id} was not stored`);
+      return bindingView(created);
+    }),
+  );
+
+  app.delete(
+    '/secret-bindings/:bindingId',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'secret_source.manage');
+      const { bindingId } = parse(BindingParams, call.request.params);
+      await lockSecretSources(trx, ctx);
+      const binding = (await listSecretBindings(trx, ctx)).find(({ id }) => id === bindingId);
+      if (!binding || !(await removeSecretBinding(trx, ctx, { id: bindingId, now }))) {
+        throw notFound('secret binding');
+      }
+      await audit(call, 'unbind', binding.sourceId, { bindingId });
+      call.reply.code(204);
+    }),
+  );
+
+  app.get(
+    '/sessions/:sessionId/secret-bindings',
+    tenant(async (call) =>
+      sessionBindings(call.trx, call.ctx, await readableSession(call, sessionIdOf(call.request))),
+    ),
+  );
+
+  // Counts from the next turn on, on the same machine.
+  app.put(
+    '/sessions/:sessionId/secret-bindings',
+    tenant(async (call) => {
+      const session = await writableSession(call, sessionIdOf(call.request), 'secret_source.use');
+      const { bindingIds } = parse(PutSessionSecretBindings, call.request.body);
+      await chooseSecretBindings(call, session, bindingIds);
+      return sessionBindings(call.trx, call.ctx, session);
+    }),
+  );
+}
+
+const sourceIdOf = (call: TenantCall): string => parse(SourceParams, call.request.params).sourceId;
+
+async function sourceOf({ trx, ctx }: TenantCall, id: string): Promise<SecretSourceRecord> {
+  const [source] = await listSecretSources(trx, ctx, { id });
+  if (!source) throw notFound('secret source');
+  return source;
+}
+
+async function requireProject({ trx, ctx }: TenantCall, projectId: string | null): Promise<void> {
+  if (projectId !== null && !(await getProject(trx, ctx, projectId))) throw notFound('project');
+}
+
+const nameTaken = () => new ApiError('conflict', 'a secret source with this name already exists here');
+
+/** What a Vault holds is known only when it is asked. */
+function requireFields({ kind }: SecretSourceConfig, delivery: SecretDelivery): void {
+  if (delivery.type === 'aws_container') {
+    if (kind === 'aws_role') return;
+    throw new ApiError('validation_failed', 'only an AWS role gives keys to AWS SDKs');
+  }
+  if (kind === 'vault') return;
+  const fields: readonly string[] = kind === 'static' ? ['value'] : AWS_FIELDS;
+  const unknown = Object.values(delivery.variables).find((field) => !fields.includes(field));
+  if (unknown === undefined) return;
+  throw new ApiError('validation_failed', `the source has no such field; it has ${fields.join(', ')}`);
+}
+
+const audit = (call: TenantCall, action: string, sourceId: string, detail: object, failed = false) =>
+  appendUserAction(
+    call.trx,
+    {
+      ...call.ctx,
+      action: `secret_source.${action}`,
+      target: { type: 'secret_source', id: sourceId },
+      outcome: failed ? 'failed' : 'ok',
+      detail: { ...detail },
+    },
+    call.now,
+  );

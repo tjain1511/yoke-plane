@@ -1,0 +1,27 @@
+# Added to hosted.yaml by e2e/hosted.sh: no host ports, the public name on the stack's own network, and
+# a browser. The settings and the images are those of a real installation.
+services:
+  proxy:
+    ports: !reset []
+    networks:
+      hosted:
+        aliases: ["${YOKE_PUBLIC_HOST}"]
+
+  # Kept running, so that a sign-in lasts from one step to the next.
+  browser:
+    build:
+      context: ../../e2e/gallery
+      dockerfile: Containerfile
+    image: localhost/yoke-plane-visual:${YOKE_IMAGE_TAG}
+    pull_policy: never
+    init: true
+    command: ["sleep", "infinity"]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WEB_URL: https://${YOKE_PUBLIC_HOST}
+      ADMIN_EMAIL: ${YOKE_ADMIN_EMAIL}
+      ORGANIZATION: ${YOKE_ORGANIZATION}
+      METRICS_TOKEN: ${YOKE_METRICS_TOKEN}
+    networks: [hosted]

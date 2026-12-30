@@ -1,0 +1,75 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2026-12-28; identifiers replaced. The answer to `model/list` was recorded apart from the rest and is shortened.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {
+          "platformOs": "linux"
+        }
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "model/list"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "data": [
+            {
+              "id": "gpt-6.3-astra",
+              "model": "gpt-6.3-astra",
+              "displayName": "GPT-6.3-Astra",
+              "hidden": false,
+              "isDefault": true,
+              "defaultReasoningEffort": "low"
+            },
+            {
+              "id": "gpt-6.2-sol",
+              "model": "gpt-6.2-sol",
+              "displayName": "GPT-6.2-Sol",
+              "hidden": false,
+              "isDefault": false,
+              "defaultReasoningEffort": "low"
+            }
+          ],
+          "nextCursor": null
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "thread/resume",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "model": "gpt-6.3-astra"
+        }
+      }
+    },
+    {
+      "out": {
+        "error": {
+          "code": -32600,
+          "message": "no rollout found for thread id 00000000-0000-4000-8000-000000000001"
+        },
+        "id": 3
+      }
+    }
+  ]
+}

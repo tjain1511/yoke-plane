@@ -1,0 +1,12 @@
+# The worker of deploy/compose/harness-local.yaml: the development image plus the unmodified vendor
+# CLIs, because the local provider starts session runtimes inside the worker's container.
+ARG PRODUCT_IMAGE=localhost/yoke-plane-product:dev
+FROM ${PRODUCT_IMAGE}
+USER root
+# What the vendors ask for on Alpine: Claude Code needs the C++ runtime, ripgrep and a real shell;
+# Codex brings everything itself. Agents expect git.
+RUN apk add --no-cache bash git libgcc libstdc++ ripgrep
+# The same versions as in Containerfile.harness-live. Change them together.
+RUN npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358 @openai/codex@0.179.0 \
+ && rm -rf /root/.npm
+USER node

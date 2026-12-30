@@ -1,0 +1,47 @@
+# Live tests of the harness adapters. Uses the operator's own logins and plan limits.
+#   podman compose --env-file .env.live -f compose.yaml -f deploy/compose/harness-live.yaml \
+#     run --rm --build harness-live
+# Codex and Antigravity need a login in the volume first. Sign in with:
+#   podman volume create yoke-plane_harness-home
+#   podman compose -f compose.yaml -f deploy/compose/harness-live.yaml \
+#     run --rm --build harness-login codex login --device-auth     # or: agy login --no-browser
+services:
+  harness-live:
+    build:
+      context: .
+      dockerfile: deploy/containers/Containerfile.harness-live
+    image: localhost/yoke-plane-harness-live:${YOKE_IMAGE_TAG:-dev}
+    profiles: [harness-live]
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      YOKE_LIVE_BUDGET_USD: ${YOKE_LIVE_BUDGET_USD:-}
+      # The other two logins are read from /creds.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+    volumes:
+      - harness-logins:/creds:ro
+
+  # The only service that writes to the volume. Login files of the host are never mounted.
+  harness-login:
+    build:
+      context: .
+      dockerfile: deploy/containers/Containerfile.harness-live
+    image: localhost/yoke-plane-harness-live:${YOKE_IMAGE_TAG:-dev}
+    profiles: [harness-live]
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["sh"]
+    volumes:
+      - harness-logins:/home/node
+
+volumes:
+  # Outside of every project, so that `down -v` keeps it.
+  harness-logins:
+    external: true
+    name: yoke-plane_harness-home

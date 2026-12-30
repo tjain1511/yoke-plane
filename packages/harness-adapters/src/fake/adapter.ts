@@ -1,0 +1,332 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
+import type { HarnessAdapter, TurnInput } from '../adapter.ts';
+import { INTERRUPTED, type TurnControl } from '../control.ts';
+import { GATEWAY, NOT_IN_PLAN_MODE } from '../cli/turn-output.ts';
+import { EventQueue } from '../cli/event-queue.ts';
+import { toolEffect } from '../tool-rules.ts';
+import { LimitsUnavailableError } from '../vendor-limits.ts';
+import { FakeActivities } from './activities.ts';
+import { callGatewayTool } from './gateway-client.ts';
+import { FAKE_MODELS } from './models.ts';
+import { factsFrom, parseScript, type Step } from './script.ts';
+import { FakeSession } from './session.ts';
+
+const SLOW_TICK_MS = 100;
+/** The names of tools that change nothing. */
+const READING = /^(read|list|get|search)/;
+
+/** A harness without a model: the message text says what the turn does. See the package README. */
+export function createFakeHarness(): HarnessAdapter {
+  return {
+    kind: 'fake',
+    capabilities: () => ({
+      liveApproval: true,
+      interrupt: true,
+      resume: true,
+      authModes: ['api_key', 'subscription_stored'],
+      permissionModes: ['plan', 'ask', 'auto'],
+      images: true,
+    }),
+    models: () => FAKE_MODELS,
+    prepare: () => Promise.resolve(),
+    readLimits: readFakeLimits,
+    run,
+  };
+}
+
+async function* run(turn: TurnInput, control: TurnControl): AsyncGenerator<HarnessEvent> {
+  try {
+    yield* runScript(turn, control);
+  } catch (error) {
+    if (!control.signal.aborted) throw error;
+    yield { type: 'turn.failed', error: INTERRUPTED };
+  }
+}
+
+/** The script and its subagents and commands at the same time, in the order in which things happen. */
+async function* runScript(turn: TurnInput, control: TurnControl): AsyncGenerator<HarnessEvent> {
+  const queue = new EventQueue();
+  const activities = new FakeActivities(turn, control, queue);
+  let failure: unknown;
+  const script = (async () => {
+    for await (const event of followScript(turn, control, activities)) queue.push(event);
+  })()
+    .catch((error: unknown) => {
+      failure = error;
+    })
+    .finally(() => {
+      queue.close();
+    });
+  try {
+    yield* queue.drain();
+    await script;
+  } finally {
+    activities.close();
+  }
+  if (failure !== undefined) throw failure as Error;
+}
+
+async function* followScript(
+  turn: TurnInput,
+  control: TurnControl,
+  activities: FakeActivities,
+): AsyncGenerator<HarnessEvent> {
+  const sessionId = turn.harnessSessionId ?? `fake-${turn.turnId}`;
+  const session = await FakeSession.open(
+    turn.stateDir ?? turn.workdir,
+    sessionId,
+    factsFrom(turn.restore?.text ?? ''),
+  );
+  if (turn.harnessSessionId === null) yield { type: 'session.started', harnessSessionId: sessionId };
+  // A turn that leaves it to the harness stays as short as it always was.
+  if (turn.model !== null) yield { type: 'model.reported', model: turn.model };
+
+  const denied: string[] = [];
+  const usage = usageOf(turn);
+  const used = { modelUsage: [usage] };
+  // A message of images alone asks what the agent got.
+  const onlyImages = turn.input.trim() === '' && (turn.images ?? []).length > 0;
+  const steps: Step[] = onlyImages ? [{ kind: 'images' }] : parseScript(turn.input);
+  for (const [index, step] of steps.entries()) {
+    control.signal.throwIfAborted();
+    if (step.kind === 'fail') {
+      yield { type: 'turn.failed', error: step.message, ...used };
+      return;
+    }
+    if (step.kind === 'invalid') {
+      yield { type: 'turn.failed', error: `invalid directive: ${step.line}` };
+      return;
+    }
+
+    if (step.kind === 'limit') {
+      const [reached] = fakeWindows([100]);
+      if (!reached) return;
+      yield { type: 'limits.reported', limits: { plan: null, windows: [reached] } };
+      const { id: window, minutes, resetsAt } = reached;
+      const error = "You've hit your fake limit";
+      yield { type: 'turn.failed', error, ...used, limit: { window, minutes, resetsAt } };
+      return;
+    }
+    if (step.kind === 'limits') {
+      yield { type: 'limits.reported', limits: { plan: 'fake-plus', windows: fakeWindows(step.used) } };
+    }
+    if (step.kind === 'usage') {
+      usage.inputTokens = step.input;
+      usage.outputTokens = step.output;
+      if (step.soFar) yield { type: 'usage.reported', modelUsage: [{ ...usage, reportedCostMicros: null }] };
+    }
+
+    let reply: string;
+    if (step.kind === 'slow') {
+      reply = yield* runSlow(step.seconds, control);
+    } else {
+      const callId = `call-${String(index + 1)}`;
+      reply =
+        step.kind === 'agent' || step.kind === 'background'
+          ? yield* startActivity(step, callId, activities)
+          : step.kind === 'tool'
+            ? yield* callTool(step, callId, turn, control, denied)
+            : await answer(step, turn, session, control.signal);
+      // Several that start one after the other have nothing said between them.
+      const isLast = index === steps.length - 1;
+      if (!isLast && (step.kind === 'agent' || step.kind === 'background')) continue;
+      for (const text of reply.match(/\s*\S+/g) ?? []) yield { type: 'message.delta', text };
+    }
+    yield { type: 'message.completed', text: reply, final: index === steps.length - 1 };
+  }
+  await activities.settled();
+  yield { type: 'turn.completed', ok: true, denied, ...used };
+}
+
+async function* startActivity(
+  step: Extract<Step, { kind: 'agent' | 'background' }>,
+  callId: string,
+  activities: FakeActivities,
+): AsyncGenerator<HarnessEvent, string> {
+  const args = step.kind === 'agent' ? { title: step.agent.title } : { command: step.command.command };
+  yield { type: 'tool.requested', callId, server: 'fake', tool: step.kind, args };
+  if (step.kind === 'agent') await activities.startAgent(step.agent, callId);
+  else activities.startCommand(step.command, callId);
+  yield { type: 'tool.completed', callId, ok: true, text: 'started' };
+  return `Started ${step.kind === 'agent' ? step.agent.title : step.command.command}`;
+}
+
+/** Always the same, except that a resumed session reads its past from the cache. */
+const usageOf = ({ model, harnessSessionId }: TurnInput): ModelUsage => ({
+  model: model ?? 'fake-standard',
+  inputTokens: 1_000,
+  cacheReadTokens: harnessSessionId === null ? 0 : 4_000,
+  cacheWriteTokens: 0,
+  outputTokens: 200,
+  reasoningTokens: 50,
+  // One model says what it costs, as Claude Code does. The others leave it to the price table, as Codex does.
+  reportedCostMicros: model === 'fake-deep' ? 12_500 : null,
+});
+
+const WINDOWS = [
+  { id: 'five_hour', minutes: 300, resetsInMinutes: 120 },
+  { id: 'seven_day', minutes: 10_080, resetsInMinutes: 4_320 },
+];
+const fakeWindows = (used: readonly number[]): LimitWindow[] =>
+  WINDOWS.slice(0, used.length).map(({ id, minutes, resetsInMinutes }, index) => ({
+    id,
+    scope: null,
+    minutes,
+    usedPercent: used[index] ?? 0,
+    resetsAt: new Date(Date.now() + resetsInMinutes * 60_000).toISOString(),
+  }));
+
+/** There is no vendor: the login says what it would answer, as in `synthetic-live-42-7`. */
+function readFakeLimits(login: string): Promise<PlanLimits> {
+  const used = /-live((?:-\d+)+)$/.exec(login)?.[1];
+  if (used === undefined) {
+    return Promise.reject(new LimitsUnavailableError('unavailable', 'the login names no numbers'));
+  }
+  return Promise.resolve({
+    plan: 'fake-plus',
+    windows: fakeWindows(used.slice(1).split('-').map(Number)),
+  });
+}
+
+async function answer(
+  step: Extract<
+    Step,
+    {
+      kind:
+        | 'echo'
+        | 'read'
+        | 'remember'
+        | 'recall'
+        | 'restored'
+        | 'model'
+        | 'mode'
+        | 'usage'
+        | 'limits'
+        | 'env'
+        | 'write'
+        | 'fingerprint'
+        | 'refresh'
+        | 'images';
+    }
+  >,
+  turn: TurnInput,
+  session: FakeSession,
+  signal: AbortSignal,
+): Promise<string> {
+  switch (step.kind) {
+    case 'echo':
+      return `Echo: ${step.text}`.trimEnd();
+    case 'remember':
+      await session.remember(step.key, step.value);
+      // Without the value, so a restored conversation holds it only where the user said it.
+      return `Remembered ${step.key}`;
+    case 'recall':
+      return session.recall(step.key) ?? 'UNKNOWN';
+    case 'restored':
+      return turn.restore?.text ?? 'nothing restored';
+    case 'model':
+      return `Model: ${turn.model ?? 'default'}, effort: ${turn.reasoningEffort ?? 'default'}`;
+    case 'mode':
+      return `Mode: ${turn.permissionMode}`;
+    case 'usage':
+      return `Using ${String(step.input)} tokens in and ${String(step.output)} out`;
+    case 'limits':
+      return `Limits: ${step.used.join('%, ')}%`;
+    case 'read':
+      return readFile(join(turn.workdir, step.path), 'utf8').then(
+        (text) => text.trim(),
+        () => `no file ${step.path}`,
+      );
+    case 'write': {
+      const path = join(turn.workdir, step.path);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, `${step.text}\n`);
+      return `Wrote ${step.path}`;
+    }
+    case 'images':
+      return describeImages(turn);
+    case 'env':
+      return Object.hasOwn(turn.secretEnv, step.name) ? 'set' : 'unset';
+    case 'fingerprint':
+      return fingerprint(turn.secretEnv[step.name]);
+    case 'refresh':
+      return refresh(step.name, turn.secretEnv, signal);
+  }
+}
+
+/** From the files, so that an answer proves that they arrived whole. */
+async function describeImages({ images = [] }: TurnInput): Promise<string> {
+  if (images.length === 0) return 'Images: none';
+  const seen = await Promise.all(
+    images.map(async ({ path, mediaType }) => {
+      const content = await readFile(path);
+      const digest = createHash('sha256').update(content).digest('hex').slice(0, 8);
+      return `${mediaType} ${String(content.length)} bytes ${digest}`;
+    }),
+  );
+  return `Images: ${String(images.length)} (${seen.join('; ')})`;
+}
+
+/** Tells two values apart without telling either. */
+const fingerprint = (value: string | undefined): string =>
+  value === undefined ? 'unset' : createHash('sha256').update(value).digest('hex').slice(0, 8);
+
+/** Reads a variable again as a program in the machine would, from the endpoint of the turn. */
+async function refresh(name: string, env: TurnInput['secretEnv'], signal: AbortSignal): Promise<string> {
+  const url = env['YOKE_CREDENTIALS_URL'];
+  if (url === undefined) return 'no credentials endpoint';
+  const headers = { authorization: `Bearer ${env['YOKE_CREDENTIALS_TOKEN'] ?? ''}` };
+  const response = await fetch(url, { headers, signal });
+  const body = (await response.json()) as { values?: Record<string, string>; error?: string };
+  return body.values ? fingerprint(body.values[name]) : `refused: ${body.error ?? 'no reason'}`;
+}
+
+async function* runSlow(seconds: number, control: TurnControl): AsyncGenerator<HarnessEvent, string> {
+  let reply = '';
+  for (let tick = 1; tick <= Math.round((seconds * 1_000) / SLOW_TICK_MS); tick++) {
+    await sleep(SLOW_TICK_MS, undefined, { signal: control.signal });
+    const text = `${tick === 1 ? '' : ' '}tick-${String(tick)}`;
+    reply += text;
+    yield { type: 'message.delta', text };
+  }
+  return reply;
+}
+
+async function* callTool(
+  { server, tool, args }: Extract<Step, { kind: 'tool' }>,
+  callId: string,
+  turn: TurnInput,
+  control: TurnControl,
+  denied: string[],
+): AsyncGenerator<HarnessEvent, string> {
+  const call = { callId, server, tool, args };
+  yield { type: 'tool.requested', ...call };
+
+  const effect = toolEffect(turn.toolRules, server, tool);
+  let refusal = effect === 'deny' ? 'denied by policy' : undefined;
+  // As the real ones: it only reads, and leaves the tools of the gateway to the gateway.
+  const planned = turn.permissionMode === 'plan' && server !== GATEWAY && !READING.test(tool);
+  if (planned) refusal ??= NOT_IN_PLAN_MODE;
+  if (effect === 'ask' && refusal === undefined) {
+    const approvalId = `${turn.turnId}:${callId}`;
+    yield { type: 'approval.required', approvalId, ...call };
+    if ((await control.waitForApproval(approvalId)) === 'deny') refusal = 'declined by user';
+  }
+  if (refusal !== undefined) {
+    denied.push(`${server}/${tool}`);
+    yield { type: 'tool.completed', callId, ok: false, error: refusal };
+    return `${server}/${tool} was not run: ${refusal}`;
+  }
+  if (server === 'yoke' && turn.gatewayUrl !== null) {
+    const { ok, text } = await callGatewayTool(turn.gatewayUrl, { name: tool, args }, control.signal);
+    yield { type: 'tool.completed', callId, ok, ...(ok ? { text } : { error: text }) };
+    return ok ? `${server}/${tool} ran` : `${server}/${tool} failed: ${text}`;
+  }
+  const text = `${server}:${tool}:${JSON.stringify(args)}`;
+  yield { type: 'tool.completed', callId, ok: true, text };
+  return `${server}/${tool} ran`;
+}

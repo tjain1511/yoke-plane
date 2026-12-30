@@ -1,0 +1,109 @@
+import type { SecretSourceConfig } from '@yoke/contracts';
+import { describe, expect, it } from 'vitest';
+import { checkSource, NEW_SOURCE, NO_CREDENTIAL, type SourceValues, sourceValues } from './source-values.ts';
+import { bindingProblem, failedSource } from './secrets.ts';
+
+const vault: SourceValues = {
+  ...NEW_SOURCE,
+  kind: 'vault',
+  address: ' https://vault.example.test ',
+  path: 'team/app',
+};
+const approle = { ...NO_CREDENTIAL, roleId: 'role', secretId: 'secret' };
+
+describe('the settings of a source', () => {
+  it('sends only what belongs to the kind', () => {
+    // What was typed for another kind stays in its fields.
+    const values = { ...vault, roleArn: 'left over' };
+    expect(checkSource(values, { ...approle, value: 'left over' })).toEqual({
+      ok: true,
+      input: {
+        config: {
+          kind: 'vault',
+          address: 'https://vault.example.test',
+          auth: 'approle',
+          authMount: 'approle',
+          engine: 'kv2',
+          mount: 'secret',
+          path: 'team/app',
+        },
+        credential: { roleId: 'role', secretId: 'secret' },
+      },
+    });
+  });
+
+  it('keeps a fixed value exactly as it is, with its lines and spaces', () => {
+    const value = ' -----BEGIN KEY-----\nabc\n';
+    expect(checkSource(NEW_SOURCE, { ...NO_CREDENTIAL, value })).toEqual({
+      ok: true,
+      input: { config: { kind: 'static' }, credential: { value } },
+    });
+  });
+
+  it('explains every field that is missing or wrong', () => {
+    expect(checkSource({ ...vault, address: 'vault', path: '' }, NO_CREDENTIAL)).toEqual({
+      ok: false,
+      problems: {
+        address: 'Must be an http(s) URL.',
+        path: 'Enter the path of the secret.',
+        roleId: 'Enter the role ID.',
+        secretId: 'Enter the secret ID.',
+      },
+    });
+    const role = { ...NEW_SOURCE, kind: 'aws_role' as const, roleArn: 'arn:aws:iam::1:user/a', minutes: '5' };
+    expect(checkSource(role, { ...NO_CREDENTIAL, accessKeyId: 'a', secretAccessKey: 'b' })).toEqual({
+      ok: false,
+      problems: {
+        region: 'Enter a region.',
+        roleArn: 'Must be the ARN of a role.',
+        minutes: 'Enter a whole number from 15 to 720.',
+      },
+    });
+  });
+
+  it.each<SecretSourceConfig>([
+    { kind: 'static' },
+    {
+      kind: 'vault',
+      address: 'https://vault.example.test',
+      namespace: 'team',
+      auth: 'token',
+      authMount: 'approle',
+      engine: 'dynamic',
+      mount: 'secret',
+      path: 'database/creds/app',
+    },
+    {
+      kind: 'aws_role',
+      region: 'eu-west-1',
+      roleArn: 'arn:aws:iam::123456789012:role/agents',
+      externalId: 'abc',
+      sessionName: 'yoke-{sessionId}',
+      durationSeconds: 1800,
+    },
+  ])('of kind $kind come back as they were stored', (config) => {
+    const filled = {
+      value: 'a',
+      token: 'b',
+      roleId: 'c',
+      secretId: 'd',
+      accessKeyId: 'e',
+      secretAccessKey: 'f',
+    };
+    expect(checkSource(sourceValues(config), filled)).toMatchObject({ ok: true, input: { config } });
+  });
+});
+
+it('recognises a turn that failed because of a source', () => {
+  expect(failedSource('The secret source "My "best" one" cannot be used: Vault said no.')).toEqual({
+    name: 'My "best" one',
+    why: 'Vault said no.',
+  });
+  expect(failedSource('The harness stopped.')).toBeNull();
+});
+
+it('knows which bindings make a turn fail', () => {
+  const source = { id: '1', name: 'A', kind: 'static' as const, status: 'disabled' as const };
+  expect(bindingProblem({ source })).toBe('the source is disabled');
+  expect(bindingProblem({ source: { ...source, status: 'active' } })).toBeNull();
+});

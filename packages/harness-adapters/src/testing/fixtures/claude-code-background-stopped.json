@@ -1,0 +1,212 @@
+{
+  "source": "Recorded from Claude Code 2.1.358 on 2026-12-30, answered by a local stand-in for the Messages API; identifiers replaced. Reduced to the messages about what runs, and to what the adapter reads.",
+  "steps": [
+    {
+      "in": {
+        "type": "user"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "init",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "assistant",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_1",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_2",
+              "name": "Bash",
+              "input": {
+                "command": "sleep 60; echo out",
+                "description": "Long",
+                "run_in_background": true
+              }
+            }
+          ],
+          "model": "claude-opus-5-6",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 1
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+          {
+            "task_id": "b3p3h00sh",
+            "run_id": "0my9oh2j6-04237234",
+            "task_type": "local_bash",
+            "description": "Long",
+            "start_time": 1798607512338
+          }
+        ],
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "b3p3h00sh",
+        "run_id": "0my9oh2j6-04237234",
+        "tool_use_id": "toolu_2",
+        "description": "Long",
+        "is_backgrounded": true,
+        "task_type": "local_bash",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "user",
+        "parent_tool_use_id": null,
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "tool_use_id": "toolu_2",
+              "type": "tool_result",
+              "content": "Command running in background with ID: b3p3h00sh. Output is being written to: /tmp/claude-1000/-tmp-w/00000000-0000-4000-8000-000000000001/tasks/b3p3h00sh.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+              "is_error": false
+            }
+          ]
+        },
+        "tool_use_result": {
+          "backgroundTaskId": "b3p3h00sh",
+          "backgroundOutputPath": "/tmp/claude-1000/-tmp-w/00000000-0000-4000-8000-000000000001/tasks/b3p3h00sh.output"
+        }
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "text_delta",
+            "text": "ok"
+          }
+        },
+        "parent_tool_use_id": null
+      }
+    },
+    {
+      "out": {
+        "type": "assistant",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_3",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "ok"
+            }
+          ],
+          "model": "claude-opus-5-6",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 1
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "result": "ok",
+        "usage": {
+          "input_tokens": 20,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 10,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 0,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "",
+          "iterations": [],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "permission_denials": [],
+        "model_usage_since_last_result": {
+          "claude-opus-5-6": {
+            "inputTokens": 20,
+            "outputTokens": 10,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0,
+            "webSearchRequests": 0,
+            "costUSD": 0.00028000000000000003,
+            "contextWindow": 1000000,
+            "maxOutputTokens": 128000,
+            "thinkingTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 0,
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "canonicalModel": "claude-opus-5-6",
+            "provider": "firstParty",
+            "costBasis": "list"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "b3p3h00sh",
+        "run_id": "0my9oh2j6-04237234",
+        "tool_use_id": "toolu_2",
+        "status": "stopped",
+        "summary": "Long",
+        "duration_ms": 879,
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "b3p3h00sh",
+        "run_id": "0my9oh2j6-04237234",
+        "patch": {
+          "status": "killed",
+          "end_time": 1798607513158
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [],
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    }
+  ]
+}

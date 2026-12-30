@@ -1,0 +1,95 @@
+import type {
+  Attachment,
+  HarnessAuthMode,
+  HarnessEvent,
+  ModelCatalogue,
+  ModelChoice,
+  PermissionMode,
+  PlanLimits,
+  TurnStart,
+} from '@yoke/contracts';
+import type { TurnControl } from './control.ts';
+import type { HarnessSignIn, SignInOptions } from './sign-in.ts';
+import type { ReadLimitsOptions, VendorFetch } from './vendor-limits.ts';
+
+export interface HarnessCapabilities {
+  /** Can ask for approval while a turn runs. Without it, `ask` rules must be treated as `deny`. */
+  liveApproval: boolean;
+  interrupt: boolean;
+  /** Can continue its own session on the same machine, given `harnessSessionId`. */
+  resume: boolean;
+  /** How it can be signed in. See ADR 0008. */
+  authModes: readonly HarnessAuthMode[];
+  /** The modes a turn can run in. See ADR 0022. */
+  permissionModes: readonly PermissionMode[];
+  /** Has a way to give images to the agent. Without it no turn gets any. See ADR 0028. */
+  images: boolean;
+}
+
+/** An image of the message, in a file that is deleted after the turn. */
+export interface TurnImage extends Pick<Attachment, 'name' | 'mediaType' | 'bytes'> {
+  path: string;
+}
+
+/**
+ * What an adapter needs to configure its harness for one turn. A null model or effort means the
+ * harness's own default, also when it used something else earlier in the same session.
+ */
+export interface TurnContext
+  extends
+    Pick<TurnStart, 'turnId' | 'harnessSessionId' | 'toolRules' | 'gatewayUrl' | 'secretEnv'>,
+    ModelChoice {
+  /**
+   * `toolRules` already say what `ask` and `auto` allow. In `plan` the adapter also refuses everything
+   * that does not only read, except for the tools of the gateway, which decides about its own.
+   */
+  permissionMode: PermissionMode;
+  /** The directory the harness works in. It lives and dies with the machine. */
+  workdir: string;
+  /**
+   * Where the harness's own files go, on the same machine. Set when `workdir` is a repository, in which
+   * they would be in the way.
+   */
+  stateDir?: string;
+}
+
+export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'restore'> {
+  /** In the order of the message. With images, `input` may be empty. */
+  images?: readonly TurnImage[];
+  /** How long commands may keep the turn open once nothing else in it runs. */
+  backgroundMs?: number;
+}
+
+/** Turns one harness CLI into a common event stream. Runs inside the runtime. */
+export interface HarnessAdapter {
+  readonly kind: string;
+  capabilities(): HarnessCapabilities;
+  /** The models to offer. A turn may name others too; the harness then decides whether it knows them. */
+  models(): ModelCatalogue;
+  /** The installed harness's version. Throws if it is not installed. */
+  version?(): Promise<string>;
+  /**
+   * Asks the vendor how much of the plan behind a stored subscription login is used. Runs in the control
+   * plane, starts no turn, and sends the login to the vendor's own host only. All windows are in the answer.
+   * Throws `LimitsUnavailableError`, or whatever `fetch` throws. Absent when the login cannot do it. See
+   * ADR 0029.
+   */
+  readLimits?(login: string, fetch: VendorFetch): Promise<PlanLimits>;
+  /**
+   * The same with the vendor's own program, where only that may use the login. Runs in the sign-in service.
+   * Throws `LimitsUnavailableError`.
+   */
+  readLimitsWithCli?(login: string, options: ReadLimitsOptions): Promise<PlanLimits>;
+  /**
+   * Connects a subscription with the vendor's own program, for harnesses that have a sign-in without a
+   * browser of their own. Runs in the sign-in service, never in the runtime. Throws `SignInError`.
+   */
+  startSignIn?(options: SignInOptions): Promise<HarnessSignIn>;
+  /** Writes harness configuration for this turn. Must not write `secretEnv` values to disk. */
+  prepare(ctx: TurnContext): Promise<void>;
+  /**
+   * Runs one turn. The last event is `turn.completed` or `turn.failed`; an interrupted turn ends
+   * with `turn.failed` and the error `interrupted`.
+   */
+  run(turn: TurnInput, control: TurnControl): AsyncIterable<HarnessEvent>;
+}

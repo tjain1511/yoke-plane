@@ -1,0 +1,629 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2026-12-28; identifiers replaced.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {
+          "platformOs": "linux"
+        }
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "thread/start"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/started",
+        "params": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "emittedAtMs": 1798487652230
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "turn/start"
+      }
+    },
+    {
+      "out": {
+        "id": 3,
+        "result": {
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487652262
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "Call the echo_marker tool of the yoke MCP server with marker \"m-2\" once. If it is refused, reply with: refused",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487654102
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "Call the echo_marker tool of the yoke MCP server with marker \"m-2\" once. If it is refused, reply with: refused",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487654107
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0004",
+            "text": "",
+            "phase": "commentary"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487655858
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "I"
+        },
+        "emittedAtMs": 1798487655858
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "’ll"
+        },
+        "emittedAtMs": 1798487655858
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " call"
+        },
+        "emittedAtMs": 1798487655858
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " Y"
+        },
+        "emittedAtMs": 1798487655858
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "oke"
+        },
+        "emittedAtMs": 1798487656170
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "’s"
+        },
+        "emittedAtMs": 1798487656170
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " `"
+        },
+        "emittedAtMs": 1798487656170
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "echo"
+        },
+        "emittedAtMs": 1798487656170
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "_marker"
+        },
+        "emittedAtMs": 1798487656170
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "`"
+        },
+        "emittedAtMs": 1798487656171
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " once"
+        },
+        "emittedAtMs": 1798487656171
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " with"
+        },
+        "emittedAtMs": 1798487656171
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " `"
+        },
+        "emittedAtMs": 1798487656171
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "m"
+        },
+        "emittedAtMs": 1798487656171
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "-"
+        },
+        "emittedAtMs": 1798487656172
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "2"
+        },
+        "emittedAtMs": 1798487656176
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "`."
+        },
+        "emittedAtMs": 1798487656176
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0004",
+            "text": "I’ll call Yoke’s `echo_marker` once with `m-2`.",
+            "phase": "commentary"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": 18
+        },
+        "emittedAtMs": 1798487656492
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 11057,
+              "inputTokens": 11007,
+              "cachedInputTokens": 9344,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 50,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 11057,
+              "inputTokens": 11007,
+              "cachedInputTokens": 9344,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 50,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487656846
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "mcpToolCall",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "server": "yoke",
+            "environmentId": null,
+            "tool": "echo_marker",
+            "status": "inProgress",
+            "arguments": {
+              "marker": "m-2"
+            },
+            "readOnlyHint": null,
+            "result": null,
+            "error": null
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487658831
+      }
+    },
+    {
+      "out": {
+        "method": "mcpServer/elicitation/request",
+        "id": 0,
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "serverName": "yoke",
+          "environmentId": null,
+          "mode": "form",
+          "_meta": {
+            "codex_approval_kind": "mcp_tool_call",
+            "tool_name": "echo_marker",
+            "tool_description": "Returns \"http-a:<marker>\" for the given marker. Deterministic test fixture.",
+            "tool_params": {
+              "marker": "m-2"
+            },
+            "tool_params_display": [
+              {
+                "name": "marker",
+                "value": "m-2",
+                "display_name": "marker"
+              }
+            ]
+          },
+          "message": "Allow the yoke MCP server to run tool \"echo_marker\"?",
+          "requestedSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 0,
+        "result": {
+          "action": "decline"
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "mcpToolCall",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "server": "yoke",
+            "environmentId": null,
+            "tool": "echo_marker",
+            "status": "failed",
+            "arguments": {
+              "marker": "m-2"
+            },
+            "readOnlyHint": null,
+            "result": null,
+            "error": {
+              "message": "user rejected MCP tool call"
+            }
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487658846
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 22244,
+              "inputTokens": 22165,
+              "cachedInputTokens": 20348,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 79,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 11187,
+              "inputTokens": 11158,
+              "cachedInputTokens": 11004,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 29,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487658854
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0006",
+            "text": "",
+            "phase": "final_answer"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487660821
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0006",
+          "delta": "ref"
+        },
+        "emittedAtMs": 1798487660822
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0006",
+          "delta": "used"
+        },
+        "emittedAtMs": 1798487660822
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0006",
+            "text": "refused",
+            "phase": "final_answer"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": 3
+        },
+        "emittedAtMs": 1798487660904
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 38334,
+              "inputTokens": 38249,
+              "cachedInputTokens": 31503,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 85,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 16090,
+              "inputTokens": 16084,
+              "cachedInputTokens": 11155,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 6,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487660915
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [
+              {
+                "type": "agentMessage",
+                "id": "msg_0006",
+                "text": "refused",
+                "phase": "final_answer"
+              }
+            ],
+            "itemsView": "summary",
+            "status": "completed",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487660924
+      }
+    }
+  ]
+}

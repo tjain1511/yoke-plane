@@ -1,0 +1,316 @@
+import type { BudgetScope, InterruptReason, LimitHit, MachineView, PullRequest } from '@yoke/contracts';
+import { Link } from '@tanstack/react-router';
+import { Alert, Button, MACHINE_STATUS_DISPLAY, Spinner, StatusGlyph, StatusText } from '@yoke/ui';
+import {
+  ArrowRightLeft,
+  ArrowUpFromLine,
+  Coins,
+  Cpu,
+  FolderGit2,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Info,
+  type LucideIcon,
+  Pause,
+  Play,
+  Power,
+  RotateCw,
+  Server,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
+import { describeEnd } from '../../lib/end-reasons.ts';
+import { formatDateTime, sentence } from '../../lib/format.ts';
+import { checkedOut, CLONE_PROBLEMS, counted, needsAccount } from '../git/repositories.ts';
+import { choiceLabel } from '../models/models.ts';
+import { MODE_NAMES } from '../models/modes.ts';
+import { providerTitle } from '../providers/providers.ts';
+import { failedSource } from '../secrets/secrets.ts';
+import { useOrg } from '../shell/org-context.ts';
+import { limitName } from '../usage/limits.ts';
+import { useChat } from './chat-context.ts';
+import type { MachinePhase, Notice } from './timeline.ts';
+import { DeniedNote } from './tool-card.tsx';
+
+const PHASE_ICONS: Record<MachinePhase, LucideIcon> = {
+  start: Server,
+  pause: Pause,
+  resume: Play,
+  end: Power,
+};
+
+const MACHINE_TEXTS: Record<MachineView['status'], string> = {
+  requested: 'Requesting a machine…',
+  provisioning: 'Creating the machine…',
+  booting: 'The machine is starting…',
+  running: 'The machine is ready.',
+  pausing: 'Pausing the machine…',
+  paused: 'The machine is paused because nothing was happening. Its files are kept; a message wakes it up.',
+  resuming: 'Waking the machine up…',
+  destroying: 'Shutting the machine down…',
+  destroyed: 'The machine was shut down and its files are gone. The next message starts a new one.',
+  failed: 'The machine failed.',
+};
+
+/** Those that end with a machine have a picture of their own. */
+const IN_PROGRESS: ReadonlySet<MachineView['status']> = new Set(['pausing', 'destroying']);
+
+export function NoticeView({ notice }: { notice: Notice }) {
+  switch (notice.type) {
+    case 'machine':
+      return <MachineNotice phase={notice.phase} machine={notice.machine} />;
+    case 'new_machine':
+      return (
+        <div role="separator" aria-label="New machine" className="flex items-center gap-3 text-xs">
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-center text-muted-foreground">
+            Continued on a new machine: files from the previous one are gone
+          </span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      );
+    case 'turn_failed':
+      return <FailedTurn {...notice} />;
+    case 'turn_interrupted':
+      return <Line icon={Info}>{interruptText(notice.reason)}</Line>;
+    case 'denied':
+      return <DeniedNote {...notice} />;
+    case 'model_changed':
+      return <ModelChanged {...notice} />;
+    case 'mode_changed':
+      return <ModeChanged {...notice} />;
+    case 'moved':
+      return (
+        <Line icon={ArrowRightLeft}>
+          {`Moved from ${providerTitle(notice.from)} to ${providerTitle(notice.to)}. Files on the old machine were not copied.`}
+        </Line>
+      );
+    case 'budget':
+      return <BudgetNotice {...notice} />;
+    case 'repository':
+      return <RepositoryNotice {...notice} />;
+    case 'committed':
+      return (
+        <Line icon={GitCommitHorizontal}>
+          {`Committed${notice.branch === null ? '' : ` to ${notice.branch}`}: ${notice.subject}`}
+        </Line>
+      );
+    case 'pushed':
+      return (
+        <Line icon={ArrowUpFromLine}>
+          {`Pushed ${notice.commits === 0 ? '' : `${counted(notice.commits, 'commit')} to `}${notice.branch}.`}
+        </Line>
+      );
+    case 'pull_request':
+      return <PullRequestNotice {...notice} />;
+    case 'system':
+      return <Line icon={Info}>{notice.text}</Line>;
+  }
+}
+
+const BUDGETS: Record<BudgetScope, string> = {
+  organization: 'the cost budget of the organization for this month',
+  project: 'the cost budget of this project for this month',
+  user: 'your cost budget for this month',
+};
+
+function BudgetNotice({ scope, level, percent, resetsAt }: Extract<Notice, { type: 'budget' }>) {
+  const reset = formatDateTime(resetsAt);
+  return level === 'exceeded' ? (
+    <Line icon={Coins} tone="text-destructive">
+      {sentence(`${BUDGETS[scope]} is used up. No more turns with an API key start. It resets on ${reset}`)}
+    </Line>
+  ) : (
+    <Line icon={Coins} tone="text-foreground">
+      {`${String(percent)}% of ${BUDGETS[scope]} is used. It resets on ${reset}.`}
+    </Line>
+  );
+}
+
+const seconds = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
+
+function RepositoryNotice(props: Extract<Notice, { type: 'repository' }>) {
+  const { state, repository, problem, replaced, missingRef } = props;
+  const { slug } = useOrg();
+  const at = checkedOut(repository);
+  const name = at === null ? repository.fullName : `${repository.fullName} at ${at}`;
+  if (state === 'cloning') return <Line icon={FolderGit2} busy>{`Cloning ${name}…`}</Line>;
+  if (state === 'stopped') return <Line icon={FolderGit2}>{`Cloning ${name} was stopped.`}</Line>;
+  if (state === 'failed') {
+    return (
+      <Line icon={TriangleAlert} tone="text-destructive">
+        {`${name} could not be cloned. ${CLONE_PROBLEMS[problem ?? 'failed']}`}
+        {needsAccount(problem) && (
+          <>
+            {' '}
+            <Link
+              to="/o/$orgSlug/settings/git"
+              params={{ orgSlug: slug }}
+              className="rounded-sm underline underline-offset-4"
+            >
+              Git accounts
+            </Link>
+          </>
+        )}
+      </Line>
+    );
+  }
+  const took = props.seconds === null ? '' : ` in ${seconds.format(Math.max(1, props.seconds))} s`;
+  return (
+    <Line icon={FolderGit2}>
+      {`${replaced ? 'Cloned again' : 'Cloned'}: ${name}${took}.`}
+      {replaced && ' What was not pushed from the machine before is lost.'}
+      {missingRef !== null && ` The branch ${missingRef} was never pushed, so it is not there any more.`}
+    </Line>
+  );
+}
+
+const PULL_REQUEST_CHANGES: Record<PullRequest['state'], string> = {
+  open: 'was opened',
+  merged: 'was merged',
+  closed: 'was closed without a merge',
+};
+
+function PullRequestNotice({ before, pullRequest }: Extract<Notice, { type: 'pull_request' }>) {
+  const { url, number, title, state } = pullRequest;
+  return (
+    <Line icon={GitPullRequest}>
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="rounded-sm underline underline-offset-4"
+      >
+        {`#${String(number)} ${title}`}
+      </a>
+      {state === 'open' && before !== null ? ' was opened again.' : ` ${PULL_REQUEST_CHANGES[state]}.`}
+    </Line>
+  );
+}
+
+function ModeChanged({ permissionMode, reason }: Extract<Notice, { type: 'mode_changed' }>) {
+  const { modes } = useChat();
+  const name = permissionMode ?? modes?.defaultMode;
+  const mode = name ? MODE_NAMES[name].toLowerCase() : 'default';
+  return (
+    <Line icon={ShieldCheck}>
+      {reason === 'user'
+        ? `Permission mode from the next turn on: ${mode}`
+        : `The permission mode chosen before is not allowed any more. From here on: ${mode}`}
+    </Line>
+  );
+}
+
+function ModelChanged({ model, reasoningEffort, reason }: Extract<Notice, { type: 'model_changed' }>) {
+  const { models } = useChat();
+  const label = choiceLabel(models, { model, reasoningEffort });
+  return (
+    <Line icon={Cpu}>
+      {reason === 'user'
+        ? `Model changed to ${label}`
+        : `The settings do not allow the chosen model any more. Model changed to ${label}`}
+    </Line>
+  );
+}
+
+function interruptText(reason: InterruptReason | null): string {
+  const platform = describeEnd(reason);
+  return platform
+    ? `This turn was stopped by the platform. ${platform.label}. ${platform.explanation}`
+    : 'This turn was stopped.';
+}
+
+function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: MachineView }) {
+  const reason = describeEnd(machine.failure);
+  // While it is shut down as well: the reason is what matters, and it does not change any more.
+  if (machine.status === 'failed' || (phase === 'end' && machine.failure !== null)) {
+    return (
+      <Line icon={TriangleAlert} tone="text-destructive">
+        {reason
+          ? `${reason.label}. ${reason.explanation}`
+          : `${MACHINE_TEXTS.failed} ${machine.failure ?? ''}`}
+      </Line>
+    );
+  }
+  if (MACHINE_STATUS_DISPLAY[machine.status].glyph === 'starting') {
+    return (
+      <Line icon={PHASE_ICONS[phase]} busy="starting">
+        <StatusText>{MACHINE_TEXTS[machine.status]}</StatusText>
+      </Line>
+    );
+  }
+  return (
+    <Line icon={PHASE_ICONS[phase]} busy={IN_PROGRESS.has(machine.status)}>
+      {phase === 'resume' && machine.status === 'running'
+        ? 'The machine is awake again.'
+        : MACHINE_TEXTS[machine.status]}
+    </Line>
+  );
+}
+
+interface LineProps {
+  icon: LucideIcon;
+  /** `starting` is a machine on its way. */
+  busy?: boolean | 'starting';
+  tone?: string;
+  children: React.ReactNode;
+}
+
+function Line({ icon: Icon, busy = false, tone = 'text-muted-foreground', children }: LineProps) {
+  return (
+    <p className={`flex items-start justify-center gap-2 text-xs ${tone}`}>
+      {busy === 'starting' ? (
+        <StatusGlyph state="starting" />
+      ) : busy ? (
+        <Spinner label={null} className="mt-px size-3.5 shrink-0" />
+      ) : (
+        <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
+      )}
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </p>
+  );
+}
+
+/** The API says it in UTC and adds the words of the harness. Here the time is the reader's own. */
+function limitText({ minutes, resetsAt }: LimitHit, error: string): string {
+  const reset = resetsAt
+    ? `It resets on ${formatDateTime(resetsAt)}.`
+    : 'The harness did not say when it resets.';
+  const [, ...said] = error.split('\n\n');
+  return [`${limitName(minutes)}: used up. ${reset}`, ...said].join(' ');
+}
+
+function FailedTurn({ turnId, error, limit }: Omit<Extract<Notice, { type: 'turn_failed' }>, 'type'>) {
+  const { retryableTurnId, canSend, repeatLastMessage } = useChat();
+  const reason = describeEnd(error);
+  const source = failedSource(error);
+  return (
+    <Alert
+      variant="destructive"
+      title={
+        source
+          ? 'A secret could not be read'
+          : limit
+            ? 'The limit of the plan is reached'
+            : (reason?.label ?? 'This turn failed')
+      }
+      action={
+        canSend &&
+        retryableTurnId === turnId && (
+          <Button size="sm" variant="outline" onClick={repeatLastMessage}>
+            <RotateCw aria-hidden />
+            Retry
+          </Button>
+        )
+      }
+    >
+      <span className="wrap-anywhere">
+        {source
+          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start. If you chose this secret, you can take it out under “Secrets” above. Otherwise ask an administrator.`
+          : limit
+            ? limitText(limit, error)
+            : (reason?.explanation ?? error)}
+      </span>
+    </Alert>
+  );
+}

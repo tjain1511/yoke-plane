@@ -1,0 +1,33 @@
+{
+  "name": "@yoke/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "typecheck": "tsc -p .",
+    "build": "node ../../scripts/bundle.mjs src/main.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@yoke/compute-adapters": "workspace:*",
+    "@yoke/config": "workspace:*",
+    "@yoke/contracts": "workspace:*",
+    "@yoke/db": "workspace:*",
+    "@yoke/domain": "workspace:*",
+    "@yoke/git-hosts": "workspace:*",
+    "@yoke/harness-adapters": "workspace:*",
+    "@yoke/oauth": "workspace:*",
+    "@yoke/secrets": "workspace:*",
+    "fastify": "catalog:",
+    "jose": "6.3.1",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/ws": "catalog:",
+    "@yoke/testing": "workspace:*",
+    "kysely": "catalog:"
+  }
+}

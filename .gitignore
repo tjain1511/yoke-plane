@@ -1,0 +1,20 @@
+# Live credentials never enter the repo.
+.env
+.env.*
+!.env.live.example
+!.env.example
+*.pem
+*.key
+.DS_Store
+node_modules/
+dist/
+.pnpm-store/
+.claude/
+
+# Made by deploy/hosted.
+hosted.env
+hosted.env.*
+yoke-hosted-*.tar.gz
+
+# Pictures of the pages are made by the visual checks; they are not kept in the repository.
+docs/development/screenshots/

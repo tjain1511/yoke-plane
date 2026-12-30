@@ -1,0 +1,335 @@
+# Development setup
+
+Needs Podman and a Compose provider. Node, pnpm and PostgreSQL are not needed on the host. Run every command from the repository root.
+
+## Run the stack
+
+```sh
+podman compose up -d --build    # start, apply migrations, load development data
+podman compose ps               # status
+podman compose logs -f api      # logs of one service
+podman compose down             # stop; keeps the database
+```
+
+| Service | Address |
+| --- | --- |
+| Web app | http://127.0.0.1:5173 |
+| API | http://127.0.0.1:8080 |
+| Connector gateway | http://127.0.0.1:8090 |
+| Identity provider (Dex) | http://127.0.0.1:5556/dex |
+| PostgreSQL | 127.0.0.1:5433 |
+
+Development-only accounts: `admin@example.test`, `member@example.test`, `member2@example.test` and `viewer@example.test`, all with the password `password`.
+
+No configuration is required. To override a default, copy [.env.example](../../.env.example) to `.env`.
+
+Edits under any `src/` directory reload within a few seconds. Changes to dependencies, `index.html`, `apps/web/public` or other files outside `src/` need `podman compose up -d --build`.
+
+Sign in through the web address. The web server forwards `/auth` and `/api/v1` to the api, so the browser sees one origin.
+
+## Quality gate
+
+Runs the format check, lint, type check, unit tests, database integration tests and build. It exits non-zero on the first failure.
+
+```sh
+podman compose run --rm --build gate
+```
+
+## End-to-end walk-through
+
+```sh
+e2e/run.sh              # about 2 minutes after the build
+e2e/run.sh approvals    # only the files whose path matches
+e2e/run.sh --browser docs/development/screenshots    # in Chromium, with pictures; the directory is optional
+```
+
+It starts a stack of its own (project `yoke-e2e`, no host ports) with the short timers of `deploy/compose/e2e.yaml`, runs the tests of `e2e/` in it, searches the service logs for the synthetic secret, and removes the project with its database, also after a failure. It does not touch the development stack. Parallel runs need their own `YOKE_E2E_PROJECT` and `YOKE_IMAGE_TAG`. With `--browser` it runs `e2e/gallery/walk-through.mjs` instead, with the default timeouts of the product (`deploy/compose/e2e-browser.yaml`). If that fails, the directory gets a picture of every open page (`failed-*.png`).
+
+## Component gallery
+
+http://127.0.0.1:5173/gallery shows every component of `packages/ui` in every variant and state. After a visual change, check it in a real browser and refresh the committed pictures:
+
+```sh
+podman compose build visual
+podman compose run --rm -T visual | tar -xC docs/development/screenshots
+```
+
+It prints accessibility violations, console errors and sideways overflow for both themes and two sizes, and ends with `No problems found` when there are none. The first build downloads about 1 GB. The unit tests in the gate cover the rest without a browser.
+
+The logo and everything made from it is on `/gallery/brand`; see [../product/brand.md](../product/brand.md).
+
+## Demo mode
+
+The web app with invented data and a backend inside the browser. It needs no API and no sign-in, and shows states that are hard to reach otherwise: a pending approval, a failed turn, a paused machine, a machine about to expire, a sign-in to a connector that ended. A sign-in with OAuth comes straight back, without another server. Every page is labelled "Demo" or "Demo data". Builds without `VITE_DEMO=1` do not contain it.
+
+```sh
+podman compose --profile demo up -d --build web-demo    # http://127.0.0.1:5174
+```
+
+After changing a page, check all of them in a real browser and refresh the pictures (`m1-*.png` to `m12-*.png`):
+
+```sh
+podman compose --profile visual build web-demo visual-app
+podman compose --profile visual run --rm -T visual-app | tar -xC docs/development/screenshots
+```
+
+Each page is opened in both themes on a desktop and on a phone, and in light on a tablet. The last two have a touch screen. It reports accessibility violations, errors in the console, pages that scroll sideways (on the phone also at 360 and 430 pixels), and on a touch screen every control under 40 pixels and every text field whose type makes Safari zoom.
+
+While you work on some of them, choose by parts of their names, as in `… run --rm -T visual-app sh -c 'node app.mjs sidebar rules; tar -cC /tmp/app .'`. These variables, given with `-e`, help too:
+
+| Variable | Use |
+| --- | --- |
+| `VISUAL_ONLY` | Themes and sizes, for example `light mobile` |
+| `VISUAL_TABLET=1` | Also saves the pictures of the tablet, in `tablet/`. They are not committed |
+| `VISUAL_AT_ONCE` | How many pages at the same time, 4 without it |
+
+## Database
+
+```sh
+podman compose run --rm migrate    # apply new files in packages/db/migrations
+podman compose run --rm seed       # load development data; safe to repeat
+podman compose exec postgres psql -U yoke
+```
+
+`yoke` owns the schema and, as a superuser, sees every tenant. The services connect as `yoke_app`, which row-level security restricts to one organization per transaction. To query as they do:
+
+```sql
+set role yoke_app;
+begin;
+set local app.organization_id = '00000000-0000-4000-8000-0000000000a1'; -- acme in the seed
+select * from projects;
+```
+
+Never edit an applied migration. Add the next numbered file.
+
+**Destructive reset.** Deletes the local database and nothing else:
+
+```sh
+podman compose down
+podman volume rm yoke-plane_postgres-data
+```
+
+`podman compose down -v` also resets the database, and deletes every other volume of the project. The harness logins for live tests are in a volume outside of the project (`deploy/compose/harness-live.yaml`), which it keeps.
+
+## Secrets
+
+Stored credentials are encrypted with the key in `YOKE_SECRETS_KEK` (`<key id>:<32 bytes in base64>`), which the api, the worker and the gateway need. Compose supplies a public one that is refused unless `YOKE_ENV` is `development`. Losing the key loses every stored secret.
+
+To change the key without an interruption:
+
+1. Add the new key to `YOKE_SECRETS_KEKS` and restart the api, the worker and the gateway. Now all of them can read it.
+2. Swap them: the new key in `YOKE_SECRETS_KEK`, the old one in `YOKE_SECRETS_KEKS`. Restart them. The worker logs `moved secrets to the current key`.
+3. Remove the old key and restart. If the worker logs `secrets cannot be read with the configured keys`, put it back.
+
+## Secrets for sessions
+
+An admin adds a source under **Settings → Secrets**, checks it, and says which sessions get it and under which names. Members see the names there, never a value. They choose the optional ones under **Secrets**, below the composer when they start a session, or in its details. The same through the API ([fields](../architecture/api.md#give-secrets-to-sessions)), with `POST …/secret-sources`:
+
+```json
+{
+  "name": "Staging database",
+  "config": {
+    "kind": "vault",
+    "address": "https://vault.example.com",
+    "auth": "approle",
+    "engine": "dynamic",
+    "path": "database/creds/agents"
+  },
+  "credential": { "roleId": "…", "secretId": "…" }
+}
+```
+
+**Check** on the page of the source, or `POST …/secret-sources/<id>/validate`, checks the login and the right to read, and makes no database users. For an AWS role it does ask for keys, for 15 minutes, which nobody gets.
+
+- **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns fail until you enter another one. Every turn that reads a dynamic path makes new credentials that end with their lease, so keep leases short.
+- **AWS.** Make an IAM user that can do nothing but `sts:AssumeRole` on this role. `durationSeconds` must not be more than the role allows. With `aws_container` AWS SDKs and the AWS CLI get new keys during long turns. Keys that are bound as variables end while the turn runs.
+- **In the machine** a program can read the current values during a turn:
+
+  ```sh
+  curl -H "Authorization: Bearer $YOKE_CREDENTIALS_TOKEN" "$YOKE_CREDENTIALS_URL"
+  ```
+
+  The answer is `{ "values": { "DB_PASSWORD": "…" }, "expiresAt": "…" }`. More than 20 requests at once are answered with 429, then one more each second.
+
+`YOKE_ALLOW_PRIVATE_SECRET_SOURCES` on the api lets sources use `http://` and private addresses, which a Vault in your own network needs. It is on in development and off elsewhere. `YOKE_STS_ENDPOINT` replaces the public address of AWS STS, for example with an endpoint in your VPC.
+
+The gate starts a real Vault for its integration tests. To run those tests in another way, set `TEST_VAULT_ADDR` and `TEST_VAULT_TOKEN`; without them they are skipped.
+
+## Real harnesses
+
+Name them in `YOKE_ENABLED_HARNESSES`, for example `fake,claude-code`. A session with a real harness needs a harness account, added in the web app under **Settings**, **Harness accounts**, or with `POST /api/v1/orgs/<org>/harness-accounts`. Its credential depends on the mode:
+
+| Harness | `api_key` | `subscription_stored`, personal accounts only |
+| --- | --- | --- |
+| `claude-code` | Anthropic API key | the token that `claude setup-token` prints |
+| `codex` | OpenAI API key | the content of `~/.codex/auth.json` |
+| `antigravity` | Gemini API key | signing in (below), or the content of `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` |
+
+**Signing in to Antigravity** runs Google's program in a service of its own ([decision 0032](../architecture/decisions/0032-harness-sign-in.md)). The hosted stack has it. The development stack starts it only when asked, because its image downloads the program (about 125 MB):
+
+```sh
+export YOKE_SIGN_IN_URL=http://sign-in:8082 YOKE_SIGN_IN_TOKEN=$(openssl rand -hex 24)
+podman compose --profile sign-in up -d --build
+```
+
+The tests need neither: they use stand-ins for the program and for Google.
+
+`YOKE_ALLOW_STORED_SUBSCRIPTIONS` turns the second kind on or off. In development, `YOKE_DEV_TURN_ENV` can hold a login instead of an account.
+
+The default stack does not contain the CLIs. To run Claude Code and Codex with the local provider, on this machine and without a cloud account, add an override. It builds a worker image with the pinned CLIs on top of the product image:
+
+```sh
+podman compose build migrate
+podman compose -f compose.yaml -f deploy/compose/harness-local.yaml build worker
+podman compose -f compose.yaml -f deploy/compose/harness-local.yaml up -d
+```
+
+The local provider does not isolate: the agent runs as a process in the worker container. Use it for development only. `e2e/run.sh --live-harness` tests this setup, see [testing.md](testing.md).
+
+## Provider profiles
+
+An admin adds a provider profile in the web app under **Settings**, **Compute providers**: its kind, its settings, a check that creates nothing, and turning it on. The same over the API: `POST /api/v1/orgs/<org>/provider-profiles`, `POST …/<id>/validate`, `POST …/<id>/enable`. The local provider needs nothing more.
+
+Daytona, EC2 and Railway need two things from the installation. The check of a profile fails and says so when one is missing:
+
+- **A platform ID.** `YOKE_PLATFORM_ID`, the same for the api and the worker, marks this installation's machines.
+- **A public address.** Machines at a cloud provider connect back to `YOKE_CONTROL_PLANE_URL` and `YOKE_GATEWAY_URL`, and to `YOKE_API_INSTANCE_URL` if it is set. The defaults of the local stack are names inside Compose, so a stack on your computer cannot use these providers. Use the hosted control plane, see [hosted.md](hosted.md), which also says what a profile needs for real harnesses. The check judges how the addresses are written (`localhost`, a name without a dot, a private address and the like fail) and connects to nothing, so it does not notice a firewall. Private addresses fail even where a VPC would lead to them.
+
+After changing any of these, restart the api and the worker and validate the profile again.
+
+With one enabled profile there is nothing to choose. With several, set **Default provider profile** under **Rules and limits**, for the organization or a project: sessions that name none start there, also those of the API and of webhooks. Without a default they are refused, except that a development stack uses its local profile.
+
+| `kind` | `config` | `credentials` |
+| --- | --- | --- |
+| `daytona` | all optional: `region`, `image`, `cpu`, `memoryMib`, `diskMib`, `harnesses` | `apiKey` |
+| `aws-ec2` | `region`; optional `instanceType` (`t3.small`), `imageId` (newest Ubuntu 26.04), `subnetId` (default VPC), `volumeGib` (16), `harnesses` | `accessKeyId`, `secretAccessKey`, optional `sessionToken` |
+| `railway` | `projectId`; optional `environment` (`production`) or `environmentId`, `region`, `image`, `cpu`, `memoryMib`, `harnesses` | `token` |
+
+`harnesses` lists CLIs to install on every new machine, as in `[{"kind": "codex", "version": "0.179.0"}]`.
+
+```json
+{
+  "kind": "aws-ec2",
+  "name": "EC2 Ireland",
+  "config": { "region": "eu-west-1", "instanceType": "t3.small" },
+  "credentials": { "accessKeyId": "…", "secretAccessKey": "…" }
+}
+```
+
+**AWS EC2.** Use an IAM user of its own, limited to EC2. It needs `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances`, `CreateTags`, `DeleteVolume`, `DeleteNetworkInterface`, `CreateSecurityGroup`, `DeleteSecurityGroup`, `AuthorizeSecurityGroupIngress`, `RevokeSecurityGroupIngress`, and `Describe` for instances, instance types, images, volumes, network interfaces, security groups, subnets and VPCs. A `sessionToken` expires and is not renewed, so it is for tests. The check does not notice a type that the account's plan excludes, such as `t3.medium` on the free plan: AWS refuses that when the first machine is made.
+
+- **How the worker gets in.** The security group of a machine lets nothing in. While the worker starts the runtime or changes the deadline, it opens port 22 for its own public address and closes it again. The subnet must therefore give machines a public address, and the worker's address must not change in between. A worker that is killed in that time leaves the rule in place until the job is repeated or the machine is destroyed; logging in still needs the key.
+- **Keys.** The login and host keys of each machine are derived from `YOKE_SECRETS_KEK`; AWS never has them as a key pair. The user data holds the machine's host key, which programs in the machine can read, but no credential of the platform. Before you remove an old key from `YOKE_SECRETS_KEKS`, end the machines that were made with it: nobody can start a runtime in them any more.
+- **Backstop.** EC2 has no lifetime limit. A timer in each machine shuts it down five minutes after its deadline, and AWS then terminates it. It does not help when the machine is stopped or hangs, or when somebody with root rights in it removes the timer. Stopped machines are removed by the worker only, and their disks cost money until then.
+
+**Railway.** Use a workspace token and an empty project.
+
+- Sandboxes cannot be paused, so an idle one is ended.
+- Railway destroys a sandbox that saw no call to its API for the session's lifetime plus five minutes. Work inside does not count, but the worker restarts that timer regularly.
+- The trial plan allows 2 vCPU and 2 GB (1907 MiB) for each sandbox and 10 running ones in an environment.
+
+## Start a chat
+
+**New chat** in the sidebar ([navigation.md](../product/navigation.md)), or Alt+Shift+N (⌥⇧N on a Mac) on any page of an organization, opens a page with only a composer. Type and press Enter: the session is created and the answer appears in it.
+
+Everything the session starts with is chosen already: the choice of the person's last session while it is still possible, then the default of the settings, then the first that works. The composer has who does the work: one control for the harness, its account, model and reasoning effort, then the permission mode, and for a subscription a gauge that opens the limits of its plan. In its menu, harnesses are at the top and only the models scroll; the effort, more models and the account are rows below them, each with a menu of its own. The button shows the effort after the model, unless only the harness knows it. The line below it has where the session runs and what it can reach: repository, compute provider, connectors, secrets when the project offers optional ones, and the project when there is more than one. The session is named after the first line of its message and can be renamed in its header. The limits that apply are in its details. On a narrow screen that line scrolls sideways. What is missing can be added there: choosing a harness without an account opens the form for one, and an admin can create a project.
+
+The last choices are kept in the browser, per person and organization. A repository, connectors and secrets belong to one chat and are not kept. Unsent text is kept while the page stays open.
+
+## Settings
+
+`packages/domain/src/settings.ts` lists every setting with its scopes, limits and when a change takes effect. The most specific scope wins: session, user, project, organization, platform. A higher scope can lock a value or cap it. Settings are shown in the API and in their history, so they must never hold a secret.
+
+In the web app they are under **Settings**, **Rules and limits**: for the organization, a project or yourself, and for the platform when you are one of its administrators. The forms are made from the registry, so a new setting needs no page. A change is previewed before it is saved, and **History** lists the changes with who made them and rolls back to before or after any of them, once it has shown what the API says that would change. **Usage** compares machine hours and sessions at once with their limits. The number of sessions is `busySessions` of the usage response, which is what the quotas count; everybody sees it for the whole organization and for themselves.
+
+- `GET`, `PUT /api/v1/orgs/<org>/settings`, `POST …/settings/preview`, `GET …/settings/history`, `POST …/settings/rollback` and `POST …/settings/rollback/preview` serve organizations, projects and a user's own values.
+- `/api/v1/platform/settings` has the same routes for the whole installation. Only the people in `YOKE_PLATFORM_ADMINS` may use them, by the email address in their account, so use an identity provider that verifies addresses. A restart applies a changed list.
+- `YOKE_IDLE_TIMEOUT_SECONDS`, `YOKE_MAX_LIFETIME_SECONDS`, `YOKE_APPROVAL_TIMEOUT_SECONDS`, `YOKE_RESTORE_BUDGET_CHARS` (1,000 to 1,000,000), `YOKE_ENABLED_HARNESSES` and `YOKE_ALLOW_STORED_SUBSCRIPTIONS` on the api are the platform's defaults. A value stored for the platform wins over them, but cannot add a harness or allow stored subscriptions.
+
+A session keeps the values it was created with. What applies to running sessions too is said with each setting. Machine hours count while a machine is not paused, by calendar month in UTC.
+
+**Settings**, **Members** lists who belongs to the organization. Administrators change roles, remove people and invite there.
+
+Invitations (`POST …/invitations`) send no email. They are accepted when somebody signs in with that address and the identity provider says that it is verified. They expire after `invitation.lifetimeDays` (14, at most 90); then the address can be invited again.
+
+## Terminals and ports
+
+The Terminal button in a session's header opens a shell on its machine. It works in the Compose stack with the local provider. The menu in the bar of the terminal has everything it can do, with the keys for it.
+
+- **Keys:** F6 leaves the terminal. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+Shift+F searches (Cmd+C, Cmd+V, Cmd+F and Cmd+K to clear on a Mac). Ctrl with a letter always goes to the shell. What you select is copied, unless you turn that off.
+- **The number beside "Connected"** is the time to the machine and back. When it is long enough to notice, keys are shown dimmed until the machine echoes them. "Show keys before the echo" turns that on or off for good.
+- **When the connection breaks,** the shell waits for 60 seconds and the terminal comes back by itself. Reloading or leaving the page ends the shell.
+- **Screen reader support** gives the text of the screen to a screen reader. It is only drawn otherwise. These choices are kept in the browser.
+- The machine needs `script` (util-linux) and `stty`. Debian and Ubuntu images have both; the development image installs `util-linux-misc`. Without them the runtime reports that it offers ports only.
+- `YOKE_API_INSTANCE_URL`: with several api processes, the address at which machines reach this one. Empty: the address of the control plane.
+- `YOKE_ACCESS_IDLE_TIMEOUT_SECONDS` (1800) ends connections that carry nothing.
+- Who may open what, and for how long, are settings (`access.*`) under "Rules and limits".
+- **Ports** in the details of a session shows a server of the machine in a new tab: choose **Add a port**, enter its port, open the port, and follow the link. The server has to listen on `127.0.0.1` or on all addresses and speak HTTP. The link works in the browser that opened the port, until it is closed, the machine stops or the time for access is over.
+- `YOKE_PORTS_URL` is the address below which each page gets a host name. The Compose stack uses `http://ports.localhost:8080`, the published port of the api: Chrome, Edge and Firefox find every name below `localhost` on your computer; Safari may need an entry in `/etc/hosts`. Empty: no pages.
+- The routes are described in [../architecture/api.md](../architecture/api.md#open-a-terminal-or-a-port).
+
+## Connectors
+
+A connector is an MCP server, reached over Streamable HTTP or run as a command (`stdio`). Add one under Settings, Connectors: who can use it, its address, how it signs in, its name, your credential, and a first refresh that lists its tools. Members can add personal connectors; shared ones need an admin. Every member adds a credential of their own to a shared connector, unless it was set up with one for the organization.
+
+Choose the connectors of a session below the message when you start it, or later under **Connectors** in the details of the session, to the right of the chat. The rules for each tool (allow, ask, deny) are on the page of the connector.
+
+The same over the API: register at `/api/v1/orgs/<org>/connectors`, `PUT …/credential`, `POST …/refresh`, then name it in `connectorIds` of a session.
+
+The agent sees one MCP server called `yoke`, the gateway, with tools named `<connector>__<tool>`. The gateway checks access and policy for every call, asks for approval, and adds the credential of the session's owner. The machine never gets that credential.
+
+**Signing in with OAuth.** Choose OAuth in the setup of the connector. Each person signs in at the connector's server, or an admin once for everybody when the connector shares one credential. The platform finds that server by itself and registers there if it can. If it cannot, the setup asks for a client: make one at the server with the redirect address `<YOKE_PUBLIC_URL>/oauth/connectors/callback`, which the page shows, and enter its ID and secret there or later under **OAuth client** on the page of the connector (`PUT …/connectors/<id>/oauth`). `YOKE_PUBLIC_URL` therefore has to be the address in people's browsers, and a proxy in front of the product must forward `/oauth/` to the api, as the `web` image does. If the address changes, remove the old client at the server and choose **Register automatically** under **Change client**. The gateway renews tokens. When that is not possible any more, calls are refused until the person signs in again.
+
+Two settings are on in development and off elsewhere:
+
+- `YOKE_ALLOW_STDIO_CONNECTORS`: commands entered by admins run on the gateway's host as the gateway's user. They get `PATH`, an empty `HOME` and the variables of the connector, but they are not sandboxed.
+- `YOKE_ALLOW_PRIVATE_CONNECTORS`: connectors may use `http://` and private addresses.
+
+`YOKE_GATEWAY_URL` is the gateway's address as session machines reach it. It gets a token in its query (`?token=…`), so a proxy in front of the gateway must not log query strings.
+
+To try it with the fake harness, send `/tool yoke <connector>__<tool> {"some":"argument"}`.
+
+## Git hosts
+
+[The guide](../product/git.md) has the steps for people and administrators. For development:
+
+- The api takes the App of the installation from `YOKE_GITHUB_APP_SLUG`, `YOKE_GITHUB_APP_CLIENT_ID` and `YOKE_GITHUB_APP_CLIENT_SECRET`, all or none. The callback of the local stack is `http://127.0.0.1:5173/oauth/git/callback`.
+- `YOKE_GITHUB_URL` and `YOKE_GITHUB_API_URL` name another host, for example the fake one. `YOKE_GITLAB_URL` and `YOKE_GITLAB_API_URL` do the same for GitLab.
+- **Without a network:** `packages/testing/src/git-host.ts` is a git host with people, Apps, tokens, pull requests, the parts of the REST APIs of GitHub and GitLab that are used, and git over HTTP with sign-in. Unit, integration and end-to-end tests use it; it needs `git`, which the development image has.
+- A public repository works in the local stack without anything: `{"repository": {"url": "https://github.com/octocat/Hello-World"}}`.
+- Machines need git. The bootstrap installs it with `apt-get`, `dnf` or `apk` when an image has none, which took 35 seconds on a plain Ubuntu 24.04. Put it into images of your own. If that fails, the machine works and only a clone says that git is missing.
+- To try a session with the fake harness, `/read <path>` answers with a file of the working directory, and `/write <path> <text>` makes one to commit.
+
+## API, webhooks and events
+
+[The API guide](../product/api.md) shows how programs use the product. In the Compose stack the api is at `http://127.0.0.1:8080`. For the operator:
+
+- `YOKE_API_TOKEN_RATE_PER_MINUTE` (300) and `YOKE_API_ORGANIZATION_RATE_PER_MINUTE` (1200) limit requests with API tokens. The counts are in PostgreSQL, so they hold for all replicas together. Requests with an unknown token or a wrong webhook signature are not counted; limit those by address in the proxy.
+- The settings `api.tokensEnabled` and `api.maxTokenLifetimeDays` (365) decide about tokens for each organization.
+- `YOKE_ALLOW_PRIVATE_CONNECTORS` on the api and the worker also allows events to go to `http://` and private addresses. It must stay off in production: whoever may add a subscription could otherwise send requests to internal services.
+- `YOKE_EVENT_DELIVERY_CONCURRENCY` (5) and `YOKE_EVENT_DELIVERY_TIMEOUT_SECONDS` (10) are for sending events. The worker does this beside its other jobs, so a slow receiver delays no turn.
+- Records of received webhooks and sent events are deleted after 30 days.
+- A proxy in front of the product must forward `/hooks/` and `/mcp/` to the api as well, as the `web` image and the development server do.
+
+## Dependencies and formatting
+
+Edit the relevant `package.json` (shared versions are in `pnpm-workspace.yaml`), then update the lockfile and rebuild:
+
+```sh
+podman run --rm --user 0 -v "$PWD":/repo:z -w /repo localhost/yoke-plane-product:dev pnpm install --lockfile-only --store-dir /tmp/store
+podman compose up -d --build
+```
+
+Format the sources:
+
+```sh
+podman run --rm --user 0 -v "$PWD":/repo:z -w /repo localhost/yoke-plane-product:dev prettier --write .
+```
+
+## Production images
+
+`APP` is `api`, `worker`, `gateway`, `runtime`, `web` or `db` (runs the migrations). `proxy` and `idp` belong to the [hosted stack](hosted.md).
+
+```sh
+podman build -f deploy/containers/Containerfile.prod --build-arg APP=api -t yoke-api .
+```

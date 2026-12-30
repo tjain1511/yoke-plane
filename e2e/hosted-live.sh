@@ -1,0 +1,117 @@
+#!/bin/sh
+# Billable. One session at a real provider, through an installation on the internet (docs/development/hosted.md):
+# connects the provider, two turns or more with a real harness, a terminal, the end, and the machine gone.
+#
+#   YOKE_HOSTED_URL=https://<host> YOKE_HOSTED_PASSWORD_FILE=<file> e2e/hosted-live.sh daytona|aws-ec2|railway [claude-code|codex|antigravity]
+#
+#   YOKE_LIVE_ENV_FILE  default .env.live, with YOKE_LIVE_BUDGET_USD and the credentials
+#   YOKE_HOSTED_USER    default admin@example.test
+#   YOKE_HOSTED_ORG     default main
+#   HOSTED_IDLE=0,100   also waits until the machine is paused, or destroyed where there is no pause, and
+#                       then so many seconds before the next message; once for each number
+#   HOSTED_CONNECTOR_URL  a public MCP server without sign-in that the agent then has to call
+#   HOSTED_PORT=1       also reads pages from a port of the machine
+#   HOSTED_UPGRADE=1    also waits until you upgraded the installation, then goes on with the session
+#   HOSTED_CHECK=features  instead: permission modes, models, tokens and limits, and a public repository
+#   HOSTED_CHECK=private-repository  instead: a private repository with GITHUB_ACCESS_TOKEN of the file, a
+#                       fine-grained token. Only reads at GitHub. HOSTED_REPOSITORY=<owner>/<name>, with a
+#                       README.md, and HOSTED_REPOSITORY_REF, a branch of it; any HOSTED_IDLE also waits for
+#                       the pause. For a moment it changes who may own repositories in the organization
+#   HOSTED_CHECK=experience  instead: what a person sees, in a real browser: pictures for the model, the effort,
+#                       the sidebar, the details and changes of a session, the brand and a budget. Uses a
+#                       profile (HOSTED_PROFILE, default `features <provider> <harness>`) and an account
+#                       (HOSTED_ACCOUNT, its label) that are there, and passes on no credential but the
+#                       password. Needs the image of e2e/gallery. Pictures go to HOSTED_PICTURES
+#   HOSTED_STEPS=chat,terminal,activity  with `experience`: other steps instead, in this order, in one
+#                       session: `chat` (one turn), `terminal`, `limits`, `activity` (three turns), and without
+#                       it `risk` (one turn, a session that lives for a quarter of an hour) and `sign-in`
+#                       (Antigravity, as far as Google's address). See e2e/gallery/hosted-work.mjs. `theme`
+#                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
+#                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
+#                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
+#                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
+#   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
+#   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev
+#
+# The person must own the organization, and the installation must allow stored subscriptions. Profiles stay
+# behind there with their credentials; disable them, or rotate the keys, when they are not wanted any more.
+# Values are passed by name. None is written to a file or shown in a command line.
+set -eu
+provider=${1:?daytona, aws-ec2 or railway}
+harness=${2:-claude-code}
+: "${YOKE_HOSTED_URL:?}" "${YOKE_HOSTED_PASSWORD_FILE:?}"
+cd "$(dirname "$0")/.."
+env_file=${YOKE_LIVE_ENV_FILE:-.env.live}
+value() { sed -n "s/^$1=//p" "$env_file"; }
+[ -n "$(value YOKE_LIVE_BUDGET_USD)" ] || { echo "refusing to run: no YOKE_LIVE_BUDGET_USD in $env_file" >&2; exit 2; }
+
+if [ "${HOSTED_CHECK:-}" = experience ]; then
+  : "${HOSTED_ACCOUNT:?}" "${HOSTED_PICTURES:?}"
+  mkdir -p "$HOSTED_PICTURES"
+  # Chromium loses its first requests while the network of a new container settles.
+  podman run --rm -i --init -e "WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_USER=${YOKE_HOSTED_USER:-admin@example.test}" \
+    -e "HOSTED_ORG=${YOKE_HOSTED_ORG:-main}" -e "HOSTED_HARNESS=$harness" -e "HOSTED_ACCOUNT=$HOSTED_ACCOUNT" \
+    -e "HOSTED_PROFILE=${HOSTED_PROFILE:-features $provider $harness}" \
+    -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
+    -e "HOSTED_STEPS=${HOSTED_STEPS:-}" \
+    -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
+    -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
+    "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
+    sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \
+    <"$YOKE_HOSTED_PASSWORD_FILE" >"$HOSTED_PICTURES/pictures.tar" && code=0 || code=$?
+  tar -xf "$HOSTED_PICTURES/pictures.tar" -C "$HOSTED_PICTURES"
+  rm "$HOSTED_PICTURES/pictures.tar"
+  exit "$code"
+fi
+
+case ${HOSTED_CHECK:-cloud} in
+  cloud | features) github= ;;
+  private-repository)
+    : "${HOSTED_REPOSITORY:?}" "${HOSTED_REPOSITORY_REF:?}"
+    github=GITHUB_ACCESS_TOKEN
+    ;;
+  *) echo "unknown check: $HOSTED_CHECK" >&2; exit 2 ;;
+esac
+names=$github
+for used in "$provider" ${HOSTED_MOVE_TO:-}; do
+  case $used in
+    daytona) names="$names DAYTONA_API_KEY DAYTONA_REGION" ;;
+    aws-ec2) names="$names AWS_REGION" ;;
+    railway) names="$names RAILWAY_TOKEN RAILWAY_PROJECT_ID RAILWAY_ENVIRONMENT" ;;
+    *) echo "unknown provider: $used" >&2; exit 2 ;;
+  esac
+done
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+set --
+if [ "$provider" = aws-ec2 ] || [ "${HOSTED_MOVE_TO:-}" = aws-ec2 ]; then
+  credentials=$(aws configure export-credentials --profile "$(value AWS_PROFILE)" --format env)
+  eval "$credentials"
+  unset credentials
+  set -- -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN
+fi
+if [ "$harness" = codex ]; then
+  # Filled with the `harness-login` service of deploy/compose/harness-live.yaml. Never written to here.
+  set -- "$@" -v yoke-plane_harness-home:/creds:ro
+else
+  names="$names CLAUDE_CODE_OAUTH_TOKEN"
+fi
+for name in $names; do
+  export "$name=$(value "$name")"
+  set -- "$@" -e "$name"
+done
+HOSTED_PASSWORD=$(cat "$YOKE_HOSTED_PASSWORD_FILE")
+export HOSTED_PASSWORD
+
+exec podman run --rm --init "$@" -e HOSTED_PASSWORD \
+  -e "HOSTED_USER=${YOKE_HOSTED_USER:-admin@example.test}" -e "E2E_ORGANIZATION=${YOKE_HOSTED_ORG:-main}" \
+  -e "E2E_WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_PROVIDER=$provider" -e "HOSTED_HARNESS=$harness" \
+  -e "HOSTED_IDLE=${HOSTED_IDLE:-}" -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
+  -e "HOSTED_PORT=${HOSTED_PORT:-0}" -e "HOSTED_UPGRADE=${HOSTED_UPGRADE:-0}" \
+  -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" \
+  -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" -e "HOSTED_REPOSITORY_REF=${HOSTED_REPOSITORY_REF:-}" \
+  -v "$PWD/e2e/src:/workspace/e2e/src:ro" -v "$PWD/e2e/vitest.hosted.config.ts:/workspace/e2e/vitest.hosted.config.ts:ro" \
+  -v "$PWD/packages/contracts/src:/workspace/packages/contracts/src:ro" \
+  -w /workspace/e2e "localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}" \
+  vitest run --config vitest.hosted.config.ts "src/hosted/${HOSTED_CHECK:-cloud}.live.ts"

@@ -1,0 +1,506 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2026-12-28; identifiers replaced.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {
+          "platformOs": "linux"
+        }
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "thread/start"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/started",
+        "params": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "emittedAtMs": 1798487674705
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "turn/start"
+      }
+    },
+    {
+      "out": {
+        "id": 3,
+        "result": {
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487674762
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "Use apply_patch to create a file hello.txt containing the line hello. Reply done.",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487676606
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "userMessage",
+            "id": "00000000-0000-4000-8000-000000000003",
+            "content": [
+              {
+                "type": "text",
+                "text": "Use apply_patch to create a file hello.txt containing the line hello. Reply done.",
+                "text_elements": []
+              }
+            ]
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487676610
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0004",
+            "text": "",
+            "phase": "commentary"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487678678
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "I"
+        },
+        "emittedAtMs": 1798487678678
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "’ll"
+        },
+        "emittedAtMs": 1798487678678
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " create"
+        },
+        "emittedAtMs": 1798487678678
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " `"
+        },
+        "emittedAtMs": 1798487678679
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "hello"
+        },
+        "emittedAtMs": 1798487678679
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": ".txt"
+        },
+        "emittedAtMs": 1798487678679
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "`"
+        },
+        "emittedAtMs": 1798487678679
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " with"
+        },
+        "emittedAtMs": 1798487678680
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": " `"
+        },
+        "emittedAtMs": 1798487678680
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "apply"
+        },
+        "emittedAtMs": 1798487678680
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "_patch"
+        },
+        "emittedAtMs": 1798487678680
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0004",
+          "delta": "`."
+        },
+        "emittedAtMs": 1798487678680
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0004",
+            "text": "I’ll create `hello.txt` with `apply_patch`.",
+            "phase": "commentary"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": 13
+        },
+        "emittedAtMs": 1798487679000
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "fileChange",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "changes": [
+              {
+                "path": "/tmp/w/hello.txt",
+                "kind": {
+                  "type": "add"
+                },
+                "diff": "hello\n"
+              }
+            ],
+            "status": "inProgress"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487679454
+      }
+    },
+    {
+      "out": {
+        "method": "item/fileChange/requestApproval",
+        "id": 0,
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "exec-00000000-0000-4000-8000-000000000005",
+          "reason": null,
+          "grantRoot": null
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 0,
+        "result": {
+          "decision": "accept"
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "fileChange",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "changes": [
+              {
+                "path": "/tmp/w/hello.txt",
+                "kind": {
+                  "type": "add"
+                },
+                "diff": "hello\n"
+              }
+            ],
+            "status": "completed"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": null
+        },
+        "emittedAtMs": 1798487679460
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 11397,
+              "inputTokens": 11345,
+              "cachedInputTokens": 9728,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 52,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 11397,
+              "inputTokens": 11345,
+              "cachedInputTokens": 9728,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 52,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487679469
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0006",
+            "text": "",
+            "phase": "final_answer"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002"
+        },
+        "emittedAtMs": 1798487681352
+      }
+    },
+    {
+      "out": {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "itemId": "msg_0006",
+          "delta": "done"
+        },
+        "emittedAtMs": 1798487681352
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "id": "msg_0006",
+            "text": "done",
+            "phase": "final_answer"
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "contentTokenCount": 2
+        },
+        "emittedAtMs": 1798487681411
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 22823,
+              "inputTokens": 22766,
+              "cachedInputTokens": 21070,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 57,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 11426,
+              "inputTokens": 11421,
+              "cachedInputTokens": 11342,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        },
+        "emittedAtMs": 1798487681422
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "items": [
+              {
+                "type": "agentMessage",
+                "id": "msg_0006",
+                "text": "done",
+                "phase": "final_answer"
+              }
+            ],
+            "itemsView": "summary",
+            "status": "completed",
+            "error": null
+          }
+        },
+        "emittedAtMs": 1798487681435
+      }
+    }
+  ]
+}

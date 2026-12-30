@@ -1,0 +1,32 @@
+import type { CredentialsKind, CredentialsResult } from '@yoke/contracts';
+import { getSession, listUnfinishedTurns, type RuntimeBinding, withTenant } from '@yoke/db';
+import { isTurnActive } from '@yoke/domain';
+import { planSecrets, readSecrets } from '../session-secrets.ts';
+import type { RuntimeDeps } from './connection.ts';
+
+/**
+ * What a process in the machine gets when it asks during a turn: the values of the bindings that count
+ * now, read again. Only for the turn that runs on this very machine.
+ */
+export async function answerCredentialsRequest(
+  deps: Pick<RuntimeDeps, 'db' | 'clock' | 'secrets' | 'sources'>,
+  binding: RuntimeBinding,
+  { turnId, kind }: { turnId: string; kind: CredentialsKind },
+): Promise<CredentialsResult['result']> {
+  const plan = await withTenant(deps.db, binding, async (trx) => {
+    const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
+    const turn = turns.find(({ id }) => id === turnId);
+    const session = await getSession(trx, binding, binding.sessionId);
+    if (!session || !turn || !isTurnActive(turn.status) || turn.generation !== binding.generation) {
+      return 'the turn is over';
+    }
+    return planSecrets(trx, binding, deps, { session, turnId, purpose: 'refresh', only: kind });
+  });
+  if (typeof plan === 'string') return { ok: false, error: plan };
+  if (!plan) return { ok: false, error: 'the session has no secret bindings any more' };
+  const read = await readSecrets(deps, binding, plan);
+  if (!read.ok) return { ok: false, error: read.error };
+  const values = kind === 'aws' ? read.aws : read.environment;
+  if (!values) return { ok: false, error: 'the session has no keys for AWS any more' };
+  return { ok: true, values, expiresAt: read.expiresAt?.toISOString() ?? null };
+}

@@ -1,0 +1,356 @@
+import type { Me, Role, SecretBindingView, SecretSourceView } from '@yoke/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import { axeViolations } from '@yoke/ui/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ME, projects } from '../../demo/demo-data.ts';
+import { secretBindings, secretSources } from '../../demo/demo-secrets.ts';
+import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
+import { kept } from '../../testing/kept.ts';
+import { renderApp } from '../../testing/render-app.tsx';
+
+const PAGES = '/o/acme/settings/secrets';
+const ORG = '/api/v1/orgs/acme';
+const SOURCES = `${ORG}/secret-sources`;
+const BINDINGS = `${ORG}/secret-bindings`;
+const SECRET = 'synthetic-secret-value-0123456789';
+
+const signedInAs = (role: Role): Me => ({
+  ...ME,
+  activeOrganizationSlug: 'acme',
+  organizations: ME.organizations.map((organization) => ({ ...organization, role })),
+});
+const examples = secretSources(Date.now());
+const [deploy, database, reports, registry] = examples;
+if (!deploy || !database || !reports || !registry) throw new Error('no examples');
+
+function open(
+  path = '',
+  {
+    role = 'admin',
+    sources = examples,
+    bindings = secretBindings(Date.now()),
+  }: { role?: Role; sources?: SecretSourceView[]; bindings?: SecretBindingView[] } = {},
+) {
+  const server = new FakeServer(signedInAs(role))
+    .on(`GET ${ORG}/projects`, () => page(projects(Date.now())))
+    .on(`GET ${SOURCES}`, () => page(sources))
+    .on(`GET ${BINDINGS}`, () => page(bindings));
+  for (const source of sources) server.on(`GET ${SOURCES}/${source.id}`, () => Response.json(source));
+  return { server, ...renderApp(`${PAGES}${path}`, server) };
+}
+const heading = (name: string | RegExp, level = 1) => screen.findByRole('heading', { level, name });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const items = (name: string) =>
+  within(screen.getByRole('list', { name }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+
+const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level));
+afterEach(() => {
+  expect(JSON.stringify(logged.map((spy) => spy.mock.calls))).not.toContain(SECRET);
+});
+
+describe('the overview', () => {
+  it('shows an admin the sources and who gets what', async () => {
+    const { container } = open();
+    await screen.findByRole('list', { name: 'Secret sources' });
+    await screen.findByRole('list', { name: 'What sessions get' });
+    await waitFor(() => {
+      expect(items('What sessions get')[2]).toContain('Platform');
+    });
+    expect(items('What sessions get')).toEqual([
+      expect.stringMatching(/^DEPLOY_TOKENFrom Deploy token \(Fixed value\)\. Every project: all sessions\./),
+      expect.stringMatching(
+        /^PGPASSWORDPGUSERFrom Production database.*Every project: sessions that choose it/,
+      ),
+      expect.stringMatching(/^Keys for AWS programsFrom Reports bucket.*Platform: sessions/),
+      expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
+    ]);
+    expect(items('Secret sources')).toEqual([
+      expect.stringMatching(/^Deploy tokenFixed valueWorksEnabled/),
+      expect.stringMatching(
+        /^Production databaseHashiCorp VaultCheck failedEnabled.*database\/creds\/readonly/,
+      ),
+      expect.stringMatching(/^Reports bucketAWS roleNot checkedEnabled/),
+      expect.stringMatching(/^Old registry key.*Disabled/),
+    ]);
+    // What everybody has to know who gives a value away.
+    expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('explains what it is for when there is nothing, and what went wrong', async () => {
+    const { container } = open('', { sources: [], bindings: [] });
+    expect(await heading('No secret source yet', 2)).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('waits, and tries again after a failure', async () => {
+    const answer = deferred<Response>();
+    const { server, user } = open();
+    server.on(`GET ${SOURCES}`, () => answer.promise);
+    expect(await screen.findByText('Loading the page')).toBeInTheDocument();
+    answer.resolve(apiError(403, 'forbidden', 'Not now.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
+    server.on(`GET ${SOURCES}`, () => page(examples));
+    await user.click(button('Try again'));
+    expect(await screen.findByRole('list', { name: 'Secret sources' })).toBeInTheDocument();
+  });
+
+  it('shows members only what their sessions get', async () => {
+    const { server, container } = open('', { role: 'member' });
+    await screen.findByRole('list', { name: 'What sessions get' });
+    expect(items('What sessions get')).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: /Remove|Give/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add source' })).toBeNull();
+    expect(server.callsTo(`GET ${SOURCES}`)).toEqual([]);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it.each([
+    ['', 'viewer'],
+    ['/new', 'member'],
+    [`/${deploy.id}`, 'member'],
+  ] as const)('is closed at %s to a %s', async (path, role) => {
+    const { server } = open(path, { role });
+    expect(await heading("You don't have permission")).toBeInTheDocument();
+    expect(server.calls.filter(({ route }) => route.includes('secret'))).toEqual([]);
+  });
+});
+
+describe('a new source', () => {
+  it('stores a fixed value, and keeps it nowhere', async () => {
+    const { server, user, router, queryClient, container } = open('/new');
+    await heading('Add a secret source');
+    await user.click(button('Add source'));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(/Enter a name\.$/);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    expect(screen.getByLabelText(/^Value/)).toHaveAccessibleDescription(/Enter the value\.$/);
+    expect(await axeViolations(container)).toEqual([]);
+
+    server.on(`POST ${SOURCES}`, () =>
+      apiError(409, 'conflict', 'a secret source with this name already exists here'),
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Deploy token');
+    await user.type(screen.getByLabelText(/^Value/), SECRET);
+    await user.click(button('Add source'));
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(
+        /A secret source with this name already exists here\.$/,
+      );
+    });
+    // Gone also when it did not work.
+    expect(screen.getByLabelText(/^Value/)).toHaveValue('');
+    expect(kept(queryClient)).not.toContain(SECRET);
+
+    server.on(`POST ${SOURCES}`, () => Response.json(deploy, { status: 201 }));
+    await user.type(screen.getByLabelText(/^Value/), SECRET);
+    await user.click(button('Add source'));
+    await heading(/^Deploy token/);
+    expect(router.state.location.pathname).toBe(`${PAGES}/${deploy.id}`);
+    expect(server.callsTo(`POST ${SOURCES}`).at(-1)?.body).toEqual({
+      name: 'Deploy token',
+      config: { kind: 'static' },
+      credential: { value: SECRET },
+    });
+    expect(kept(queryClient)).not.toContain(SECRET);
+    expect(router.state.location.href).not.toContain(SECRET);
+  });
+
+  it('asks for what the kind needs, and shows a refusal of the API', async () => {
+    const { server, user, container } = open('/new');
+    await heading('Add a secret source');
+    await user.click(screen.getByRole('radio', { name: 'AWS role' }));
+    expect(screen.getByRole('textbox', { name: 'Role ARN' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Secret access key/)).toHaveAttribute('type', 'password');
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByRole('radio', { name: 'HashiCorp Vault' }));
+    expect(screen.queryByRole('textbox', { name: 'Role ARN' })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByRole('radio', { name: 'Token' }));
+    expect(screen.queryByLabelText(/^Role ID/)).toBeNull();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Vault');
+    await user.type(screen.getByRole('textbox', { name: 'Address' }), 'http://10.0.0.1:8200');
+    await user.type(screen.getByRole('textbox', { name: 'Path' }), 'team/app');
+    await user.type(screen.getByLabelText(/^Vault token/), SECRET);
+    server.on(`POST ${SOURCES}`, () =>
+      apiError(400, 'validation_failed', 'this installation does not allow the address of this Vault'),
+    );
+    await user.click(button('Add source'));
+    expect(await screen.findByText(/^This installation does not allow the address/)).toBeInTheDocument();
+    expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toMatchObject({
+      config: { kind: 'vault', auth: 'token', engine: 'kv2', path: 'team/app' },
+      credential: { token: SECRET },
+    });
+  });
+});
+
+describe('a source', () => {
+  it('is checked, and says in words what is wrong', async () => {
+    const { server, user, container } = open(`/${reports.id}`);
+    await heading(/^Reports bucket/);
+    expect(screen.getByText('Not checked yet.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Where the values come from')).toHaveTextContent(
+      /role\/agents\/reports.*eu-west-1.*1 hour.*0c7721de/,
+    );
+    const CHECK = `POST ${SOURCES}/${reports.id}/validate`;
+    const checked = (problem: string | null) =>
+      Response.json({ ...reports, validation: { checkedAt: new Date().toISOString(), problem } });
+    server.on(CHECK, () => checked('AWS refused the keys (AccessDenied)'));
+    await user.click(button('Check'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('AWS refused the keys (AccessDenied).');
+    expect(await axeViolations(container)).toEqual([]);
+    server.on(CHECK, () => checked(null));
+    await user.click(button('Check again'));
+    expect(await screen.findByText('The source works')).toBeInTheDocument();
+    server.on(CHECK, () => apiError(500, 'internal', 'The database is resting.'));
+    await user.click(button('Check again'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The database is resting.');
+  });
+
+  it('replaces its settings only together with the credential, and says why', async () => {
+    const { server, user, queryClient, container } = open(`/${database.id}`);
+    const PUT = `PUT ${SOURCES}/${database.id}/configuration`;
+    server.on(PUT, () => Response.json({ ...database, version: 2 }));
+    await heading(/^Production database/);
+    await user.click(button('Replace settings'));
+    expect(screen.getByText(/a stored one is never sent to an address/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Fixed value' })).toBeNull();
+    const path = screen.getByRole('textbox', { name: 'Path' });
+    expect(path).toHaveValue('database/creds/readonly');
+    await user.click(button('Replace'));
+    expect(screen.getByLabelText(/^Secret ID/)).toHaveAccessibleDescription(/Enter the secret ID\.$/);
+    expect(server.callsTo(PUT)).toEqual([]);
+    expect(await axeViolations(container)).toEqual([]);
+    await user.type(screen.getByLabelText(/^Role ID/), 'role');
+    await user.type(screen.getByLabelText(/^Secret ID/), SECRET);
+    await user.click(button('Replace'));
+    await screen.findByRole('button', { name: 'Replace settings' });
+    expect(server.callsTo(PUT)[0]?.body).toMatchObject({
+      config: { kind: 'vault', path: 'database/creds/readonly' },
+      credential: { roleId: 'role', secretId: SECRET },
+    });
+    expect(kept(queryClient)).not.toContain(SECRET);
+  });
+
+  it('is renamed, disabled, enabled and deleted', async () => {
+    const { server, user, router } = open(`/${deploy.id}`);
+    const PATCH = `PATCH ${SOURCES}/${deploy.id}`;
+    const DELETE = `DELETE ${SOURCES}/${deploy.id}`;
+    let stored = deploy;
+    server
+      .on(`GET ${SOURCES}/${deploy.id}`, () => Response.json(stored))
+      .on(PATCH, ({ body }) => {
+        stored = { ...stored, ...(body as Partial<SecretSourceView>) };
+        return Response.json(stored);
+      })
+      .on(DELETE, () => new Response(null, { status: 204 }));
+    await heading(/^Deploy token/);
+    await user.click(button('Rename'));
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Release token');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rename' }));
+    await heading(/^Release token/);
+
+    await user.click(button('Disable'));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disable Release token?' }));
+    await user.click(dialog.getByRole('button', { name: 'Disable' }));
+    expect(await screen.findByText('This source is disabled')).toBeInTheDocument();
+    await user.click(button('Enable'));
+    await waitFor(() => {
+      expect(screen.queryByText('This source is disabled')).toBeNull();
+    });
+    expect(server.callsTo(PATCH).map(({ body }) => body)).toEqual([
+      { name: 'Release token' },
+      { status: 'disabled' },
+      { status: 'active' },
+    ]);
+
+    await user.click(button('Delete'));
+    const last = within(await screen.findByRole('alertdialog', { name: 'Delete Release token?' }));
+    await user.click(last.getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('list', { name: 'Secret sources' });
+    expect(router.state.location.pathname).toBe(PAGES);
+    expect(server.callsTo(DELETE)).toHaveLength(1);
+  });
+
+  it('that is gone is not found', async () => {
+    const { server } = open(`/${registry.id}`, { sources: [] });
+    server.on(`GET ${SOURCES}/${registry.id}`, () => apiError(404, 'not_found'));
+    expect(await heading('Secret source not found')).toBeInTheDocument();
+  });
+});
+
+describe('giving sessions a secret', () => {
+  const POST = `POST ${BINDINGS}`;
+  const [binding] = secretBindings(Date.now());
+
+  it('shows at the variable why it cannot be used', async () => {
+    const { server, user, container } = open(`/${deploy.id}`);
+    await heading(/^Deploy token/);
+    await user.click(button('Give it to sessions'));
+    const variable = await screen.findByRole('textbox', { name: 'Variable' });
+    await user.type(variable, 'PATH');
+    await user.click(button('Save'));
+    expect(variable).toHaveAccessibleDescription(/The platform or the harness uses this variable itself\.$/);
+    expect(server.callsTo(POST)).toEqual([]);
+    expect(await axeViolations(container)).toEqual([]);
+
+    server.on(POST, () => apiError(409, 'conflict', 'the secret source "Other" already sets TOKEN here'));
+    await user.clear(variable);
+    await user.type(variable, 'TOKEN');
+    await user.click(button('Save'));
+    await waitFor(() => {
+      expect(variable).toHaveAccessibleDescription(/The secret source "Other" already sets TOKEN here\.$/);
+    });
+
+    server.on(POST, () => Response.json(binding, { status: 201 }));
+    await user.clear(variable);
+    await user.type(variable, 'NEW_TOKEN');
+    await user.click(screen.getByRole('radio', { name: 'Those that choose it' }));
+    await user.click(button('Save'));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(server.callsTo(POST).at(-1)?.body).toEqual({
+      sourceId: deploy.id,
+      mode: 'optional',
+      delivery: { type: 'environment', variables: { NEW_TOKEN: 'value' } },
+    });
+  });
+
+  it('offers AWS programs their own way, in the project of the source', async () => {
+    const { server, user, container } = open(`/${reports.id}`);
+    server.on(POST, () => Response.json(binding, { status: 201 }));
+    await heading(/^Reports bucket/);
+    await user.click(button('Give it to sessions'));
+    expect(await screen.findByRole('combobox', { name: 'Sessions of' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Variable 3' })).toHaveValue('AWS_SESSION_TOKEN');
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByRole('radio', { name: 'Fetched by AWS programs' }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await user.click(button('Save'));
+    await waitFor(() => {
+      expect(server.callsTo(POST)[0]?.body).toEqual({
+        sourceId: reports.id,
+        projectId: reports.projectId,
+        mode: 'always',
+        delivery: { type: 'aws_container' },
+      });
+    });
+  });
+
+  it('is taken back after a confirmation', async () => {
+    const { server, user } = open();
+    const id = binding?.id ?? '';
+    server.on(`DELETE ${BINDINGS}/${id}`, () => new Response(null, { status: 204 }));
+    await screen.findByRole('list', { name: 'What sessions get' });
+    await user.click(button('Remove DEPLOY_TOKEN from Deploy token'));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await user.click(dialog.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(server.callsTo(`DELETE ${BINDINGS}/${id}`)).toHaveLength(1);
+    });
+  });
+});

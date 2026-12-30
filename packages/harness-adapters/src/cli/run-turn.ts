@@ -1,0 +1,224 @@
+import { execFile } from 'node:child_process';
+import { promisify, stripVTControlCharacters } from 'node:util';
+import type { HarnessEvent } from '@yoke/contracts';
+import type { TurnInput } from '../adapter.ts';
+import { cleanEnv } from '../clean-env.ts';
+import { INTERRUPTED, TurnInterruptedError, type TurnControl } from '../control.ts';
+import { ChildCommands } from './child-commands.ts';
+import { EventQueue } from './event-queue.ts';
+import { harnessHome, removeHomeFiles, writeHomeFiles, type HomeFile } from './home.ts';
+import type { JsonObject } from './json-lines.ts';
+import type { CliHarnessOptions } from './options.ts';
+import { RunningActivities } from './running-activities.ts';
+import { CliProcess, type CliExit } from './process.ts';
+import { SecretFilter, type LoginIdentifiers } from './redaction.ts';
+import { TurnOutput, type Outcome, type ToolCall } from './turn-output.ts';
+import { HarnessNotInstalledError, type CliName } from './version.ts';
+
+/** Events that may wait for the consumer before the CLI's output is no longer read. */
+const MAX_WAITING_EVENTS = 500;
+const ERROR_DETAIL_CHARS = 500;
+const ASIDE_TIMEOUT_MS = 30_000;
+const execute = promisify(execFile);
+/** For a control plane that does not say how long commands may keep a turn open. */
+const BACKGROUND_LIMIT_MS = 30 * 60_000;
+
+/** How a harness is signed in for one turn. */
+export interface Login {
+  /** Environment for the CLI, from the turn's `secretEnv`. */
+  env: Record<string, string>;
+  /** Files the CLI can only read its login from. They exist while the turn runs. */
+  files: readonly HomeFile[];
+}
+
+export interface TurnIo {
+  readonly output: TurnOutput;
+  /** Subagents and commands in the background. Also ends the turn once the main agent is done. */
+  readonly activities: RunningActivities;
+  send(message: JsonObject): void;
+  endInput(): void;
+  signal(signal: NodeJS.Signals): void;
+  /** Ends the turn, and everything that runs in it. Only the first call counts. */
+  finish(outcome: Outcome): void;
+  /** What ends one command that the CLI runs, when it can be found. Linux only. */
+  findCommand(line: string): (() => void) | undefined;
+  /** Runs the same program beside the turn, signed in as it is, and gives its output. Ends with the turn. */
+  ask(args: readonly string[]): Promise<string>;
+  /** Runs work that may wait for an approval. A failure ends the turn; an interrupt does not. */
+  background(work: () => Promise<void>): void;
+}
+
+/** One harness's protocol during one turn. */
+export interface TurnProtocol {
+  onMessage(message: JsonObject): void;
+  /** Asks the CLI to stop. If it does not confirm in time it is ended. */
+  interrupt(): void;
+  /** The turn is over. For timers of its own. */
+  close?(): void;
+}
+
+/** What is known about a turn before anything can go wrong with it. */
+export interface CliHome {
+  kind: string;
+  /** What `prepare` wrote for this turn. The address of the gateway in it carries the turn's token. */
+  configFile: string;
+  identifiers?: LoginIdentifiers;
+  /** Whether a call of a built-in tool changes nothing, for the plan mode. */
+  reads: (call: ToolCall) => boolean;
+}
+
+export interface CliTurn {
+  name: CliName;
+  args: readonly string[];
+  login: Login;
+  /** Called once, right after the CLI started. */
+  connect(io: TurnIo): TurnProtocol;
+}
+
+/** The message for the harness. Restored history goes in front of a new harness session's first one. */
+export const turnText = ({ input, restore, harnessSessionId }: TurnInput): string =>
+  restore && harnessSessionId === null ? `${restore.text}\n\n${input}` : input;
+
+/**
+ * Runs one turn of a vendor CLI. The last event is always its only `turn.completed` or `turn.failed`,
+ * and it comes after the CLI has exited and the files with its login and the gateway's token are gone.
+ */
+export async function* runCliTurn(
+  turn: TurnInput,
+  control: TurnControl,
+  options: CliHarnessOptions,
+  { kind, configFile, identifiers = {}, reads }: CliHome,
+  prepareTurn: () => CliTurn | Promise<CliTurn>,
+): AsyncGenerator<HarnessEvent> {
+  const queue = new EventQueue();
+  const secrets = new SecretFilter(turn.secretEnv, identifiers);
+  const output = new TurnOutput(turn, control, queue, secrets, reads);
+  const end: { event?: HarnessEvent } = {};
+  const finish = (result: Outcome) => {
+    if (end.event) return;
+    end.event = output.close(control.signal.aborted ? { ok: false, error: INTERRUPTED } : result);
+    queue.close();
+  };
+  const fail = (error: unknown) => {
+    finish({ ok: false, error: error instanceof Error ? error.message : 'unknown error' });
+  };
+
+  const activities = new RunningActivities(output, finish, {
+    limitMs: turn.backgroundMs ?? BACKGROUND_LIMIT_MS,
+    followUpMs: options.followUpMs ?? 3_000,
+    outputMs: options.outputMs ?? 2_000,
+  });
+  let child: CliProcess | undefined;
+  let protocol: TurnProtocol | undefined;
+  const asides = new AbortController();
+  let forceTimer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
+  const home = harnessHome(turn, kind);
+  let files: readonly HomeFile[] = [];
+  try {
+    control.signal.throwIfAborted();
+    const cli = await prepareTurn();
+    files = cli.login.files;
+    await writeHomeFiles(home, files);
+
+    const [command, ...leading] = options.command ?? [cli.name.binary];
+    const env = { ...cleanEnv(options.baseEnv ?? process.env, cli.login.env), HOME: home };
+    const started = new CliProcess({
+      command,
+      args: [...leading, ...cli.args],
+      cwd: turn.workdir,
+      env,
+    });
+    child = started;
+    let commands: ChildCommands | undefined;
+    const connected = cli.connect({
+      output,
+      activities,
+      finish,
+      send: (message) => {
+        started.send(message);
+      },
+      endInput: () => {
+        started.endInput();
+      },
+      signal: (signal) => {
+        started.signal(signal);
+      },
+      findCommand: (line) => {
+        if (started.pid === undefined) return undefined;
+        commands ??= new ChildCommands(started.pid);
+        return commands.claim(line);
+      },
+      ask: async (args) => {
+        const limits = { signal: asides.signal, killSignal: 'SIGKILL', timeout: ASIDE_TIMEOUT_MS } as const;
+        const { stdout } = await execute(command, [...leading, ...args], { cwd: home, env, ...limits });
+        return stdout;
+      },
+      background: (work) => {
+        work().catch((error: unknown) => {
+          if (!(error instanceof TurnInterruptedError)) fail(error);
+        });
+      },
+    });
+
+    protocol = connected;
+    control.onRequest(activities);
+    onAbort = () => {
+      connected.interrupt();
+      forceTimer = setTimeout(() => {
+        finish({ ok: false, error: INTERRUPTED });
+      }, options.interruptGraceMs ?? 1_500);
+    };
+    if (control.signal.aborted) onAbort();
+    else control.signal.addEventListener('abort', onAbort, { once: true });
+
+    const reading = (async () => {
+      for await (const message of started.messages()) {
+        // Still read after the end, so the CLI never blocks on a full pipe while it exits.
+        if (end.event) continue;
+        connected.onMessage(message);
+        await queue.room(MAX_WAITING_EVENTS);
+      }
+    })();
+    reading.catch(fail);
+    void started.exited.then(async (exit) => {
+      // A helper process may keep the output open, so the rest is not awaited for long.
+      await Promise.race([reading.catch(() => undefined), delay(500)]);
+      finish({ ok: false, error: exitError(cli.name, exit, secrets.text(started.stderr)) });
+    });
+
+    yield* queue.drain();
+  } catch (error) {
+    fail(error);
+  } finally {
+    clearTimeout(forceTimer);
+    asides.abort();
+    protocol?.close?.();
+    activities.close();
+    if (onAbort) control.signal.removeEventListener('abort', onAbort);
+    // Unblocks the reader if the consumer stopped early.
+    finish({ ok: false, error: 'the turn was abandoned' });
+    try {
+      const exitGraceMs = control.signal.aborted ? 500 : (options.exitGraceMs ?? 5_000);
+      await child?.stop(exitGraceMs, options.killGraceMs ?? 1_000);
+    } finally {
+      await removeHomeFiles(home, [{ path: configFile }, ...files]);
+    }
+  }
+  // Anything still queued when preparing the turn failed.
+  yield* queue.drain();
+  if (end.event) yield end.event;
+}
+
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
+
+function exitError(name: CliName, exit: CliExit, stderr: string): string {
+  if (exit.startError?.code === 'ENOENT') return new HarnessNotInstalledError(name).message;
+  if (exit.startError) return `${name.label} could not be started: ${exit.startError.message}`;
+  const how = exit.signal ? `signal ${exit.signal}` : `exit code ${String(exit.code)}`;
+  const detail = stripVTControlCharacters(stderr).trim().slice(-ERROR_DETAIL_CHARS);
+  return `${name.label} ended without a result (${how})${detail && `: ${detail}`}`;
+}

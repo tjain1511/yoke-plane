@@ -1,0 +1,22 @@
+{
+  "name": "@yoke/oauth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@yoke/config": "workspace:*",
+    "@yoke/db": "workspace:*",
+    "@yoke/secrets": "workspace:*",
+    "oauth4webapi": "3.8.9",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@yoke/testing": "workspace:*"
+  }
+}

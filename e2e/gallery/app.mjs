@@ -1,0 +1,1974 @@
+// Opens every page of the app in demo mode, in both themes, on a desktop and on a phone, and in light on a
+// tablet. Fails on accessibility violations, console errors, sideways page scroll, and on a phone or tablet on
+// controls that are too small for a finger. Pictures go to /tmp/app. Arguments choose the pages whose name
+// contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile".
+/* global axe, document, getComputedStyle, sessionStorage */
+import { Buffer } from 'node:buffer';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { chromium } from 'playwright';
+import sharp from 'sharp';
+import { caretDrift, typeMarkdown } from './caret.mjs';
+
+const WEB_URL = 'http://127.0.0.1:5173';
+const OUT = '/tmp/app';
+const AXE_PATH = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+const touch = { hasTouch: true, isMobile: true };
+/** An entry with a `height` is as wide as the narrowest phones, and that high. */
+const SIZES = {
+  desktop: { viewport: { width: 1440, height: 900 } },
+  mobile: { viewport: { width: 390, height: 844 }, ...touch },
+  tablet: { viewport: { width: 820, height: 1180 }, ...touch },
+};
+/** The widths a phone page is also laid out for, without a picture. */
+const PHONE_WIDTHS = [360, 430];
+/** In CSS pixels, each way. */
+const FINGER = 40;
+/** Pages that are open at the same time. */
+const AT_ONCE = Number(process.env.VISUAL_AT_ONCE ?? 4);
+/** As in apps/web/src/demo, which has the numbers in SESSION_IDS, PROFILE_IDS, CONNECTOR_IDS and so on. */
+const demoId = (group, number) => `00000000-0000-4000-8${group}-${String(number).padStart(12, '0')}`;
+/** The details of a session, in either form. */
+const DETAILS = ':is(aside, [role=dialog]):has(h2:text-is("Environment"))';
+/** Without the details beside it, which can list the same. */
+const conversation = (page) => page.getByRole('log', { name: 'Conversation' });
+const chat = (number) => `/o/acme/sessions/${demoId('004', number)}`;
+
+/** A file to attach. */
+const picture = async (name, background) => ({
+  name,
+  mimeType: 'image/png',
+  buffer: await sharp({ create: { width: 480, height: 320, channels: 3, background } })
+    .png()
+    .toBuffer(),
+});
+
+/** One of the small controls around the composer. Its name goes on with what is chosen. */
+const control = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}(:|$)`) });
+
+async function openTerminal(page) {
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  const terminal = page.getByRole('region', { name: 'Terminal' });
+  await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+  // The distance is known, and the first two commands have run.
+  await terminal.getByRole('button', { name: /^Distance: \d+ ms$/ }).waitFor();
+  return terminal;
+}
+
+async function enter(page, command) {
+  await page.keyboard.type(command);
+  await page.keyboard.press('Enter');
+}
+
+/**
+ * Sends a message and stops the demo at its first pause of so many milliseconds, so that what is on its way
+ * stays on its way.
+ */
+async function sendAndHold(page, message, pause) {
+  await page.getByRole('textbox', { name: 'Message' }).fill(message);
+  await page.evaluate((pause) => {
+    const start = globalThis.setTimeout;
+    globalThis.setTimeout = (run, ms, ...rest) => start(run, ms === pause ? 600_000 : ms, ...rest);
+  }, pause);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+}
+
+/** A picture of `StatusGlyph` that moves. */
+const glyph = (page, state) => page.getByRole('log').locator(`[data-state=${state}]`);
+
+/** A column on wide screens, which is there already, and a sheet on others. */
+async function openDetails(page) {
+  const panel = page.locator(DETAILS);
+  const toggle = page.getByRole('button', { name: 'Session details' });
+  await toggle.waitFor();
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await panel.waitFor();
+  return panel;
+}
+
+async function openPorts(page, typed) {
+  const panel = (await openDetails(page)).getByRole('region', { name: 'Ports' });
+  if (typed.length > 0) await panel.getByRole('button', { name: 'Add a port' }).click();
+  for (const [port, label] of typed) {
+    await panel.getByRole('textbox', { name: /^Port/ }).fill(port);
+    await panel.getByRole('textbox', { name: /^Label/ }).fill(label);
+    await panel.getByRole('button', { name: 'Open port' }).click();
+  }
+  return panel;
+}
+
+/** What a session did in its repository, which is one section of its details. */
+const openChanges = async (page) => (await openDetails(page)).getByRole('region', { name: 'Changes' });
+
+/** The whole way there: a commit, a push and a draft. */
+async function openPullRequest(page) {
+  const changes = await openChanges(page);
+  await changes.getByRole('button', { name: 'Commit', exact: true }).click();
+  const committing = page.getByRole('dialog', { name: 'Commit all changes' });
+  await committing.getByRole('button', { name: 'Commit', exact: true }).click();
+  await committing.waitFor({ state: 'detached' });
+  await changes.getByRole('button', { name: 'Push', exact: true }).click();
+  await changes.getByRole('button', { name: 'Open pull request' }).click();
+  const opening = page.getByRole('dialog', { name: 'Open a pull request' });
+  await opening.getByRole('button', { name: 'Open pull request' }).click();
+  await opening.waitFor({ state: 'detached' });
+  return changes;
+}
+
+/** The menu of the harness with many models. In a new session, its account is connected first. */
+async function openManyModels(page) {
+  await control(page, 'Agent').click();
+  await page.getByRole('menuitemradio', { name: /^Codex/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a harness account' });
+  await dialog.getByRole('textbox', { name: 'Label' }).fill('My key');
+  await dialog.getByRole('textbox', { name: /^API key/ }).fill('synthetic-key-for-tests');
+  await dialog.getByRole('button', { name: 'Add account' }).click();
+  await page.getByRole('button', { name: /^Agent: Codex/ }).click();
+  return belowTheModels(page);
+}
+
+/** The effort, which has to be in sight without scrolling. */
+async function belowTheModels(page) {
+  const effort = page.getByRole('menuitem', { name: /^Effort/ });
+  await effort.waitFor();
+  await page.waitForTimeout(300);
+  const inSight = await effort.evaluate((row) => {
+    const { top, bottom, left } = row.getBoundingClientRect();
+    const at = document.elementFromPoint(left + 20, (top + bottom) / 2);
+    return top >= 0 && bottom <= document.documentElement.clientHeight && row.contains(at);
+  });
+  if (!inSight) throw new Error('the effort is out of sight');
+  return effort;
+}
+
+/** Starts to sign in to Antigravity, and gives a code. The demo knows some, see demo-settings.ts. */
+async function signInTo(page, code) {
+  await page.getByRole('textbox', { name: 'Label' }).fill('My Google plan');
+  await page.getByRole('button', { name: 'Sign in with Antigravity' }).click();
+  const field = page.getByRole('textbox', { name: /^Code/ });
+  await field.waitFor();
+  if (code === undefined) return;
+  await field.fill(code);
+  await page.getByRole('button', { name: 'Connect' }).click();
+}
+
+const PAGES = [
+  {
+    name: 'signed-out',
+    mobile: true,
+    path: '/',
+    signedOut: true,
+    ready: (page) => page.getByRole('button', { name: 'Sign in' }),
+  },
+  {
+    name: 'sign-in-error',
+    path: '/sign-in/error?reason=account_disabled',
+    signedOut: true,
+    ready: (page) => page.getByRole('button', { name: 'Try again' }),
+  },
+  { name: 'organizations', path: '/', ready: (page) => page.getByRole('link', { name: /Globex/ }) },
+  {
+    name: 'sessions',
+    path: '/o/acme/sessions',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Sessions' }),
+  },
+  {
+    // A row for each status that a session can show.
+    name: 'sessions-states',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    mobile: true,
+    ready: async (page) => {
+      const list = page.getByRole('list', { name: 'Sessions' });
+      const machine = ['starting', 'awake', 'asleep', 'stopping', 'off', 'broken'];
+      for (const state of [...machine, 'busy', 'asking', 'waiting', 'tending']) {
+        await list.locator(`.glyph[data-state=${state}]`).first().waitFor();
+      }
+      const last = list.getByRole('listitem').last();
+      await last.scrollIntoViewIfNeeded();
+      return last;
+    },
+  },
+  {
+    name: 'chat-machine-failed',
+    milestone: 'm12',
+    path: chat(14),
+    mobile: true,
+    ready: async (page) => (await openDetails(page)).locator('.glyph[data-state=broken]'),
+  },
+  {
+    name: 'sessions-at-risk',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    mobile: true,
+    // The hint is outside of the landmarks, like every hint.
+    scope: 'main',
+    ready: async (page) => {
+      const symbol = page.getByRole('button', { name: 'Work at risk' });
+      await symbol.waitFor();
+      if (await page.evaluate(() => globalThis.matchMedia('(pointer: coarse)').matches)) await symbol.tap();
+      else await symbol.hover();
+      return page.getByText(/^This machine will be destroyed at/).first();
+    },
+  },
+  {
+    name: 'sidebar',
+    milestone: 'm12',
+    only: 'desktop',
+    path: chat(4),
+    ready: (page) => page.getByRole('list', { name: 'Previous 7 days' }),
+  },
+  {
+    name: 'sidebar-projects',
+    milestone: 'm12',
+    only: 'desktop',
+    path: chat(4),
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Group sessions' }).click();
+      await page.getByRole('menuitemradio', { name: 'Project' }).click();
+      return page.getByRole('list', { name: 'Platform' });
+    },
+  },
+  {
+    name: 'sidebar-session-menu',
+    milestone: 'm12',
+    only: 'desktop',
+    path: chat(4),
+    scope: '[role=menu]',
+    ready: async (page) => {
+      await page.getByRole('link', { name: 'Update the database client' }).hover();
+      await page.getByRole('button', { name: 'Actions for Update the database client' }).click();
+      return page.getByRole('menuitem', { name: 'Archive…' });
+    },
+  },
+  {
+    name: 'sidebar-rail',
+    milestone: 'm12',
+    only: 'desktop',
+    path: chat(4),
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      await page.mouse.move(700, 400);
+      return page.getByRole('button', { name: 'Expand sidebar' });
+    },
+  },
+  {
+    name: 'sidebar-search',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      await page.keyboard.press('Control+K');
+      return page.getByRole('option', { name: /^Find out why/ });
+    },
+  },
+  {
+    name: 'sidebar-search-words',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      await page.keyboard.press('Control+K');
+      await page.keyboard.type('re');
+      await page.waitForTimeout(500);
+      return page.getByRole('option', { name: /^Rename the billing/ });
+    },
+  },
+  {
+    name: 'sidebar-account',
+    milestone: 'm12',
+    only: 'desktop',
+    path: '/o/acme/settings',
+    scope: '[role=menu]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Account:/ }).click();
+      return page.getByRole('menuitem', { name: 'Sign out' });
+    },
+  },
+  {
+    name: 'sidebar-drawer',
+    milestone: 'm12',
+    path: chat(4),
+    scope: '[role=dialog]',
+    mobile: true,
+    only: 'mobile',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Open navigation' }).click();
+      return page.getByRole('list', { name: 'Previous 7 days' });
+    },
+  },
+  { name: 'sessions-empty', path: '/o/globex/sessions', ready: (page) => page.getByText('No sessions yet') },
+  {
+    name: 'new-session',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: (page) => control(page, 'Compute provider'),
+  },
+  {
+    name: 'new-session-project',
+    milestone: 'm9',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Project').click();
+      return page.getByRole('button', { name: 'Create a project' });
+    },
+  },
+  {
+    name: 'new-session-connect',
+    milestone: 'm9',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Agent').click();
+      await page.getByRole('menuitemradio', { name: /^Codex/ }).click();
+      return page.getByRole('button', { name: 'Add account' });
+    },
+  },
+  {
+    name: 'new-session-limits',
+    milestone: 'm9',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Usage limits/ }).click();
+      await page.getByRole('meter', { name: 'Weekly limit' }).waitFor();
+      return page.getByText(/^Live numbers are unavailable/);
+    },
+  },
+  {
+    name: 'new-session-limits-live',
+    milestone: 'm9',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Agent').click();
+      await page.getByRole('menuitemradio', { name: /^Codex/ }).click();
+      const dialog = page.getByRole('dialog', { name: 'Add a harness account' });
+      await dialog.getByRole('radio', { name: 'Stored subscription' }).click();
+      await dialog.getByRole('textbox', { name: 'Label' }).fill('My ChatGPT plan');
+      await dialog.getByRole('textbox', { name: 'Login file' }).fill('{ "synthetic": true }');
+      await dialog.getByRole('button', { name: 'Add account' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Usage limits', exact: true }).click();
+      return page.getByText('Updated just now');
+    },
+  },
+  {
+    name: 'chat-limits-refreshing',
+    milestone: 'm9',
+    path: chat(2),
+    silentVendor: true,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Usage limits/ }).click();
+      return page.getByText('Refreshing…');
+    },
+  },
+  {
+    name: 'chat-details-limits',
+    milestone: 'm9',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      const environment = (await openDetails(page)).getByRole('region', { name: 'Environment' });
+      await environment.getByText('My Claude plan').waitFor();
+      await environment.getByRole('button', { name: 'Limits' }).click();
+      return page.getByRole('region', { name: 'Usage limits' }).getByText(/^Live numbers are unavailable/);
+    },
+  },
+  {
+    name: 'new-session-repository',
+    milestone: 'm10',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Repository').click();
+      return page.getByRole('button', { name: /acme\/web/ });
+    },
+  },
+  {
+    name: 'new-session-branch',
+    milestone: 'm10',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Repository').click();
+      await page.getByRole('button', { name: /acme\/web/ }).click();
+      await page.getByRole('button', { name: 'checkout-redesign' }).click();
+      await page.keyboard.press('Escape');
+      return page.getByRole('button', { name: 'Repository: acme/web checkout-redesign' });
+    },
+  },
+  {
+    name: 'new-session-agent',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Agent').click();
+      return belowTheModels(page);
+    },
+  },
+  {
+    name: 'new-session-models',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: openManyModels,
+  },
+  {
+    name: 'new-session-models-small',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: '/o/acme/new',
+    mobile: true,
+    height: 667,
+    ready: openManyModels,
+  },
+  {
+    name: 'new-session-effort',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await (await openManyModels(page)).click();
+      return page.getByRole('group', { name: 'Effort' });
+    },
+  },
+  {
+    name: 'new-session-account',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Agent').click();
+      await page.getByRole('menuitem', { name: /^Account/ }).click();
+      return page.getByRole('menuitemradio', { name: /^Acme shared key/ });
+    },
+  },
+  {
+    name: 'new-session-choices',
+    milestone: 'm11',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Compute provider').click();
+      await page.getByRole('option', { name: /^Daytona: team-eu/ }).click();
+      await control(page, 'Agent').click();
+      await page.getByRole('menuitemradio', { name: /^Sonnet/ }).click();
+      await control(page, 'Connectors').click();
+      await page.getByRole('checkbox', { name: 'GitHub' }).click();
+      await page.keyboard.press('Escape');
+      await page.getByRole('textbox', { name: 'Message' }).focus();
+      return page.getByRole('button', { name: 'Connectors: 1 connector' });
+    },
+  },
+  {
+    name: 'new-session-markdown',
+    milestone: 'm11',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Compute provider').waitFor();
+      return typeMarkdown(page);
+    },
+  },
+  {
+    name: 'composer-markdown',
+    milestone: 'm11',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model:/ }).waitFor();
+      return typeMarkdown(page);
+    },
+  },
+  {
+    // More text than the box is high.
+    name: 'composer-long',
+    milestone: 'm11',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await typeMarkdown(page);
+      for (let line = 1; line <= 14; line += 1) {
+        await page.keyboard.press('Shift+Enter');
+        await page.keyboard.type(`Line ${line} of a **long** message`);
+      }
+      return page.locator('[data-token=strong]').last();
+    },
+  },
+  {
+    name: 'message-markdown',
+    milestone: 'm11',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) => {
+      const message = page.getByRole('log').getByText(/^Build a small prototype/);
+      await message.hover();
+      return page.getByRole('button', { name: 'Copy sql' });
+    },
+  },
+  {
+    name: 'message-copied',
+    milestone: 'm11',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) => {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: WEB_URL });
+      const copy = page.getByRole('log').getByRole('button', { name: 'Copy message' }).first();
+      // The words are there for two seconds.
+      await copy.click();
+      return page.getByRole('log').getByText('Copied', { exact: true });
+    },
+  },
+  {
+    name: 'message-tokens',
+    milestone: 'm11',
+    path: chat(5),
+    // Like a menu, it stands outside of the page.
+    scope: '[data-radix-popper-content-wrapper]',
+    mobile: true,
+    ready: async (page, { isTouch }) => {
+      const line = page.getByRole('log').getByRole('button', { name: /tokens/ });
+      await (isTouch ? line.tap() : line.hover());
+      return page.getByText('not reported').first();
+    },
+  },
+  {
+    // A harness that names the model with its effort.
+    name: 'chat-antigravity',
+    milestone: 'm9',
+    path: chat(11),
+    mobile: true,
+    ready: async (page, { isTouch }) => {
+      await page
+        .getByRole('log')
+        .getByText(/^Gemini Helium · High effort/)
+        .waitFor();
+      await page.getByRole('button', { name: /^Model: Gemini Helium/ }).waitFor();
+      if (isTouch) return page.getByRole('log');
+      // A plan costs nothing, and the model has a list price.
+      const usage = (await openDetails(page)).getByText('At list price, not paid');
+      await usage.scrollIntoViewIfNeeded();
+      return usage;
+    },
+  },
+  {
+    name: 'chat-antigravity-models',
+    milestone: 'm9',
+    scope: '[role=menu]',
+    path: chat(11),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model: Gemini Helium/ }).click();
+      await page.getByRole('menuitemradio', { name: /^Gemini Hydrogen/ }).waitFor();
+      return belowTheModels(page);
+    },
+  },
+  {
+    name: 'git-accounts',
+    milestone: 'm10',
+    path: '/o/acme/settings/git',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('table', { name: 'Who is connected' }).waitFor();
+      return page.getByRole('button', { name: 'Disconnect octo-example' });
+    },
+  },
+  {
+    name: 'chat-move',
+    milestone: 'm9',
+    path: chat(3),
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Session actions' }).click();
+      await page.getByRole('menuitem', { name: 'Move to another provider' }).click();
+      return page.getByRole('radio', { name: /team-eu/ });
+    },
+  },
+  { name: 'chat-streaming', path: chat(1), mobile: true, ready: (page) => page.getByText(/took 340 ms/) },
+  {
+    name: 'chat-tool',
+    path: chat(1),
+    ready: async (page) => {
+      await page.getByText(/took 340 ms/).waitFor();
+      const card = page.getByRole('button', { name: /edit.*Done/ });
+      await card.click();
+      await card.scrollIntoViewIfNeeded();
+      return page.getByText('1 line changed');
+    },
+  },
+  {
+    name: 'chat-approval',
+    path: chat(2),
+    mobile: true,
+    ready: (page) => page.getByRole('button', { name: 'Allow' }),
+  },
+  {
+    name: 'activity-agent',
+    milestone: 'm11',
+    path: chat(21),
+    mobile: true,
+    ready: async (page) => {
+      const card = conversation(page).getByRole('button', { name: /^Subagent: Find callers/ });
+      await card.click();
+      await page.getByRole('button', { name: '1 subagent' }).waitFor();
+      return page.getByText(/Four files name it/);
+    },
+  },
+  {
+    name: 'activity-agents',
+    milestone: 'm11',
+    path: chat(22),
+    mobile: true,
+    ready: (page) => page.getByRole('region', { name: '3 subagents' }),
+  },
+  {
+    name: 'activity-approval',
+    milestone: 'm11',
+    path: chat(23),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByText('Asked by the subagent Write the changelog entries').waitFor();
+      return page.getByRole('button', { name: 'Allow' });
+    },
+  },
+  {
+    name: 'activity-command',
+    milestone: 'm11',
+    path: chat(24),
+    mobile: true,
+    ready: async (page) => {
+      const card = conversation(page).getByRole('button', { name: /^Background task: pnpm test/ });
+      await card.click();
+      return page.getByRole('group', { name: 'Latest output' });
+    },
+  },
+  {
+    name: 'activity-done',
+    milestone: 'm11',
+    path: chat(25),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('region', { name: '2 subagents' }).waitFor();
+      return (await openDetails(page)).getByRole('region', { name: 'Activity' });
+    },
+  },
+  {
+    name: 'activity-panel',
+    milestone: 'm11',
+    path: chat(22),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: '1 subagent' }).click();
+      return page.getByRole('dialog', { name: 'Activity in this session' });
+    },
+  },
+  {
+    name: 'activity-panel-command',
+    milestone: 'm11',
+    path: chat(24),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: '2 background tasks' }).click();
+      return page.getByRole('dialog').getByRole('button', { name: 'Stop pnpm test --run' });
+    },
+  },
+  {
+    name: 'chat-image',
+    milestone: 'm11',
+    path: chat(2),
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Enlarge sign-in-page.png' }).click();
+      return page.getByRole('dialog', { name: 'sign-in-page.png' }).getByRole('img');
+    },
+  },
+  {
+    name: 'chat-attach',
+    milestone: 'm11',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      const picker = page.getByLabel('Images to attach');
+      await picker.setInputFiles([
+        await picture('before.png', '#0f766e'),
+        await picture('after.png', '#7c3aed'),
+        { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no image') },
+      ]);
+      await page.getByText(/^notes\.txt is not/).waitFor();
+      await page
+        .getByText(/^Uploading/)
+        .first()
+        .waitFor({ state: 'detached' });
+      return page.getByRole('button', { name: 'Remove after.png' });
+    },
+  },
+  {
+    name: 'new-session-attach',
+    milestone: 'm11',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Compute provider').waitFor();
+      await page.getByLabel('Images to attach').setInputFiles([await picture('design.png', '#b45309')]);
+      await page
+        .getByText(/^Uploading/)
+        .first()
+        .waitFor({ state: 'detached' });
+      return page.getByRole('button', { name: 'Remove design.png' });
+    },
+  },
+  { name: 'chat-failed', path: chat(3), ready: (page) => page.getByRole('button', { name: 'Retry' }) },
+  {
+    name: 'chat-details',
+    milestone: 'm11',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      return (await openDetails(page)).getByRole('region', { name: 'Usage' });
+    },
+  },
+  {
+    name: 'chat-details-hidden',
+    milestone: 'm11',
+    path: chat(2),
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      const toggle = page.getByRole('button', { name: 'Session details' });
+      if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+      return page.getByRole('button', { name: 'Session details', expanded: false });
+    },
+  },
+  {
+    name: 'chat-starting',
+    milestone: 'm12',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await sendAndHold(page, 'Go on with the notes', 900);
+      await glyph(page, 'queued').waitFor();
+      return glyph(page, 'starting');
+    },
+  },
+  {
+    name: 'chat-queued',
+    milestone: 'm12',
+    path: chat(3),
+    mobile: true,
+    ready: async (page) => {
+      await sendAndHold(page, 'Try it again', 300);
+      return glyph(page, 'queued');
+    },
+  },
+  {
+    name: 'chat-tool-running',
+    milestone: 'm12',
+    path: chat(3),
+    mobile: true,
+    ready: async (page) => {
+      await sendAndHold(page, '/tool github create_issue {"title":"Broken redirect"}', 500);
+      await glyph(page, 'working').waitFor();
+      return glyph(page, 'tool');
+    },
+  },
+  { name: 'chat-paused', path: chat(4), ready: (page) => page.getByText(/The machine is paused/) },
+  { name: 'chat-expiring', path: chat(5), ready: (page) => page.getByText(/will be destroyed at/) },
+  {
+    name: 'chat-changes',
+    milestone: 'm10',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) => (await openChanges(page)).getByRole('button', { name: 'Commit', exact: true }),
+  },
+  {
+    name: 'chat-changes-file',
+    milestone: 'm10',
+    path: chat(5),
+    scope: '[role=dialog][data-state=open]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openChanges(page)).getByRole('button', { name: /report\.ts/ }).click();
+      return page.getByRole('dialog', { name: /report\.ts/ }).getByText('return toCsv(sorted);');
+    },
+  },
+  {
+    name: 'chat-changes-commit',
+    milestone: 'm10',
+    path: chat(5),
+    scope: '[role=dialog][data-state=open]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openChanges(page)).getByRole('button', { name: 'Commit', exact: true }).click();
+      return page.getByRole('dialog', { name: 'Commit all changes' });
+    },
+  },
+  {
+    name: 'chat-pull-request',
+    milestone: 'm10',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) => (await openPullRequest(page)).getByText(/^#128 Draft$/),
+  },
+  {
+    name: 'sessions-pull-request',
+    milestone: 'm10',
+    only: 'desktop',
+    path: chat(5),
+    ready: async (page) => {
+      await (await openPullRequest(page)).getByText(/^#128 Draft$/).waitFor();
+      await page.getByRole('link', { name: 'All sessions' }).click();
+      return page.getByRole('list', { name: 'Sessions' }).getByText(/^#128 Draft$/);
+    },
+  },
+  { name: 'audit', path: '/o/acme/audit', ready: (page) => page.getByRole('table', { name: 'Audit log' }) },
+  {
+    name: 'new-session-harness',
+    milestone: 'm2',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Compute provider').click();
+      return page.getByText(/Isolation: MicroVM/);
+    },
+  },
+  {
+    name: 'new-session-harness-list',
+    milestone: 'm2',
+    path: '/o/acme/new',
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Agent').click();
+      return page.getByRole('menuitemradio', { name: /Antigravity/ });
+    },
+  },
+  {
+    name: 'settings',
+    milestone: 'm2',
+    path: '/o/acme/settings',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Harnesses' }),
+  },
+  {
+    name: 'providers',
+    milestone: 'm2',
+    path: '/o/acme/settings/providers',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Compute providers' }),
+  },
+  {
+    name: 'provider',
+    milestone: 'm2',
+    path: `/o/acme/settings/providers/${demoId('010', 1)}`,
+    ready: (page) => page.getByRole('list', { name: 'Versions' }),
+  },
+  {
+    name: 'provider-rotate-key',
+    milestone: 'm2',
+    path: `/o/acme/settings/providers/${demoId('010', 1)}`,
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'New version' }).click();
+      await page.getByLabel('New API key').fill('synthetic-key-for-the-picture');
+      return page.getByRole('dialog');
+    },
+  },
+  {
+    name: 'provider-add-kind',
+    milestone: 'm2',
+    path: '/o/acme/settings/providers/new',
+    ready: (page) => page.getByRole('radio', { name: 'Daytona' }),
+  },
+  {
+    name: 'provider-add-settings',
+    milestone: 'm2',
+    path: '/o/acme/settings/providers/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('textbox', { name: 'Name' }).fill('team-us');
+      await page.getByLabel('API key').fill('synthetic-key-for-the-picture');
+      return page.getByRole('textbox', { name: 'Codex version' });
+    },
+  },
+  {
+    name: 'provider-add-refused',
+    milestone: 'm2',
+    path: `/o/acme/settings/providers/new?profile=${demoId('010', 2)}`,
+    ready: (page) => page.getByText(/has no region/),
+  },
+  {
+    name: 'harness-accounts',
+    milestone: 'm2',
+    path: '/o/acme/settings/harness-accounts',
+    mobile: true,
+    ready: (page) => page.getByRole('table', { name: 'Yours' }),
+  },
+  {
+    name: 'harness-account-add',
+    milestone: 'm2',
+    path: '/o/acme/settings/harness-accounts?new=codex',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'Stored subscription' }).click();
+      await page.getByRole('textbox', { name: 'Label' }).fill('My Codex plan');
+      await page.getByRole('textbox', { name: 'Login file' }).fill('{\n  "synthetic": true\n}');
+      return page.getByRole('dialog');
+    },
+  },
+  ...[
+    ['harness-sign-in', (page) => page.getByRole('button', { name: 'Sign in with Antigravity' })],
+    [
+      'harness-sign-in-code',
+      async (page) => {
+        await signInTo(page);
+        return page.getByRole('textbox', { name: /^Code/ });
+      },
+    ],
+    [
+      'harness-sign-in-plan',
+      async (page) => {
+        await signInTo(page, 'plans');
+        return page.getByRole('radio', { name: 'Example Workspace' });
+      },
+    ],
+    [
+      'harness-sign-in-failed',
+      async (page) => {
+        await signInTo(page, 'wrong');
+        return page.getByText('The account was not connected');
+      },
+    ],
+  ].map(([name, ready]) => ({
+    name,
+    milestone: 'm2',
+    path: '/o/acme/settings/harness-accounts?new=antigravity',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready,
+  })),
+  {
+    name: 'harness-sign-in-done',
+    milestone: 'm2',
+    path: '/o/acme/settings/harness-accounts?new=antigravity',
+    ready: async (page) => {
+      await signInTo(page, 'synthetic-code');
+      return page.getByRole('button', { name: 'Rotate My Google plan' });
+    },
+  },
+  {
+    name: 'connectors',
+    milestone: 'm3',
+    path: '/o/acme/settings/connectors',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Connectors' }),
+  },
+  {
+    name: 'connector',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 1)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('table', { name: 'Tools' }),
+  },
+  {
+    name: 'connector-tools',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 1)}`,
+    mobile: true,
+    ready: async (page) => {
+      const row = page.getByRole('row').filter({ hasText: 'force_push' });
+      await row.waitFor();
+      await row.scrollIntoViewIfNeeded();
+      return row;
+    },
+  },
+  {
+    name: 'connector-credential',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 2)}`,
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Add credential' }).click();
+      await page
+        .getByLabel(/^Your credential/)
+        .last()
+        .fill('synthetic-key-for-the-picture');
+      return page.getByRole('dialog');
+    },
+  },
+  {
+    name: 'connector-add-command',
+    milestone: 'm3',
+    path: '/o/acme/settings/connectors/new',
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'Everyone in the organization' }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('radio', { name: 'Command on the gateway' }).click();
+      return page.getByText('The command runs without a sandbox');
+    },
+  },
+  {
+    name: 'connector-add-sign-in',
+    milestone: 'm3',
+    path: '/o/acme/settings/connectors/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('textbox', { name: 'Address' }).fill('https://tasks.example.test/mcp');
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('radio', { name: 'Header with a key' }).click();
+      return page.getByRole('textbox', { name: 'Name of the header' });
+    },
+  },
+  {
+    name: 'connector-add-tools',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/new?connector=${demoId('012', 4)}`,
+    ready: (page) => page.getByText('the connector answered with status 502'),
+  },
+  {
+    name: 'connector-add-done',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/new?connector=${demoId('012', 3)}`,
+    ready: (page) => page.getByText('It offers 2 tools'),
+  },
+  {
+    name: 'new-session-connectors',
+    milestone: 'm3',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Connectors').click();
+      const github = page.getByRole('checkbox', { name: 'GitHub' });
+      await github.click();
+      await github.scrollIntoViewIfNeeded();
+      return page.getByRole('link', { name: 'Add a credential for Issue tracker' });
+    },
+  },
+  {
+    name: 'chat-connectors',
+    milestone: 'm3',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      return (await openDetails(page)).getByRole('checkbox', { name: 'Issue tracker' });
+    },
+  },
+  {
+    name: 'oauth-signed-in',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 6)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('button', { name: 'Sign out' }),
+  },
+  {
+    name: 'oauth-sign-in-again',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 5)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('button', { name: 'Sign in again' }),
+  },
+  {
+    name: 'oauth-client',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 5)}`,
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change client' }).click();
+      return page.getByRole('dialog').getByRole('textbox', { name: 'Client ID' });
+    },
+  },
+  {
+    name: 'oauth-setup',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/new?connector=${demoId('012', 7)}`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Check the server' }).click();
+      return page.getByText('The server supports signing in');
+    },
+  },
+  {
+    // In the demo a server with "client" in its name registers nobody.
+    name: 'oauth-setup-client',
+    milestone: 'm3',
+    path: '/o/acme/settings/connectors/new',
+    mobile: true,
+    ready: async (page) => {
+      const proceed = page.getByRole('button', { name: 'Continue' });
+      await proceed.click();
+      await page.getByRole('textbox', { name: 'Address' }).fill('https://client.example.test/mcp');
+      await proceed.click();
+      await page.getByRole('radio', { name: 'OAuth' }).click();
+      await proceed.click();
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Time sheets');
+      await page.getByRole('button', { name: 'Create connector' }).click();
+      await page.getByRole('button', { name: 'Check the server' }).click();
+      return page.getByRole('textbox', { name: 'Client ID' });
+    },
+  },
+  {
+    // The demo comes straight back from the other server.
+    name: 'oauth-returned',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 7)}`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      return page.getByText('You are signed in');
+    },
+  },
+  {
+    name: 'oauth-denied',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 7)}?signIn=denied&reason=access_denied`,
+    mobile: true,
+    ready: (page) => page.getByText('You did not allow the access'),
+  },
+  {
+    name: 'oauth-unknown-user',
+    milestone: 'm3',
+    path: '/?signIn=failed&reason=wrong_user',
+    signedOut: true,
+    mobile: true,
+    ready: (page) => page.getByRole('link', { name: 'Continue to Yoke Plane' }),
+  },
+  {
+    name: 'secrets',
+    milestone: 'm3',
+    path: '/o/acme/settings/secrets',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('list', { name: 'What sessions get' }).waitFor();
+      return page.getByRole('list', { name: 'Secret sources' });
+    },
+  },
+  {
+    name: 'secrets-member',
+    milestone: 'm3',
+    path: '/o/globex/settings/secrets',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'What sessions get' }),
+  },
+  {
+    name: 'secrets-source',
+    milestone: 'm3',
+    path: `/o/acme/settings/secrets/${demoId('020', 2)}`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('list', { name: 'What sessions get from it' }).waitFor();
+      return page.getByText('Vault refused the credential.');
+    },
+  },
+  {
+    name: 'secrets-source-replace',
+    milestone: 'm3',
+    path: `/o/acme/settings/secrets/${demoId('020', 2)}`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Replace settings' }).click();
+      return page.getByRole('textbox', { name: 'Address' });
+    },
+  },
+  {
+    name: 'secrets-source-new-value',
+    milestone: 'm3',
+    path: '/o/acme/settings/secrets/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Name' }).fill('Package registry');
+      await page.getByRole('button', { name: 'Add source' }).click();
+      return page.getByText('Enter the value.');
+    },
+  },
+  {
+    name: 'secrets-source-new-vault',
+    milestone: 'm3',
+    path: '/o/acme/settings/secrets/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'HashiCorp Vault' }).click();
+      const address = page.getByRole('textbox', { name: 'Address' });
+      await address.scrollIntoViewIfNeeded();
+      return address;
+    },
+  },
+  {
+    name: 'secrets-source-new-aws',
+    milestone: 'm3',
+    path: '/o/acme/settings/secrets/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'AWS role' }).click();
+      const key = page.getByLabel('Secret access key');
+      await key.scrollIntoViewIfNeeded();
+      return key;
+    },
+  },
+  {
+    name: 'secrets-give',
+    milestone: 'm3',
+    path: `/o/acme/settings/secrets/${demoId('020', 3)}`,
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Give it to sessions' }).click();
+      return page.getByRole('textbox', { name: 'Variable 3' });
+    },
+  },
+  {
+    name: 'secrets-give-refused',
+    milestone: 'm3',
+    path: `/o/acme/settings/secrets/${demoId('020', 1)}`,
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Give it to sessions' }).click();
+      await page.getByRole('textbox', { name: 'Variable' }).fill('PATH');
+      await page.getByRole('button', { name: 'Save' }).click();
+      return page.getByText('The platform or the harness uses this variable itself.');
+    },
+  },
+  {
+    name: 'secrets-new-session',
+    milestone: 'm3',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Secrets').click();
+      const database = page.getByRole('checkbox', { name: /^PGPASSWORD/ });
+      await database.click();
+      await database.scrollIntoViewIfNeeded();
+      return database;
+    },
+  },
+  {
+    name: 'secrets-chat',
+    milestone: 'm3',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const database = (await openDetails(page)).getByRole('checkbox', { name: /^PGPASSWORD/ });
+      await database.scrollIntoViewIfNeeded();
+      return database;
+    },
+  },
+  {
+    // Beside it a call that was refused because a sign-in had ended.
+    name: 'secrets-chat-failed',
+    milestone: 'm3',
+    path: chat(9),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('link', { name: 'Open Customer database' }).waitFor();
+      return page.getByText('A secret could not be read');
+    },
+  },
+  {
+    name: 'provider-ec2-add',
+    milestone: 'm4',
+    path: '/o/acme/settings/providers/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'AWS EC2' }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      return page.getByRole('textbox', { name: 'Instance type' });
+    },
+  },
+  {
+    name: 'provider-railway-add',
+    milestone: 'm4',
+    path: '/o/acme/settings/providers/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'Railway' }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      return page.getByRole('textbox', { name: 'Project ID' });
+    },
+  },
+  {
+    name: 'provider-ec2',
+    milestone: 'm4',
+    path: `/o/acme/settings/providers/${demoId('010', 4)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Versions' }),
+  },
+  {
+    name: 'provider-railway',
+    milestone: 'm4',
+    path: `/o/acme/settings/providers/${demoId('010', 5)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Versions' }),
+  },
+  {
+    name: 'rules',
+    milestone: 'm5',
+    path: '/o/acme/settings/rules',
+    mobile: true,
+    ready: (page) => page.getByRole('listitem', { name: 'Idle timeout' }),
+  },
+  {
+    name: 'rules-project',
+    milestone: 'm5',
+    path: `/o/acme/settings/rules?scope=project&project=${demoId('003', 1)}`,
+    ready: (page) => page.getByRole('heading', { name: 'Decided elsewhere' }),
+  },
+  {
+    name: 'rules-read-only',
+    milestone: 'm5',
+    path: '/o/globex/settings/rules',
+    mobile: true,
+    ready: (page) => page.getByText('You can read these settings, not change them'),
+  },
+  {
+    name: 'rules-change',
+    milestone: 'm5',
+    path: '/o/acme/settings/rules',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change Maximum lifetime' }).click();
+      return page.getByRole('textbox', { name: 'Highest value' });
+    },
+  },
+  {
+    name: 'rules-preview',
+    milestone: 'm5',
+    path: '/o/acme/settings/rules',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change Idle timeout' }).click();
+      await page.getByRole('radio', { name: 'Set it here' }).click();
+      await page.getByRole('textbox', { name: 'Value' }).fill('10');
+      await page.getByRole('switch', { name: /^Lock it/ }).click();
+      await page.getByRole('button', { name: 'Preview' }).click();
+      return page.getByRole('button', { name: 'Save' });
+    },
+  },
+  {
+    name: 'rules-history',
+    milestone: 'm5',
+    path: '/o/acme/settings/rules?view=history',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Changes' }),
+  },
+  {
+    name: 'rules-rollback',
+    milestone: 'm5',
+    path: '/o/acme/settings/rules?view=history',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page
+        .getByRole('button', { name: /^Roll back/ })
+        .nth(2)
+        .click();
+      return page.getByRole('list', { name: 'What changes' });
+    },
+  },
+  {
+    name: 'usage',
+    milestone: 'm5',
+    path: '/o/acme/settings/usage',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('meter', { name: 'All sessions at once' }).waitFor();
+      return page.getByRole('table', { name: 'Usage this month' });
+    },
+  },
+  {
+    name: 'usage-cost',
+    milestone: 'm9',
+    path: '/o/acme/settings/usage?view=cost',
+    mobile: true,
+    ready: (page) => page.getByRole('table', { name: 'Subscriptions by model' }),
+  },
+  {
+    name: 'usage-cost-chart',
+    milestone: 'm9',
+    path: '/o/acme/settings/usage?view=cost',
+    mobile: true,
+    ready: async (page) => {
+      const chart = page.getByRole('group', { name: 'Cost by day, in UTC' });
+      await chart.focus();
+      await page.keyboard.press('Home');
+      return chart.getByText('claude-sonnet-5-6').first();
+    },
+  },
+  {
+    name: 'usage-subscriptions',
+    milestone: 'm9',
+    path: '/o/acme/settings/usage?view=cost',
+    mobile: true,
+    ready: async (page) => {
+      const limits = page.getByRole('region', { name: 'Limits of subscriptions' });
+      await limits.scrollIntoViewIfNeeded();
+      return limits.getByRole('meter', { name: 'Weekly limit' });
+    },
+  },
+  {
+    name: 'model-prices',
+    milestone: 'm9',
+    path: '/o/acme/settings/rules',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change Model prices' }).click();
+      await page.getByRole('radio', { name: 'Set it here' }).click();
+      return page.getByRole('group', { name: 'gpt-6-sol' });
+    },
+  },
+  {
+    name: 'chat-limits',
+    milestone: 'm9',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Usage limits/ }).click();
+      return page.getByRole('meter', { name: 'Weekly limit' });
+    },
+  },
+  {
+    name: 'usage-used-up',
+    milestone: 'm5',
+    path: '/o/globex/settings/usage',
+    mobile: true,
+    ready: (page) => page.getByText('The machine hours of this month are used up'),
+  },
+  {
+    name: 'members',
+    milestone: 'm5',
+    path: '/o/acme/settings/members',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('table', { name: 'Invitations' }).waitFor();
+      return page.getByRole('table', { name: 'Members' });
+    },
+  },
+  {
+    name: 'members-invite',
+    milestone: 'm5',
+    path: '/o/acme/settings/members?invite=true',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Email address' }).fill('radia@example.test');
+      return page.getByRole('dialog');
+    },
+  },
+  {
+    name: 'members-remove',
+    milestone: 'm5',
+    path: '/o/acme/settings/members',
+    scope: '[role=alertdialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Remove Grace Hopper' }).click();
+      return page.getByRole('alertdialog');
+    },
+  },
+  {
+    name: 'tokens',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/tokens',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Tokens of the organization' }),
+  },
+  {
+    name: 'token-new',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/tokens/new?kind=service',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Name' }).fill('Build server');
+      await page.getByRole('button', { name: 'Choose what it takes to run sessions' }).click();
+      const usage = page.getByRole('checkbox', { name: 'Read usage' });
+      await usage.scrollIntoViewIfNeeded();
+      return usage;
+    },
+  },
+  {
+    // The value is made up by the demo, and says so.
+    name: 'token-once',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/tokens/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Name' }).fill('My laptop');
+      await page.getByRole('button', { name: 'Choose what it takes to run sessions' }).click();
+      await page.getByRole('button', { name: 'Create token' }).click();
+      return page.getByText('Copy it now. It is not shown again.');
+    },
+  },
+  {
+    name: 'token-revoke',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/tokens',
+    scope: '[role=alertdialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Revoke Build server' }).click();
+      return page.getByRole('alertdialog');
+    },
+  },
+  {
+    name: 'pools',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/pools',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Accounts of Trial keys' }),
+  },
+  {
+    name: 'pool-edit',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/pools',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Edit Claude keys' }).click();
+      return page.getByRole('checkbox', { name: 'Acme shared key' });
+    },
+  },
+  {
+    name: 'new-session-pool',
+    milestone: 'm6',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Agent').click();
+      await page.getByRole('menuitem', { name: /^Account/ }).click();
+      await page.getByRole('menuitemradio', { name: /Trial keys/ }).click();
+      await page.keyboard.type('Hello');
+      await page.keyboard.press('Enter');
+      return page.getByText(/No account of this pool can take a session now/);
+    },
+  },
+  {
+    name: 'webhooks',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/webhooks',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Webhooks' }),
+  },
+  {
+    name: 'webhook',
+    milestone: 'm6',
+    path: `/o/acme/settings/automation/webhooks/${demoId('015', 1)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Deliveries' }),
+  },
+  {
+    name: 'webhook-deliveries',
+    milestone: 'm6',
+    path: `/o/acme/settings/automation/webhooks/${demoId('015', 1)}`,
+    mobile: true,
+    ready: async (page) => {
+      const last = page.getByRole('list', { name: 'Deliveries' }).getByRole('listitem').last();
+      await last.waitFor();
+      await last.scrollIntoViewIfNeeded();
+      return last;
+    },
+  },
+  {
+    name: 'webhook-new',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/webhooks/new',
+    ready: async (page) => {
+      await page.getByRole('combobox', { name: 'Harness', exact: true }).click();
+      await page.getByRole('option', { name: 'Claude Code' }).click();
+      return page.getByRole('combobox', { name: 'Harness account or pool' });
+    },
+  },
+  {
+    name: 'webhook-message',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/webhooks/new',
+    mobile: true,
+    ready: async (page) => {
+      await page
+        .getByRole('textbox', { name: 'Message template' })
+        .fill('Look into issue {{issue.number}}: {{issue.title}}\nReported by {{issue.author}}');
+      await page.getByRole('radio', { name: 'One session for every key' }).click();
+      await page.getByRole('textbox', { name: 'Path of the key' }).fill('issue.number');
+      await page.getByRole('group', { name: 'Preview', exact: true }).scrollIntoViewIfNeeded();
+      return page.getByText('In the sample the key is “7”.');
+    },
+  },
+  {
+    name: 'webhook-reach',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/webhooks/new',
+    ready: async (page) => {
+      const create = page.getByRole('button', { name: 'Create webhook' });
+      await page.getByRole('checkbox', { name: 'GitHub' }).waitFor();
+      await create.scrollIntoViewIfNeeded();
+      return create;
+    },
+  },
+  {
+    name: 'events',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/events',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Subscriptions' }),
+  },
+  {
+    name: 'event-subscription',
+    milestone: 'm6',
+    path: `/o/acme/settings/automation/events/${demoId('016', 1)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Deliveries' }),
+  },
+  {
+    name: 'event-subscription-disabled',
+    milestone: 'm6',
+    path: `/o/acme/settings/automation/events/${demoId('016', 2)}`,
+    ready: (page) => page.getByText('Disabled automatically after repeated failures'),
+  },
+  {
+    name: 'event-subscription-new',
+    milestone: 'm6',
+    path: '/o/acme/settings/automation/events/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Name' }).fill('Team chat');
+      await page.getByRole('textbox', { name: 'URL' }).fill('http://10.0.0.8/yoke');
+      await page.getByRole('checkbox', { name: 'turn.completed' }).click();
+      await page.getByRole('switch', { name: 'Include content' }).click();
+      await page.getByRole('button', { name: 'Create subscription' }).click();
+      return page.getByText('Must start with https:// and be a public address.');
+    },
+  },
+  {
+    name: 'terminal',
+    milestone: 'm7',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await enter(page, 'colors');
+      return terminal.getByText('Connected', { exact: true });
+    },
+  },
+  {
+    name: 'terminal-search',
+    milestone: 'm7',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await terminal.getByRole('button', { name: 'Search in the terminal' }).click();
+      await terminal.getByRole('textbox', { name: 'Search in the output' }).fill('src');
+      return terminal.getByText('2 of 2');
+    },
+  },
+  {
+    name: 'terminal-menu',
+    milestone: 'm7',
+    path: chat(1),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await terminal.getByRole('button', { name: 'Terminal options' }).click();
+      return page.getByRole('menuitemradio', { name: 'When the machine is far away' });
+    },
+  },
+  {
+    name: 'terminal-reconnecting',
+    milestone: 'm7',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await enter(page, 'drop');
+      return terminal.getByText('Reconnecting…');
+    },
+  },
+  {
+    name: 'ports',
+    milestone: 'm7',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const panel = await openPorts(page, [
+        ['3000', 'Preview of the shop'],
+        ['99999', ''],
+      ]);
+      await panel.getByRole('link', { name: /^Preview of the shop/ }).waitFor();
+      return panel.getByText('Enter a number from 1 to 65535.');
+    },
+  },
+  {
+    name: 'ports-paused',
+    milestone: 'm7',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => (await openPorts(page, [])).getByText(/^The machine is not running/),
+  },
+  {
+    name: 'terminal-ended',
+    milestone: 'm7',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await enter(page, 'expire');
+      return terminal.getByText('The time for this terminal is over');
+    },
+  },
+  {
+    name: 'model-menu',
+    milestone: 'm9',
+    path: chat(1),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model:/ }).click();
+      return page.getByRole('menuitemradio', { name: /^Fake Deep/ });
+    },
+  },
+  {
+    name: 'model-effort',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model:/ }).click();
+      await (await belowTheModels(page)).click();
+      return page.getByRole('group', { name: 'Effort' });
+    },
+  },
+  {
+    name: 'model-more',
+    milestone: 'm11',
+    scope: '[role=menu]',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model:/ }).click();
+      await page.getByRole('menuitem', { name: 'More models' }).click();
+      return page.getByRole('menuitemradio', { name: /^GPT-5.5/ });
+    },
+  },
+  {
+    name: 'mode-menu',
+    milestone: 'm9',
+    path: chat(1),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Permission mode:/ }).click();
+      return page.getByRole('menuitemradio', { name: /^Plan/ });
+    },
+  },
+  {
+    name: 'model-locked',
+    milestone: 'm9',
+    path: chat(2),
+    scope: '[role=menu]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model:/ }).click();
+      return page.getByRole('menuitemradio', { name: /^Fable/ });
+    },
+  },
+  {
+    name: 'model-custom',
+    milestone: 'm9',
+    path: chat(1),
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Model:/ }).click();
+      await page.getByRole('menuitem', { name: 'Another model…' }).click();
+      return page.getByRole('textbox', { name: 'Model ID' });
+    },
+  },
+  {
+    name: 'terminal-unavailable',
+    milestone: 'm7',
+    path: chat(4),
+    ready: (page) => page.getByRole('button', { name: 'Terminal' }),
+  },
+];
+
+mkdirSync(OUT, { recursive: true });
+const problems = [];
+
+/** Controls that a finger can miss, and fields that make Safari zoom into the page. */
+function findSmallControls({ scope, finger }) {
+  const root = document.querySelector(scope) ?? document.body;
+  const controls = 'a[href], button, input, textarea, select, summary, [role^=menuitem], [role=option]';
+  const number = (value) => Number.parseFloat(value) || 0;
+  const nameOf = (element) =>
+    `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}"`;
+  const found = [];
+  for (const element of root.querySelectorAll(controls)) {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const hidden =
+      !element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+      box.width <= 1 ||
+      box.bottom <= 0 ||
+      element.closest('[inert], [aria-hidden=true], [data-aria-hidden=true], .xterm') !== null;
+    // A link in a sentence is as high as its line, which is fine: there is text around it.
+    if (hidden || (element.matches('a') && style.display === 'inline' && style.position === 'static')) {
+      const stretched = getComputedStyle(element, '::after').position === 'absolute';
+      if (hidden || !stretched) continue;
+    }
+    let { width, height } = box;
+    // What the control reaches beyond its look, and what else answers for it.
+    for (const pseudo of ['::before', '::after']) {
+      const extra = getComputedStyle(element, pseudo);
+      if (extra.content === 'none' || extra.position !== 'absolute') continue;
+      width = Math.max(width, number(extra.width));
+      height = Math.max(height, number(extra.height));
+    }
+    for (const label of element.labels ?? []) {
+      const around = label.getBoundingClientRect();
+      height = Math.max(height, around.height);
+      width = Math.max(width, around.width);
+    }
+    if (Math.round(width) < finger || Math.round(height) < finger) {
+      found.push(`${nameOf(element)} is ${Math.round(width)} by ${Math.round(height)} px`);
+    }
+    const typed = element.matches('textarea, input:not([type=checkbox], [type=radio], [type=file])');
+    if (typed && number(style.fontSize) < 16) found.push(`${nameOf(element)} has text of ${style.fontSize}`);
+  }
+  return [...new Set(found)];
+}
+
+const sidewaysScroll = (page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+async function check(
+  browser,
+  { name, path, ready, signedOut, silentVendor, scope, mobile, height, milestone = 'm1' },
+  colorScheme,
+  size,
+) {
+  const where = `${name} ${colorScheme} ${size}`;
+  const { viewport, ...device } = SIZES[size];
+  const context = await browser.newContext({
+    ...device,
+    viewport: height && size === 'mobile' ? { width: 375, height } : viewport,
+    colorScheme,
+  });
+  if (signedOut) {
+    await context.addInitScript(() => sessionStorage.setItem('yoke-demo-signed-out', '1'));
+  }
+  if (silentVendor) {
+    await context.addInitScript(() => sessionStorage.setItem('yoke-demo-silent-vendor', '1'));
+  }
+  const page = await context.newPage();
+  page.on('console', (message) => {
+    // Pictures of what is drawn with WebGL are slow, which it says too.
+    if (/GPU stall due to ReadPixels/.test(message.text())) return;
+    if (['error', 'warning'].includes(message.type())) problems.push(`${where}: console: ${message.text()}`);
+  });
+  page.on('pageerror', (error) => problems.push(`${where}: ${error.message}`));
+  try {
+    await page.goto(WEB_URL + path);
+    // Stands in for the system font of a real desktop.
+    await page.addStyleTag({ content: ':root { --font-family-sans: Inter; }' });
+    await (await ready(page, { isTouch: Boolean(device.hasTouch) })).waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    const overflow = await sidewaysScroll(page);
+    if (overflow > 0) problems.push(`${where}: the page scrolls sideways by ${overflow}px`);
+    if ((await page.locator('[data-token=fence]').count()) > 0) {
+      for (const drift of await caretDrift(page)) problems.push(`${where}: the caret drifts: ${drift}`);
+    }
+    // A long title must not push the marks and menus of all sessions out of sight.
+    const wide = await page.evaluate(() =>
+      [...document.querySelectorAll('nav[aria-label=Main] *')]
+        .filter((element) => getComputedStyle(element).overflowY === 'auto')
+        .some((element) => element.scrollWidth > element.clientWidth),
+    );
+    if (wide) problems.push(`${where}: the sidebar scrolls sideways`);
+    if (size !== 'desktop') {
+      const small = await page.evaluate(findSmallControls, { scope: scope ?? 'body', finger: FINGER });
+      for (const control of small) problems.push(`${where}: ${control}`);
+    }
+    await page.addScriptTag({ path: AXE_PATH });
+    const violations = await page.evaluate(
+      async (scope) => (await axe.run(scope)).violations,
+      scope ?? 'html',
+    );
+    for (const { id, nodes } of violations) {
+      for (const node of nodes) problems.push(`${where}: ${id}: ${node.html}\n    ${node.failureSummary}`);
+    }
+    console.error(`${where}: ${violations.length} axe violations`);
+  } catch (error) {
+    problems.push(`${where}: ${error.message}`);
+  }
+  if (size === 'desktop' || (mobile && size === 'mobile')) {
+    const pixels = await page.screenshot({ animations: 'disabled' });
+    // 256 colours are enough here and make the committed files much smaller.
+    await sharp(pixels)
+      .png({ palette: true })
+      .toFile(`${OUT}/${milestone}-${name}-${colorScheme}-${size}.png`);
+  } else if (size === 'tablet' && process.env.VISUAL_TABLET) {
+    // To look at, not to commit: the directory of the pictures has none of them.
+    await page.screenshot({ path: `${OUT}/tablet/${name}.png`, animations: 'disabled' });
+  }
+  if (size === 'mobile') {
+    for (const width of PHONE_WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      const overflow = await sidewaysScroll(page);
+      if (overflow > 0) problems.push(`${where}: at ${width}px the page scrolls sideways by ${overflow}px`);
+    }
+  }
+  await context.close();
+}
+
+const wanted = process.argv.slice(2);
+const isWanted = ({ name }) => wanted.length === 0 || wanted.some((part) => name.includes(part));
+const jobs = [];
+for (const colorScheme of ['light', 'dark']) {
+  for (const size of Object.keys(SIZES)) {
+    if (process.env.VISUAL_ONLY && !`${colorScheme} ${size}`.includes(process.env.VISUAL_ONLY)) continue;
+    // The colours of a tablet are those of the others.
+    if (size === 'tablet' && colorScheme === 'dark') continue;
+    for (const page of PAGES) {
+      // `only` is for what the other size does not have, such as the sidebar beside the page.
+      if (isWanted(page) && (!page.only || page.only === size)) jobs.push([page, colorScheme, size]);
+    }
+  }
+}
+
+if (process.env.VISUAL_TABLET) mkdirSync(`${OUT}/tablet`, { recursive: true });
+const browser = await chromium.launch();
+await Promise.all(
+  Array.from({ length: AT_ONCE }, async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) await check(browser, ...job);
+  }),
+);
+await browser.close();
+
+for (const problem of problems.sort()) console.error(problem);
+console.error(problems.length === 0 ? 'No problems found' : `${problems.length} problems found`);
+process.exitCode = problems.length === 0 ? 0 : 1;

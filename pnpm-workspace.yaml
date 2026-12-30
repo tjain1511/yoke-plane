@@ -1,0 +1,37 @@
+packages:
+  - apps/*
+  - packages/*
+  - e2e
+
+# One version of each runtime dependency that several workspaces share.
+catalog:
+  fastify: 5.12.10
+  kysely: 0.29.10
+  pg: 8.23.1
+  "@types/pg": 8.23.1
+  pino: 10.4.0
+  undici: 7.30.5
+  ws: 8.23.4
+  "@types/ws": 8.18.2
+  zod: 4.6.7
+  react: 19.3.1
+  react-dom: 19.3.1
+  "@types/react": 19.3.4
+  "@types/react-dom": 19.3.0
+  lucide-react: 1.96.0
+  tailwindcss: 4.3.5
+  "@tailwindcss/vite": 4.3.5
+  "@testing-library/dom": 10.4.2
+  "@testing-library/jest-dom": 8.0.0
+  "@testing-library/react": 16.3.3
+  "@testing-library/user-event": 14.6.15
+  axe-core: 4.14.1
+
+savePrefix: ""
+
+# Dependency install scripts are blocked unless listed here.
+allowBuilds:
+  esbuild: true
+  # Optional native speed-ups of ssh2. It falls back to the crypto module of Node.js.
+  cpu-features: false
+  ssh2: false

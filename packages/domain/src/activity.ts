@@ -1,0 +1,79 @@
+import type { Activity, ActivityEnding, ActivityHarnessEvent } from '@yoke/contracts';
+import { err, ok, type Result } from './result.ts';
+
+type Started = Extract<ActivityHarnessEvent, { type: 'activity.started' }>;
+type Ended = Extract<ActivityHarnessEvent, { type: 'activity.ended' }>;
+
+export interface ActivityMoment {
+  turnId: string;
+  now: Date;
+}
+
+/**
+ * What an activity is after its harness reported something. Null: the report changes nothing, because
+ * the activity is already in that state. A harness may start one again after it ended.
+ */
+export function nextActivity(
+  current: Activity | undefined,
+  event: Started | Ended,
+  { turnId, now }: ActivityMoment,
+): Result<Activity | null> {
+  if (event.type === 'activity.started') {
+    if (current?.status === 'running') return ok(null);
+    const { activity } = event;
+    return ok({
+      ...activity,
+      turnId,
+      status: 'running',
+      ending: null,
+      exitCode: null,
+      result: null,
+      stopping: false,
+      startedAt: now.toISOString(),
+      endedAt: null,
+    });
+  }
+  if (!current) return err(`activity "${event.activityId}" ended, but it never started`);
+  if (current.status !== 'running') return ok(null);
+  const { status, exitCode, result } = event;
+  const stopped = current.stopping ? 'stopped_by_user' : 'stopped_by_agent';
+  const ending = event.ending === 'stopped' ? stopped : event.ending;
+  return ok({ ...current, status, exitCode, result, ending, stopping: false, endedAt: now.toISOString() });
+}
+
+/** Why everything that still runs in a turn is over once the turn is. */
+export type TurnOver =
+  | { by: 'harness'; outcome: 'completed' | 'failed' | 'interrupted' }
+  /** The platform ended the turn, usually because it takes the machine away. */
+  | { by: 'platform' };
+
+export function activityEndingOf(over: TurnOver): ActivityEnding {
+  if (over.by === 'platform') return 'machine_ended';
+  return over.outcome === 'interrupted' ? 'interrupted' : 'turn_ended';
+}
+
+/**
+ * Nothing outlives its turn. What a harness only says the start of has ended with a completed turn, which
+ * waits for it. Anything else that nobody saw the end of was stopped.
+ */
+export function endActivity(activity: Activity, over: TurnOver, now: Date): Activity {
+  if (activity.status !== 'running') return activity;
+  const waitedFor =
+    activity.reports === 'start_only' && over.by === 'harness' && over.outcome === 'completed';
+  return {
+    ...activity,
+    status: waitedFor ? 'completed' : 'cancelled',
+    ending: activityEndingOf(over),
+    stopping: false,
+    endedAt: now.toISOString(),
+  };
+}
+
+export type StopRefusal = 'ended' | 'not_stoppable' | 'already_stopping';
+
+/** Asks for one activity to stop. It ends when its harness says so. */
+export function requestActivityStop(activity: Activity): Result<Activity, StopRefusal> {
+  if (activity.status !== 'running') return err('ended');
+  if (!activity.stoppable) return err('not_stoppable');
+  return activity.stopping ? err('already_stopping') : ok({ ...activity, stopping: true });
+}

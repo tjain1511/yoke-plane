@@ -1,0 +1,30 @@
+# Live tests of the harness adapters: the three unmodified vendor CLIs plus this repository's
+# packages. Debian (glibc) because the vendor binaries are not documented for musl.
+FROM docker.io/library/node:22.24.0-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git \
+ && rm -rf /var/lib/apt/lists/*
+# The versions that the adapters were tested with. Bump deliberately.
+RUN npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358 @openai/codex@0.179.0
+USER node
+ENV HOME=/home/node
+# Vendor's documented installer. Not version-pinned: record `agy --version` per run.
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash
+# Keep the binary outside the home directory, which is a volume holding logins.
+USER root
+RUN install -m 0755 /home/node/.local/bin/agy /usr/local/bin/agy && rm -rf /home/node/.local /home/node/.npm
+
+ENV COREPACK_HOME=/opt/corepack \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    PATH=/workspace/node_modules/.bin:$PATH
+RUN mkdir -p /workspace /opt/corepack && chown node:node /workspace /opt/corepack && corepack enable
+USER node
+WORKDIR /workspace
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json vitest.live.config.ts ./
+COPY --chown=node:node packages/contracts/ packages/contracts/
+COPY --chown=node:node packages/harness-adapters/ packages/harness-adapters/
+COPY --chown=node:node packages/testing/fixtures/ packages/testing/fixtures/
+RUN corepack install \
+ && pnpm install --frozen-lockfile --filter yoke-plane --filter '@yoke/harness-adapters...' \
+ && rm -rf /home/node/.local/share/pnpm /home/node/.cache
+CMD ["pnpm", "run", "test:live"]

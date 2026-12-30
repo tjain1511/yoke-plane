@@ -1,0 +1,284 @@
+import {
+  CreateSecretBinding,
+  CreateSecretSource,
+  PutSecretSourceConfiguration,
+  PutSessionSecretBindings,
+  type SecretBindingView,
+  type SecretSourceView,
+  UpdateSecretSource,
+} from '@yoke/contracts';
+import { demoId, SESSION_IDS, timestamps } from './demo-data.ts';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+export const SOURCE_IDS = {
+  deploy: demoId('020', 1),
+  database: demoId('020', 2),
+  reports: demoId('020', 3),
+  registry: demoId('020', 4),
+} as const;
+export const BINDING_IDS = {
+  deploy: demoId('021', 1),
+  database: demoId('021', 2),
+  reports: demoId('021', 3),
+  registry: demoId('021', 4),
+} as const;
+
+export const VAULT_PROBLEM = 'Vault refused the credential';
+
+export function secretSources(now: number): SecretSourceView[] {
+  const at = timestamps(now);
+  const source = (
+    view: Pick<SecretSourceView, 'id' | 'name' | 'config'> & Partial<SecretSourceView>,
+    fingerprint: string,
+    usedMs: number | null,
+  ): SecretSourceView => ({
+    projectId: null,
+    status: 'active',
+    version: 1,
+    validation: { checkedAt: at(-50 * MINUTE), problem: null },
+    bindings: 0,
+    createdAt: at(-16 * DAY),
+    credential: {
+      fingerprint,
+      version: 1,
+      createdAt: at(-16 * DAY),
+      rotatedAt: null,
+      lastUsedAt: usedMs === null ? null : at(usedMs),
+    },
+    ...view,
+  });
+  return [
+    source(
+      { id: SOURCE_IDS.deploy, name: 'Deploy token', config: { kind: 'static' } },
+      '5d41c0a9',
+      -8 * MINUTE,
+    ),
+    source(
+      {
+        id: SOURCE_IDS.database,
+        name: 'Production database',
+        config: {
+          kind: 'vault',
+          address: 'https://vault.example.test',
+          auth: 'approle',
+          authMount: 'approle',
+          engine: 'dynamic',
+          mount: 'secret',
+          path: 'database/creds/readonly',
+        },
+        validation: { checkedAt: at(-20 * MINUTE), problem: VAULT_PROBLEM },
+      },
+      'b90e77f1',
+      -2 * 60 * MINUTE,
+    ),
+    source(
+      {
+        id: SOURCE_IDS.reports,
+        name: 'Reports bucket',
+        projectId: demoId('003', 2),
+        config: {
+          kind: 'aws_role',
+          region: 'eu-west-1',
+          roleArn: 'arn:aws:iam::123456789012:role/agents/reports',
+          sessionName: 'yoke-{sessionId}',
+          durationSeconds: 3600,
+        },
+        validation: { checkedAt: null, problem: null },
+      },
+      '0c7721de',
+      null,
+    ),
+    source(
+      {
+        id: SOURCE_IDS.registry,
+        name: 'Old registry key',
+        config: { kind: 'static' },
+        status: 'disabled',
+        validation: { checkedAt: null, problem: null },
+      },
+      'e15f3b20',
+      -6 * DAY,
+    ),
+  ];
+}
+
+const refOf = ({ id, name, config, status }: SecretSourceView): SecretBindingView['source'] => ({
+  id,
+  name,
+  kind: config.kind,
+  status,
+});
+
+export function secretBindings(now: number): SecretBindingView[] {
+  const sources = new Map(secretSources(now).map((source) => [source.id, source]));
+  const binding = (
+    name: keyof typeof BINDING_IDS,
+    change: Pick<SecretBindingView, 'mode' | 'delivery'>,
+  ): SecretBindingView[] => {
+    const source = sources.get(SOURCE_IDS[name]);
+    if (!source) return [];
+    return [
+      {
+        id: BINDING_IDS[name],
+        source: refOf(source),
+        projectId: source.projectId,
+        createdAt: timestamps(now)(-15 * DAY),
+        ...change,
+      },
+    ];
+  };
+  return [
+    ...binding('deploy', {
+      mode: 'always',
+      delivery: { type: 'environment', variables: { DEPLOY_TOKEN: 'value' } },
+    }),
+    ...binding('database', {
+      mode: 'optional',
+      delivery: { type: 'environment', variables: { PGUSER: 'username', PGPASSWORD: 'password' } },
+    }),
+    ...binding('reports', { mode: 'optional', delivery: { type: 'aws_container' } }),
+    ...binding('registry', {
+      mode: 'optional',
+      delivery: { type: 'environment', variables: { REGISTRY_KEY: 'value' } },
+    }),
+  ];
+}
+
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const page = (items: unknown[]) => json({ items, nextCursor: null });
+const refuse = (status: number, code: string, message: string) => json({ error: { code, message } }, status);
+const gone = () => new Response(null, { status: 204 });
+
+/** The part of the demo backend behind the secrets. Credentials go nowhere. */
+export function createDemoSecrets(now: number) {
+  let sources = secretSources(now);
+  let bindings = secretBindings(now);
+  const chosen = new Map<string, string[]>([[SESSION_IDS.secrets, [BINDING_IDS.database]]]);
+
+  const viewOf = (source: SecretSourceView): SecretSourceView => ({
+    ...source,
+    bindings: bindings.filter((binding) => binding.source.id === source.id).length,
+  });
+  const save = (next: SecretSourceView, status = 200) => {
+    sources = [...sources.filter(({ id }) => id !== next.id), next].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    bindings = bindings.map((binding) =>
+      binding.source.id === next.id ? { ...binding, source: refOf(next) } : binding,
+    );
+    return json(viewOf(next), status);
+  };
+  const newCredential = (version: number) => ({
+    fingerprint: crypto.randomUUID().slice(0, 8),
+    version,
+    createdAt: new Date().toISOString(),
+    rotatedAt: version > 1 ? new Date().toISOString() : null,
+    lastUsedAt: null,
+  });
+
+  function createSource(body: unknown) {
+    const { name, projectId, config } = CreateSecretSource.parse(body);
+    if (sources.some((source) => source.name === name)) {
+      return refuse(409, 'conflict', 'a secret source with this name already exists here');
+    }
+    return save(
+      {
+        id: crypto.randomUUID(),
+        name,
+        projectId: projectId ?? null,
+        status: 'active',
+        config,
+        version: 1,
+        credential: newCredential(1),
+        validation: { checkedAt: null, problem: null },
+        bindings: 0,
+        createdAt: new Date().toISOString(),
+      },
+      201,
+    );
+  }
+
+  function changeSource(source: SecretSourceView, method: string, action: string | undefined, body: unknown) {
+    if (action === 'configuration') {
+      const version = source.version + 1;
+      return save({
+        ...source,
+        config: PutSecretSourceConfiguration.parse(body).config,
+        version,
+        credential: newCredential(version),
+        validation: { checkedAt: null, problem: null },
+      });
+    }
+    if (action === 'validate') {
+      const { problem } = source.validation;
+      return save({ ...source, validation: { checkedAt: new Date().toISOString(), problem } });
+    }
+    if (method === 'DELETE') {
+      sources = sources.filter(({ id }) => id !== source.id);
+      bindings = bindings.filter((binding) => binding.source.id !== source.id);
+      return gone();
+    }
+    const { name, status } = UpdateSecretSource.parse(body);
+    return save({ ...source, ...(name && { name }), ...(status && { status }) });
+  }
+
+  function createBinding(body: unknown) {
+    const { sourceId, projectId, mode, delivery } = CreateSecretBinding.parse(body);
+    const source = sources.find(({ id }) => id === sourceId);
+    if (!source) return refuse(404, 'not_found', 'secret source not found');
+    const place = projectId ?? source.projectId;
+    const names = delivery.type === 'environment' ? Object.keys(delivery.variables) : [];
+    for (const other of mode === 'always' ? bindings : []) {
+      if (other.mode !== 'always' || other.projectId !== place) continue;
+      if (other.delivery.type !== 'environment') continue;
+      const both = Object.keys(other.delivery.variables).find((name) => names.includes(name));
+      if (both === undefined) continue;
+      return refuse(409, 'conflict', `the secret source "${other.source.name}" already sets ${both} here`);
+    }
+    const binding: SecretBindingView = {
+      id: crypto.randomUUID(),
+      source: refOf(source),
+      projectId: place,
+      mode,
+      delivery,
+      createdAt: new Date().toISOString(),
+    };
+    bindings = [...bindings, binding];
+    return json(binding, 201);
+  }
+
+  const inProject = (projectId: string | null) =>
+    bindings.filter((item) => projectId === null || item.projectId === null || item.projectId === projectId);
+
+  /** `null` for a resource that is not about secrets. */
+  function route(method: string, path: string[], url: URL, body: unknown): Response | null {
+    const [resource, id, action] = path;
+    if (resource === 'secret-bindings') {
+      if (method === 'GET') return page(inProject(url.searchParams.get('projectId')));
+      if (method === 'POST') return createBinding(body);
+      bindings = bindings.filter((binding) => binding.id !== id);
+      return gone();
+    }
+    if (resource !== 'secret-sources') return null;
+    if (id === undefined) return method === 'GET' ? page(sources.map(viewOf)) : createSource(body);
+    const source = sources.find((item) => item.id === id);
+    if (!source) return refuse(404, 'not_found', 'secret source not found');
+    return method === 'GET' ? json(viewOf(source)) : changeSource(source, method, action, body);
+  }
+
+  const choose = (sessionId: string, bindingIds: string[]) => {
+    chosen.set(sessionId, bindingIds);
+  };
+  function sessionRoute(session: { id: string; projectId: string }, method: string, body: unknown) {
+    if (method === 'PUT') choose(session.id, PutSessionSecretBindings.parse(body).bindingIds);
+    const ids = chosen.get(session.id) ?? [];
+    return page(
+      inProject(session.projectId)
+        .filter(({ id, mode }) => mode === 'always' || ids.includes(id))
+        .map((binding) => ({ ...binding, chosen: ids.includes(binding.id) })),
+    );
+  }
+  return { route, sessionRoute, choose };
+}

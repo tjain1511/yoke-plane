@@ -1,0 +1,505 @@
+import { type SecretSourceView, UpdateSecretSource } from '@yoke/contracts';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import {
+  Alert,
+  Breadcrumb,
+  BreadcrumbItem,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  RelativeTime,
+  Spinner,
+  toast,
+} from '@yoke/ui';
+import { LockKeyhole } from 'lucide-react';
+import { useState } from 'react';
+import { errorMessage, hasCode } from '../../api/api-error.ts';
+import { useProjects } from '../../api/queries.ts';
+import {
+  useCheckSecretSource,
+  useConfigureSecretSource,
+  useRemoveSecretSource,
+  useSecretBindings,
+  useSecretSource,
+  useUpdateSecretSource,
+} from '../../api/secrets-queries.ts';
+import { formatDuration, sentence } from '../../lib/format.ts';
+import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
+import { EnabledBadge, type Fact, Facts, Fingerprint, LastUsed } from '../settings/provider-status.tsx';
+import { Loaded } from '../shell/loaded.tsx';
+import { NoPermission } from '../shell/no-permission.tsx';
+import { useOrg } from '../shell/org-context.ts';
+import { BindingDialog } from './binding-dialog.tsx';
+import { BindingList } from './binding-list.tsx';
+import { SOURCE_NAMES } from './secrets.ts';
+import { SourceForm } from './source-form.tsx';
+import { sourceValues } from './source-values.ts';
+
+export function SecretSourcePage() {
+  useDocumentTitle('Secret source');
+  const { access } = useOrg();
+  if (!access.manageSecrets) return <NoPermission need="the admin role to manage secret sources" />;
+  return <LoadSource />;
+}
+
+function LoadSource() {
+  const { sourceId } = useParams({ from: '/o/$orgSlug/settings/secrets/$sourceId' });
+  const { slug } = useOrg();
+  const source = useSecretSource(slug, sourceId);
+  if (hasCode(source.error, 'not_found') || hasCode(source.error, 'validation_failed')) {
+    return (
+      <EmptyState
+        headingAs="h1"
+        icon={LockKeyhole}
+        title="Secret source not found"
+        description="It may have been deleted."
+        action={
+          <Button asChild variant="outline">
+            <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
+              All secrets
+            </Link>
+          </Button>
+        }
+      />
+    );
+  }
+  return (
+    <Loaded query={source} failure="The secret source could not be loaded" headingAs="h1">
+      {(data) => <Source source={data} />}
+    </Loaded>
+  );
+}
+
+function Source({ source }: { source: SecretSourceView }) {
+  const { slug } = useOrg();
+  const update = useUpdateSecretSource(slug, source.id);
+  const [replacing, setReplacing] = useState(false);
+  const [open, setOpen] = useState<'rename' | 'disable' | 'delete' | null>(null);
+  const { name, status } = source;
+  const close = () => {
+    update.reset();
+    setOpen(null);
+  };
+  const enable = () => {
+    update.mutate(
+      { status: 'active' },
+      {
+        onError: (error) => {
+          toast({
+            variant: 'destructive',
+            title: 'The source was not enabled',
+            description: errorMessage(error),
+          });
+        },
+      },
+    );
+  };
+  return (
+    <>
+      <Breadcrumb className="mb-3">
+        <BreadcrumbItem>
+          <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
+            Secrets
+          </Link>
+        </BreadcrumbItem>
+        <BreadcrumbItem current>{name}</BreadcrumbItem>
+      </Breadcrumb>
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
+            {name}
+            <EnabledBadge disabled={status === 'disabled'} />
+          </span>
+        }
+        actions={
+          !replacing && (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOpen('rename');
+                }}
+              >
+                Rename
+              </Button>
+              <Button
+                variant="outline"
+                loading={open === null && update.isPending}
+                onClick={() => {
+                  if (status === 'active') setOpen('disable');
+                  else enable();
+                }}
+              >
+                {status === 'active' ? 'Disable' : 'Enable'}
+              </Button>
+              <Button
+                variant="outline"
+                className="text-destructive"
+                onClick={() => {
+                  setOpen('delete');
+                }}
+              >
+                Delete
+              </Button>
+            </>
+          )
+        }
+      />
+      <div className="grid grid-cols-1 gap-6">
+        {status === 'disabled' && (
+          <Alert variant="warning" title="This source is disabled">
+            {source.bindings === 0
+              ? 'No session gets anything from it.'
+              : 'Turns of sessions that need it fail before the agent starts.'}
+          </Alert>
+        )}
+        {replacing ? (
+          <Replace
+            source={source}
+            onClose={() => {
+              setReplacing(false);
+            }}
+          />
+        ) : (
+          <>
+            <About
+              source={source}
+              onReplace={() => {
+                setReplacing(true);
+              }}
+            />
+            <GivenTo source={source} />
+          </>
+        )}
+      </div>
+      {open === 'rename' && <RenameDialog source={source} onClose={close} />}
+      {open === 'disable' && (
+        <ConfirmDialog
+          title={`Disable ${name}?`}
+          action="Disable"
+          isPending={update.isPending}
+          error={update.error}
+          onClose={close}
+          onConfirm={() => {
+            update.mutate({ status: 'disabled' }, { onSuccess: close });
+          }}
+        >
+          The next turn of every session that gets something from it fails until you enable it again. To let
+          them go on without it, remove what it gives them instead.
+        </ConfirmDialog>
+      )}
+      {open === 'delete' && <DeleteDialog source={source} onClose={close} />}
+    </>
+  );
+}
+
+function settingFacts({ config }: SecretSourceView): Fact[] {
+  const code = (text: string) => <code className="font-mono text-xs wrap-anywhere">{text}</code>;
+  if (config.kind === 'static') return [];
+  if (config.kind === 'vault') {
+    return [
+      { name: 'Address', value: code(config.address) },
+      ...(config.namespace === undefined ? [] : [{ name: 'Namespace', value: code(config.namespace) }]),
+      {
+        name: 'Reads',
+        value:
+          config.engine === 'kv2' ? (
+            <>
+              The newest version of {code(config.path)} in {code(config.mount)}
+            </>
+          ) : (
+            <>New credentials from {code(config.path)}</>
+          ),
+      },
+      {
+        name: 'Signs in with',
+        value: config.auth === 'token' ? 'A token that nobody renews' : `AppRole at ${config.authMount}`,
+      },
+    ];
+  }
+  return [
+    { name: 'Role', value: code(config.roleArn) },
+    { name: 'Region', value: config.region },
+    ...(config.externalId === undefined ? [] : [{ name: 'External ID', value: code(config.externalId) }]),
+    { name: 'Session name', value: code(config.sessionName) },
+    { name: 'Keys work for', value: formatDuration(config.durationSeconds) },
+  ];
+}
+
+function About({ source, onReplace }: { source: SecretSourceView; onReplace: () => void }) {
+  const { slug } = useOrg();
+  const projects = useProjects(slug);
+  const { config, projectId, credential } = source;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle as="h2">Where the values come from</CardTitle>
+        <CardDescription>{SOURCE_NAMES[config.kind]}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-5">
+        <Facts
+          label="Where the values come from"
+          facts={[
+            ...settingFacts(source),
+            {
+              name: 'Can be used by',
+              value:
+                projectId === null
+                  ? 'Every project'
+                  : (projects.data?.items.find(({ id }) => id === projectId)?.name ??
+                    (projects.data ? 'A removed project' : '…')),
+            },
+            {
+              // Of the record that is stored, so for a fixed value it is not the hash of the value.
+              name: 'Stored credential',
+              value: <Fingerprint credential={credential} />,
+            },
+            { name: 'Last used', value: <LastUsed at={credential?.lastUsedAt} /> },
+          ]}
+        />
+        <Check source={source} onReplace={onReplace} />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Reads the source once, as a turn would, and drops what it answers. */
+function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () => void }) {
+  const { slug } = useOrg();
+  const check = useCheckSecretSource(slug, source.id);
+  const { checkedAt, problem } = source.validation;
+  const isStatic = source.config.kind === 'static';
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      {check.isPending ? (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner label={null} />
+          Reading the source. This can take a moment.
+        </p>
+      ) : (
+        checkedAt !== null &&
+        (problem === null ? (
+          <Alert variant="success" title="The source works">
+            It was read once, as a turn would do it. The values were dropped.
+          </Alert>
+        ) : (
+          <Alert variant="destructive" title="The source cannot be used">
+            <span className="wrap-anywhere">{sentence(problem)}</span>
+          </Alert>
+        ))
+      )}
+      {check.isError && (
+        <Alert variant="destructive" title="The check did not finish">
+          {errorMessage(check.error)}
+        </Alert>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          loading={check.isPending}
+          onClick={() => {
+            check.mutate();
+          }}
+        >
+          {checkedAt === null ? 'Check' : 'Check again'}
+        </Button>
+        <Button size="sm" variant="outline" onClick={onReplace}>
+          {isStatic ? 'Replace value' : 'Replace settings'}
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          {checkedAt === null ? (
+            'Not checked yet.'
+          ) : (
+            <>
+              Checked <RelativeTime value={checkedAt} />
+            </>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Replace({ source, onClose }: { source: SecretSourceView; onClose: () => void }) {
+  const { slug } = useOrg();
+  const configure = useConfigureSecretSource(slug, source.id);
+  const isStatic = source.config.kind === 'static';
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader>
+        <CardTitle as="h2">{isStatic ? 'Replace the value' : 'Replace the settings'}</CardTitle>
+        <CardDescription>
+          {isStatic
+            ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
+            : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <SourceForm
+          initial={sourceValues(source.config)}
+          exists
+          submitLabel="Replace"
+          failure="The source was not changed"
+          error={configure.error}
+          isPending={configure.isPending}
+          leave={
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+          }
+          onSubmit={(input) => {
+            void configure.run(input, {
+              onSuccess: () => {
+                toast({ variant: 'success', title: `${source.name} was changed` });
+                onClose();
+              },
+            });
+          }}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function GivenTo({ source }: { source: SecretSourceView }) {
+  const { slug } = useOrg();
+  const bindings = useSecretBindings(slug);
+  const [adding, setAdding] = useState(false);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle as="h2">What sessions get from it</CardTitle>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-4">
+        <Loaded query={bindings} failure="What sessions get could not be loaded" headingAs="h3">
+          {({ items }) => {
+            const own = items.filter((binding) => binding.source.id === source.id);
+            return own.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nothing yet. Say which sessions get it, and under which name.
+              </p>
+            ) : (
+              <BindingList label="What sessions get from it" bindings={own} manage showSource={false} />
+            );
+          }}
+        </Loaded>
+        <div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setAdding(true);
+            }}
+          >
+            Give it to sessions
+          </Button>
+        </div>
+      </CardContent>
+      {adding && (
+        <BindingDialog
+          sources={[source]}
+          onClose={() => {
+            setAdding(false);
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+const NAME_LIMIT = UpdateSecretSource.shape.name.unwrap().maxLength ?? undefined;
+
+function RenameDialog({ source, onClose }: { source: SecretSourceView; onClose: () => void }) {
+  const { slug } = useOrg();
+  const update = useUpdateSecretSource(slug, source.id);
+  const [name, setName] = useState(source.name);
+  const [empty, setEmpty] = useState(false);
+  const problem = empty ? 'Enter a name.' : update.isError ? sentence(errorMessage(update.error)) : undefined;
+  return (
+    <Dialog
+      open
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Rename {source.name}</DialogTitle>
+          <DialogDescription>Sessions keep what they get from it.</DialogDescription>
+        </DialogHeader>
+        <form
+          noValidate
+          className="grid grid-cols-1 gap-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setEmpty(name.trim() === '');
+            if (name.trim() === '' || update.isPending) return;
+            update.mutate({ name: name.trim() }, { onSuccess: onClose });
+          }}
+        >
+          <Field label="Name" required error={problem}>
+            <Input
+              autoComplete="off"
+              maxLength={NAME_LIMIT}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setEmpty(false);
+                update.reset();
+              }}
+            />
+          </Field>
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={update.isPending}>
+              Rename
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteDialog({ source, onClose }: { source: SecretSourceView; onClose: () => void }) {
+  const { slug } = useOrg();
+  const navigate = useNavigate();
+  const remove = useRemoveSecretSource(slug, source.id);
+  return (
+    <ConfirmDialog
+      title={`Delete ${source.name}?`}
+      action="Delete"
+      destructive
+      isPending={remove.isPending}
+      error={remove.error}
+      onClose={onClose}
+      onConfirm={() => {
+        remove.mutate(undefined, {
+          onSuccess: () => {
+            toast({ variant: 'success', title: `${source.name} was deleted` });
+            void navigate({ to: '/o/$orgSlug/settings/secrets', params: { orgSlug: slug } });
+          },
+        });
+      }}
+    >
+      Its credential is deleted, and sessions get nothing from it from their next turn on. This cannot be
+      undone.
+    </ConfirmDialog>
+  );
+}

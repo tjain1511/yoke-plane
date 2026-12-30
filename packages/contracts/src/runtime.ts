@@ -1,0 +1,294 @@
+import { z } from 'zod';
+import { ActivityId } from './activities.ts';
+import { AccessPort, MachineAccessKind } from './access.ts';
+import { Attachment } from './attachments.ts';
+import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
+import { HarnessEvent } from './events.ts';
+import {
+  CommitAuthor,
+  GitCloneProblem,
+  RepositoryAction,
+  RepositoryEvent,
+  RepositoryOutcome,
+  TurnRepository,
+} from './git.ts';
+import { ModelChoice } from './models.ts';
+import { PermissionMode } from './modes.ts';
+
+/**
+ * Frames on the WebSocket the in-VM runtime opens to the control plane.
+ * See docs/architecture/components.md, "Runtime protocol".
+ */
+export const RUNTIME_PROTOCOL_VERSION = 1;
+
+/**
+ * PostgreSQL NOTIFY channel that says "there may be something to send to this machine's
+ * runtime". Payload: `<organizationId>:<machineId>` (IDs only). Whichever api instance holds
+ * that runtime's socket reads the database and sends what is due: a queued turn, an answered
+ * approval, a requested interrupt. Senders never need to know which instance that is.
+ */
+export const RUNTIME_CONTROL_CHANNEL = 'runtime_control';
+
+/** The `error` of a `turn.failed` harness event when the turn ended because it was interrupted. */
+export const TURN_INTERRUPTED_ERROR = 'interrupted';
+
+/** A tool the platform has already decided about for this turn. */
+export const ToolRule = z.object({
+  server: z.string(),
+  tool: z.string(),
+  effect: ToolEffect,
+});
+export type ToolRule = z.infer<typeof ToolRule>;
+
+export const RestoreContext = z.object({
+  /**
+   * Retained conversation rendered as text: the newest messages within the budget, and before them a
+   * summary of the older ones that did not fit, if there are any.
+   */
+  text: z.string(),
+  omittedMessages: z.number().int().nonnegative(),
+});
+export type RestoreContext = z.infer<typeof RestoreContext>;
+
+export const TurnStart = z.object({
+  type: z.literal('turn.start'),
+  turnId: Id,
+  harness: HarnessKind,
+  input: z.string(),
+  /** Present only on the first turn of a machine generation after a replacement. */
+  restore: RestoreContext.nullable(),
+  /** The harness's own session to continue, when this machine already ran a turn. */
+  harnessSessionId: z.string().nullable(),
+  /** Null, or missing: what the harness takes by itself, also when it did something else before. */
+  ...ModelChoice.partial().shape,
+  /** Missing from a control plane that does not know of modes, which means `ask`. */
+  permissionMode: PermissionMode.optional(),
+  toolRules: z.array(ToolRule),
+  /**
+   * The MCP server `yoke` of this session. Null without connectors. A secret: its query holds a token
+   * that works until the turn ends.
+   */
+  gatewayUrl: z.string().nullable(),
+  /** Environment for this turn only. Never logged, never written to disk by the runtime. */
+  secretEnv: z.record(z.string(), z.string()),
+  /**
+   * Set when the session has secret bindings: the runtime then serves their current values to the
+   * processes of this turn. `aws` when one of them is for AWS SDKs. A control plane that sends this
+   * understands `credentials.request`.
+   */
+  credentials: z.object({ aws: z.boolean() }).optional(),
+  /** Where the turn works, from a control plane that understands `git.credentials.request`. */
+  repository: TurnRepository.optional(),
+  /**
+   * The images of the message, for the runtime to fetch with `image.request`. Only sent to one that said
+   * in its hello that it can.
+   */
+  images: z.array(Attachment).optional(),
+  /**
+   * How long commands may keep the turn open once nothing else in it runs. Missing: the runtime's own
+   * limit.
+   */
+  backgroundSeconds: z.number().int().nonnegative().optional(),
+  /** The request that asked for the turn. The runtime only writes it in its log. */
+  requestId: Id.optional(),
+});
+export type TurnStart = z.infer<typeof TurnStart>;
+
+/** `environment`: every variable that comes from a binding. `aws`: the keys for AWS SDKs. */
+export const CredentialsKind = z.enum(['environment', 'aws']);
+export type CredentialsKind = z.infer<typeof CredentialsKind>;
+
+/** Answers one `credentials.request`. Never logged, never written to disk by the runtime. */
+export const CredentialsResult = z.object({
+  type: z.literal('credentials.result'),
+  turnId: Id,
+  requestId: Id,
+  result: z.discriminatedUnion('ok', [
+    z.object({
+      ok: z.literal(true),
+      /** By variable. For `aws` the three names that AWS uses. */
+      values: z.record(z.string(), z.string()),
+      /** When the first of them ends. Null when none does, as far as is known. */
+      expiresAt: Timestamp.nullable(),
+    }),
+    /** A sentence without any value in it. */
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+});
+export type CredentialsResult = z.infer<typeof CredentialsResult>;
+
+/** Answers one `git.credentials.request`. Never logged, never written to disk by the runtime. */
+export const GitCredentialsResult = z.object({
+  type: z.literal('git.credentials.result'),
+  requestId: Id,
+  result: z.discriminatedUnion('ok', [
+    z.object({
+      ok: z.literal(true),
+      username: z.string(),
+      password: z.string(),
+      /** Null when that is not known. */
+      expiresAt: Timestamp.nullable(),
+    }),
+    /** `error` is a sentence for the person who reads what git printed. */
+    z.object({ ok: z.literal(false), problem: GitCloneProblem, error: z.string() }),
+  ]),
+});
+export type GitCredentialsResult = z.infer<typeof GitCredentialsResult>;
+
+/** The most of an image that travels in one frame. */
+export const IMAGE_CHUNK_BYTES = 512 * 1024;
+
+/** Answers one `image.request`. */
+export const ImageResult = z.object({
+  type: z.literal('image.result'),
+  requestId: Id,
+  result: z.discriminatedUnion('ok', [
+    /** The bytes from the offset on, as many as fit in one frame. */
+    z.object({ ok: z.literal(true), data: z.base64() }),
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+});
+export type ImageResult = z.infer<typeof ImageResult>;
+
+/**
+ * Asks the runtime to dial out a second socket for the bytes of one access grant, at
+ * `/runtime/v1/access/<grantId>` with `Authorization: Bearer <token>`. Sent at most once.
+ */
+export const AccessOpen = z.object({
+  type: z.literal('access.open'),
+  grantId: Id,
+  kind: MachineAccessKind,
+  /** On the machine's own 127.0.0.1. Null for a terminal. */
+  port: AccessPort.nullable(),
+  /** The api instance that waits for the socket. Null: where the control channel goes. */
+  url: z.string().nullable(),
+  /** Works once. Never logged. */
+  token: z.string().min(20),
+  /** The runtime ends it by itself after that, should the control plane not. */
+  maxSeconds: z.number().int().positive(),
+  /**
+   * Bytes of a terminal's output that may wait for an `ack`. An older control plane sends none and never
+   * acknowledges anything, so without it there is no limit.
+   */
+  window: z.number().int().positive().optional(),
+});
+export type AccessOpen = z.infer<typeof AccessOpen>;
+
+/**
+ * Something to do with the repository between turns. Sent at most once, and answered with one
+ * `repository.result`. `commit` and `push` are refused while a turn runs.
+ */
+export const RepositoryRequest = z.object({
+  type: z.literal('repository.request'),
+  requestId: Id,
+  action: RepositoryAction,
+  /** For `commit`. */
+  author: CommitAuthor.nullable(),
+  /** The runtime gives up after that. */
+  maxSeconds: z.number().int().positive(),
+});
+export type RepositoryRequest = z.infer<typeof RepositoryRequest>;
+
+/** Control plane -> runtime. */
+export const ControlFrame = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('welcome'),
+    protocol: z.literal(RUNTIME_PROTOCOL_VERSION),
+    sessionId: Id,
+    generation: z.number().int().positive(),
+    /**
+     * Replaces the token of the hello for the next reconnect. Every successful handshake returns a
+     * fresh one. The token of the hello works until this one was presented, so a runtime that never
+     * received the welcome tries again with what it has.
+     */
+    resumeToken: z.string().min(20),
+  }),
+  /** Sent instead of `welcome`, then the socket closes. The runtime must not retry. */
+  z.object({
+    type: z.literal('rejected'),
+    reason: z.enum(['bad_token', 'unsupported_protocol', 'machine_gone']),
+  }),
+  TurnStart,
+  z.object({ type: z.literal('turn.ack'), turnId: Id, throughSeq: z.number().int().nonnegative() }),
+  z.object({
+    type: z.literal('approval.resolve'),
+    turnId: Id,
+    approvalId: z.string(),
+    decision: z.enum(['allow', 'deny']),
+  }),
+  z.object({ type: z.literal('turn.interrupt'), turnId: Id }),
+  /**
+   * Another message waits. The turn goes on until the main agent and its subagents are done, but then
+   * ends without waiting for commands. Only sent to a runtime with `activities` in its hello.
+   */
+  z.object({ type: z.literal('turn.finish'), turnId: Id }),
+  /** Stops this one, and nothing else. Only sent to a runtime with `activities` in its hello. */
+  z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
+  CredentialsResult,
+  GitCredentialsResult,
+  ImageResult,
+  AccessOpen,
+  RepositoryRequest,
+  z.object({ type: z.literal('shutdown'), reason: z.string() }),
+]);
+export type ControlFrame = z.infer<typeof ControlFrame>;
+
+/** Runtime -> control plane. */
+export const RuntimeFrame = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('hello'),
+    protocol: z.literal(RUNTIME_PROTOCOL_VERSION),
+    token: z.string().min(20),
+    runtimeVersion: z.string(),
+    harnesses: z.array(HarnessKind),
+    /** What interactive access this machine can offer. Missing: none, from a runtime without it. */
+    access: z.array(MachineAccessKind).optional(),
+    /** It can fetch the images of a message. Missing: a runtime from before there were any. */
+    images: z.boolean().optional(),
+    /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
+    activities: z.boolean().optional(),
+  }),
+  /** `seq` starts at 1 per turn and has no gaps; resent after reconnect from the last ack. */
+  z.object({
+    type: z.literal('turn.event'),
+    turnId: Id,
+    seq: z.number().int().positive(),
+    event: z.discriminatedUnion('type', [...HarnessEvent.options, ...RepositoryEvent.options]),
+  }),
+  /** A process of the running turn wants values that are current. Sent at most once a second or so. */
+  z.object({
+    type: z.literal('credentials.request'),
+    turnId: Id,
+    requestId: Id,
+    kind: CredentialsKind,
+  }),
+  /**
+   * Git on the machine wants to reach a repository, during a turn or from a terminal. The control plane
+   * decides whether it is the repository of the session.
+   */
+  z.object({
+    type: z.literal('git.credentials.request'),
+    requestId: Id,
+    protocol: z.string().max(20),
+    /** With its port, if it is not the usual one. */
+    host: z.string().max(300),
+    path: z.string().max(1_000),
+    /** The host refused the last one: do not give the same again. */
+    fresh: z.boolean(),
+  }),
+  /** Wants a part of an image of the turn it was given. Refused for any other image. */
+  z.object({
+    type: z.literal('image.request'),
+    requestId: Id,
+    turnId: Id,
+    attachmentId: Id,
+    offset: z.number().int().nonnegative(),
+  }),
+  /** The socket of `access.open` could not be opened: wrong instance, no network, refused token. */
+  z.object({ type: z.literal('access.failed'), grantId: Id }),
+  z.object({ type: z.literal('repository.result'), requestId: Id, outcome: RepositoryOutcome }),
+  z.object({ type: z.literal('heartbeat'), working: z.boolean(), activeTurnId: Id.nullable() }),
+]);
+export type RuntimeFrame = z.infer<typeof RuntimeFrame>;
+/** What the events of a turn can be. */
+export type TurnEvent = Extract<RuntimeFrame, { type: 'turn.event' }>['event'];

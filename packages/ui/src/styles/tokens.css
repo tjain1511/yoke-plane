@@ -1,0 +1,182 @@
+/*
+ * The single source of the look. Change values here, not in components.
+ *
+ * Pairs such as --primary / --primary-foreground must keep WCAG AA text contrast in both
+ * themes; tokens.test.ts computes it. The status colours do two jobs: text on a page or on a
+ * 10% tint of themselves, and the fill behind their own -foreground.
+ */
+:root {
+  color-scheme: light;
+
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.16 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.16 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.16 0 0);
+  --primary: oklch(0.21 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.965 0 0);
+  --secondary-foreground: oklch(0.21 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --accent: oklch(0.955 0 0);
+  --accent-foreground: oklch(0.21 0 0);
+  --destructive: oklch(0.53 0.2 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.49 0.12 152);
+  --success-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.51 0.11 65);
+  --warning-foreground: oklch(0.985 0 0);
+  --info: oklch(0.51 0.16 255);
+  --info-foreground: oklch(0.985 0 0);
+  /*
+   * The accent: the blue of the logo. For focus, links and what is selected, not for areas. The
+   * orange of the logo is too light for text and too close to a warning, so only the logo has it.
+   */
+  --brand: oklch(0.5454 0.2512 264.86);
+  --brand-foreground: oklch(0.985 0 0);
+  --brand-strong: oklch(0.47 0.23 265);
+  --brand-muted: oklch(0.89 0.055 265);
+  --brand-subtle: oklch(0.965 0.017 265);
+  /* The logo itself, exactly as in assets/brand; brand.test.tsx compares them. */
+  --brand-ink: #14171f;
+  --brand-orange: #ff5a1f;
+  --brand-blue: #2459ff;
+  --brand-glyph: #ffffff;
+  --brand-pulse-orange: #ff8a5c;
+  --brand-pulse-blue: #7f9fff;
+  /* Series of a chart, always taken in this order: neighbours stay apart for colour-blind people. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-rest: oklch(0.7 0 0);
+  /* What a terminal needs besides the status colours. */
+  --terminal-magenta: oklch(0.5 0.19 320);
+  --terminal-cyan: oklch(0.49 0.09 210);
+  --terminal-bright-red: oklch(0.56 0.225 27);
+  --terminal-bright-green: oklch(0.52 0.15 150);
+  --terminal-bright-yellow: oklch(0.53 0.125 70);
+  --terminal-bright-blue: oklch(0.54 0.21 262);
+  --terminal-bright-magenta: oklch(0.55 0.23 325);
+  --terminal-bright-cyan: oklch(0.52 0.1 215);
+  /* What a search in it found, behind the text, and the one that is shown. */
+  --terminal-match: oklch(0.92 0.1 95);
+  --terminal-match-shown: oklch(0.82 0.15 70);
+  /* Decorative separation. */
+  --border: oklch(0.92 0 0);
+  /* Outline of form controls: at least 3:1 against the page, because it identifies the control. */
+  --input: oklch(0.65 0 0);
+  /* The same as --brand. */
+  --ring: oklch(0.5454 0.2512 264.86);
+  --overlay: oklch(0 0 0 / 45%);
+
+  --shadow-color: oklch(0 0 0 / 8%);
+
+  /* Shape */
+  --radius: 0.625rem;
+
+  /* Type */
+  --font-family-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji';
+  --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --type-xs: 0.75rem;
+  --type-sm: 0.875rem;
+  --type-base: 1rem;
+  --type-lg: 1.125rem;
+  --type-xl: 1.25rem;
+  --type-2xl: 1.5rem;
+  --type-3xl: 1.875rem;
+
+  /* Spacing rhythm: every spacing utility is a multiple of the unit. */
+  --space-unit: 0.25rem;
+  --space-gutter: 1rem;
+  --space-section: 2rem;
+
+  /*
+   * Motion. Fast: what answers a hand, such as a hover, a menu, and everything that leaves. Normal: what
+   * appears. Slow: what crosses a good part of the screen. Nothing that people wait for takes longer.
+   */
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --duration-slow: 240ms;
+  /* One round of a small picture, and of the light over its words, while something goes on. Nobody waits for its end. */
+  --loop-ambient: 2400ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --easing-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Layers, lowest first. */
+  --z-sticky: 10;
+  --z-overlay: 40;
+  --z-popover: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --space-gutter: 2rem;
+    --space-section: 3rem;
+  }
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --background: oklch(0.155 0 0);
+  --foreground: oklch(0.97 0 0);
+  --card: oklch(0.19 0 0);
+  --card-foreground: oklch(0.97 0 0);
+  --popover: oklch(0.21 0 0);
+  --popover-foreground: oklch(0.97 0 0);
+  --primary: oklch(0.93 0 0);
+  --primary-foreground: oklch(0.21 0 0);
+  --secondary: oklch(0.27 0 0);
+  --secondary-foreground: oklch(0.97 0 0);
+  --muted: oklch(0.245 0 0);
+  --muted-foreground: oklch(0.72 0 0);
+  --accent: oklch(0.285 0 0);
+  --accent-foreground: oklch(0.97 0 0);
+  --destructive: oklch(0.71 0.17 24);
+  --destructive-foreground: oklch(0.16 0 0);
+  --success: oklch(0.76 0.15 152);
+  --success-foreground: oklch(0.16 0 0);
+  --warning: oklch(0.8 0.13 78);
+  --warning-foreground: oklch(0.16 0 0);
+  --info: oklch(0.75 0.12 250);
+  --info-foreground: oklch(0.16 0 0);
+  --brand: oklch(0.6503 0.1856 266.56);
+  --brand-foreground: oklch(0.16 0 0);
+  --brand-strong: oklch(0.76 0.13 267);
+  --brand-muted: oklch(0.36 0.1 267);
+  --brand-subtle: oklch(0.23 0.04 267);
+  --brand-ink: #f7f8fa;
+  --brand-blue: #5b86ff;
+  --brand-pulse-orange: #ff5a1f;
+  --brand-pulse-blue: #5b86ff;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-rest: oklch(0.55 0 0);
+  --terminal-magenta: oklch(0.76 0.14 320);
+  --terminal-cyan: oklch(0.79 0.11 210);
+  --terminal-bright-red: oklch(0.79 0.13 22);
+  --terminal-bright-green: oklch(0.86 0.17 152);
+  --terminal-bright-yellow: oklch(0.89 0.15 90);
+  --terminal-bright-blue: oklch(0.83 0.1 250);
+  --terminal-bright-magenta: oklch(0.85 0.12 322);
+  --terminal-bright-cyan: oklch(0.88 0.11 205);
+  --terminal-match: oklch(0.4 0.07 90);
+  --terminal-match-shown: oklch(0.5 0.12 60);
+  --border: oklch(0.3 0 0);
+  --input: oklch(0.52 0 0);
+  --ring: oklch(0.6503 0.1856 266.56);
+  --overlay: oklch(0 0 0 / 65%);
+
+  --shadow-color: oklch(0 0 0 / 45%);
+}

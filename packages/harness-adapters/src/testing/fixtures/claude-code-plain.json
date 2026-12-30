@@ -1,0 +1,182 @@
+{
+  "source": "Recorded from Claude Code 2.1.358 on 2026-12-28; identifiers replaced.",
+  "steps": [
+    {
+      "in": {
+        "type": "user"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "init",
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "mcp_servers": [
+          {
+            "name": "yoke",
+            "status": "connected",
+            "source": "dynamic"
+          }
+        ],
+        "permissionMode": "default"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "status",
+        "status": "requesting",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "message_start",
+          "message": {
+            "role": "assistant",
+            "content": []
+          }
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "thinking_display": "updates",
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "type": "text",
+            "text": ""
+          }
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "text_delta",
+            "text": "p"
+          }
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "text_delta",
+            "text": "ong"
+          }
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "assistant",
+        "message": {
+          "id": "msg_0002",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "pong"
+            }
+          ]
+        },
+        "parent_tool_use_id": null,
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "content_block_stop",
+          "index": 0
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "message_delta",
+          "delta": {
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "stop_details": null,
+            "container": null
+          },
+          "context_management": {
+            "applied_edits": []
+          }
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "stream_event",
+        "event": {
+          "type": "message_stop"
+        },
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "parent_tool_use_id": null,
+        "api_message_id": "msg_0002"
+      }
+    },
+    {
+      "out": {
+        "type": "rate_limit_event",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 6657,
+          "cache_read_input_tokens": 13941,
+          "output_tokens": 4
+        },
+        "permission_denials": [],
+        "terminal_reason": "completed",
+        "is_error": false,
+        "num_turns": 1,
+        "subtype": "success",
+        "api_error_status": null,
+        "result": "pong",
+        "type": "result"
+      }
+    }
+  ]
+}

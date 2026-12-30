@@ -1,0 +1,528 @@
+import type {
+  ConnectorAuth,
+  ConnectorCredentialMode,
+  ConnectorDetail,
+  ConnectorScope,
+  ConnectorTransport,
+} from '@yoke/contracts';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import {
+  Alert,
+  Badge,
+  Breadcrumb,
+  BreadcrumbItem,
+  Button,
+  Field,
+  Input,
+  PageHeader,
+  RadioGroup,
+  RadioGroupItem,
+  Textarea,
+} from '@yoke/ui';
+import { type ReactNode, useState } from 'react';
+import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
+import { useConnector, useConnectors, useCreateConnector } from '../../api/queries.ts';
+import { sentence } from '../../lib/format.ts';
+import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
+import { Step } from '../settings/steps.tsx';
+import { Loaded } from '../shell/loaded.tsx';
+import { NoPermission } from '../shell/no-permission.tsx';
+import { useOrg } from '../shell/org-context.ts';
+import { canSetCredential, CredentialFields } from './connector-credential.tsx';
+import { SignInStep } from './connector-sign-in.tsx';
+import { credentialTitle, toolCount } from './connector-status.tsx';
+import { RefreshTools } from './connector-tools.tsx';
+import {
+  check,
+  EMPTY,
+  isField,
+  type NewConnectorValues,
+  type Problems,
+  problemsIn,
+  stepOf,
+  suggestName,
+} from './new-connector-values.ts';
+
+const STEPS = ['Access', 'Connection', 'Sign-in', 'Name', 'Credential', 'Tools'] as const;
+/** People sign in at the server instead of pasting a credential. */
+const OAUTH_STEPS = STEPS.map((step) => (step === 'Credential' ? 'Your account' : step));
+const stepsFor = (auth: ConnectorAuth) => (auth === 'oauth' ? OAUTH_STEPS : STEPS);
+
+export function NewConnectorPage() {
+  useDocumentTitle('Add a connector');
+  const { slug, access } = useOrg();
+  const { connector } = useSearch({ from: '/o/$orgSlug/settings/connectors/new' });
+  if (!access.useConnectors) return <NoPermission need="the member role to use connectors" />;
+  return (
+    <div className="max-w-3xl">
+      <Breadcrumb className="mb-3">
+        <BreadcrumbItem>
+          <Link to="/o/$orgSlug/settings/connectors" params={{ orgSlug: slug }}>
+            Connectors
+          </Link>
+        </BreadcrumbItem>
+        <BreadcrumbItem current>Add connector</BreadcrumbItem>
+      </Breadcrumb>
+      <PageHeader
+        title="Add a connector"
+        description="An MCP server whose tools agents can call. They ask before every call until you change that."
+      />
+      {connector ? <SavedSteps connectorId={connector} /> : <LoadTransports />}
+    </div>
+  );
+}
+
+function LoadTransports() {
+  const { slug } = useOrg();
+  const connectors = useConnectors(slug);
+  return (
+    <Loaded query={connectors} failure="What a connector can use could not be loaded">
+      {({ offeredTransports }) => <FirstSteps transports={offeredTransports} />}
+    </Loaded>
+  );
+}
+
+/** What belongs to the connector itself. Nothing is stored before the end of the last of these. */
+function FirstSteps({ transports }: { transports: ConnectorTransport[] }) {
+  const { slug, access } = useOrg();
+  const navigate = useNavigate();
+  const create = useCreateConnector(slug);
+  const idempotencyKey = useIdempotencyKey();
+  const [step, setStep] = useState(0);
+  const [values, setValues] = useState<NewConnectorValues>(EMPTY);
+  const [problems, setProblems] = useState<Problems>({});
+  const { scope, transport, auth } = values;
+
+  const change = (next: Partial<NewConnectorValues>) => {
+    setValues((current) => ({ ...current, ...next }));
+    setProblems((current) =>
+      Object.fromEntries(Object.entries(current).filter(([field]) => !(field in next))),
+    );
+  };
+  const show = (found: Problems) => {
+    setProblems(found);
+    const place = stepOf(found);
+    if (place >= 0) setStep(place);
+  };
+  const next = () => {
+    const checked = check(values);
+    const here = checked.ok ? {} : problemsIn(step, checked.problems);
+    setProblems(here);
+    if (Object.keys(here).length > 0) return;
+    if (step < 3) {
+      setStep(step + 1);
+      return;
+    }
+    if (!checked.ok) {
+      show(checked.problems);
+      return;
+    }
+    const { input } = checked;
+    create.mutate(
+      { input, idempotencyKey: idempotencyKey(input) },
+      {
+        onSuccess: ({ id }) => {
+          void navigate({
+            to: '/o/$orgSlug/settings/connectors/new',
+            params: { orgSlug: slug },
+            search: { connector: id },
+            replace: true,
+          });
+        },
+        onError: (error) => {
+          if (hasCode(error, 'conflict')) show({ name: sentence(errorMessage(error)) });
+          else if (hasCode(error, 'connector_not_allowed')) {
+            show({ [transport === 'http' ? 'url' : 'command']: sentence(errorMessage(error)) });
+          } else {
+            const found = invalidFields(error).flatMap(({ path, message }) => {
+              const [field] = path.split('.');
+              return isField(field) ? [[field, message]] : [];
+            });
+            show(Object.fromEntries(found) as Problems);
+          }
+        },
+      },
+    );
+  };
+  const explained = Object.keys(problems).length > 0;
+
+  const titles = ['Who can use it?', 'Where is the server?', 'How does it sign in?', 'What is it called?'];
+  const fields: ReactNode[] = [
+    <AccessFields key="access" values={values} problems={problems} onChange={change} />,
+    <ConnectionFields
+      key="connection"
+      values={values}
+      problems={problems}
+      canRunCommands={
+        transports.includes('stdio') && access.manageSharedConnectors && scope === 'organization'
+      }
+      onChange={change}
+    />,
+    <SignInFields key="sign-in" values={values} problems={problems} onChange={change} />,
+    <NameFields key="name" values={values} problems={problems} onChange={change} />,
+  ];
+  return (
+    <Step steps={stepsFor(auth)} index={step} title={titles[step] ?? ''}>
+      <form
+        noValidate
+        className="grid gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!create.isPending) next();
+        }}
+      >
+        {fields[step]}
+        {create.isError && !explained && (
+          <Alert variant="destructive" title="The connector was not created">
+            {errorMessage(create.error)}
+          </Alert>
+        )}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          {step > 0 && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStep(step - 1);
+              }}
+            >
+              Back
+            </Button>
+          )}
+          <Button type="submit" loading={create.isPending}>
+            {step < 3 ? 'Continue' : 'Create connector'}
+          </Button>
+        </div>
+      </form>
+    </Step>
+  );
+}
+
+interface FieldsProps {
+  values: NewConnectorValues;
+  problems: Problems;
+  onChange: (change: Partial<NewConnectorValues>) => void;
+}
+
+function AccessFields({ values, problems, onChange }: FieldsProps) {
+  const { access } = useOrg();
+  const { scope, credentialMode } = values;
+  return (
+    <>
+      <Field label="Who can use it" error={problems.scope}>
+        <RadioGroup
+          value={scope}
+          onValueChange={(value) => {
+            const next = value as ConnectorScope;
+            // Only a shared connector can run a command.
+            onChange({ scope: next, ...(next === 'personal' && { transport: 'http' }) });
+          }}
+        >
+          <RadioGroupItem value="personal" label="Only me" description="Nobody else sees it." />
+          <RadioGroupItem
+            value="organization"
+            label="Everyone in the organization"
+            disabled={!access.manageSharedConnectors}
+            description={
+              access.manageSharedConnectors
+                ? 'Members can select it for their sessions.'
+                : 'Only administrators can add a shared connector.'
+            }
+          />
+        </RadioGroup>
+      </Field>
+      {scope === 'organization' && (
+        <Field label="Whose credential" error={problems.credentialMode}>
+          <RadioGroup
+            value={credentialMode}
+            onValueChange={(value) => {
+              onChange({ credentialMode: value as ConnectorCredentialMode });
+            }}
+          >
+            <RadioGroupItem
+              value="per_user"
+              label="Everybody adds their own"
+              description="The other system sees who acts."
+            />
+            <RadioGroupItem
+              value="shared"
+              label="One for the organization"
+              description="Every member acts as the same account. Administrators manage it."
+            />
+          </RadioGroup>
+        </Field>
+      )}
+    </>
+  );
+}
+
+function ConnectionFields({
+  values,
+  problems,
+  canRunCommands,
+  onChange,
+}: FieldsProps & { canRunCommands: boolean }) {
+  const { transport, url, command, args, environment } = values;
+  return (
+    <>
+      {canRunCommands && (
+        <Field label="Transport" error={problems.transport}>
+          <RadioGroup
+            value={transport}
+            onValueChange={(value) => {
+              onChange({ transport: value as ConnectorTransport, auth: 'bearer_token' });
+            }}
+          >
+            <RadioGroupItem value="http" label="HTTP" description="A server with an address." />
+            <RadioGroupItem
+              value="stdio"
+              label="Command on the gateway"
+              description="A program that speaks MCP over its input and output."
+            />
+          </RadioGroup>
+        </Field>
+      )}
+      {transport === 'http' ? (
+        <Field
+          label="Address"
+          required
+          hint="Streamable HTTP. Everybody who can use the connector can read it, so put no key in it."
+          error={problems.url}
+        >
+          <Input
+            type="url"
+            autoComplete="off"
+            placeholder="https://mcp.example.com/mcp"
+            value={url}
+            onChange={(event) => {
+              onChange({ url: event.target.value });
+            }}
+          />
+        </Field>
+      ) : (
+        <>
+          <Alert variant="warning" title="The command runs without a sandbox">
+            It runs on the host of the gateway, with the rights of the gateway, and can reach what the gateway
+            can reach. Use only programs that you trust completely.
+          </Alert>
+          <Field label="Command" required error={problems.command}>
+            <Input
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+              value={command}
+              onChange={(event) => {
+                onChange({ command: event.target.value });
+              }}
+            />
+          </Field>
+          <Field label="Arguments" hint="One per line. Everybody can read them." error={problems.args}>
+            <Textarea
+              rows={3}
+              spellCheck={false}
+              className="font-mono"
+              value={args}
+              onChange={(event) => {
+                onChange({ args: event.target.value });
+              }}
+            />
+          </Field>
+          <Field
+            label="Variables"
+            hint="One NAME=value per line. Not for secrets: the credential has a field of its own."
+            error={problems.environment}
+          >
+            <Textarea
+              rows={3}
+              spellCheck={false}
+              className="font-mono"
+              value={environment}
+              onChange={(event) => {
+                onChange({ environment: event.target.value });
+              }}
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
+function SignInFields({ values, problems, onChange }: FieldsProps) {
+  const { transport, auth, headerName, credentialVariable } = values;
+  const http = transport === 'http';
+  return (
+    <>
+      <Field label="Signs in with" error={problems.auth}>
+        <RadioGroup
+          value={auth}
+          onValueChange={(value) => {
+            onChange({ auth: value as ConnectorAuth });
+          }}
+        >
+          {http && (
+            <RadioGroupItem
+              value="oauth"
+              label="OAuth"
+              description="People sign in at the server itself. Nobody pastes a key."
+            />
+          )}
+          <RadioGroupItem
+            value="bearer_token"
+            label={http ? 'Bearer token' : 'Token in a variable'}
+            description={
+              http
+                ? 'An API key or access token in the header Authorization.'
+                : 'The command gets the token in an environment variable.'
+            }
+          />
+          {http && (
+            <RadioGroupItem
+              value="static_header"
+              label="Header with a key"
+              description="For servers that expect the key in a header of their own."
+            />
+          )}
+          <RadioGroupItem value="none" label="No sign-in" description="The server takes calls from anyone." />
+        </RadioGroup>
+      </Field>
+      {http && auth === 'static_header' && (
+        <Field label="Name of the header" required error={problems.headerName}>
+          <Input
+            autoComplete="off"
+            placeholder="X-Api-Key"
+            value={headerName}
+            onChange={(event) => {
+              onChange({ headerName: event.target.value });
+            }}
+          />
+        </Field>
+      )}
+      {!http && auth === 'bearer_token' && (
+        <Field label="Name of the variable" required error={problems.credentialVariable}>
+          <Input
+            autoComplete="off"
+            placeholder="API_TOKEN"
+            value={credentialVariable}
+            onChange={(event) => {
+              onChange({ credentialVariable: event.target.value });
+            }}
+          />
+        </Field>
+      )}
+    </>
+  );
+}
+
+function NameFields({ values, problems, onChange }: FieldsProps) {
+  const { displayName, name } = values;
+  return (
+    <>
+      <Field label="Name" required hint="What people see." error={problems.displayName}>
+        <Input
+          autoComplete="off"
+          value={displayName}
+          onChange={(event) => {
+            const next = event.target.value;
+            // Follows along until somebody writes another one.
+            onChange({
+              displayName: next,
+              ...(name === suggestName(displayName) && { name: suggestName(next) }),
+            });
+          }}
+        />
+      </Field>
+      <Field
+        label="Short name"
+        required
+        hint={`Agents call the tools ${name || 'name'}__…. Up to 24 lower-case letters, digits and hyphens. It cannot be changed later.`}
+        error={problems.name}
+      >
+        <Input
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+          value={name}
+          onChange={(event) => {
+            onChange({ name: event.target.value });
+          }}
+        />
+      </Field>
+    </>
+  );
+}
+
+function SavedSteps({ connectorId }: { connectorId: string }) {
+  const { slug } = useOrg();
+  const connector = useConnector(slug, connectorId);
+  return (
+    <Loaded query={connector} failure="The connector could not be loaded">
+      {(data) => <LastSteps connector={data} />}
+    </Loaded>
+  );
+}
+
+/** The credential and the tools of a connector that exists. */
+function LastSteps({ connector }: { connector: ConnectorDetail }) {
+  const { slug } = useOrg();
+  const { id, displayName, needsCredential, discovery, tools, auth } = connector;
+  const steps = stepsFor(auth);
+  const done = discovery.refreshedAt !== null && discovery.problem === null;
+  const open = (label: string, variant: 'default' | 'outline') => (
+    <Button asChild variant={variant}>
+      <Link to="/o/$orgSlug/settings/connectors/$connectorId" params={{ orgSlug: slug, connectorId: id }}>
+        {label}
+      </Link>
+    </Button>
+  );
+  if (needsCredential && auth === 'oauth' && canSetCredential(connector)) {
+    return (
+      <Step steps={steps} index={4} title={`Sign in to ${displayName}`}>
+        <SignInStep connector={connector} leave={open('Finish later', 'outline')} />
+      </Step>
+    );
+  }
+  if (needsCredential && canSetCredential(connector)) {
+    return (
+      <Step steps={steps} index={4} title={`${credentialTitle(connector)} for ${displayName}`}>
+        <CredentialFields
+          connector={connector}
+          submitLabel="Continue"
+          leave={open('Finish later', 'outline')}
+          onSaved={() => undefined}
+        />
+      </Step>
+    );
+  }
+  if (!done) {
+    return (
+      <Step steps={steps} index={5} title={`Ask ${displayName} for its tools`}>
+        {auth === 'oauth' && !needsCredential && <Alert variant="success" title="You are signed in" />}
+        <p className="text-sm text-muted-foreground">
+          This connects to the server and reads the list of its tools. It calls none of them.
+        </p>
+        <RefreshTools connector={connector} prominent />
+        <div className="flex sm:justify-end">{open('Finish later', 'outline')}</div>
+      </Step>
+    );
+  }
+  return (
+    <Step steps={steps} index={steps.length} title={`${displayName} is ready`}>
+      <Alert variant="success" title={`It offers ${toolCount(tools.length)}`}>
+        Agents ask before every call. Change that for each tool on the page of the connector.
+      </Alert>
+      {tools.length > 0 && (
+        <ul aria-label="Tools" className="flex flex-wrap gap-2">
+          {tools.map(({ name }) => (
+            <li key={name}>
+              <Badge variant="secondary" className="font-mono">
+                {name}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex sm:justify-end">{open('Open the connector', 'default')}</div>
+    </Step>
+  );
+}

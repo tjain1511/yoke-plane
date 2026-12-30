@@ -1,0 +1,45 @@
+# Added by `e2e/run.sh --live-harness`, together with harness-local.yaml: patient timers, because a
+# real model needs longer than the scripted one, and the operator's logins for the tests.
+x-timers: &timers
+  YOKE_IDLE_TIMEOUT_SECONDS: "600"
+  YOKE_MAX_LIFETIME_SECONDS: "3600"
+  # Longer than any test leaves a question open.
+  YOKE_APPROVAL_TIMEOUT_SECONDS: "600"
+  YOKE_BOOT_TIMEOUT_SECONDS: "60"
+
+x-logins: &logins
+  YOKE_LIVE_BUDGET_USD: ${YOKE_LIVE_BUDGET_USD:?pass YOKE_LIVE_ENV_FILE, see docs/development/testing.md}
+  CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?pass YOKE_LIVE_ENV_FILE, see docs/development/testing.md}
+
+services:
+  api: { environment: *timers }
+  gateway: { environment: *timers }
+  worker:
+    environment:
+      <<: *timers
+      # In the same file as the logins, and of no use here.
+      DAYTONA_API_KEY: ""
+      # Instead of a tmpfs, so that the tests can search what the CLIs leave there.
+      YOKE_MACHINES_DIR: /machines-shared
+    volumes:
+      - machines:/machines-shared
+
+  e2e:
+    command: ["vitest", "run", "--config", "vitest.harness.config.ts"]
+    environment:
+      <<: [*timers, *logins]
+      YOKE_LIVE_APPROVAL_WAITS: ${YOKE_LIVE_APPROVAL_WAITS:-5}
+    volumes:
+      - harness-logins:/creds:ro
+      - machines:/machines-shared:ro
+
+  browser:
+    command: ["sh", "-c", "node harness.mjs; code=$$?; tar -cC /tmp/walk-through .; exit $$code"]
+    environment: *logins
+
+volumes:
+  machines:
+  # Filled with the `harness-login` service of harness-live.yaml. Never written to here.
+  harness-logins:
+    external: true
+    name: yoke-plane_harness-home

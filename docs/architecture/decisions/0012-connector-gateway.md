@@ -1,0 +1,11 @@
+# 0012 · One session-scoped MCP gateway for all connectors
+
+**Status:** accepted · 2026-12-29
+
+**Context.** Users register any compatible MCP server once and use it in every harness, with their own login, shared definitions, per-call authorisation and immediate revocation. Tests with the real CLIs showed that all three harnesses accept a generic HTTP MCP endpoint, that a gateway can bind a session to a user's own upstream credential, and that harnesses do not pass denial reasons on.
+
+**Decision.** Each session gets one gateway URL containing a session connector token. The gateway lists the tools of every connector the user may use, namespaced by connector, and on each call applies policy, requests approval when required, attaches the user's upstream credential and forwards. Remote connectors are reached only through the gateway. Stdio connectors run in the VM under a clean environment and are configured by the runtime from the same catalogue. Denials are emitted as gateway events to the session stream.
+
+**Alternatives.** Configure each upstream server directly in each harness: needs per-harness secret placement, leaks upstream credentials into VMs and cannot revoke mid-session. A gateway per connector: more endpoints to configure and no single place for policy.
+
+**Consequences.** No per-connector and no per-harness code for a new connector. The gateway is on the path of every remote tool call and must be highly available. Tool lists change between turns as grants change; refresh inside a long-running harness process is a known gap to test per harness.

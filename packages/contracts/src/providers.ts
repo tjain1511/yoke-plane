@@ -1,0 +1,195 @@
+import { z } from 'zod';
+import { ComputeKind, Id, Timestamp } from './common.ts';
+
+/** What can be told about a stored credential. The credential itself never leaves the server. */
+export const CredentialView = z.object({
+  /** First 8 hex digits of the SHA-256 of the stored value, to tell two apart. */
+  fingerprint: z.string(),
+  /** Starts at 1 and grows with every rotation. */
+  version: z.number().int().positive(),
+  createdAt: Timestamp,
+  rotatedAt: Timestamp.nullable(),
+  lastUsedAt: Timestamp.nullable(),
+});
+export type CredentialView = z.infer<typeof CredentialView>;
+
+/**
+ * - `draft`: never checked. `valid`: passed the last check. `invalid`: failed it, see `problems`.
+ */
+export const ProfileValidation = z.object({
+  state: z.enum(['draft', 'valid', 'invalid']),
+  checkedAt: Timestamp.nullable(),
+  /** In the provider's own words. */
+  problems: z.array(z.string()),
+});
+export type ProfileValidation = z.infer<typeof ProfileValidation>;
+
+/** A connected compute provider at the version that new sessions get, without its configuration. */
+export const ProviderProfileView = z.object({
+  id: Id,
+  kind: ComputeKind,
+  name: z.string(),
+  version: z.number().int().positive(),
+  /** Null when every project may use it. */
+  projectId: Id.nullable(),
+  /** True for new profiles too, until a version is enabled. */
+  disabled: z.boolean(),
+  capabilities: z.record(z.string(), z.unknown()),
+  validation: ProfileValidation,
+  /** Null when the provider needs none, or none is stored. */
+  credential: CredentialView.nullable(),
+});
+export type ProviderProfileView = z.infer<typeof ProviderProfileView>;
+
+/** Every profile of the organization, disabled ones included. */
+export const ProviderProfileList = z.object({
+  items: z.array(ProviderProfileView),
+  nextCursor: z.null(),
+  /** The kinds a new profile can have on this installation. */
+  offeredKinds: z.array(ComputeKind),
+});
+export type ProviderProfileList = z.infer<typeof ProviderProfileList>;
+
+/** One immutable version of a profile's configuration. */
+export const ProviderProfileVersionView = z.object({
+  version: z.number().int().positive(),
+  /** Whether new sessions get this version once the profile is enabled. */
+  current: z.boolean(),
+  config: z.record(z.string(), z.unknown()),
+  capabilities: z.record(z.string(), z.unknown()),
+  validation: ProfileValidation,
+  credential: CredentialView.nullable(),
+  createdAt: Timestamp,
+});
+export type ProviderProfileVersionView = z.infer<typeof ProviderProfileVersionView>;
+
+/** The detail route and every change of a profile answer with this. */
+export const ProviderProfileDetail = ProviderProfileView.extend({
+  /** Newest first. */
+  versions: z.array(ProviderProfileVersionView),
+});
+export type ProviderProfileDetail = z.infer<typeof ProviderProfileDetail>;
+
+/** The local provider has nothing to configure. */
+export const LocalProviderConfig = z.strictObject({});
+
+/**
+ * Installed on every new machine. An image may contain them already. Of Antigravity only the versions
+ * that the platform knows, and the one that Google serves at the moment, can be installed.
+ */
+const InstalledHarnesses = z
+  .array(
+    z.strictObject({
+      kind: z.enum(['claude-code', 'codex', 'antigravity']),
+      version: z.string().regex(/^\d+\.\d+\.\d+(?:-[\w.]+)?$/, 'must be an exact version'),
+    }),
+  )
+  .max(10);
+
+/** The settings of a Daytona profile that users may choose. The adapter knows the defaults. */
+export const DaytonaProviderConfig = z.strictObject({
+  /** A region ID. Without it Daytona chooses. */
+  region: z.string().min(1).max(200).optional(),
+  image: z.string().min(1).max(500).optional(),
+  cpu: z.number().positive().optional(),
+  memoryMib: z.number().int().positive().optional(),
+  diskMib: z.number().int().positive().optional(),
+  harnesses: InstalledHarnesses.optional(),
+});
+export type DaytonaProviderConfig = z.infer<typeof DaytonaProviderConfig>;
+
+/** The settings of an AWS EC2 profile that users may choose. The adapter knows the defaults. */
+export const AwsEc2ProviderConfig = z.strictObject({
+  /** For example `eu-west-1`. */
+  region: z.string().regex(/^[a-z]{2,4}(-[a-z]+)+-\d{1,2}$/, 'must be an AWS region, for example eu-west-1'),
+  instanceType: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*\.[a-z0-9-]+$/, 'must be an instance type, for example t3.small')
+    .optional(),
+  /** Ubuntu or something close to it. Without one, the newest image of the current Ubuntu LTS. */
+  imageId: z
+    .string()
+    .regex(/^ami-[0-9a-f]{8,17}$/, 'must be an AMI ID')
+    .optional(),
+  /** Must give machines a public address. Without one, a default subnet of the default VPC. */
+  subnetId: z
+    .string()
+    .regex(/^subnet-[0-9a-f]{8,17}$/, 'must be a subnet ID')
+    .optional(),
+  volumeGib: z.number().int().min(8).max(1000).optional(),
+  harnesses: InstalledHarnesses.optional(),
+});
+export type AwsEc2ProviderConfig = z.infer<typeof AwsEc2ProviderConfig>;
+
+/** The settings of a Railway profile that users may choose. */
+export const RailwayProviderConfig = z.strictObject({
+  projectId: z.uuid(),
+  /** Machines are sandboxes in this environment. */
+  environment: z.string().trim().min(1).max(200).optional(),
+  /** Instead of `environment`, for one that may be renamed. */
+  environmentId: z.uuid().optional(),
+  /** Without it Railway uses the preferred region of the workspace. */
+  region: z.string().min(1).max(200).optional(),
+  image: z.string().min(1).max(500).optional(),
+  /** Without `cpu` and `memoryMib` Railway uses the defaults of the plan. */
+  cpu: z.number().positive().optional(),
+  memoryMib: z.number().int().positive().optional(),
+  harnesses: InstalledHarnesses.optional(),
+});
+export type RailwayProviderConfig = z.infer<typeof RailwayProviderConfig>;
+
+const CredentialValue = z.string().trim().min(1).max(10_000);
+
+export const DaytonaProviderCredentials = z.strictObject({ apiKey: CredentialValue });
+export const AwsEc2ProviderCredentials = z.strictObject({
+  accessKeyId: CredentialValue,
+  secretAccessKey: CredentialValue,
+  /** Only for temporary credentials. The profile stops working when they expire. */
+  sessionToken: CredentialValue.optional(),
+});
+/** A workspace token. */
+export const RailwayProviderCredentials = z.strictObject({ token: CredentialValue });
+
+const ProfileName = z.string().trim().min(1).max(120);
+
+/** Creates version 1 as a draft. The name is unique in the organization. */
+export const CreateProviderProfile = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('local'), name: ProfileName, config: LocalProviderConfig.default({}) }),
+  z.strictObject({
+    kind: z.literal('daytona'),
+    name: ProfileName,
+    config: DaytonaProviderConfig.default({}),
+    credentials: DaytonaProviderCredentials.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('aws-ec2'),
+    name: ProfileName,
+    config: AwsEc2ProviderConfig,
+    credentials: AwsEc2ProviderCredentials.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('railway'),
+    name: ProfileName,
+    config: RailwayProviderConfig,
+    credentials: RailwayProviderCredentials.optional(),
+  }),
+]);
+export type CreateProviderProfile = z.input<typeof CreateProviderProfile>;
+
+/**
+ * Adds a version. What is left out stays as in the latest version. `config` and `credentials` replace
+ * the whole of what they name, and must have the shape of the profile's kind.
+ */
+export const CreateProviderProfileVersion = z
+  .strictObject({
+    config: z.record(z.string(), z.unknown()).optional(),
+    credentials: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine(({ config, credentials }) => config !== undefined || credentials !== undefined, {
+    error: 'send a config, credentials or both',
+  });
+export type CreateProviderProfileVersion = z.infer<typeof CreateProviderProfileVersion>;
+
+/** Which version to validate or enable. The latest when left out. */
+export const SelectProfileVersion = z.strictObject({ version: z.number().int().positive().optional() });
+export type SelectProfileVersion = z.infer<typeof SelectProfileVersion>;

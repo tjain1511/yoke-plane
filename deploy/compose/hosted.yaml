@@ -1,0 +1,258 @@
+# The hosted control plane on one machine: production images behind Caddy, which has the only published
+# ports. Not an override of compose.yaml. deploy/hosted/install.sh starts it, with the values that
+# deploy/hosted/configure.sh made; see docs/development/hosted.md.
+name: yoke-hosted
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  networks: [hosted]
+
+x-service: &service
+  <<: *hardened
+  restart: always
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 10s
+
+x-service-env: &service-env
+  YOKE_ENV: production
+  LOG_LEVEL: ${YOKE_LOG_LEVEL:-info}
+  # The restricted role that row-level security applies to.
+  DATABASE_URL: postgres://yoke_app:${YOKE_APP_DB_PASSWORD:?}@postgres:5432/yoke
+  YOKE_SECRETS_KEK: ${YOKE_SECRETS_KEK:?}
+  YOKE_SECRETS_KEKS: ${YOKE_SECRETS_KEKS:-}
+  YOKE_METRICS_TOKEN: ${YOKE_METRICS_TOKEN:?}
+
+# The owner's connection, for the two one-shot services only.
+x-owner-database-url: &owner-database-url postgres://yoke:${YOKE_POSTGRES_PASSWORD:?}@postgres:5432/yoke
+x-issuer: &issuer https://${YOKE_PUBLIC_HOST:?}/dex
+# Dex's ID of the administrator, and the product's. Never change it.
+x-admin-id: &admin-id 00000000-0000-4000-8000-0000000000f1
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17.12-alpine3.25
+    restart: always
+    user: postgres
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: yoke
+      POSTGRES_PASSWORD: ${YOKE_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: yoke
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [hosted]
+    healthcheck:
+      <<: *healthcheck
+      # Over TCP, because the temporary server used during initialization has only a socket.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U yoke -d yoke"]
+
+  # One-shot: applies pending migrations and exits.
+  migrate:
+    <<: *hardened
+    build: &db-build
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: db }
+    image: localhost/yoke-hosted-db:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    environment:
+      DATABASE_URL: *owner-database-url
+      YOKE_APP_DB_PASSWORD: ${YOKE_APP_DB_PASSWORD:?}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # One-shot: the first organization and its owner. Changes nothing later, except that it follows a
+  # changed host name or email address.
+  setup:
+    <<: *hardened
+    image: localhost/yoke-hosted-db:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    command: ["node", "--enable-source-maps", "dist/cli/install.js"]
+    environment:
+      DATABASE_URL: *owner-database-url
+      OIDC_ISSUER: *issuer
+      YOKE_ADMIN_ID: *admin-id
+      YOKE_ADMIN_EMAIL: ${YOKE_ADMIN_EMAIL:?}
+      YOKE_ORGANIZATION: ${YOKE_ORGANIZATION:?}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: api }
+    image: localhost/yoke-hosted-api:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    environment:
+      <<: *service-env
+      YOKE_PUBLIC_URL: https://${YOKE_PUBLIC_HOST:?}
+      YOKE_SESSION_SECRET: ${YOKE_SESSION_SECRET:?}
+      # Browsers and ID tokens name the first address; this container reaches Dex at the second.
+      OIDC_ISSUER: *issuer
+      OIDC_INTERNAL_URL: http://idp:5556/dex
+      OIDC_CLIENT_ID: yoke-plane
+      OIDC_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:?}
+      # What agents in session machines call. The proxy lets only the sessions' endpoint through.
+      YOKE_GATEWAY_URL: https://${YOKE_PUBLIC_HOST:?}/gateway
+      YOKE_GATEWAY_INTERNAL_URL: http://gateway:8090
+      # What the worker gives to machines, to check provider profiles against.
+      YOKE_CONTROL_PLANE_URL: https://${YOKE_PUBLIC_HOST:?}
+      # YOKE_API_INSTANCE_URL is not set: there is one api, so machines dial the public address.
+      YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:?}
+      YOKE_PLATFORM_ADMINS: ${YOKE_ADMIN_EMAIL:?}
+      # Optional: the GitHub App of this installation (docs/product/github.md).
+      YOKE_GITHUB_APP_SLUG: ${YOKE_GITHUB_APP_SLUG:-}
+      YOKE_GITHUB_APP_CLIENT_ID: ${YOKE_GITHUB_APP_CLIENT_ID:-}
+      YOKE_GITHUB_APP_CLIENT_SECRET: ${YOKE_GITHUB_APP_CLIENT_SECRET:-}
+      YOKE_GITHUB_URL: ${YOKE_GITHUB_URL:-}
+      YOKE_GITHUB_API_URL: ${YOKE_GITHUB_API_URL:-}
+      YOKE_GITLAB_URL: ${YOKE_GITLAB_URL:-}
+      YOKE_GITLAB_API_URL: ${YOKE_GITLAB_API_URL:-}
+      YOKE_ENABLED_HARNESSES: ${YOKE_ENABLED_HARNESSES:?}
+      YOKE_ALLOW_STORED_SUBSCRIPTIONS: ${YOKE_ALLOW_STORED_SUBSCRIPTIONS:-false}
+      YOKE_SIGN_IN_URL: http://sign-in:8082
+      YOKE_SIGN_IN_TOKEN: ${YOKE_SIGN_IN_TOKEN:?}
+    networks: [hosted, sign-in]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      idp: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8080/readyz"]
+
+  # Runs the vendors' own programs, to sign in and to read limits (ADR 0032, 0029). It has no key and no database, and reaches nothing
+  # here: only the api is in its network. Logins are in its memory while one of these runs.
+  sign-in:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: sign-in }
+    image: localhost/yoke-hosted-sign-in:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    init: true
+    environment:
+      LOG_LEVEL: ${YOKE_LOG_LEVEL:-info}
+      YOKE_SIGN_IN_TOKEN: ${YOKE_SIGN_IN_TOKEN:?}
+    networks: [sign-in]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8082/healthz"]
+
+  worker:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: worker }
+    image: localhost/yoke-hosted-worker:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    environment:
+      <<: *service-env
+      # What the runtime in a session machine dials.
+      YOKE_CONTROL_PLANE_URL: https://${YOKE_PUBLIC_HOST:?}
+      YOKE_RUNTIME_VERSION: ${YOKE_IMAGE_TAG:?}
+      YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:?}
+      # Machines at a provider install Node.js and the harness first.
+      YOKE_BOOT_TIMEOUT_SECONDS: ${YOKE_BOOT_TIMEOUT_SECONDS:-300}
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8081/healthz"]
+
+  gateway:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: gateway }
+    image: localhost/yoke-hosted-gateway:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    environment: *service-env
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8090/readyz"]
+
+  # Files of the web app only. The proxy sends everything else to the services directly.
+  web:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: web }
+    image: localhost/yoke-hosted-web:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    tmpfs: [/tmp, "/etc/nginx/conf.d:mode=1777"]
+    environment:
+      # Never used here, and must not name a service: nginx does not start while a name is unknown.
+      API_URL: http://127.0.0.1:9
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+
+  idp:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: idp }
+    image: localhost/yoke-hosted-idp:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    environment:
+      YOKE_PUBLIC_HOST: ${YOKE_PUBLIC_HOST:?}
+      YOKE_OIDC_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:?}
+      YOKE_ADMIN_ID: *admin-id
+      YOKE_ADMIN_EMAIL: ${YOKE_ADMIN_EMAIL:?}
+      YOKE_ADMIN_PASSWORD_HASH: ${YOKE_ADMIN_PASSWORD_HASH:?}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "sh", "/etc/yoke/healthcheck.sh"]
+
+  proxy:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.prod
+      args: { APP: proxy }
+    image: localhost/yoke-hosted-proxy:${YOKE_IMAGE_TAG:?}
+    pull_policy: never
+    # Lets the unprivileged user of the image listen on the two ports. Applies to this container only.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    environment:
+      YOKE_PUBLIC_HOST: ${YOKE_PUBLIC_HOST:?}
+      # `acme`, or `internal` for certificates of an authority of its own that nobody trusts.
+      YOKE_TLS: ${YOKE_TLS:-acme}
+      YOKE_ACME_CA: ${YOKE_ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Certificates and the account at Let's Encrypt, which limits how often a name may ask.
+      - proxy-data:/data
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2020/"]
+
+networks:
+  hosted: {}
+  sign-in: {}
+
+volumes:
+  postgres-data: {}
+  proxy-data: {}

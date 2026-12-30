@@ -1,0 +1,251 @@
+import type { GitRepository } from '@yoke/contracts';
+import { z } from 'zod';
+import { GitHostError } from './errors.ts';
+import type { GitHost, HostPullRequest } from './host.ts';
+import { bearer, createRest, ifVisible, pullRequestNotAllowed, pullRequestRefused } from './rest.ts';
+
+export const GITLAB_URL = 'https://gitlab.com';
+
+export interface GitLabOptions {
+  /** Where people sign in and git clones from. The API is at `<webUrl>/api/v4`. */
+  webUrl?: string;
+  /** The API, when this process reaches it elsewhere. */
+  apiUrl?: string;
+  /** For everything that one call does. */
+  deadlineMs?: number;
+}
+
+const PAGE = 100;
+/** Whoever reaches more searches by the whole name. */
+const MAX_PAGES = 20;
+
+const User = z.object({ id: z.number(), username: z.string(), name: z.string().nullish() });
+const TokenInfo = z.object({ expires_at: z.string().nullish() });
+const Project = z.object({
+  path_with_namespace: z.string(),
+  visibility: z.string().nullish(),
+  /** Null in an empty project. */
+  default_branch: z.string().nullish(),
+  description: z.string().nullish(),
+  last_activity_at: z.string().nullish(),
+});
+const Branch = z.object({ name: z.string(), commit: z.object({ id: z.string() }) });
+const MergeRequest = z.object({
+  iid: z.number().int().positive(),
+  web_url: z.url({ protocol: /^https?$/ }),
+  title: z.string(),
+  state: z.string(),
+  draft: z.boolean().nullish(),
+  source_branch: z.string(),
+  target_branch: z.string(),
+  head_pipeline: z.object({ status: z.string() }).nullish(),
+});
+
+/** Every other word of GitLab is about a pipeline that has not ended. */
+const PIPELINES = new Map<string, HostPullRequest['checks']>([
+  ['success', 'passing'],
+  ['failed', 'failing'],
+  ['canceled', 'failing'],
+  ['skipped', null],
+]);
+function checksOf(status: string | undefined): HostPullRequest['checks'] {
+  if (status === undefined) return null;
+  return PIPELINES.has(status) ? (PIPELINES.get(status) ?? null) : 'pending';
+}
+
+const toPullRequest = (found: z.infer<typeof MergeRequest>): HostPullRequest => ({
+  number: found.iid,
+  url: found.web_url,
+  title: found.title,
+  state: found.state === 'merged' ? 'merged' : found.state === 'closed' ? 'closed' : 'open',
+  draft: found.draft ?? false,
+  checks: checksOf(found.head_pipeline?.status),
+  head: found.source_branch,
+  base: found.target_branch,
+});
+const toRepository = (found: z.infer<typeof Project>): GitRepository => {
+  const at = new Date(found.last_activity_at ?? Number.NaN);
+  return {
+    fullName: found.path_with_namespace,
+    private: found.visibility !== 'public',
+    defaultBranch: found.default_branch ?? 'main',
+    description: found.description ?? null,
+    pushedAt: Number.isNaN(at.getTime()) ? null : at.toISOString(),
+  };
+};
+
+/**
+ * GitLab.com, or a self-managed GitLab. People connect with a personal access token. A merge request is
+ * what the platform calls a pull request.
+ */
+export function createGitLab({
+  webUrl: givenWebUrl = GITLAB_URL,
+  apiUrl: givenApiUrl,
+  deadlineMs = 20_000,
+}: GitLabOptions = {}): GitHost {
+  const webUrl = givenWebUrl.replace(/\/+$/, '');
+  const apiUrl = (givenApiUrl ?? `${webUrl}/api/v4`).replace(/\/+$/, '');
+  const { protocol, host, hostname, pathname } = new URL(webUrl);
+  // Some self-managed ones are below a path.
+  const prefix = pathname === '/' ? '' : pathname;
+  const isPublic = webUrl === GITLAB_URL;
+  const name = isPublic ? 'GitLab' : `GitLab (${host})`;
+  const { request, read, guarded } = createRest({
+    name,
+    apiUrl,
+    // Another address than GitLab's own comes from whoever runs the installation, never from a tenant.
+    allowPrivate: !isPublic || givenApiUrl !== undefined,
+    deadlineMs,
+    headers: { accept: 'application/json' },
+  });
+  const projectPath = (fullName: string) => `/projects/${encodeURIComponent(fullName)}`;
+  const noApp = () => new GitHostError('app_required', `${name} accounts are connected with a token`);
+
+  const isRepositoryName = (fullName: string) => {
+    const parts = fullName.split('/');
+    return (
+      parts.length >= 2 &&
+      parts.every((part) => /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,254}$/.test(part) && !/^\.{1,2}$/.test(part)) &&
+      !/\.(?:git|atom)$/i.test(fullName)
+    );
+  };
+
+  return {
+    kind: 'gitlab',
+    name,
+    webUrl,
+    takesApp: false,
+    pullRequestName: 'merge request',
+    newTokenUrl: `${webUrl}/-/user_settings/personal_access_tokens`,
+    installUrl: () => webUrl,
+
+    isRepositoryName,
+    parseUrl: (text) => {
+      if (!URL.canParse(text)) return undefined;
+      const url = new URL(text);
+      if (url.origin !== new URL(webUrl).origin || url.username !== '' || url.password !== '')
+        return undefined;
+      if (!url.pathname.startsWith(`${prefix}/`)) return undefined;
+      const fullName = url.pathname
+        .slice(prefix.length)
+        .replace(/^\/|\/$/g, '')
+        .replace(/\.git$/i, '');
+      // Pages of a project are below `/-/`, which no part of a name can be.
+      return isRepositoryName(fullName) ? fullName : undefined;
+    },
+    pageUrl: (fullName) => `${webUrl}/${fullName}`,
+    cloneUrl: (fullName) => `${webUrl}/${fullName}.git`,
+    isAt: (asked, at) => `${asked}:` === protocol && at.toLowerCase() === host,
+    author: ({ id, login, displayName }) => ({
+      name: displayName ?? login,
+      email: `${id}-${login}@users.noreply.${hostname}`,
+    }),
+
+    authorizationUrl: () => {
+      throw noApp();
+    },
+    redeem: () => Promise.reject(noApp()),
+    refresh: () => Promise.reject(noApp()),
+    endGrant: () => Promise.reject(noApp()),
+    scopedCredential: () => Promise.reject(noApp()),
+
+    // A self-managed one can give its tokens any prefix, or none.
+    isPersonalToken: (token) => !isPublic || token.startsWith('glpat-'),
+    viewer: (token) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const user = await read(await request('/user', bearer(token), { signal }), User);
+        // Not every kind of token may ask about itself.
+        const info = await ifVisible(async () =>
+          read(await request('/personal_access_tokens/self', bearer(token), { signal }), TokenInfo),
+        );
+        // A date, on which it ends at the start of the day.
+        const ends = new Date(info?.expires_at ?? Number.NaN);
+        return {
+          id: String(user.id),
+          login: user.username,
+          displayName: user.name === '' ? null : (user.name ?? null),
+          tokenExpiresAt: Number.isNaN(ends.getTime()) ? null : ends,
+        };
+      }),
+    listRepositories: (token) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const items: GitRepository[] = [];
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const query = new URLSearchParams({
+            membership: 'true',
+            archived: 'false',
+            order_by: 'last_activity_at',
+            per_page: String(PAGE),
+            page: String(page),
+          });
+          const response = await request(`/projects?${query.toString()}`, bearer(token), { signal });
+          items.push(...(await read(response, z.array(Project))).map(toRepository));
+          if (!response.headers.get('x-next-page')) return { items, truncated: false };
+        }
+        return { items, truncated: true };
+      }),
+    getRepository: (token, fullName) =>
+      guarded(() =>
+        ifVisible(async () => {
+          const signal = AbortSignal.timeout(deadlineMs);
+          return toRepository(
+            await read(await request(projectPath(fullName), bearer(token), { signal }), Project),
+          );
+        }),
+      ),
+    listBranches: (token, fullName, { startsWith = '', page, limit }) =>
+      guarded(async () => {
+        const query = new URLSearchParams({ per_page: String(limit), page: String(page) });
+        if (startsWith !== '') query.set('search', `^${startsWith}`);
+        const path = `${projectPath(fullName)}/repository/branches?${query.toString()}`;
+        const response = await request(path, bearer(token), { signal: AbortSignal.timeout(deadlineMs) });
+        const items = (await read(response, z.array(Branch))).map((branch) => ({
+          name: branch.name,
+          commit: branch.commit.id,
+        }));
+        return { items, hasMore: Boolean(response.headers.get('x-next-page')) };
+      }),
+
+    openPullRequest: (token, fullName, { head, base, title, body, draft }) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const path = `${projectPath(fullName)}/merge_requests`;
+        const response = await ifVisible(() =>
+          request(path, bearer(token), {
+            method: 'POST',
+            body: {
+              source_branch: head,
+              target_branch: base,
+              // How GitLab marks a draft.
+              title: draft ? `Draft: ${title}` : title,
+              description: body,
+            },
+            signal,
+            also: [400, 409, 422],
+          }),
+        );
+        if (!response) throw pullRequestNotAllowed(name, 'merge request');
+        if (response.status === 409) {
+          // One that is open already is what was wanted.
+          const query = new URLSearchParams({ state: 'opened', source_branch: head, target_branch: base });
+          const found = await read(
+            await request(`${path}?${query.toString()}`, bearer(token), { signal }),
+            z.array(MergeRequest),
+          );
+          if (found[0]) return { pullRequest: toPullRequest(found[0]), created: false };
+        }
+        if (response.status >= 400) throw pullRequestRefused(name, 'merge request');
+        return { pullRequest: toPullRequest(await read(response, MergeRequest)), created: true };
+      }),
+    getPullRequest: (token, fullName, number) =>
+      guarded(async () => {
+        const path = `${projectPath(fullName)}/merge_requests/${String(number)}`;
+        const response = await request(path, bearer(token), { signal: AbortSignal.timeout(deadlineMs) });
+        return toPullRequest(await read(response, MergeRequest));
+      }),
+
+    credential: (token, expiresAt) => ({ username: 'oauth2', password: token, expiresAt }),
+  };
+}

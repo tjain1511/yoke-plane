@@ -1,0 +1,28 @@
+{
+  "name": "@yoke/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "build": "node ../../scripts/bundle.mjs src/cli/migrate.ts src/cli/seed.ts src/cli/install.ts",
+    "migrate": "tsx src/cli/migrate.ts",
+    "seed": "tsx src/cli/seed.ts"
+  },
+  "dependencies": {
+    "@yoke/config": "workspace:*",
+    "@yoke/contracts": "workspace:*",
+    "@yoke/domain": "workspace:*",
+    "kysely": "catalog:",
+    "pg": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/pg": "catalog:",
+    "@yoke/testing": "workspace:*"
+  }
+}

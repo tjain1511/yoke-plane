@@ -1,0 +1,398 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2026-12-30, answered by a local stand-in for the Responses API; identifiers replaced. Reduced to the messages about what runs, and to what the adapter reads.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {}
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "thread/start"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          },
+          "model": "gpt-6.3-astra"
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "turn/start"
+      }
+    },
+    {
+      "out": {
+        "id": 3,
+        "result": {
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "status": "inProgress"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "status": "inProgress",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "item": {
+            "type": "subAgentActivity",
+            "model": "gpt-6.3-astra",
+            "reasoningEffort": "low",
+            "id": "call_2",
+            "kind": "started",
+            "agentThreadId": "00000000-0000-4000-8000-000000000003",
+            "agentPath": "/root/slow_one"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "item": {
+            "type": "subAgentActivity",
+            "model": "gpt-6.3-astra",
+            "reasoningEffort": "low",
+            "id": "call_2",
+            "kind": "started",
+            "agentThreadId": "00000000-0000-4000-8000-000000000003",
+            "agentPath": "/root/slow_one"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 15,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 15,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "status": "inProgress",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "item": {
+            "type": "agentMessage",
+            "id": "i4",
+            "text": "not waiting"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "item": {
+            "type": "agentMessage",
+            "id": "i4",
+            "text": "not waiting"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 30,
+              "inputTokens": 20,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 10,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 15,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "status": "completed",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "item": {
+            "type": "commandExecution",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "command": "/bin/sh -lc 'sleep 4; echo ok'",
+            "cwd": "/tmp/w",
+            "processId": "17187",
+            "source": "unifiedExecStartup",
+            "status": "inProgress"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/commandExecution/outputDelta",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "itemId": "exec-00000000-0000-4000-8000-000000000005",
+          "delta": "ok\n"
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "item": {
+            "type": "commandExecution",
+            "id": "exec-00000000-0000-4000-8000-000000000005",
+            "command": "/bin/sh -lc 'sleep 4; echo ok'",
+            "cwd": "/tmp/w",
+            "processId": "17187",
+            "source": "unifiedExecStartup",
+            "status": "completed",
+            "aggregatedOutput": "ok\n",
+            "exitCode": 0,
+            "durationMs": 3852
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 15,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 15,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "item": {
+            "type": "agentMessage",
+            "id": "i8",
+            "text": "slow done"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "item": {
+            "type": "agentMessage",
+            "id": "i8",
+            "text": "slow done"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turnId": "00000000-0000-4000-8000-000000000004",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 30,
+              "inputTokens": 20,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 10,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 15,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 5,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "item": {
+            "type": "subAgentActivity",
+            "id": "subagent-completed-00000000-0000-4000-8000-000000000004",
+            "kind": "completed",
+            "agentThreadId": "00000000-0000-4000-8000-000000000003",
+            "agentPath": "/root/slow_one"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000003",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "rootTurnId": "00000000-0000-4000-8000-000000000002",
+            "status": "completed",
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "item": {
+            "type": "subAgentActivity",
+            "id": "subagent-completed-00000000-0000-4000-8000-000000000004",
+            "kind": "completed",
+            "agentThreadId": "00000000-0000-4000-8000-000000000003",
+            "agentPath": "/root/slow_one"
+          }
+        }
+      }
+    }
+  ]
+}

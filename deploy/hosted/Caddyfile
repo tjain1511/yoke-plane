@@ -1,0 +1,84 @@
+# The only way into the hosted stack: one public host name, TLS, and a list of what is behind it.
+# Built into the proxy image (Containerfile.prod, APP=proxy).
+{
+	admin off
+	persist_config off
+	skip_install_trust
+	acme_ca {$YOKE_ACME_CA}
+	servers {
+		# HTTP/3 needs a UDP port, which nothing publishes.
+		protocols h1 h2
+	}
+	# Queries carry sign-in codes, tickets and the gateway's tokens, so no log may have them. There is
+	# no access log; errors name the request too.
+	log default {
+		format filter {
+			wrap json
+			request>uri regexp \?.* ?[removed]
+			request>headers>Referer delete
+		}
+	}
+}
+
+(tls_acme) {
+	# Certificates of Let's Encrypt, which is what Caddy does by itself.
+}
+(tls_internal) {
+	tls internal
+}
+(service) {
+	reverse_proxy {args[0]} {
+		# Event streams and answers of the gateway arrive at once.
+		flush_interval -1
+		# Bridges the restart of a service.
+		lb_try_duration 5s
+	}
+}
+
+# For the health check of the container only.
+http://127.0.0.1:2020 {
+	bind 127.0.0.1
+	respond 200
+}
+
+{$YOKE_PUBLIC_HOST} {
+	import tls_{$YOKE_TLS}
+	header {
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+
+	route {
+		# Metrics are read inside, see docs/development/operations.md. None of the routes below leads
+		# there; this holds if one is added.
+		@metrics path /metrics /metrics/* */metrics
+		respond @metrics 404
+
+		@health path /api/healthz /api/readyz
+		handle @health {
+			uri strip_prefix /api
+			import service api:8080
+		}
+		@api path /api/* /auth/* /runtime/* /hooks/* /mcp/* /oauth/*
+		handle @api {
+			import service api:8080
+		}
+		handle /dex/* {
+			import service idp:5556
+		}
+		# The connector gateway, for agents in session machines. Its internal routes stay inside.
+		handle /gateway/mcp/v1/sessions/* {
+			uri strip_prefix /gateway
+			import service gateway:8090
+		}
+		handle /gateway/* {
+			respond 404
+		}
+		handle {
+			encode zstd gzip
+			import service web:8080
+		}
+	}
+}

@@ -1,0 +1,571 @@
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type {
+  Attachment,
+  MachineAccessKind,
+  ControlFrame,
+  CredentialsKind,
+  HarnessKind,
+  RepositoryOutcome,
+  RepositoryRequest,
+  RuntimeFrame,
+  TurnEvent,
+  TurnRepository,
+  TurnStart,
+} from '@yoke/contracts';
+import {
+  createTurnControl,
+  INTERRUPTED,
+  type HarnessAdapter,
+  type TurnControl,
+  type TurnImage,
+} from '@yoke/harness-adapters';
+import type { Logger } from 'pino';
+import { AccessTunnels } from './access.ts';
+import { Connection } from './connection.ts';
+import { type CredentialsAnswer, openCredentialEndpoint } from './credential-endpoint.ts';
+import { watchForFreeze } from './freeze-watch.ts';
+import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
+import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
+import type { Redactor } from './redactor.ts';
+import { CloneFailedError, SessionRepositoryClone } from './repository.ts';
+import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
+import { runTurn, type RunTurnOptions } from './turn-runner.ts';
+
+export interface RuntimeOptions {
+  controlPlaneUrl: string;
+  token: string;
+  runtimeVersion: string;
+  workdir: string;
+  harnesses: HarnessKind[];
+  /** What interactive access this machine can offer. */
+  access: MachineAccessKind[];
+  getAdapter: (kind: HarnessKind) => HarnessAdapter;
+  redactor: Redactor;
+  log: Logger;
+  heartbeatIntervalMs?: number;
+  backoff?: { minMs: number; maxMs: number };
+  spoolLimits?: SpoolLimits;
+  interruptGraceMs?: number;
+  /** How long `stop` waits for the active turn to end and for its events to be acknowledged. */
+  stopGraceMs?: number;
+}
+
+interface Turn {
+  id: string;
+  spool: TurnSpool;
+  /** Last sequence number sent on the current connection. */
+  sentSeq: number;
+  finished: boolean;
+  /** Continues a turn that waits for room in its spool. */
+  onRoom: (() => void) | undefined;
+}
+
+/** A turn with everything around it, such as what became of the repository. */
+interface SessionTurn extends RunTurnOptions {
+  emit: (event: TurnEvent) => Promise<void>;
+}
+
+/** How many finished turns to recognise when the control plane repeats a `turn.start`. */
+const REMEMBERED_TURNS = 1_000;
+
+/** Longer than the control plane takes to ask a source. */
+const CREDENTIALS_TIMEOUT_MS = 20_000;
+/** Longer than the control plane takes to renew an account and ask its host. */
+const GIT_CREDENTIALS_TIMEOUT_MS = 45_000;
+/** For one part of an image. */
+const IMAGE_TIMEOUT_MS = 15_000;
+
+/** The gateway's address carries a token in its query. */
+const queryValues = (url: string | null): string[] =>
+  url === null ? [] : [...new URL(url).searchParams.values()];
+
+/** Connects to the control plane and runs the turns it sends, one at a time. */
+export class Runtime {
+  /** Resolves when the runtime has stopped, by request of either side. */
+  readonly done: Promise<void>;
+  readonly #options: RuntimeOptions;
+  readonly #connection: Connection;
+  readonly #tunnels: AccessTunnels;
+  /** Turns with unacknowledged events, oldest first. */
+  readonly #turns = new Map<string, Turn>();
+  readonly #seenTurns = new Set<string>();
+  #active: { turnId: string; control: TurnControl } | undefined;
+  /** Processes of the active turn that wait for credentials, by request. */
+  readonly #asking = new Map<string, (answer: CredentialsAnswer) => void>();
+  /** The same for git, which people at a terminal use between turns too. */
+  readonly #gitAsking = new Map<string, (answer: GitCredentialsAnswer) => void>();
+  /** Parts of images that are on their way. Null: ask again. */
+  readonly #imageAsking = new Map<string, (answer: ImageAnswer) => void>();
+  readonly #repository: SessionRepositoryClone;
+  /** Ends with the last thing that somebody asked of the repository. A turn waits for it. */
+  #repositoryWork: Promise<void> = Promise.resolve();
+  /** Answers about it that could not be sent, until the next connection. */
+  readonly #unsentResults: string[] = [];
+  /** Its secrets stay known until the next turn, because files can have them. */
+  #lastTurnId: string | undefined;
+  #heartbeat: NodeJS.Timeout | undefined;
+  #stopFreezeWatch: (() => void) | undefined;
+  /** Before the first turn, what an earlier process cloned is found again. */
+  #resumed: Promise<void> = Promise.resolve();
+  #pumping = false;
+  #stopping: Promise<void> | undefined;
+  #onDrained: (() => void) | undefined;
+  #resolveDone!: () => void;
+
+  constructor(options: RuntimeOptions) {
+    this.#options = options;
+    this.done = new Promise((resolve) => {
+      this.#resolveDone = resolve;
+    });
+    this.#repository = new SessionRepositoryClone({
+      workdir: options.workdir,
+      ask: (ask) => this.#askForGitCredentials(ask),
+      log: options.log,
+    });
+    this.#tunnels = new AccessTunnels({
+      controlPlaneUrl: options.controlPlaneUrl,
+      workdir: () => this.#repository.directory,
+      log: options.log,
+      onFailed: (grantId) => {
+        const frame: RuntimeFrame = { type: 'access.failed', grantId };
+        void this.#connection.send(JSON.stringify(frame));
+      },
+    });
+    this.#connection = new Connection({
+      controlPlaneUrl: options.controlPlaneUrl,
+      token: options.token,
+      runtimeVersion: options.runtimeVersion,
+      harnesses: options.harnesses,
+      access: options.access,
+      log: options.log,
+      backoff: options.backoff ?? { minMs: 250, maxMs: 10_000 },
+      onReady: () => {
+        // The previous connection may have lost anything that was not acknowledged.
+        for (const turn of this.#turns.values()) turn.sentSeq = turn.spool.ackedSeq;
+        for (const resolve of this.#imageAsking.values()) resolve(null);
+        this.#sendHeartbeat();
+        for (const result of this.#unsentResults.splice(0)) void this.#connection.send(result);
+        void this.#pump();
+      },
+      onFrame: (frame) => {
+        this.#handle(frame);
+      },
+      onRejected: (reason) => {
+        void this.stop(`rejected by the control plane: ${reason}`);
+      },
+    });
+  }
+
+  start(): void {
+    // Left by a runtime process that crashed; its turns are lost.
+    rmSync(this.#spoolDir, { recursive: true, force: true });
+    rmSync(this.#imagesDir, { recursive: true, force: true });
+    this.#resumed = this.#repository.resume();
+    this.#connection.start();
+    this.#heartbeat = setInterval(() => {
+      this.#sendHeartbeat();
+      this.#connection.probe();
+    }, this.#options.heartbeatIntervalMs ?? 5_000);
+    // At some providers a pause cuts every connection without telling either side. Missed pongs would
+    // show it only after 15 seconds, while a turn that was sent to the old connection waits.
+    this.#stopFreezeWatch = watchForFreeze((frozenMs) => {
+      this.#options.log.info({ frozenMs }, 'the machine was frozen, connecting again');
+      this.#connection.renew();
+    });
+  }
+
+  /** Interrupts the active turn, gives its last events a moment to be delivered, and disconnects. */
+  stop(reason: string): Promise<void> {
+    this.#stopping ??= this.#stop(reason);
+    return this.#stopping;
+  }
+
+  get #spoolDir(): string {
+    return join(this.#options.workdir, '.yoke', 'spool');
+  }
+
+  get #imagesDir(): string {
+    return join(this.#options.workdir, '.yoke', 'images');
+  }
+
+  async #stop(reason: string): Promise<void> {
+    this.#options.log.info({ reason }, 'stopping');
+    this.#active?.control.interrupt();
+    const tunnels = this.#tunnels.close();
+    let graceTimer: NodeJS.Timeout | undefined;
+    const grace = new Promise<void>((resolve) => {
+      graceTimer = setTimeout(resolve, this.#options.stopGraceMs ?? 3_000);
+    });
+    const drained = new Promise<void>((resolve) => {
+      this.#onDrained = resolve;
+    });
+    this.#checkDrained();
+    await Promise.race([drained, grace]);
+    clearTimeout(graceTimer);
+    clearInterval(this.#heartbeat);
+    this.#stopFreezeWatch?.();
+    await tunnels;
+    await this.#repository.close();
+    await this.#connection.stop();
+    for (const turn of this.#turns.values()) turn.spool.close();
+    this.#turns.clear();
+    this.#resolveDone();
+  }
+
+  #checkDrained(): void {
+    if (!this.#active && this.#turns.size === 0) this.#onDrained?.();
+  }
+
+  #handle(frame: Exclude<ControlFrame, { type: 'welcome' | 'rejected' }>): void {
+    switch (frame.type) {
+      case 'turn.start':
+        this.#startTurn(frame);
+        break;
+      case 'turn.ack':
+        this.#ack(frame.turnId, frame.throughSeq);
+        break;
+      case 'approval.resolve':
+        if (this.#active?.turnId === frame.turnId) {
+          this.#active.control.resolveApproval(frame.approvalId, frame.decision);
+        }
+        break;
+      case 'turn.finish':
+        if (this.#active?.turnId === frame.turnId) this.#active.control.finishSoon();
+        break;
+      case 'activity.stop':
+        if (this.#active?.turnId === frame.turnId) this.#active.control.stopActivity(frame.activityId);
+        break;
+      case 'turn.interrupt':
+        if (this.#active?.turnId === frame.turnId) this.#active.control.interrupt();
+        break;
+      case 'credentials.result':
+        this.#asking.get(frame.requestId)?.(frame.result);
+        break;
+      case 'git.credentials.result':
+        this.#gitAsking.get(frame.requestId)?.(frame.result);
+        break;
+      case 'image.result':
+        this.#imageAsking.get(frame.requestId)?.(frame.result);
+        break;
+      case 'access.open':
+        if (!this.#stopping) this.#tunnels.open(frame);
+        break;
+      case 'repository.request':
+        this.#workOnRepository(frame);
+        break;
+      case 'shutdown':
+        void this.stop(`shutdown: ${frame.reason}`);
+        break;
+    }
+  }
+
+  #startTurn(start: TurnStart): void {
+    const { turnId } = start;
+    // Delivery is at least once: a repeat must not run the turn again.
+    if (this.#stopping || this.#seenTurns.has(turnId)) return;
+    this.#seenTurns.add(turnId);
+    if (this.#seenTurns.size > REMEMBERED_TURNS) {
+      for (const oldest of this.#seenTurns) {
+        this.#seenTurns.delete(oldest);
+        break;
+      }
+    }
+
+    const { redactor, workdir, getAdapter, spoolLimits, interruptGraceMs } = this.#options;
+    const turn: Turn = {
+      id: turnId,
+      spool: new TurnSpool(join(this.#spoolDir, `${turnId}.frames`), spoolLimits ?? DEFAULT_SPOOL_LIMITS),
+      sentSeq: 0,
+      finished: false,
+      onRoom: undefined,
+    };
+    this.#turns.set(turnId, turn);
+    if (this.#active) {
+      turn.finished = true;
+      this.#emit(turn, { type: 'turn.failed', error: 'another turn is already running' });
+      return;
+    }
+
+    const log = this.#options.log.child({ turnId, requestId: start.requestId, harness: start.harness });
+    const control = createTurnControl();
+    if (this.#lastTurnId !== undefined) redactor.forget(this.#lastTurnId);
+    this.#lastTurnId = turnId;
+    redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
+    log.info('turn started');
+    void this.#runWithImages({
+      start,
+      workdir,
+      control,
+      getAdapter,
+      interruptGraceMs: interruptGraceMs ?? 10_000,
+      log,
+      emit: (event) => {
+        this.#emit(turn, event);
+        // Backpressure: the harness is not read again until the control plane catches up.
+        return turn.spool.full
+          ? new Promise((resolve) => {
+              turn.onRoom = resolve;
+            })
+          : Promise.resolve();
+      },
+    })
+      .catch((error: unknown) => {
+        log.error({ err: error }, 'turn could not be recorded');
+      })
+      .then(() => {
+        log.info('turn ended');
+        turn.finished = true;
+        this.#active = undefined;
+        this.#sendHeartbeat();
+        this.#release(turn);
+      });
+    this.#active = { turnId, control };
+    this.#sendHeartbeat();
+  }
+
+  /** The turn, with the images of its message in files for as long as it runs. */
+  async #runWithImages(options: SessionTurn): Promise<void> {
+    const { start, control, emit, log } = options;
+    const { turnId, images = [] } = start;
+    if (images.length === 0) return this.#runTurn(options);
+    const directory = join(this.#imagesDir, turnId);
+    const cleanUp = () =>
+      removeImages(directory).catch((error: unknown) => {
+        log.warn({ err: error }, 'could not delete the images of the turn');
+      });
+    /** Before the end is said: the next turn can arrive right after it, and this one has to be over. */
+    const emitClean: SessionTurn['emit'] = async (event) => {
+      if (event.type === 'turn.completed' || event.type === 'turn.failed') await cleanUp();
+      await emit(event);
+    };
+    try {
+      const files = await this.#fetchImages(start, images, directory, control.signal).catch(
+        (error: unknown) => {
+          if (control.signal.aborted) return INTERRUPTED;
+          log.error({ err: error }, 'could not fetch the images of the message');
+          if (error instanceof ImageFetchError) return error.message;
+          return 'the images of the message could not be stored on the machine';
+        },
+      );
+      if (typeof files === 'string') await emitClean({ type: 'turn.failed', error: files });
+      else await this.#runTurn({ ...options, emit: emitClean, images: files });
+    } catch (error) {
+      await cleanUp();
+      throw error;
+    }
+  }
+
+  async #fetchImages(
+    { turnId, harness }: TurnStart,
+    images: readonly Attachment[],
+    directory: string,
+    signal: AbortSignal,
+  ): Promise<TurnImage[]> {
+    if (!this.#options.getAdapter(harness).capabilities().images) {
+      throw new ImageFetchError('this harness cannot take images');
+    }
+    const ask = (attachmentId: string, offset: number) => this.#askForImage({ turnId, attachmentId, offset });
+    return fetchImages({ images, directory, ask, signal });
+  }
+
+  async #askForImage(asked: { turnId: string; attachmentId: string; offset: number }): Promise<ImageAnswer> {
+    if (!this.#connection.ready) return null;
+    const requestId = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<ImageAnswer>((resolve) => {
+      this.#imageAsking.set(requestId, resolve);
+      timer = setTimeout(() => {
+        resolve(null);
+      }, IMAGE_TIMEOUT_MS);
+      const frame: RuntimeFrame = { type: 'image.request', requestId, ...asked };
+      void this.#connection.send(JSON.stringify(frame));
+    });
+    clearTimeout(timer);
+    this.#imageAsking.delete(requestId);
+    return answer;
+  }
+
+  /** `runTurn`, in the repository of the session when it has one. */
+  async #runTurn(options: SessionTurn): Promise<void> {
+    const { start, control, emit, log } = options;
+    if (!start.repository) return this.#runWithCredentials(options);
+    // A commit or a push that somebody asked for before this turn.
+    await this.#repositoryWork;
+    const problem = await this.#prepareRepository(start.repository, options).catch((error: unknown) => {
+      if (control.signal.aborted) return INTERRUPTED;
+      if (error instanceof CloneFailedError) return error.message;
+      log.error({ err: error }, 'could not prepare the repository');
+      return 'the repository of the session could not be prepared';
+    });
+    if (problem !== undefined) return emit({ type: 'turn.failed', error: problem });
+    await this.#runWithCredentials({
+      ...options,
+      workdir: this.#repository.directory,
+      stateDir: options.workdir,
+      emit: async (event) => {
+        // The control plane takes nothing for a turn after its closing event.
+        if (event.type === 'turn.completed' || event.type === 'turn.failed') {
+          for (const change of await this.#repository.afterTurn()) await emit(change);
+        }
+        await emit(event);
+      },
+    });
+  }
+
+  /** One after the other, in the order in which they were asked for. */
+  #workOnRepository({ requestId, action, author, maxSeconds }: RepositoryRequest): void {
+    if (this.#stopping) return;
+    const signal = AbortSignal.timeout(maxSeconds * 1_000);
+    const perform = async (): Promise<RepositoryOutcome> => {
+      await this.#resumed;
+      const changesIt = action.kind === 'commit' || action.kind === 'push';
+      if (changesIt && this.#active) {
+        return {
+          ok: false,
+          problem: 'busy',
+          error: 'the agent is working; wait until it is done, or stop it',
+        };
+      }
+      return this.#repository.perform(action, { author, signal });
+    };
+    const answer = async () => {
+      const outcome = this.#options.redactor.value(await perform());
+      const frame: RuntimeFrame = { type: 'repository.result', requestId, outcome };
+      const text = JSON.stringify(frame);
+      if (this.#connection.ready) await this.#connection.send(text);
+      else this.#unsentResults.push(text);
+    };
+    this.#repositoryWork = this.#repositoryWork.then(answer).catch((error: unknown) => {
+      this.#options.log.error({ err: error, action: action.kind }, 'could not answer about the repository');
+    });
+  }
+
+  async #prepareRepository(repository: TurnRepository, { emit, control }: SessionTurn): Promise<undefined> {
+    await this.#resumed;
+    await this.#repository.prepare(repository, emit, control.signal);
+  }
+
+  /** `runTurn`, with an endpoint for credentials next to it when the session has any. */
+  async #runWithCredentials(options: RunTurnOptions): Promise<void> {
+    const { start } = options;
+    if (!start.credentials) return runTurn(options);
+    const { aws } = start.credentials;
+    const endpoint = await openCredentialEndpoint({
+      aws,
+      ask: (kind) => this.#askForCredentials(start.turnId, kind),
+    }).catch((error: unknown) => {
+      options.log.error({ err: error }, 'could not open the credential endpoint');
+    });
+    if (!endpoint) {
+      return options.emit({ type: 'turn.failed', error: 'the credentials of the session cannot be served' });
+    }
+    this.#options.redactor.add(start.turnId, [endpoint.token]);
+    try {
+      const secretEnv = { ...start.secretEnv, ...endpoint.env };
+      await runTurn({ ...options, start: { ...start, secretEnv } });
+    } finally {
+      endpoint.close();
+    }
+  }
+
+  /** Values are masked in events from the moment they arrive, and kept nowhere else. */
+  async #askForCredentials(turnId: string, kind: CredentialsKind): Promise<CredentialsAnswer> {
+    if (!this.#connection.ready) return { ok: false, error: 'the control plane cannot be reached now' };
+    const requestId = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<CredentialsAnswer>((resolve) => {
+      this.#asking.set(requestId, resolve);
+      timer = setTimeout(() => {
+        resolve({ ok: false, error: 'the control plane did not answer in time' });
+      }, CREDENTIALS_TIMEOUT_MS);
+      const frame: RuntimeFrame = { type: 'credentials.request', turnId, requestId, kind };
+      void this.#connection.send(JSON.stringify(frame));
+    });
+    clearTimeout(timer);
+    this.#asking.delete(requestId);
+    if (this.#active?.turnId !== turnId) return { ok: false, error: 'the turn is over' };
+    if (answer.ok) this.#options.redactor.add(turnId, Object.values(answer.values));
+    return answer;
+  }
+
+  /** Git's own requests, for the repository of the session. The control plane decides about each. */
+  async #askForGitCredentials(ask: GitAsk): Promise<GitCredentialsAnswer> {
+    const refuse = (error: string): GitCredentialsAnswer => ({ ok: false, problem: 'unreachable', error });
+    if (!this.#connection.ready) return refuse('the control plane cannot be reached now');
+    const requestId = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<GitCredentialsAnswer>((resolve) => {
+      this.#gitAsking.set(requestId, resolve);
+      timer = setTimeout(() => {
+        resolve(refuse('the control plane did not answer in time'));
+      }, GIT_CREDENTIALS_TIMEOUT_MS);
+      const frame: RuntimeFrame = { type: 'git.credentials.request', requestId, ...ask };
+      void this.#connection.send(JSON.stringify(frame));
+    });
+    clearTimeout(timer);
+    this.#gitAsking.delete(requestId);
+    // An agent can make git print it, so it is masked in every later event and line of the log.
+    if (answer.ok) this.#options.redactor.add('git', [answer.password]);
+    return answer;
+  }
+
+  #emit(turn: Turn, event: TurnEvent): void {
+    // The runtime stopped before the harness did.
+    if (!this.#turns.has(turn.id)) return;
+    const safe = this.#options.redactor.event(event);
+    turn.spool.append((seq) => {
+      const frame: RuntimeFrame = { type: 'turn.event', turnId: turn.id, seq, event: safe };
+      return JSON.stringify(frame);
+    });
+    void this.#pump();
+  }
+
+  #ack(turnId: string, throughSeq: number): void {
+    const turn = this.#turns.get(turnId);
+    if (!turn) return;
+    turn.spool.ack(throughSeq);
+    turn.sentSeq = Math.max(turn.sentSeq, turn.spool.ackedSeq);
+    if (!turn.spool.full) {
+      turn.onRoom?.();
+      turn.onRoom = undefined;
+    }
+    this.#release(turn);
+  }
+
+  /** Forgets a turn once it ended and every event was acknowledged. */
+  #release(turn: Turn): void {
+    if (turn.finished && turn.spool.ackedSeq === turn.spool.lastSeq && this.#turns.delete(turn.id)) {
+      turn.spool.close();
+    }
+    this.#checkDrained();
+  }
+
+  /** The only sender of turn events, so they leave in order and once per connection. */
+  async #pump(): Promise<void> {
+    if (this.#pumping) return;
+    this.#pumping = true;
+    try {
+      while (this.#connection.ready) {
+        const turn = [...this.#turns.values()].find((t) => t.sentSeq < t.spool.lastSeq);
+        if (!turn) break;
+        turn.sentSeq++;
+        await this.#connection.send(turn.spool.read(turn.sentSeq));
+      }
+    } catch (error) {
+      this.#options.log.error({ err: error }, 'could not read the spool');
+    } finally {
+      this.#pumping = false;
+    }
+  }
+
+  #sendHeartbeat(): void {
+    const frame: RuntimeFrame = {
+      type: 'heartbeat',
+      working: this.#active !== undefined,
+      activeTurnId: this.#active?.turnId ?? null,
+    };
+    void this.#connection.send(JSON.stringify(frame));
+  }
+}

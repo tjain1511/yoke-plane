@@ -1,0 +1,581 @@
+import type {
+  ConnectorDetail,
+  CreateConnector,
+  CreateHarnessAccount,
+  HarnessSignInAnswer,
+  StartHarnessSignIn,
+  CreateProject,
+  CreateProviderProfile,
+  CreateProviderProfileVersion,
+  CreateSession,
+  Me,
+  MoveSession,
+  ProviderProfileDetail,
+  PutConnectorOAuth,
+  PutConnectorToolRule,
+  Session,
+  UpdateConnector,
+  UpdateSession,
+} from '@yoke/contracts';
+import {
+  type InfiniteData,
+  keepPreviousData,
+  QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useCallback, useEffect, useState } from 'react';
+import { useServices } from '../services.tsx';
+import { ApiError } from './api-error.ts';
+import type { SessionFilter, SessionPage } from './client.ts';
+
+/** Every tenant key starts with the organization, so one tenant's data cannot answer for another. */
+export const queryKeys = {
+  me: ['me'] as const,
+  org: (org: string) => ['org', org] as const,
+  projects: (org: string) => ['org', org, 'projects'] as const,
+  sessionDefaults: (org: string, projectId: string | undefined) =>
+    ['org', org, 'session-defaults', projectId ?? null] as const,
+  sessions: (org: string) => ['org', org, 'sessions'] as const,
+  sessionList: (org: string, query: SessionFilter) => ['org', org, 'sessions', query] as const,
+  session: (org: string, sessionId: string) => ['org', org, 'session', sessionId] as const,
+  access: (org: string, sessionId: string) => ['org', org, 'access', sessionId] as const,
+  providerProfiles: (org: string) => ['org', org, 'provider-profiles'] as const,
+  providerProfile: (org: string, profileId: string) => ['org', org, 'provider-profiles', profileId] as const,
+  harnesses: (org: string) => ['org', org, 'harnesses'] as const,
+  accountLimits: (org: string) => ['org', org, 'account-limits'] as const,
+  harnessModels: (org: string, projectId: string | undefined) =>
+    ['org', org, 'harness-models', projectId ?? null] as const,
+  harnessAccounts: (org: string) => ['org', org, 'harness-accounts'] as const,
+  connectors: (org: string) => ['org', org, 'connectors'] as const,
+  connector: (org: string, connectorId: string) => ['org', org, 'connectors', connectorId] as const,
+  sessionConnectors: (org: string, sessionId: string) =>
+    ['org', org, 'session', sessionId, 'connectors'] as const,
+  audit: (org: string, cursor: string | undefined) => ['org', org, 'audit', cursor ?? null] as const,
+};
+
+const MAX_RETRIES = 2;
+
+/** A request the server refused gets the same answer again, so only failures to answer are retried. */
+export const shouldRetry = (failures: number, error: Error) =>
+  failures < MAX_RETRIES && error instanceof ApiError && (error.code === 'network' || error.status >= 500);
+
+export const createQueryClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: shouldRetry, staleTime: 5_000 } } });
+
+export function useMe() {
+  const { api } = useServices();
+  return useQuery({ queryKey: queryKeys.me, queryFn: ({ signal }) => api.me(signal), staleTime: 60_000 });
+}
+
+export function useSwitchOrganization() {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (slug: string) => api.setActiveOrganization(slug),
+    onSuccess: (_result, slug) => {
+      queryClient.setQueryData<Me | null>(
+        queryKeys.me,
+        (me) => me && { ...me, activeOrganizationSlug: slug },
+      );
+    },
+  });
+}
+
+/** Forgets the data of every other tenant, however the person came to this one. */
+export function useForgetOtherOrganizations(org: string) {
+  const queryClient = useQueryClient();
+  // An effect, because by then the pages of the previous organization are gone and ask no more.
+  useEffect(() => {
+    queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] === 'org' && queryKey[1] !== org });
+  }, [queryClient, org]);
+}
+
+export function useSignOut() {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.signOut(),
+    onSuccess: () => {
+      // First, so that the signed-in pages go away and cannot fill the cache again.
+      queryClient.setQueryData<Me | null>(queryKeys.me, null);
+      queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'me' });
+    },
+  });
+}
+
+export function useProjects(org: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.projects(org),
+    queryFn: ({ signal }) => api.projects(org, signal),
+  });
+}
+
+export function useCreateProject(org: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (project: CreateProject) => api.createProject(org, project),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects(org) }),
+  });
+}
+
+/** Machines change state on their own, and the list has no event stream. */
+const SESSION_LIST_REFRESH_MS = 15_000;
+
+export function useSessions(org: string, query: SessionFilter) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.sessionList(org, query),
+    queryFn: ({ signal }) => api.sessions(org, query, signal),
+    refetchInterval: SESSION_LIST_REFRESH_MS,
+  });
+}
+
+const SIDEBAR_PAGE = 50;
+/** What the API gives at once. Whoever pins more finds the rest under all sessions. */
+const PINNED_LIMIT = 100;
+
+/** The person's own open sessions for the sidebar: the pinned ones, and the others page by page. */
+export function useSidebarSessions(org: string) {
+  const { api } = useServices();
+  const pinned = useSessions(org, { owner: 'me', status: 'open', pinned: 'only', limit: PINNED_LIMIT });
+  const query: SessionFilter = { owner: 'me', status: 'open', pinned: 'without', limit: SIDEBAR_PAGE };
+  const others = useInfiniteQuery({
+    queryKey: queryKeys.sessionList(org, query),
+    queryFn: ({ pageParam, signal }) => api.sessions(org, { ...query, cursor: pageParam }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
+    refetchInterval: SESSION_LIST_REFRESH_MS,
+  });
+  return { pinned, others };
+}
+
+/** By words of the title, also archived ones. Shows the previous answer until the next one is there. */
+export function useFoundSessions(org: string, words: string) {
+  const { api } = useServices();
+  const query: SessionFilter = words
+    ? { owner: 'me', search: words, limit: 20 }
+    : { owner: 'me', status: 'open', limit: 8 };
+  return useQuery({
+    queryKey: queryKeys.sessionList(org, query),
+    queryFn: ({ signal }) => api.sessions(org, query, signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Asks for every list of sessions on the page again. */
+export function useRefreshSessionLists(org: string) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () => queryClient.invalidateQueries({ queryKey: queryKeys.sessions(org) }),
+    [queryClient, org],
+  );
+}
+
+export function usePinSession(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: ({ sessionId, pinned }: { sessionId: string; pinned: boolean }) =>
+      api.setSessionPinned(org, sessionId, pinned),
+    onSettled: useRefreshSessionLists(org),
+  });
+}
+
+/** Takes the mark of a new answer away at once, in every list that is loaded. */
+export function useMarkSessionSeen(org: string, sessionId: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  const { mutate } = useMutation({
+    mutationFn: () => api.markSessionSeen(org, sessionId),
+    onSuccess: () => {
+      const read = (page: SessionPage): SessionPage => ({
+        ...page,
+        items: page.items.map((item) => (item.id === sessionId ? { ...item, unread: false } : item)),
+      });
+      queryClient.setQueriesData<SessionPage | InfiniteData<SessionPage>>(
+        { queryKey: queryKeys.sessions(org) },
+        (data) => data && ('pages' in data ? { ...data, pages: data.pages.map(read) } : read(data)),
+      );
+    },
+  });
+  return mutate;
+}
+
+export function useSession(org: string, sessionId: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.session(org, sessionId),
+    queryFn: ({ signal }) => api.session(org, sessionId, signal),
+  });
+}
+
+/** The limits and the provider a session created now would get, in a project. */
+export function useSessionDefaults(org: string, projectId: string | undefined, { enabled = true } = {}) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.sessionDefaults(org, projectId),
+    queryFn: ({ signal }) => api.sessionDefaults(org, projectId, signal),
+    enabled,
+  });
+}
+
+function useStoreSession(org: string) {
+  const queryClient = useQueryClient();
+  return (session: Session) => {
+    queryClient.setQueryData(queryKeys.session(org, session.id), session);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(org) });
+  };
+}
+
+export function useCreateSession(org: string) {
+  const { api } = useServices();
+  const store = useStoreSession(org);
+  return useMutation({
+    mutationFn: ({ input, idempotencyKey }: { input: CreateSession; idempotencyKey: string }) =>
+      api.createSession(org, input, idempotencyKey),
+    onSuccess: store,
+  });
+}
+
+export function useUpdateSession(org: string, sessionId: string) {
+  const { api } = useServices();
+  const store = useStoreSession(org);
+  return useMutation({
+    mutationFn: (change: UpdateSession) => api.updateSession(org, sessionId, change),
+    onSuccess: store,
+  });
+}
+
+export function useEndSession(org: string, sessionId: string) {
+  const { api } = useServices();
+  const store = useStoreSession(org);
+  return useMutation({ mutationFn: () => api.endSession(org, sessionId), onSuccess: store });
+}
+
+export function useMoveSession(org: string, sessionId: string) {
+  const { api } = useServices();
+  const store = useStoreSession(org);
+  return useMutation({
+    mutationFn: ({ input, idempotencyKey }: { input: MoveSession; idempotencyKey: string }) =>
+      api.moveSession(org, sessionId, input, idempotencyKey),
+    onSuccess: store,
+  });
+}
+
+export function useAudit(org: string, cursor: string | undefined) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.audit(org, cursor),
+    queryFn: ({ signal }) => api.audit(org, cursor, signal),
+  });
+}
+
+interface Outcome<T> {
+  onSuccess: (result: T) => void;
+  onError?: (error: unknown) => void;
+}
+
+/**
+ * `useMutation` for a command that carries a credential. The mutation cache keeps the input of every
+ * command for a while, so this one hands it to the API and keeps nothing.
+ */
+export function useSecretCommand<Input, T>(send: (input: Input) => Promise<T>, store: (result: T) => void) {
+  const [state, setState] = useState<{ isPending: boolean; error: unknown }>({
+    isPending: false,
+    error: null,
+  });
+  const run = async (input: Input, { onSuccess, onError }: Outcome<T>) => {
+    setState({ isPending: true, error: null });
+    let result: T;
+    try {
+      result = await send(input);
+    } catch (error) {
+      setState({ isPending: false, error });
+      onError?.(error);
+      return;
+    }
+    setState({ isPending: false, error: null });
+    store(result);
+    onSuccess(result);
+  };
+  return { ...state, run };
+}
+
+export function useProviderProfiles(org: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.providerProfiles(org),
+    queryFn: ({ signal }) => api.providerProfiles(org, signal),
+  });
+}
+
+export function useProviderProfile(org: string, profileId: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.providerProfile(org, profileId),
+    queryFn: ({ signal }) => api.providerProfile(org, profileId, signal),
+  });
+}
+
+function useStoreProfile(org: string) {
+  const queryClient = useQueryClient();
+  return (profile: ProviderProfileDetail) => {
+    queryClient.setQueryData(queryKeys.providerProfile(org, profile.id), profile);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.providerProfiles(org), exact: true });
+  };
+}
+
+export function useCreateProviderProfile(org: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (input: CreateProviderProfile) => api.createProviderProfile(org, input),
+    useStoreProfile(org),
+  );
+}
+
+export function useAddProviderProfileVersion(org: string, profileId: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (input: CreateProviderProfileVersion) => api.addProviderProfileVersion(org, profileId, input),
+    useStoreProfile(org),
+  );
+}
+
+export function useValidateProviderProfile(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (version: number) => api.validateProviderProfile(org, profileId, version),
+    onSuccess: useStoreProfile(org),
+  });
+}
+
+export function useEnableProviderProfile(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (version: number) => api.enableProviderProfile(org, profileId, version),
+    onSuccess: useStoreProfile(org),
+  });
+}
+
+export function useDisableProviderProfile(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.disableProviderProfile(org, profileId),
+    onSuccess: useStoreProfile(org),
+  });
+}
+
+/** The harnesses of this installation, with the accounts the person can use for each. */
+export function useHarnesses(org: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.harnesses(org),
+    queryFn: ({ signal }) => api.harnesses(org, signal),
+  });
+}
+
+/** The models to choose from in a project; without one, by what the organization says. */
+export function useHarnessModels(org: string, projectId?: string, { enabled = true } = {}) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.harnessModels(org, projectId),
+    queryFn: ({ signal }) => api.harnessModels(org, projectId, signal),
+    enabled,
+    // Settings decide what is on it, and those change rarely.
+    staleTime: 60_000,
+  });
+}
+
+export function useHarnessAccounts(org: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.harnessAccounts(org),
+    queryFn: ({ signal }) => api.harnessAccounts(org, signal),
+  });
+}
+
+function useForgetHarnessAccounts(org: string) {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.harnessAccounts(org) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.harnesses(org) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.accountLimits(org) });
+  };
+}
+
+export function useCreateHarnessAccount(org: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (input: CreateHarnessAccount) => api.createHarnessAccount(org, input),
+    useForgetHarnessAccounts(org),
+  );
+}
+
+export function useRotateHarnessAccount(org: string, accountId: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (credential: string) => api.rotateHarnessAccount(org, accountId, credential),
+    useForgetHarnessAccounts(org),
+  );
+}
+
+/** Its answer is an address with a state in it, which works once. */
+export function useStartHarnessSignIn(org: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (input: StartHarnessSignIn) => api.startHarnessSignIn(org, input),
+    () => undefined,
+  );
+}
+
+export function useAnswerHarnessSignIn(org: string, signInId: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (input: HarnessSignInAnswer) => api.answerHarnessSignIn(org, signInId, input),
+    useForgetHarnessAccounts(org),
+  );
+}
+
+/** Nobody waits for it: one that is not cancelled ends by itself. */
+export function useCancelHarnessSignIn(org: string) {
+  const { api } = useServices();
+  return (signInId: string) => {
+    api.cancelHarnessSignIn(org, signInId).catch(() => undefined);
+  };
+}
+
+export function useRemoveHarnessAccount(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (accountId: string) => api.removeHarnessAccount(org, accountId),
+    onSuccess: useForgetHarnessAccounts(org),
+  });
+}
+
+/** The shared connectors and the person's own. Only for those who may use connectors. */
+export function useConnectors(org: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.connectors(org),
+    queryFn: ({ signal }) => api.connectors(org, signal),
+    enabled,
+  });
+}
+
+export function useConnector(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.connector(org, connectorId),
+    queryFn: ({ signal }) => api.connector(org, connectorId, signal),
+  });
+}
+
+function useStoreConnector(org: string) {
+  const queryClient = useQueryClient();
+  return (connector: ConnectorDetail) => {
+    queryClient.setQueryData(queryKeys.connector(org, connector.id), connector);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org), exact: true });
+  };
+}
+
+export function useCreateConnector(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: ({ input, idempotencyKey }: { input: CreateConnector; idempotencyKey: string }) =>
+      api.createConnector(org, input, idempotencyKey),
+    onSuccess: useStoreConnector(org),
+  });
+}
+
+export function useUpdateConnector(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (change: UpdateConnector) => api.updateConnector(org, connectorId, change),
+    onSuccess: useStoreConnector(org),
+  });
+}
+
+export function useRemoveConnector(org: string, connectorId: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.removeConnector(org, connectorId),
+    // The connector itself is not read again: its page is still open, and it would answer "not found".
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org), exact: true }),
+  });
+}
+
+export function usePutConnectorCredential(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (credential: string) => api.putConnectorCredential(org, connectorId, credential),
+    useStoreConnector(org),
+  );
+}
+
+export function useRemoveConnectorCredential(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.removeConnectorCredential(org, connectorId),
+    onSuccess: useStoreConnector(org),
+  });
+}
+
+/** The answer works once, for one person, so it goes to the caller and into no cache. */
+export function useStartConnectorSignIn(org: string, connectorId: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useSecretCommand(
+    () => api.startConnectorSignIn(org, connectorId),
+    // Starting finds the server, and can register the platform there.
+    () => void queryClient.invalidateQueries({ queryKey: queryKeys.connector(org, connectorId) }),
+  );
+}
+
+export function usePutConnectorOAuth(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useSecretCommand(
+    (input: PutConnectorOAuth) => api.putConnectorOAuth(org, connectorId, input),
+    useStoreConnector(org),
+  );
+}
+
+export function useRefreshConnector(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.refreshConnector(org, connectorId),
+    onSuccess: useStoreConnector(org),
+  });
+}
+
+export function usePutConnectorToolRule(org: string, connectorId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (rule: PutConnectorToolRule) => api.putConnectorToolRule(org, connectorId, rule),
+    onSuccess: useStoreConnector(org),
+  });
+}
+
+/** What the agent of a session can reach. Everyone who can read the session can read this. */
+export function useSessionConnectors(org: string, sessionId: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.sessionConnectors(org, sessionId),
+    queryFn: ({ signal }) => api.sessionConnectors(org, sessionId, signal),
+  });
+}
+
+export function usePutSessionConnectors(org: string, sessionId: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (connectorIds: string[]) => api.putSessionConnectors(org, sessionId, connectorIds),
+    onSuccess: (connectors) => {
+      queryClient.setQueryData(queryKeys.sessionConnectors(org, sessionId), connectors);
+    },
+  });
+}

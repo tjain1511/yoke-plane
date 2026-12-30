@@ -1,0 +1,37 @@
+# Added by `e2e/run.sh --browser`: the same stack with a browser in it. People see what they would see
+# in production, so the idle timeout, lifetime and approval timeout are the platform defaults again.
+x-defaults: &defaults
+  YOKE_IDLE_TIMEOUT_SECONDS: ""
+  YOKE_MAX_LIFETIME_SECONDS: ""
+  YOKE_APPROVAL_TIMEOUT_SECONDS: ""
+
+services:
+  api:
+    environment:
+      <<: *defaults
+  worker: { environment: *defaults }
+
+  # Pictures come out as a tar archive on stdout, messages on stderr, as for `visual`.
+  browser:
+    build:
+      context: e2e/gallery
+      dockerfile: Containerfile
+    image: localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    command: ["sh", "-c", "node walk-through.mjs; code=$$?; tar -cC /tmp/walk-through .; exit $$code"]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The web app is on localhost here, as on a developer's machine. The script forwards the port of
+    # the identity provider, so that sign-in follows the real redirects.
+    network_mode: service:web
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      idp: { condition: service_healthy }
+      web: { condition: service_healthy }
+      worker: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+      marker-http: { condition: service_healthy }
+      oauth-mcp: { condition: service_healthy }
+      git-host: { condition: service_healthy }

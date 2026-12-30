@@ -1,0 +1,311 @@
+/* Entry point: Tailwind, the tokens, and the mapping from tokens to utilities. */
+@import 'tailwindcss';
+@import './tokens.css';
+@import './brand.css';
+@import './glyphs.css';
+@import './status-text.css';
+
+/* node_modules is not scanned by default, and this package is linked from there. */
+@source '../**/*.{ts,tsx}';
+@source not '../**/*.test.{ts,tsx}';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme inline {
+  /* Only semantic colours exist as utilities; the default palette is removed. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-muted: var(--brand-muted);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-rest: var(--chart-rest);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-xs: 0 1px 2px 0 var(--shadow-color);
+  --shadow-sm: 0 1px 3px 0 var(--shadow-color), 0 1px 2px -1px var(--shadow-color);
+  --shadow-md: 0 4px 8px -2px var(--shadow-color), 0 2px 4px -2px var(--shadow-color);
+  --shadow-lg: 0 12px 24px -6px var(--shadow-color), 0 4px 8px -4px var(--shadow-color);
+
+  --font-sans: var(--font-family-sans);
+  --font-mono: var(--font-family-mono);
+
+  --text-xs: var(--type-xs);
+  --text-xs--line-height: 1.35;
+  --text-sm: var(--type-sm);
+  --text-sm--line-height: 1.45;
+  --text-base: var(--type-base);
+  --text-base--line-height: 1.5;
+  --text-lg: var(--type-lg);
+  --text-lg--line-height: 1.5;
+  --text-xl: var(--type-xl);
+  --text-xl--line-height: 1.4;
+  --text-2xl: var(--type-2xl);
+  --text-2xl--line-height: 1.3;
+  --text-3xl: var(--type-3xl);
+  --text-3xl--line-height: 1.2;
+
+  --spacing: var(--space-unit);
+  --spacing-gutter: var(--space-gutter);
+  --spacing-section: var(--space-section);
+  /* What a notch, rounded corners and the home bar of a phone cover. Zero everywhere else. */
+  --spacing-safe-top: env(safe-area-inset-top, 0px);
+  --spacing-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --spacing-safe-left: env(safe-area-inset-left, 0px);
+  --spacing-safe-right: env(safe-area-inset-right, 0px);
+
+  /* So `transition-colors` alone is right. */
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--easing-standard);
+  --ease-standard: var(--easing-standard);
+  --ease-exit: var(--easing-exit);
+
+  --animate-fade-in: fade-in var(--duration-normal) var(--easing-standard);
+  --animate-fade-out: fade-out var(--duration-fast) var(--easing-exit);
+  --animate-rise-in: rise-in var(--duration-normal) var(--easing-standard);
+  --animate-enter-right: enter-right var(--duration-normal) var(--easing-standard);
+  --animate-pop-in: pop-in var(--duration-fast) var(--easing-standard);
+  --animate-pop-out: pop-out var(--duration-fast) var(--easing-exit);
+  --animate-slide-in-left: slide-in-left var(--duration-slow) var(--easing-standard);
+  --animate-slide-out-left: slide-out-left var(--duration-normal) var(--easing-exit);
+  --animate-slide-in-right: slide-in-right var(--duration-slow) var(--easing-standard);
+  --animate-slide-out-right: slide-out-right var(--duration-normal) var(--easing-exit);
+  --animate-slide-in-top: slide-in-top var(--duration-normal) var(--easing-standard);
+  --animate-slide-in-bottom: slide-in-bottom var(--duration-slow) var(--easing-standard);
+  --animate-slide-out-bottom: slide-out-bottom var(--duration-normal) var(--easing-exit);
+  --animate-expand: expand var(--duration-normal) var(--easing-standard);
+  --animate-collapse: collapse var(--duration-fast) var(--easing-exit);
+  /* A quick answer shows no placeholder at all, instead of one that flashes. */
+  --animate-skeleton:
+    fade-in var(--duration-normal) var(--duration-fast) var(--easing-standard) backwards,
+    pulse 2s 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/*
+ * For a control that looks smaller than a finger: 40 px around its middle answer too. The control has to be
+ * positioned, normally with `relative`. The check of the app in demo mode finds controls that need it.
+ */
+@utility touch-target {
+  @media (pointer: coarse) {
+    &::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 2.5rem);
+      height: max(100%, 2.5rem);
+      translate: -50% -50%;
+      content: '';
+    }
+  }
+}
+
+/*
+ * For what is added to a list while somebody looks at it: a message, a session. It needs `useArrivals` on
+ * the list. A transition with a starting style and no animation, so that it does not run for what was there.
+ */
+@utility arrive {
+  transition-property: opacity, translate, color, background-color, border-color;
+  transition-duration: var(--duration-normal), var(--duration-normal), var(--duration-fast);
+  transition-timing-function: var(--easing-standard);
+
+  @starting-style {
+    [data-live] & {
+      opacity: 0;
+      translate: 0 0.375rem;
+    }
+  }
+}
+
+/* For the element around the pages of a layout: each one that comes rises into its place. */
+@utility pages {
+  & > * {
+    animation: rise-in var(--duration-normal) var(--easing-standard);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 0.375rem;
+  }
+}
+@keyframes enter-right {
+  from {
+    opacity: 0;
+    translate: 1rem;
+  }
+}
+@keyframes expand {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+  }
+}
+@keyframes collapse {
+  from {
+    height: var(--radix-collapsible-content-height);
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes slide-out-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes slide-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes slide-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+@keyframes slide-in-bottom {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes slide-out-bottom {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-family-sans);
+    font-size: var(--type-sm);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* The press feedback is ours; the grey flash of a phone would come on top of it. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* No waiting for a second tap that would zoom. */
+  button,
+  a,
+  label,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  /* One focus ring for everything. An outline also survives forced-colours mode. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--brand-muted);
+    color: var(--foreground);
+  }
+
+  button:not(:disabled, [aria-disabled='true']),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

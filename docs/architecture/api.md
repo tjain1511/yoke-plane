@@ -1,0 +1,252 @@
+# API contracts
+
+All payloads are defined once as zod schemas in `packages/contracts` and used by the api for validation, by web for types, and by tests. This document describes the shape; the schemas are authoritative.
+
+## Conventions
+
+- Base path `/api/v1`. JSON only. Timestamps are ISO 8601 UTC strings. IDs are UUID strings.
+- **Auth:** browser requests use the `yoke_session` HTTP-only, `SameSite=Lax` cookie plus a CSRF header on unsafe methods. Programs use `Authorization: Bearer yk_<prefix>_<secret>` on the same routes, with no CSRF header. A request with a token never falls back to its cookie. A token works in one organization, is limited by its scopes and by the current role of its user, and is read again on every request and on open streams, so revocation is immediate.
+- **Organization context:** every tenant route is under `/api/v1/orgs/:orgSlug/…`. The api resolves the slug, checks the caller's membership and role on every request, and sets the database tenancy context. A slug the caller cannot access returns 404, not 403, so organization names do not leak.
+- **Errors** use one envelope: `{ "error": { "code": "session_not_found", "message": "…", "details": { … } } }` with a stable `code`. Validation errors list fields. Denials say which permission or setting blocked the request when the caller may know.
+- **Idempotency:** unsafe requests accept `Idempotency-Key`. Session creation, message posting and moving a session require it. A repeat with the same key and body returns the stored response; the same key with a different body returns 409. Requests whose answer holds a secret shown once (tokens, webhooks, subscriptions, credentials) take no key, so the secret is never stored for replay. Webhooks use the sender's delivery ID instead.
+- **Rate limits:** token buckets in PostgreSQL, shared by all replicas: per token, per organization for all its tokens, and per webhook. Above the limit the answer is 429 with `Retry-After`. Requests with an unknown token or a wrong signature are refused before they are counted.
+- **Pagination:** cursor based: `?cursor=…&limit=…` returning `{ items, nextCursor }`.
+- **Versioning:** additive changes within `v1`. Event payloads carry `v`.
+
+## Resources
+
+| Area | Routes | Milestone |
+| --- | --- | --- |
+| Health | `GET /healthz`, `GET /readyz` | M0 |
+| Auth | `GET /auth/login?org=…`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/v1/me` | M1 |
+| Organizations | `GET /api/v1/orgs`, `POST /api/v1/me/active-org` | M1 |
+| Projects | `GET|POST /orgs/:org/projects`, `GET|PATCH /orgs/:org/projects/:id` | M1 |
+| Sessions | `GET|POST /orgs/:org/sessions`, `GET|PATCH /orgs/:org/sessions/:id`, `POST …/:id/end` | M1 |
+| Personal marks | `PUT|DELETE /orgs/:org/sessions/:id/pin`, `PUT …/:id/seen` → 204. Browser only; see [below](#pins-and-what-is-unread) | M12 |
+| Move | `POST /orgs/:org/sessions/:id/move` `{ providerProfileId }` → 202 with the session; see [session-lifecycle.md](session-lifecycle.md#moving-to-another-provider) | M9 |
+| Session defaults | `GET /orgs/:org/session-defaults?projectId=…`: the limits of a new session, the provider profiles it may use, and the one each harness gets without a choice | M1, M9 |
+| Messages | `GET|POST /orgs/:org/sessions/:id/messages` | M1 |
+| Images of messages | `POST /orgs/:org/attachments?name=…&projectId=…` with the image as the body → 201; `DELETE …/attachments/:id` before it is sent; `GET /orgs/:org/sessions/:id/attachments/:attachmentId`; see [below](#send-images) | M11 |
+| Models and modes | `GET /orgs/:org/harness-models?projectId=…`: for every enabled harness its models, efforts and permission modes, and what the settings leave of them | M9 |
+| Stream | `GET /orgs/:org/sessions/:id/events` (SSE) | M1 |
+| Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt`, `POST …/turns/:turnId/activities/:activityId/stop` | M1, M11 |
+| Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision }` | M1 |
+| Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only | M7 |
+| Providers | `GET|POST /orgs/:org/provider-profiles`, `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/disable` | M2, M4 |
+| Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id` | M2 |
+| Connectors | `GET|POST /orgs/:org/connectors`, `POST …/:id/test`, grants, policies | M3 |
+| Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |
+| Secret sources | `GET|POST /orgs/:org/secret-sources`, `GET|PATCH|DELETE …/:id`, `PUT …/:id/configuration`, `POST …/:id/validate` (admin) | M3 |
+| Secret bindings | `GET /orgs/:org/secret-bindings?projectId=…` (members), `POST` and `DELETE …/:id` (admin), `GET|PUT /orgs/:org/sessions/:id/secret-bindings` | M3 |
+| Git hosts | `GET /orgs/:org/git/hosts`: what the caller can do with each host. `GET|PUT|DELETE /orgs/:org/git/apps/:host`: the App (admin; never answers the secret) | M10 |
+| Git accounts | `GET /orgs/:org/git/accounts?owner=me|all` (`all`: admin), `POST` `{ host, token }`, `DELETE …/:id`; `POST …/git/accounts/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only); `GET /oauth/git/callback` (public; the state is the authority) | M10 |
+| Repositories | `GET …/git/accounts/:id/repositories?query=…`, `GET …/git/accounts/:id/branches?repository=owner/name&query=…`, both with pages, for the caller's own accounts | M10 |
+| Work in a repository | `GET …/sessions/:id/repository`; `POST …/repository/operations` → 202, `GET …/repository/operations/:operationId`; `POST …/repository/pull-request`, `POST …/repository/pull-request/refresh` | M10 |
+| Settings | `GET /orgs/:org/settings?scope=…`, `PUT …/settings/:key`, preview, history, `POST …/settings/rollback` | M5 |
+| Usage | `GET /orgs/:org/usage`, `GET /orgs/:org/sessions/:id/usage`, `GET /orgs/:org/harness-accounts/limits?owner=me|all`, `POST /orgs/:org/harness-accounts/:id/limits/refresh` | M5, M9 |
+| Audit | `GET /orgs/:org/audit` | M1 (read), grows per milestone |
+| Members | `GET /orgs/:org/members`, invitations, role changes | M5 |
+| API tokens | `GET|POST /orgs/:org/tokens`, `DELETE …/:id` (service); `GET|POST /api/v1/me/tokens`, `DELETE …/:id` (personal). Browser only: no token can make a token. | M6 |
+| Account pools | `GET|POST /orgs/:org/harness-account-pools`, `GET|PATCH|DELETE …/:id` | M6 |
+| Webhooks | `GET|POST /orgs/:org/webhooks`, `GET|PATCH|DELETE …/:id`, `POST …/:id/rotate-secret`, `GET …/:id/deliveries` | M6 |
+| Event subscriptions | `GET|POST /orgs/:org/subscriptions`, `GET|PATCH|DELETE …/:id`, `GET …/:id/deliveries`, `POST …/deliveries/:deliveryId/redeliver` | M6 |
+| Inbound hook | `POST /hooks/v1/:endpointId` (signature, no cookie or token) | M6 |
+| Management MCP | `POST /mcp/v1/manage` (API token) | M6 |
+| OpenAPI | `GET /api/v1/openapi.json`, generated from the contracts | M6 |
+| Runtime | `GET /runtime/v1/connect` (WebSocket upgrade) | M1 |
+| Runtime access | `GET /runtime/v1/access/:grantId` (WebSocket upgrade, token of the grant) | M7 |
+
+### Tokens, cost and limits
+
+`GET …/usage` takes `groupBy` (`user`, `project`, `profile`, `harness`, `model`, `account`), `owner` (`me`, or `all` with `usage.read`), `from`, `to` and `accountMode`. Its `tokens` has the total, a row for each group, the days (UTC), and `unpricedModels`.
+
+- `costMicros` is money, of turns with an API key. `listPriceMicros` is what all other turns would have cost, and nobody pays it. Both leave out `unpricedTurns`. `partialTurns` ended without a final report and count with what was known by then.
+- Machines belong to no model or account: grouped by those, `rows` is empty. `accountMode` filters tokens only.
+- `turn.completed`, `turn.failed` and `turn.interrupted` carry `cost`: the tokens, `billed`, `costMicros` or null, and `costSource` (`reported`, `computed`, `none`). `partial: true` says that the turn was cut off and used at least that. `unreported` names the counts of the cache that the harness said nothing about; they are 0.
+- `turn.usage` has what a turn used until then, in `modelUsage`. The last one counts, until the turn ends with its `cost`.
+- `GET …/harness-accounts/limits` answers for subscriptions: the windows as the vendor names them, how much is used, when they reset and when that was seen, the last limit that ended a turn, and for accounts without windows the tokens that we counted. `owner=all` needs `usage.read`. `source` is `turn` or `live`: where the newest number came from.
+- `POST …/harness-accounts/:id/limits/refresh` asks the vendor, at most once a minute for an account, and answers `{outcome, limits}` with the newest that is known. `outcome` is `live`, `turned_off` (the setting `usage.liveLimits`), `unsupported` (the stored login of this harness cannot read them), `login_refused` or `unavailable`. Only for one's own subscriptions: any other account is 404. Needs `harness_account.use`, and no `Idempotency-Key`.
+- `turn.limits` says that a turn reported limits. `turn.failed.limit` is there when a limit ended the turn; `error` then says so in words, with the time of the reset if it is known.
+
+See [0023](decisions/0023-reported-cost-and-limits.md) and [0029](decisions/0029-live-limits.md).
+
+### Budgets for money
+
+Three settings limit what turns with API keys may cost in a calendar month (UTC), in millionths of a US dollar: `budget.monthlyCostMicros` (the organization), `budget.monthlyCostMicrosPerProject` and `budget.monthlyCostMicrosPerUser`, which people can lower for themselves. They are changed, locked and audited like every other setting.
+
+- Once a budget is used up, a message or a session with a first message is refused with 429 `budget_exceeded` and `details` `{setting, scope, budget, limit, resetsAt}`; `budget` is `organization`, `project` or `user`. Turns with a subscription or without an account are never refused.
+- It is checked again when a turn is sent to its machine. One that was accepted before then ends with `turn.failed`, and the audit log has `turn.refused`. Turns that already run go on.
+- `budget.warning` follows a turn that left at most 20% (`level: "warning"`) or nothing (`"exceeded"`) of a budget, with its `scope`, the `percent` used and `resetsAt`; once for each level in a session.
+- `GET …/usage` has `costBudgets` for the current month, whatever period is asked for: the caller's own, and with `usage.read` those of the organization and its projects. `unpricedTurns` are missing in `usedMicros`.
+
+See [0027](decisions/0027-cost-budgets.md).
+
+### Usage and rollback preview
+
+`GET …/usage` includes `busySessions: {organization, caller}`: the sessions that the quotas count now. `POST …/settings/rollback/preview` (organization and platform) answers what a rollback to a version would change, without writing. A message to a session whose machine is paused is refused with `budget_exceeded` once the organization has used its machine hours; one that was queued before is failed by the worker with the same reason.
+
+### Sign in to a connector
+
+The web app calls `POST …/oauth/start` and opens `authorizationUrl` in the same tab. When a sign-in cannot start, the answer is 422 `connector_sign_in_failed` with `details.reason`. The browser comes back to `/o/<org>/settings/connectors/<id>?signIn=success`, or with `signIn=denied` or `signIn=failed` and a `reason` (`ConnectorSignInProblem`). If it is not known who came back, it goes to `/` with the same query. `ConnectorView.oauth` has the state of the caller's sign-in: `signed_out`, `signed_in` or `sign_in_again`.
+
+### Give secrets to sessions
+
+`POST …/secret-sources` with `{ name, projectId?, config, credential }`:
+
+| `config.kind` | `config` | `credential` | Fields it gives |
+| --- | --- | --- | --- |
+| `static` | nothing else | `{ value }` | `value` |
+| `vault` | `address`, `auth` (`token` or `approle`), `engine` (`kv2` or `dynamic`), `path`; optional `namespace`, `mount` (`secret`), `authMount` (`approle`) | `{ token }` or `{ roleId, secretId }` | what is stored there, such as `username` and `password` |
+| `aws_role` | `region`, `roleArn`; optional `externalId`, `sessionName` (`yoke-{sessionId}`), `durationSeconds` (3600) | `{ accessKeyId, secretAccessKey }` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` |
+
+`POST …/secret-bindings` with `{ sourceId, projectId?, mode, delivery }`. `delivery` is `{ "type": "environment", "variables": { "DB_PASSWORD": "password" } }`, or `{ "type": "aws_container" }` for a role whose keys AWS SDKs shall fetch themselves. `mode` is `always`, or `optional` for sessions that name the binding in `secretBindingIds` when they are created or in `PUT …/sessions/:id/secret-bindings` later. Changes count from the next turn.
+
+Routes that take a credential take no `Idempotency-Key`. API tokens cannot use any of these routes.
+
+### Open a terminal or a port
+
+`GET …/sessions/:id/access` says what the caller can open (`terminal`, `port` and `page`, each `{ available, refusal }`), the allowed ports, and the open grants. `POST` with `{ "kind": "terminal" }` or `{ "kind": "port", "port": 3000 }` answers 201 with `{ grant, ticket, ticketExpiresAt, streamPath }`.
+
+The browser then opens a WebSocket at `streamPath?ticket=…` within 30 seconds. Binary messages are data. Text messages are JSON:
+
+| From | Message | Meaning |
+| --- | --- | --- |
+| api | `{ "type": "ready", "expiresAt": "…" }` | Both ends are joined. With `flow=1` also `flow: { resumeKey, received }`, see below |
+| api | `{ "type": "pong", "id": 1, "received": 42, "machineMs": 84 }` | The answer to `ping`: how much input arrived, and how far the machine is from the api (null while unknown) |
+| api | `{ "type": "ended", "reason": "expired" }` | The last message; `AccessEndReason` has all reasons |
+| browser | `{ "type": "resize", "cols": 120, "rows": 32 }` | The window of a terminal changed |
+| browser | `{ "type": "ping", "id": 1 }` | Asks for `pong` |
+| browser | `{ "type": "ack", "bytes": 65536 }` | So much output was drawn, counted from the start. Only with `flow=1` |
+| browser | `{ "type": "close" }` | Ends the grant |
+
+For a terminal, add `&flow=1` to the address to take part in its flow control ([ADR 0030](decisions/0030-typing-into-a-terminal-far-away.md)). The shell is then held up when 512 KiB of output are not acknowledged, so a client that asks for it has to send `ack`. When the connection breaks, open `streamPath?resume=<resumeKey>&from=<bytes of output received>` within 60 seconds, from the same sign-in: the next `ready` has a new key and says how much input arrived, and the output goes on where it stopped. A key that is wrong, late or used is refused with 403. Closing with 1000, 1001 or no code ends the shell. Without `flow=1` everything is as before, and a broken connection ends the grant.
+
+A port grant is one TCP connection to that port on `127.0.0.1` in the machine. `DELETE …/access/:grantId` ends a grant of any kind, by its user or an admin.
+
+**A port as a page** ([ADR 0024](decisions/0024-pages-of-ports.md)): `POST …/sessions/:id/pages` with `{ "port": 3000, "label": "Preview" }` (the label is optional, up to 60 characters) answers 201 with a grant of the kind `page`. It is open until it is ended, for as many connections as the page needs, and in the browser that opened it only (`openedHere`). `GET …/sessions/:id/pages/:grantId/open` is a link for a new tab: it redirects (303) to the page's own address with a ticket that works once, or shows in words that the page is not open here (410). The same port cannot be opened twice in one sign-in (409 `conflict`). An installation without `YOKE_PORTS_URL` has the refusal `not_configured`. When nothing listens on the port, the page itself says so (502).
+
+Refusals: 403 `forbidden` (role, not the owner), 422 `not_allowed_by_policy` (turned off, port not allowed; `details` names the setting), 409 `machine_not_running` or `session_closed`, 422 `not_supported_by_machine`, 409 `conflict` with 20 open grants in the session. The upgrade itself is refused with 401 (not signed in), 403 (`Origin`, or a ticket that is wrong, used or late) or 404. The settings are `access.terminalEnabled`, `access.portForwardingEnabled`, `access.allowedPorts`, `access.maxGrantSeconds`, `access.adminsMayOpen` and `access.terminalInputIsActivity`.
+
+### Create a session
+
+`POST /api/v1/orgs/acme/sessions`
+
+```json
+{ "projectId": "…", "harness": "fake", "providerProfileId": "…", "title": "Fix flaky test", "firstMessage": "…" }
+```
+
+201:
+
+```json
+{
+  "id": "…", "title": "Fix flaky test", "harness": "fake", "status": "open",
+  "machine": { "generation": 1, "status": "requested", "lifetimeDeadlineAt": null, "idleDeadlineAt": null },
+  "effective": { "idleTimeoutSeconds": 900, "maxLifetimeSeconds": 604800, "sources": { "vm.idle_timeout": "platform" } },
+  "createdAt": "…"
+}
+```
+
+The api rejects the request before any compute is asked for when the harness is not enabled, the profile's capabilities cannot meet the session specification, the caller's role does not allow it, or a quota or budget is exhausted. Each has its own error code.
+
+Only `projectId` and `harness` are needed. What is left out is chosen like this:
+
+- `providerProfileId`: the profile in the setting `provider.defaultProfileId`, when it can run the session. Else the only enabled profile that can: of this project, allowed by `provider.allowedProfileIds`, with this harness. Among several, the local one of a development installation. Otherwise the answer is 422 `provider_incompatible`: the api does not guess where code runs.
+- `harnessAccountId`: the caller's own account for the harness, else the organization's.
+- `title`: the first line of `firstMessage`.
+
+### Work in a repository
+
+`repository` can be given when a session is created, by a person, a token or a webhook. It cannot be changed later.
+
+```json
+{ "repository": { "host": "github", "fullName": "acme/web", "accountId": "…", "ref": "main" } }
+{ "repository": { "url": "https://github.com/acme/public" } }
+```
+
+- With `fullName` it is cloned with a git account of the session's owner: the one named, or the one connected last. With `url` as anybody could, so it has to be public. `ref` is a branch, a tag or a commit; without it the default branch.
+- Creating a session never asks the host. Refusals: 422 `git_account_required` (none that works), 422 `not_allowed_by_policy` with `details.setting` (`git.*`).
+- `Session.repository` has the `status` (`pending`, `cloning`, `ready`, `failed`), the `problem` (`GitCloneProblem`) and the `branch` and `commit` as of the last turn.
+- The clone is part of the first turn on a machine. The events `repository.status` say `cloning`, then `cloned` or `failed`, and `moved` when a turn left another branch or commit checked out. After `failed` comes `turn.failed`, and the next message tries again.
+- With an account, and if `git.branchPerSession` is on, the session works on `Session.repository.workBranch`, made from `baseBranch`.
+- `GET …/repository` answers the last report of the machine (`changes`, null when nothing changed yet), the pull request and suggested texts. Whoever can read the session can read it.
+- `POST …/repository/operations` takes a `RepositoryAction` (`refresh`, `diff`, `commit`, `push`) and needs `repository.change`. The operation has an `outcome` within seconds; `expiresAt` says when it counts as `timed_out`. Refusals before the machine is asked: 409 `session_busy`, `session_closed`, `machine_not_running` or `repository_not_ready` with `details.problem` (`RepositoryProblem`), 422 `git_account_required` or `not_allowed_by_policy`.
+- `POST …/repository/pull-request` needs a pushed branch with commits that the base does not have. If one is open already, it is answered.
+- The events are `repository.changes` with the counts, and `repository.committed`, `repository.pushed` and `repository.pull_request` for what a person did or the host said. The audit log has `repository.commit`, `repository.push` and `repository.pull_request`.
+- Errors of the host are 422 `git_host_failed` with `details.reason` (`GitProblem`). The browser comes back from connecting to `/o/<org>/settings/git?connect=success`, or with `denied` or `failed` and a `reason`; to `/` when it is not known who came back.
+
+### Choose the model and the permission mode
+
+`model`, `reasoningEffort` and `permissionMode` (`auto`, `ask`, `plan`) can be given when a session is created, changed with `PATCH …/sessions/:id`, and sent with a message. `null` means the default of the settings. Whoever may send messages may change them.
+
+- They apply from the next turn that is queued. A turn that runs or waits keeps what it has, and an open approval stays open.
+- What a setting forbids is refused with 422 `not_allowed_by_policy` or `setting_locked` and `details.setting`; what the harness does not have with `model_not_available` or `mode_not_available`.
+- A stored choice that a setting forbids later falls back to the default when the next turn is queued.
+- Changes are the events `session.model_changed` and `session.mode_changed`, with `reason` `user` or `not_allowed`, and the audit entries `session.model` and `session.permission_mode`. `turn.started` says what a turn uses, `turn.model` which model the harness reports.
+
+### Pins and what is unread
+
+What a person keeps about a session for themselves. Whoever may read a session may pin it, also an admin somebody else's; nobody else sees that. `PUT …/sessions/:id/pin` and `DELETE` can be repeated. `PUT …/sessions/:id/seen` says that the person has the session open now, by the clock of the server; the page sends it when it opens, when a turn ends and when its tab comes back. The three change nothing about the session, so they write no audit entry and no event. A program has no list to look at and gets 403.
+
+An item of `GET …/sessions` has `pinned`, `unread`, `awaitingApproval`, `state` and `turnFailure`. `state` is what goes on in the conversation: `working`, `awaiting_approval`, `queued`, `background` (answered, and something that the agent started still runs), `idle`, `failed` (the last turn failed) or `archived`. `turnFailure` says why the last turn failed while `state` is `failed`: an `EndReason`, or the words of the harness. `state` says nothing about the machine, which has `machine.status`, and ends at `machine.lifetimeDeadlineAt`. The rule is `sessionState` in `packages/contracts`, which the web app also applies to the events of the open session. `unread` means that the agent ended a turn, with an answer or a failure, after the caller last had the session open. A session that they never opened is not unread, so nothing lit up for everybody when this was introduced.
+
+The list is ordered by activity, whatever is pinned. The sidebar needs the pinned ones first, and a list in that order would repeat or miss rows when somebody pins while another page loads. So it asks twice: `pinned=only`, and `pinned=without` page by page. Each is a list by activity with a cursor of its own. Without the parameter it is one list of both. `search` finds a part of the title in any case, with every character taken literally.
+### Send images
+
+1. `POST …/attachments` takes the bytes of one PNG, JPEG, WebP or GIF as the body and returns `{ id, name, mediaType, bytes, width, height }`. The bytes say what it is; the `Content-Type` of the request is not looked at. The api stops reading at the limit.
+2. `attachmentIds` of a message, or of a new session, names uploads of the caller, in the order to show them. The text may then be empty. The message in the history, in `message.created` and in the snapshot has `attachments` with what step 1 returned, never the bytes.
+3. `GET …/sessions/:id/attachments/:attachmentId` gives the bytes to whoever may read the session.
+
+- An upload can be sent once, and again in the same session, which makes a copy. Any other use is 404 `not_found`, as is somebody else's upload.
+- Refusals: 413 `image_too_large` (bytes, or a side over 8000 pixels), 415 `image_type_not_supported`, 422 `too_many_images`, 422 `images_not_supported` (the harness or the model), 422 `not_allowed_by_policy` (turned off), 429 `quota_exceeded` (60 uploads that were not sent) and `rate_limited` (6 at the same time).
+- Settings, from the platform down to the user, with locks and limits: `chat.images.enabled` (on), `chat.images.maxBytes` (5 MB, at most 10) and `chat.images.maxPerMessage` (6, at most 20). They are checked again when the message is sent.
+- `GET …/harness-models` says with `images` whether a harness takes images and what the settings allow, and with `acceptsImages` whether a model does.
+- Webhooks and the MCP endpoint cannot send images.
+
+### Session event stream
+
+`GET /api/v1/orgs/acme/sessions/:id/events` with `Accept: text/event-stream`. Resumable with `Last-Event-ID` (the session-level `seq`). The stream starts with a snapshot event so a client needs nothing else to render.
+
+```
+id: 41
+event: message.delta
+data: {"v":1,"turnId":"…","text":"Looking at the test…"}
+
+id: 42
+event: approval.required
+data: {"v":1,"approvalId":"…","turnId":"…","source":"gateway","connector":"github","tool":"create_issue","arguments":{…},"expiresAt":"…"}
+```
+
+Event types: `snapshot`, `message.created`, `message.delta`, `message.completed`, `tool.requested`, `tool.completed`, `approval.required`, `approval.resolved`, `turn.started`, `turn.model`, `turn.limits`, `turn.usage`, `turn.completed`, `turn.failed`, `turn.interrupted`, `budget.warning`, `machine.status`, `connector.denied`, `session.updated`, `session.model_changed`, `session.mode_changed`, `session.moved`, `repository.status`, `repository.changes`, `repository.committed`, `repository.pushed`, `repository.pull_request`, `activity.updated`, `activity.message`, `activity.output`, `agent.state`. Unknown types must be ignored by clients.
+
+`activity.updated` carries a whole activity, a subagent or a background command: what it is, its status, how it ended and who started it. Its ID is only unique within its turn. `tool.requested` and approvals of a subagent have its `activityId`. `activity.output` replaces the output before. The snapshot has `activities` (all that run and the last 30 that ended) and `activeTurn.waiting`. A turn can have several `message.completed` events, one for each time the agent answered. Stopping one activity answers 202 with the activity, 409 `activity_not_stoppable` when it has ended or its harness cannot stop it alone, and needs `session.message`.
+
+`session.moved` has `from` and `to`, each with the ID, kind and name of a provider profile. Moving is refused with 409 `session_busy` (a turn is queued or running), 409 `session_closed` (archived), 409 `conflict` (it is there already), 422 `provider_incompatible` or `not_allowed_by_policy`, 429 `quota_exceeded` or `budget_exceeded`, and 404 for a profile or session that the caller cannot see. A token needs `session.message`. The audit log has it as `session.move` with both profiles and the machine that was given up.
+
+`machine.status` carries status, generation, both deadlines and a `willLose` flag when the next transition destroys unsaved work, so the UI can warn.
+
+## Runtime channel
+
+`GET /runtime/v1/connect` upgrades to WebSocket. First frame from the runtime: `{ "type": "hello", "token": "<bootstrap or resume token>", "runtimeVersion": "…", "harnesses": ["fake"] }`. The api replies `{ "type": "welcome", "sessionId", "generation", "resumeToken" }` or closes with a policy code. Frames after that are defined in `packages/contracts/runtime.ts` and described in [components.md](components.md#runtime-protocol).
+
+## Automation (M6)
+
+There is no separate public API. The routes the dashboard uses are the public API, and a token is one more way to authenticate to them. The usage guide is [../product/api.md](../product/api.md); this section records the design.
+
+```mermaid
+flowchart LR
+  P[Program] -- Bearer token --> API
+  A[Outside agent] -- MCP, Bearer token --> M["/mcp/v1/manage"] -- in-process request, same token --> API
+  S[Other system] -- signed POST --> H["/hooks/v1/:id"] --> ST[session start] --> DB[(PostgreSQL)]
+  API --> ST
+  DB -- jobs, own lane --> W[worker: event delivery] -- signed POST --> R[Subscriber URL]
+```
+
+- **Tokens.** Stored as a prefix and a SHA-256 hash; the lookup before a tenant is known is the `security definer` function `find_api_token`. A personal token acts as its user with at most their current role. A service token has an identity of its own (a `users` row with a reserved `.invalid` address and a membership) with the role `viewer`, `member` or `admin`. Scopes narrow the role, never widen it; `projectId` limits a token to one project. Revoking a service token ends its sessions.
+- **One way to start a session.** The browser route, a token, a webhook and the MCP tools all go through `apps/api/src/session-start.ts`, so settings, quotas, the budget and the audit trail apply the same way. The audit actor kind is `api_token` or `webhook`; a turn's `trigger` is `user`, `api` or `webhook`.
+- **Inbound webhooks.** `POST /hooks/v1/:endpointId`, body up to 1 MiB of JSON. Schemes: `yoke_v1` (`Yoke-Signature: t=<unix s>,v1=<hex>`, HMAC-SHA256 over `<t>.<raw body>`, window of 300 s) and `github` (`X-Hub-Signature-256`). Every valid secret is tried in constant time, and the time is read only after the signature is right. After a rotation the old secret works for `overlapSeconds` (a day by default). An endpoint belongs to the admin who made it and acts with their current role. Modes: `new_session`, or `message_to_session_by_key`, which continues the session recorded for a value of the payload.
+- **Repeats.** A delivery is identified by the sender's ID header, or by the hash of the body. The record is written before anything is started. An accepted delivery or a final refusal replays the same answer with `Yoke-Duplicate: true`; a retryable refusal (rate limit, quota, budget, exhausted pool) or a failure is tried again under the same ID. The same signed content under another ID is also a repeat.
+- **Outbound events.** `session.created`, `session.ended`, `turn.completed`, `turn.failed`, `turn.interrupted`, `approval.required`, `machine.status`. A delivery row and its job are written in the transaction that appends the event. The worker sends them in a lane of its own (`claim_jobs` filtered by kind), so a slow receiver cannot delay turns. Signed as `yoke_v1` with `Yoke-Event-Id`, `Yoke-Event-Type` and `Yoke-Delivery-Id`. At least once, ten attempts with doubling waits up to an hour; a subscription is disabled after twenty failures in a row. The address must be public `https`; it is checked again when the connection is made, and redirects are not followed.
+- **Account pools.** A session created with `harnessAccountPoolId` gets the shared API-key account that was assigned longest ago, chosen under a row lock, and keeps it. An account rests after a rate limit or a refused key: until a minute after its limit resets when the harness said when that is, otherwise longer each time (`restUntil` in `packages/domain`). The list of accounts and the pool say until when, as `rest` and `coolingUntil`. An empty pool is refused with `account_pool_exhausted` (429), never queued and never replaced by another account.
+- **Management MCP.** Lives in the api. Each tool call becomes an in-process request to the route above with the caller's own token, so no rule is implemented twice.
+
+Limits: subscription secrets cannot be rotated; order of events per session is best effort after a retry; a GitHub delivery, which carries no time, could be replayed after its record is purged (30 days).

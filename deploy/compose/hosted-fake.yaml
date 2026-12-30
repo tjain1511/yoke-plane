@@ -1,0 +1,27 @@
+# TESTING ONLY, added by e2e/hosted.sh. Never on a public host: it turns on development mode, in which
+# sessions are processes of the worker without any isolation. The fake harness and the local provider
+# need that, and the sources, which only the development image has.
+services:
+  api:
+    environment:
+      YOKE_ENV: development
+      # The production image would refuse the local provider a second time.
+      NODE_ENV: development
+      YOKE_ENABLED_HARNESSES: fake
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/containers/Containerfile.dev
+      args: !reset {}
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG}
+    working_dir: /workspace/apps/worker
+    command: ["tsx", "src/main.ts"]
+    environment:
+      YOKE_ENV: development
+      # The runtimes dial the public address through the proxy, whose certificate nobody else trusts.
+      NODE_EXTRA_CA_CERTS: /proxy-data/caddy/pki/authorities/local/root.crt
+    volumes:
+      - proxy-data:/proxy-data:ro
+    depends_on:
+      proxy: { condition: service_healthy }

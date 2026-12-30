@@ -1,0 +1,407 @@
+import type { ActivityKind, ImageMediaType, LimitHit, ModelUsage } from '@yoke/contracts';
+import { z } from 'zod';
+import type { JsonObject } from '../cli/json-lines.ts';
+import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
+import { readFileTail } from '../cli/file-tail.ts';
+import type { ToolCall, ToolResult } from '../cli/turn-output.ts';
+import {
+  isEmpty,
+  limitHit,
+  limitWindows,
+  MessageTokens,
+  RateLimitInfo,
+  RunningUsage,
+  sumByModel,
+  usageOfModels,
+  usageOfTurn,
+  UsageSinceLastResult,
+} from './limits.ts';
+
+const ToolUse = z.object({
+  type: z.literal('tool_use'),
+  id: z.string(),
+  name: z.string(),
+  input: z.unknown().optional(),
+});
+const Text = z.object({ type: z.literal('text'), text: z.string() });
+const ToolResultBlock = z.object({
+  type: z.literal('tool_result'),
+  tool_use_id: z.string(),
+  content: z.union([z.string(), z.array(z.unknown())]).optional(),
+  is_error: z.boolean().optional(),
+});
+/** Set on what a subagent says and does. */
+const parent = { parent_tool_use_id: z.string().nullish(), agent_id: z.string().optional() };
+
+/** What the messages about tasks say: subagents, and commands in the background. */
+const Task = z.object({
+  task_id: z.string(),
+  /** One run of the task. A subagent can be started again. */
+  run_id: z.string().optional(),
+  tool_use_id: z.string().optional(),
+  description: z.string().optional(),
+  task_type: z.string().optional(),
+  is_backgrounded: z.boolean().optional(),
+  prompt: z.string().optional(),
+  parent_task_id: z.string().nullish(),
+  status: z.string().optional(),
+  summary: z.string().optional(),
+  patch: z.object({ status: z.string().optional() }).optional(),
+});
+type Task = z.infer<typeof Task>;
+const BackgroundOutput = z.object({ backgroundTaskId: z.string(), backgroundOutputPath: z.string() });
+const CommandInput = z.object({ command: z.string() });
+
+const Message = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('system'),
+    subtype: z.string(),
+    session_id: z.string().optional(),
+    model: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('stream_event'),
+    event: z.object({
+      type: z.string(),
+      delta: z.object({ type: z.string().optional(), text: z.string().optional() }).optional(),
+      /** Of `message_start`. */
+      message: z
+        .object({ id: z.string(), model: z.string().optional(), usage: MessageTokens.optional() })
+        .optional()
+        .catch(undefined),
+      /** Of `message_delta`: the counts of the whole message until then. */
+      usage: MessageTokens.optional().catch(undefined),
+    }),
+    ...parent,
+  }),
+  z.object({
+    type: z.literal('assistant'),
+    message: z.object({
+      id: z.string().optional(),
+      content: z.array(z.unknown()),
+      model: z.string().optional(),
+      usage: MessageTokens.optional().catch(undefined),
+    }),
+    /** The text is an error message, which the result repeats. */
+    is_api_error_message: z.boolean().optional(),
+    ...parent,
+  }),
+  z.object({
+    type: z.literal('user'),
+    message: z.object({ content: z.array(z.unknown()) }),
+    tool_use_result: z.unknown().optional(),
+  }),
+  z.object({
+    type: z.literal('control_request'),
+    request_id: z.string(),
+    request: z.object({
+      subtype: z.string(),
+      tool_name: z.string().optional(),
+      tool_use_id: z.string().optional(),
+      agent_id: z.string().optional(),
+      input: z.unknown().optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal('result'),
+    subtype: z.string(),
+    is_error: z.boolean().optional(),
+    result: z.string().optional(),
+    errors: z.array(z.string()).optional(),
+    permission_denials: z.array(z.object({ tool_name: z.string(), tool_use_id: z.string() })).optional(),
+    usage: z.record(z.string(), z.unknown()).optional(),
+    model_usage_since_last_result: UsageSinceLastResult.optional().catch(undefined),
+    api_error: z.string().nullish(),
+    api_error_status: z.number().nullish(),
+    num_turns: z.number().optional().catch(undefined),
+    /** Why it went on by itself: a task ended. */
+    origin: z
+      .object({ kind: z.string().optional(), runId: z.string().optional() })
+      .nullish()
+      .catch(undefined),
+  }),
+  z.object({ type: z.literal('rate_limit_event'), rate_limit_info: RateLimitInfo }),
+]);
+type Message = z.infer<typeof Message>;
+type Of<T extends Message['type']> = Extract<Message, { type: T }>;
+
+/** What the CLI names as the model of messages that it wrote itself, such as errors. */
+const NO_MODEL = '<synthetic>';
+
+const KINDS: Record<string, ActivityKind> = {
+  local_agent: 'subagent',
+  local_bash: 'background_command',
+};
+
+/** Why the CLI went on without a message: something in the background ended. */
+const TASK_ENDED = 'task-notification';
+
+/** What a call that saves the plan is called. "Write" would read as a change of the project. */
+const SAVE_PLAN = 'Save plan';
+
+/** What a message of the user is made of, as in the vendor's Messages API. */
+export type UserContent =
+  | string
+  | (
+      | { type: 'text'; text: string }
+      | { type: 'image'; source: { type: 'base64'; media_type: ImageMediaType; data: string } }
+    )[];
+
+/** The stream-json protocol of `claude -p`, including its permission requests. */
+export function connectClaudeCode(
+  io: TurnIo,
+  content: UserContent,
+  savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean,
+): TurnProtocol {
+  const { output, activities } = io;
+  io.send({ type: 'user', message: { role: 'user', content } });
+  /** Tasks by the call that started them. */
+  const taskOf = new Map<string, string>();
+  /** What was called, and by which task. */
+  const calls = new Map<string, { input: unknown; activityId: string | undefined }>();
+  const ofAgent = (from: { parent_tool_use_id?: string | null | undefined; agent_id?: string | undefined }) =>
+    from.agent_id ?? (from.parent_tool_use_id ? taskOf.get(from.parent_tool_use_id) : undefined);
+  /** Each result says what was used since the one before. */
+  const usedBefore: ModelUsage[] = [];
+  let mainModel: string | null = null;
+  const running = new RunningUsage();
+  /** `mcp__<server>__<tool>` is an MCP tool; any other name is built in. */
+  const toolCall = (callId: string, name: string, args: unknown): ToolCall => {
+    const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+    if (server && tool) return { callId, server, tool, args };
+    const call = { callId, server: 'claude-code', tool: name, args };
+    return savesPlan(call) ? { ...call, shownAs: SAVE_PLAN } : call;
+  };
+  /** Whether the message of this turn has its answer. */
+  let replied = false;
+  /** Set when the vendor refuses a request because a limit is reached. */
+  let hit: LimitHit = { window: null, minutes: null, resetsAt: null };
+
+  const onStreamEvent = ({ event, parent_tool_use_id: parent }: Of<'stream_event'>) => {
+    const { type, delta, message, usage } = event;
+    if (type === 'content_block_delta' && delta?.type === 'text_delta' && !parent) {
+      output.delta(delta.text ?? '');
+    }
+    const agent = parent ?? '';
+    if (type === 'message_start' && message) running.open(agent, message.id);
+    const used = type === 'message_start' ? message?.usage : type === 'message_delta' ? usage : undefined;
+    if (!used) return;
+    running.add({ agent }, message?.model ?? null, used);
+    output.usageSoFar(running.total());
+  };
+
+  const onAssistant = (message: Of<'assistant'>) => {
+    const { id, model, usage } = message.message;
+    const activityId = ofAgent(message);
+    if (!message.parent_tool_use_id) activities.working();
+    if (id !== undefined && usage && model !== NO_MODEL) {
+      running.add({ agent: message.parent_tool_use_id ?? '', id }, model ?? null, usage);
+      output.usageSoFar(running.total());
+    }
+    // Subagents may use another one.
+    if (model !== undefined && model !== NO_MODEL && !message.parent_tool_use_id) {
+      mainModel = model;
+      output.model(model);
+    }
+    for (const block of message.message.content) {
+      const said = Text.safeParse(block);
+      if (said.success && !message.parent_tool_use_id && !message.is_api_error_message) {
+        output.message(said.data.text);
+      }
+      if (said.success && activityId !== undefined) output.activityMessage(activityId, said.data.text);
+      const used = ToolUse.safeParse(block);
+      if (!used.success) continue;
+      const { id: callId, name, input } = used.data;
+      calls.set(callId, { input, activityId });
+      output.toolRequested({
+        ...toolCall(callId, name, input),
+        ...(activityId !== undefined && { activityId }),
+      });
+    }
+  };
+
+  const onControlRequest = ({ request_id, request }: Of<'control_request'>) => {
+    const { subtype, tool_name, tool_use_id, agent_id: activityId, input } = request;
+    if (subtype !== 'can_use_tool' || tool_name === undefined) {
+      const response = { subtype: 'error', request_id, error: `${subtype} is not supported` };
+      io.send({ type: 'control_response', response });
+      return;
+    }
+    io.background(async () => {
+      const verdict = await output.authorize({
+        ...toolCall(tool_use_id ?? request_id, tool_name, input),
+        ...(activityId !== undefined && { activityId }),
+      });
+      const response = verdict.allow
+        ? { behavior: 'allow', updatedInput: input }
+        : { behavior: 'deny', message: verdict.reason };
+      io.send({ type: 'control_response', response: { subtype: 'success', request_id, response } });
+    });
+  };
+
+  const onLimits = (info: RateLimitInfo) => {
+    if (info.status === 'rejected') hit = limitHit(info);
+    // It does not say which plan it is.
+    output.limits({ plan: null, windows: limitWindows(info) });
+  };
+
+  const onResult = (result: Of<'result'>) => {
+    const { model_usage_since_last_result: models } = result;
+    if (models && Object.keys(models).length > 0) {
+      usedBefore.push(...usageOfModels(models));
+      output.usage(sumByModel(usedBefore));
+    } else if (result.usage) {
+      const used = usageOfTurn(result.usage, mainModel);
+      // A turn that broke off can end with nothing but zeros. What was counted on the way is better.
+      if (!used.every(isEmpty)) output.usage(used);
+    }
+    if (result.subtype !== 'success' || result.is_error) {
+      const error = result.result ?? result.errors?.join('; ') ?? '';
+      const limited = result.api_error === 'usage_limit_reached' || result.api_error_status === 429;
+      io.finish({
+        ok: false,
+        error: error || `Claude Code failed: ${result.subtype}`,
+        ...(limited && { limit: hit }),
+      });
+      return;
+    }
+    // Includes tools the CLI refused by itself, without asking.
+    for (const { tool_name, tool_use_id } of result.permission_denials ?? []) {
+      output.refuse(toolCall(tool_use_id, tool_name, undefined), 'denied by Claude Code');
+    }
+    // A command was stopped after its turn. A resumed session hears of it before the message, and says
+    // that it is done with that without having asked the model.
+    if (result.origin?.kind === TASK_ENDED && result.num_turns === 0 && !replied) return;
+    replied = true;
+    if (result.origin?.runId !== undefined) activities.followedUp(result.origin.runId);
+    activities.answered({ ok: true, ...(result.result && { finalText: result.result }) });
+  };
+
+  /** Tasks of the main agent that it does not wait for, and those that are commands. */
+  const background = new Set<string>();
+  const commands = new Set<string>();
+  /** Tasks that a subagent does not wait for, with that subagent. */
+  const owners = new Map<string, string>();
+  /** Commands that their agent waits for, with what to do when it no longer does. */
+  const waitedFor = new Map<string, () => void>();
+  const onTask = (subtype: string, task: Task) => {
+    const { task_id: id, tool_use_id: callId } = task;
+    if (subtype === 'task_started') {
+      activities.followedUp(id);
+      if (callId !== undefined) taskOf.set(callId, id);
+      const call = callId === undefined ? undefined : calls.get(callId);
+      const command = CommandInput.safeParse(call?.input).data?.command;
+      const kind = KINDS[task.task_type ?? ''] ?? 'other';
+      const parentId = task.parent_task_id ?? call?.activityId ?? null;
+      const start = {
+        ...{ id, kind, title: task.description ?? command ?? 'Task', callId: callId ?? null },
+        detail: (kind === 'subagent' ? task.prompt : command) ?? null,
+        parentId,
+        reports: 'progress' as const,
+      };
+      const begin = (isBackgrounded: boolean) => {
+        if (kind === 'background_command') commands.add(id);
+        if (isBackgrounded && parentId === null) background.add(id);
+        if (isBackgrounded && parentId !== null) owners.set(id, parentId);
+        activities.started(start, () => {
+          const request = { subtype: 'stop_task', task_id: id };
+          io.send({ type: 'control_request', request_id: `yoke-stop-${id}`, request });
+        });
+      };
+      // An agent waits for this command, so it is a call like any other that takes some seconds.
+      if (kind === 'background_command' && task.is_backgrounded === false) {
+        waitedFor.set(id, () => {
+          begin(true);
+        });
+      } else begin(task.is_backgrounded ?? false);
+      return;
+    }
+    if (!activities.has(id)) return;
+    const stopped = { status: 'cancelled', ending: 'stopped', exitCode: null, result: null } as const;
+    if (subtype === 'task_updated' && task.patch?.status === 'killed') activities.ended(id, stopped);
+    if (subtype !== 'task_notification') return;
+    if (task.status === 'stopped') {
+      activities.ended(id, stopped);
+      return;
+    }
+    // The main agent hears of what it started itself, and then goes on.
+    if (background.has(id) && task.run_id !== undefined) activities.expectFollowUp(task.run_id);
+    // So does a subagent that is done already: it is started again.
+    const owner = owners.get(id);
+    if (owner !== undefined && !activities.has(owner)) activities.expectFollowUp(owner);
+    const summary = task.summary ?? null;
+    const isCommand = commands.has(id);
+    const exitCode = isCommand ? /exit code (-?\d+)/.exec(summary ?? '')?.[1] : undefined;
+    activities.ended(id, {
+      status: task.status === 'failed' ? 'failed' : 'completed',
+      ending: 'finished',
+      exitCode: exitCode === undefined ? null : Number(exitCode),
+      // Of a command it only repeats the title and the exit code.
+      result: isCommand ? null : summary,
+    });
+  };
+
+  return {
+    onMessage: (raw: JsonObject) => {
+      const parsed = Message.safeParse(raw);
+      if (!parsed.success) return;
+      const message = parsed.data;
+      switch (message.type) {
+        case 'system':
+          if (message.subtype.startsWith('task_')) {
+            const task = Task.safeParse(raw);
+            if (task.success) onTask(message.subtype, task.data);
+            break;
+          }
+          if (message.subtype !== 'init') break;
+          activities.working();
+          if (message.session_id) output.session(message.session_id);
+          if (message.model !== undefined) output.model(message.model);
+          break;
+        case 'stream_event':
+          onStreamEvent(message);
+          break;
+        case 'assistant':
+          onAssistant(message);
+          break;
+        case 'user':
+          for (const block of message.message.content) {
+            const result = ToolResultBlock.safeParse(block);
+            if (result.success) output.toolCompleted(result.data.tool_use_id, toolResult(result.data));
+          }
+          {
+            const written = BackgroundOutput.safeParse(message.tool_use_result);
+            if (!written.success) break;
+            const { backgroundTaskId, backgroundOutputPath } = written.data;
+            waitedFor.get(backgroundTaskId)?.();
+            waitedFor.delete(backgroundTaskId);
+            activities.reportOutput(backgroundTaskId, () => readFileTail(backgroundOutputPath));
+          }
+          break;
+        case 'control_request':
+          onControlRequest(message);
+          break;
+        case 'rate_limit_event':
+          onLimits(message.rate_limit_info);
+          break;
+        case 'result':
+          onResult(message);
+      }
+    },
+    interrupt: () => {
+      const request = { subtype: 'interrupt' };
+      io.send({ type: 'control_request', request_id: 'yoke-interrupt', request });
+    },
+  };
+}
+
+function toolResult({ content, is_error }: z.infer<typeof ToolResultBlock>): ToolResult {
+  const text =
+    typeof content === 'string'
+      ? content
+      : (content ?? [])
+          .map((block) => Text.safeParse(block))
+          .map((block) => (block.success ? block.data.text : ''))
+          .join('');
+  return is_error ? { ok: false, error: text || 'the tool failed' } : { ok: true, text };
+}

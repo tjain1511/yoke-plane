@@ -1,0 +1,509 @@
+import {
+  type ConnectorDetail,
+  type ConnectorList,
+  type ConnectorOAuthView,
+  type ConnectorToolView,
+  type ConnectorView,
+  CreateConnector,
+  Id,
+  PutConnectorCredential,
+  PutConnectorToolRule,
+  PutSessionConnectors,
+  type SessionConnectorView,
+  type ToolEffect,
+  UpdateConnector,
+} from '@yoke/contracts';
+import {
+  addConnectorCredential,
+  type Connector,
+  type ConnectorCredential,
+  createConnector,
+  createConnectorRefresh,
+  credentialHolder,
+  getConnector,
+  getConnectorCredential,
+  getConnectorOAuth,
+  getConnectorToolRules,
+  listConnectorGrants,
+  listConnectors,
+  listSessionConnectors,
+  lockConnector,
+  putConnectorToolRule,
+  recordConnectorProblem,
+  removeConnector,
+  revokeConnectorCredential,
+  type StoredTool,
+  updateConnector,
+} from '@yoke/db';
+import { allows, decideTool, exposedToolName, isWithin, type ResolvedSettings, SETTINGS } from '@yoke/domain';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { appendUserAction } from '../audit.ts';
+import { grantConnectors, personalConnectorRefused } from '../connectors.ts';
+import { endGrants, type EndingGrant, takeGrants } from '../connector-oauth.ts';
+import { credentialView } from '../credential-view.ts';
+import type { ApiDependencies } from '../dependencies.ts';
+import { ApiError, notFound } from '../http/errors.ts';
+import { idempotent } from '../http/idempotency.ts';
+import {
+  readableSession,
+  requirePermission,
+  runInTenant,
+  sessionIdOf,
+  stayMember,
+  type TenantCall,
+  type TenantRoutes,
+  writableSession,
+} from '../http/tenant.ts';
+import { parse } from '../http/validation.ts';
+import { loadSettings, refusedBy, rejected } from '../settings.ts';
+
+const ConnectorParams = z.object({ connectorId: Id });
+/** The gateway connects and lists within its own limits, which are shorter by default. */
+const REFRESH_TIMEOUT_MS = 60_000;
+
+type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets'>;
+
+/**
+ * The connector catalogue: MCP servers, who may use them, with which credential and under which
+ * policy. The gateway enforces all of it when an agent calls. Routes that take a credential take no
+ * `Idempotency-Key`: its record would hold a hash of the credential.
+ */
+export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRoutes, deps: Deps): void {
+  const { config, secrets } = deps;
+
+  app.get(
+    '/connectors',
+    tenant(async (call) => {
+      requirePermission(call, 'connector.use');
+      const items: ConnectorView[] = [];
+      for (const connector of await listConnectors(call.trx, call.ctx))
+        items.push(await viewOf(call, connector));
+      return {
+        items,
+        nextCursor: null,
+        offeredTransports: config.YOKE_ALLOW_STDIO_CONNECTORS ? ['http', 'stdio'] : ['http'],
+      } satisfies ConnectorList;
+    }),
+  );
+
+  app.get(
+    '/connectors/:connectorId',
+    tenant(async (call) => detailOf(call, (await usableConnector(call)).id)),
+  );
+
+  app.post(
+    '/connectors',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      requirePermission(call, 'connector.use');
+      const input = parse(CreateConnector, call.request.body);
+      await stayMember(call);
+      const own = input.scope === 'personal';
+      requirePermission(call, own ? 'connector.manage_own' : 'connector.manage_shared');
+      if (input.auth === 'oauth' && input.transport === 'stdio') {
+        throw new ApiError('not_implemented', 'signing in with OAuth needs a connector with an address');
+      }
+      if (input.transport === 'stdio' && !config.YOKE_ALLOW_STDIO_CONNECTORS) {
+        throw new ApiError(
+          'connector_not_allowed',
+          'connectors that run a command are turned off in this installation',
+        );
+      }
+      const insecure = input.transport === 'http' && new URL(input.url).protocol !== 'https:';
+      if (insecure && !config.YOKE_ALLOW_PRIVATE_CONNECTORS) {
+        throw new ApiError('connector_not_allowed', 'the address of a connector has to start with https://');
+      }
+      call.reply.code(201);
+      return idempotent(call, input, async () => {
+        const settings = await loadSettings(trx, ctx, config);
+        const http = input.transport === 'http' ? input : undefined;
+        const stdio = input.transport === 'stdio' ? input : undefined;
+        const { name, displayName, scope, transport, auth, credentialMode } = input;
+        if (scope === 'personal' && !settings['connector.allowPersonal'].value) {
+          throw personalConnectorRefused(settings['connector.allowPersonal']);
+        }
+        const policy = input.policy ?? {
+          defaultEffect: settings['connector.defaultEffect'].value,
+          allowReadOnly: false,
+          locked: false,
+        };
+        requireEffect(settings, policy.defaultEffect);
+        const created = await createConnector(trx, ctx, {
+          ownerUserId: scope === 'personal' ? ctx.userId : null,
+          name,
+          displayName,
+          transport,
+          url: http?.url ?? null,
+          command: stdio?.command ?? null,
+          args: stdio?.args ?? [],
+          environment: stdio?.environment ?? {},
+          auth,
+          headerName: http?.headerName ?? null,
+          credentialVariable: stdio?.credentialVariable ?? null,
+          credentialMode,
+          policy,
+          now,
+        });
+        if (!created.ok) throw new ApiError('conflict', 'a connector with this name already exists');
+        const detail = { name, scope, transport, auth, credentialMode, policy };
+        await audit(call, 'create', created.value.id, detail);
+        return detailOf(call, created.value.id);
+      });
+    }),
+  );
+
+  app.patch(
+    '/connectors/:connectorId',
+    tenant(async (call) => {
+      const connector = await manageableConnector(call);
+      const { status, ...patch } = parse(UpdateConnector, call.request.body);
+      if (patch.credentialMode === 'shared' && connector.ownerUserId !== null) {
+        throw new ApiError('validation_failed', 'only connectors of the organization can share a credential');
+      }
+      if (patch.policy && patch.policy.defaultEffect !== connector.policy.defaultEffect) {
+        requireEffect(await loadSettings(call.trx, call.ctx, config), patch.policy.defaultEffect);
+      }
+      const disabledAt =
+        status === undefined ? undefined : status === 'active' ? null : (connector.disabledAt ?? call.now);
+      await updateConnector(call.trx, call.ctx, connector.id, { ...patch, disabledAt });
+      await audit(call, 'update', connector.id, { ...patch, ...(status && { status }) });
+      return detailOf(call, connector.id);
+    }),
+  );
+
+  // Takes it away from every session and deletes everybody's credentials for it.
+  app.delete('/connectors/:connectorId', async (request, reply) => {
+    const removed = await runInTenant(deps, request, reply, async (call) => {
+      const { trx, ctx, now } = call;
+      const connector = await manageableConnector(call);
+      const signIns = await listConnectorGrants(trx, ctx, { connectorId: connector.id });
+      const ending = await takeGrants(deps, trx, ctx, signIns);
+      const orphaned = await removeConnector(trx, ctx, { connectorId: connector.id, now });
+      for (const secretId of orphaned) await secrets.revoke(trx, ctx, secretId);
+      await audit(call, 'remove', connector.id, { name: connector.name, credentials: orphaned.length });
+      return { ctx, ending };
+    });
+    await endGrants(deps, removed.ctx, removed.ending, request.log);
+    return reply.code(204).send();
+  });
+
+  app.put(
+    '/connectors/:connectorId/credential',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      await stayMember(call);
+      const { connector, holder } = await credentialTarget(call);
+      const { credential } = parse(PutConnectorCredential, call.request.body);
+      if (connector.auth === 'none') {
+        throw new ApiError('validation_failed', 'this connector takes no credential');
+      }
+      if (connector.auth === 'oauth') {
+        throw new ApiError('validation_failed', 'sign in to this connector instead of adding a credential');
+      }
+      const stored = await getConnectorCredential(trx, ctx, { connectorId: connector.id, holder });
+      if (stored) {
+        await secrets.rotate(trx, ctx, stored.secretId, credential);
+      } else {
+        const secretId = await secrets.put(trx, ctx, {
+          kind: 'connector.credential',
+          name: connector.name,
+          value: credential,
+          ...(holder !== null && { ownerUserId: holder }),
+        });
+        await addConnectorCredential(trx, ctx, { connectorId: connector.id, holder, secretId, now });
+      }
+      await audit(call, stored ? 'rotate_credential' : 'add_credential', connector.id, {
+        shared: holder === null,
+      });
+      return detailOf(call, connector.id);
+    }),
+  );
+
+  // Deletes the value for good. The next call that would use it is refused. A sign-in also ends at the
+  // connector's server, if that offers it.
+  app.delete('/connectors/:connectorId/credential', async (request, reply) => {
+    const { ctx, ending, detail } = await runInTenant(deps, request, reply, async (call) => {
+      const { trx, now } = call;
+      const { connector, holder } = await credentialTarget(call);
+      const connectorId = connector.id;
+      const stored = await getConnectorCredential(trx, call.ctx, { connectorId, holder });
+      let signIn: EndingGrant[] = [];
+      if (stored) {
+        const { id: credentialId, secretId } = stored;
+        if (connector.auth === 'oauth') {
+          signIn = await takeGrants(deps, trx, call.ctx, [{ connectorId, secretId }]);
+        }
+        await revokeConnectorCredential(trx, call.ctx, { credentialId, now });
+        await secrets.revoke(trx, call.ctx, secretId);
+        await audit(call, 'revoke_credential', connectorId, { shared: holder === null });
+      }
+      return { ctx: call.ctx, ending: signIn, detail: await detailOf(call, connectorId) };
+    });
+    await endGrants(deps, ctx, ending, request.log);
+    return detail;
+  });
+
+  app.put(
+    '/connectors/:connectorId/tool-rules',
+    tenant(async (call) => {
+      const { trx, ctx, now } = call;
+      const { level, ...rule } = parse(PutConnectorToolRule, call.request.body);
+      const connector = level === 'connector' ? await manageableConnector(call) : await usableConnector(call);
+      if (level === 'user') requirePermission(call, 'connector.manage_own');
+      const userId = level === 'user' ? ctx.userId : null;
+      await putConnectorToolRule(trx, ctx, { connectorId: connector.id, userId, ...rule, now });
+      await audit(call, 'set_tool_rule', connector.id, { level, ...rule });
+      return detailOf(call, connector.id);
+    }),
+  );
+
+  // The gateway asks the server, because commands run there. No transaction stays open meanwhile.
+  app.post('/connectors/:connectorId/refresh', async (request, reply) => {
+    const { connectorId, token } = await runInTenant(deps, request, reply, async (call) => {
+      const connector = await usableConnector(call);
+      if ((await viewOf(call, connector)).needsCredential) {
+        const first =
+          connector.auth === 'oauth' ? 'sign in to the connector' : 'add a credential for the connector';
+        throw new ApiError('conflict', `${first} first`);
+      }
+      const expiresAt = new Date(call.now.getTime() + REFRESH_TIMEOUT_MS);
+      return {
+        connectorId: connector.id,
+        token: await createConnectorRefresh(call.trx, call.ctx, { connectorId: connector.id, expiresAt }),
+      };
+    });
+    const answered = await askGateway(config, token).catch((error: unknown) => {
+      request.log.error({ err: error, connectorId }, 'the connector gateway did not answer');
+      return false;
+    });
+    return runInTenant(deps, request, reply, async (call) => {
+      if (!answered) {
+        const problem = 'the connector gateway cannot be reached';
+        await recordConnectorProblem(call.trx, call.ctx, { connectorId, problem });
+      }
+      const detail = await detailOf(call, (await usableConnector(call)).id);
+      const { problem, toolCount } = detail.discovery;
+      await appendUserAction(
+        call.trx,
+        {
+          ...call.ctx,
+          action: 'connector.refresh',
+          target: { type: 'connector', id: connectorId },
+          outcome: problem === null ? 'ok' : 'failed',
+          detail: { toolCount, problem },
+        },
+        call.now,
+      );
+      return detail;
+    });
+  });
+
+  app.get(
+    '/sessions/:sessionId/connectors',
+    tenant(async (call) =>
+      sessionConnectors(call, (await readableSession(call, sessionIdOf(call.request))).id),
+    ),
+  );
+
+  // Calls feel a change at once. The agent sees new tools from its next turn on.
+  app.put(
+    '/sessions/:sessionId/connectors',
+    tenant(async (call) => {
+      const session = await writableSession(call, sessionIdOf(call.request), 'connector.use');
+      const { connectorIds } = parse(PutSessionConnectors, call.request.body);
+      await grantConnectors(call, config, session.id, connectorIds);
+      return sessionConnectors(call, session.id);
+    }),
+  );
+}
+
+/** A locked setting decides for every connector, and a cap leaves only some effects to choose from. */
+function requireEffect(settings: ResolvedSettings, effect: ToolEffect): void {
+  const key = 'connector.defaultEffect';
+  const { value, lockedBy, cap } = settings[key];
+  if (lockedBy && effect !== value) {
+    const message = `${key} is locked at ${lockedBy} scope to "${value}"`;
+    throw rejected({ key, reason: 'locked', message, causedBy: lockedBy }, 'connector.policy');
+  }
+  if (isWithin(SETTINGS[key], effect, cap)) return;
+  throw refusedBy('not_allowed_by_policy', `${key} does not allow "${effect}"`, key, settings[key], { cap });
+}
+
+/** True when the gateway did it, whatever the connector answered. */
+async function askGateway(
+  config: Pick<Deps['config'], 'YOKE_GATEWAY_URL' | 'YOKE_GATEWAY_INTERNAL_URL'>,
+  token: string,
+): Promise<boolean> {
+  const base = (config.YOKE_GATEWAY_INTERNAL_URL ?? config.YOKE_GATEWAY_URL).replace(/\/$/, '');
+  const response = await fetch(`${base}/internal/v1/connector-refreshes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+  });
+  await response.body?.cancel();
+  return response.status === 204;
+}
+
+/** One the caller may use. Another user's personal connector looks like one that does not exist. */
+export async function usableConnector(call: TenantCall, lock = false): Promise<Connector> {
+  requirePermission(call, 'connector.use');
+  const { connectorId } = parse(ConnectorParams, call.request.params);
+  const connector = await (lock ? lockConnector : getConnector)(call.trx, call.ctx, connectorId);
+  if (!connector || (connector.ownerUserId !== null && connector.ownerUserId !== call.ctx.userId)) {
+    throw notFound('connector');
+  }
+  return connector;
+}
+
+const canManage = ({ ctx }: TenantCall, connector: Connector): boolean =>
+  allows(ctx, connector.ownerUserId === ctx.userId ? 'connector.manage_own' : 'connector.manage_shared');
+
+/** One the caller may change, locked until the transaction ends. */
+export async function manageableConnector(call: TenantCall): Promise<Connector> {
+  const connector = await usableConnector(call, true);
+  const permission =
+    connector.ownerUserId === call.ctx.userId ? 'connector.manage_own' : 'connector.manage_shared';
+  requirePermission(call, permission, { type: 'connector', id: connector.id });
+  return connector;
+}
+
+/** Whose credential the caller sets: the organization's when the connector shares one. */
+export async function credentialTarget(
+  call: TenantCall,
+): Promise<{ connector: Connector; holder: string | null }> {
+  const connector = await usableConnector(call, true);
+  const holder = credentialHolder(connector, call.ctx.userId);
+  const permission = holder === null ? 'connector.manage_shared' : 'connector.manage_own';
+  requirePermission(call, permission, { type: 'connector', id: connector.id });
+  return { connector, holder };
+}
+
+async function viewOf(call: TenantCall, connector: Connector): Promise<ConnectorView> {
+  const { trx, ctx } = call;
+  const holder = credentialHolder(connector, ctx.userId);
+  const stored =
+    connector.auth === 'none'
+      ? undefined
+      : await getConnectorCredential(trx, ctx, { connectorId: connector.id, holder });
+  return {
+    id: connector.id,
+    name: connector.name,
+    displayName: connector.displayName,
+    scope: connector.ownerUserId === null ? 'organization' : 'personal',
+    status: connector.disabledAt ? 'disabled' : 'active',
+    transport: connector.transport,
+    url: connector.url,
+    command: connector.command,
+    args: connector.args,
+    environment: Object.keys(connector.environment),
+    auth: connector.auth,
+    headerName: connector.headerName,
+    credentialVariable: connector.credentialVariable,
+    credentialMode: connector.credentialMode,
+    policy: connector.policy,
+    credential: stored ? credentialView(stored.credential) : null,
+    needsCredential: connector.auth !== 'none' && (!stored || stored.signInRequired),
+    ...(connector.auth === 'oauth' && { oauth: await oauthView(call, connector.id, stored) }),
+    manageable: canManage(call, connector),
+    discovery: {
+      toolCount: connector.tools?.length ?? 0,
+      hash: connector.toolsHash,
+      refreshedAt: connector.toolsRefreshedAt?.toISOString() ?? null,
+      changedAt: connector.toolsChangedAt?.toISOString() ?? null,
+      changes: connector.toolsChanges,
+      problem: connector.refreshProblem,
+    },
+    createdAt: connector.createdAt.toISOString(),
+  };
+}
+
+async function oauthView(
+  { trx, ctx }: TenantCall,
+  connectorId: string,
+  signIn: ConnectorCredential | undefined,
+): Promise<ConnectorOAuthView> {
+  const oauth = await getConnectorOAuth(trx, ctx, connectorId);
+  const issuer = oauth?.server?.['issuer'];
+  return {
+    status: !signIn ? 'signed_out' : signIn.signInRequired ? 'sign_in_again' : 'signed_in',
+    issuer: text(issuer),
+    scopes: oauth?.scopes ?? [],
+    client: oauth?.client
+      ? {
+          clientId: oauth.client.clientId,
+          source: oauth.client.source,
+          hasSecret: oauth.client.secretId !== null,
+        }
+      : null,
+  };
+}
+
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const record = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null ? { ...value } : null;
+
+export async function detailOf(call: TenantCall, connectorId: string): Promise<ConnectorDetail> {
+  const { trx, ctx } = call;
+  const connector = await getConnector(trx, ctx, connectorId);
+  if (!connector) throw notFound('connector');
+  const rules = await getConnectorToolRules(trx, ctx, { connectorId, userId: ctx.userId });
+  const toolView = ({ name, definition }: StoredTool): ConnectorToolView => {
+    const annotations = record(definition['annotations']);
+    const connectorRule = rules.connector.get(name);
+    const userRule = rules.user.get(name);
+    return {
+      name,
+      exposedName: exposedToolName(connector.name, name),
+      title: text(definition['title']),
+      description: text(definition['description']),
+      inputSchema: record(definition['inputSchema']) ?? {},
+      annotations,
+      ...decideTool({
+        policy: connector.policy,
+        readOnly: annotations?.['readOnlyHint'] === true,
+        connectorRule,
+        userRule,
+      }),
+      rules: { connector: connectorRule ?? null, user: userRule ?? null },
+    };
+  };
+  return { ...(await viewOf(call, connector)), tools: (connector.tools ?? []).map(toolView) };
+}
+
+/** As the owner's calls would find them, whoever looks. */
+async function sessionConnectors(call: TenantCall, sessionId: string) {
+  const { trx, ctx } = call;
+  const { ownerUserId } = await readableSession(call, sessionId);
+  const items: SessionConnectorView[] = [];
+  for (const connector of await listSessionConnectors(trx, ctx, sessionId)) {
+    const holder = credentialHolder(connector, ownerUserId);
+    const stored =
+      connector.auth === 'none'
+        ? undefined
+        : await getConnectorCredential(trx, ctx, { connectorId: connector.id, holder });
+    const needsCredential = connector.auth !== 'none' && (!stored || stored.signInRequired);
+    items.push({
+      id: connector.id,
+      name: connector.name,
+      displayName: connector.displayName,
+      scope: connector.ownerUserId === null ? 'organization' : 'personal',
+      status: connector.disabledAt ? 'disabled' : 'active',
+      needsCredential,
+      grantedAt: connector.grantedAt.toISOString(),
+    });
+  }
+  return { items, nextCursor: null };
+}
+
+export const audit = (
+  call: TenantCall,
+  action: string,
+  connectorId: string,
+  detail: Record<string, unknown>,
+) =>
+  appendUserAction(
+    call.trx,
+    { ...call.ctx, action: `connector.${action}`, target: { type: 'connector', id: connectorId }, detail },
+    call.now,
+  );

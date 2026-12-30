@@ -1,0 +1,65 @@
+import type { ComputeAdapter } from '@yoke/compute-adapters';
+import type { AttachmentStore, Db } from '@yoke/db';
+import type { Clock } from '@yoke/domain';
+import type { VendorFetch } from '@yoke/harness-adapters';
+import type { SecretStore } from '@yoke/secrets';
+import type { FastifyServerOptions } from 'fastify';
+import type { ApiConfig } from './config.ts';
+
+/** Intervals of the live connections. Tests shorten them. */
+export interface Timings {
+  /** Comment lines that keep an event stream open through proxies. */
+  streamHeartbeatMs: number;
+  /** Fallback for a missed notification, on event streams and runtime connections. */
+  pollMs: number;
+  /** How long a browser may leave its stream unread before it is dropped. */
+  streamDrainMs: number;
+  /** How long a runtime may take to say hello. */
+  handshakeMs: number;
+  /** How often a runtime connection is probed. One missed answer ends it. */
+  runtimeProbeMs: number;
+  /** How often open access is checked again, in case a notification was missed. */
+  accessCheckMs: number;
+  /** How long a browser waits for the machine to open its side. */
+  accessConnectMs: number;
+  /** How often both sockets of open access are probed. */
+  accessProbeMs: number;
+  /** How long the shell of a terminal waits for a browser that lost its connection. */
+  accessResumeMs: number;
+  /** How often grants that nobody ended are looked for. */
+  accessSweepMs: number;
+  /** How long requests may take to finish at shutdown. Within the limit of `closeOnSignal`. */
+  shutdownGraceMs: number;
+}
+
+export const DEFAULT_TIMINGS: Timings = {
+  streamHeartbeatMs: 15_000,
+  pollMs: 5_000,
+  streamDrainMs: 15_000,
+  handshakeMs: 10_000,
+  runtimeProbeMs: 30_000,
+  accessCheckMs: 3_000,
+  accessConnectMs: 15_000,
+  accessProbeMs: 10_000,
+  accessResumeMs: 60_000,
+  accessSweepMs: 30_000,
+  shutdownGraceMs: 3_000,
+};
+
+/** Everything the api needs from outside. Built in main.ts, and in tests by `startTestApi`. */
+export interface ApiDependencies {
+  config: ApiConfig;
+  db: Db;
+  clock: Clock;
+  secrets: SecretStore;
+  /** Where the bytes of images are. */
+  attachments: AttachmentStore;
+  /** Only to check provider profiles; machines belong to the worker. Throws for an unknown kind. */
+  computeAdapterFor: (kind: string) => ComputeAdapter;
+  /** Reaches the vendors of harnesses, to ask for the limits of a plan. Public addresses only. */
+  vendorFetch: VendorFetch;
+  /** Makes request IDs. */
+  newId: () => string;
+  logger: NonNullable<FastifyServerOptions['logger']>;
+  timings: Timings;
+}

@@ -1,0 +1,10 @@
+# Override for parallel work and automated tests: publish no host ports, so several
+# copies of the stack can run at once under different project names.
+#   podman compose -p yoke-<task> -f compose.yaml -f deploy/compose/no-ports.yaml up -d --build
+services:
+  postgres: { ports: !reset [] }
+  api: { ports: !reset [] }
+  gateway: { ports: !reset [] }
+  web: { ports: !reset [] }
+  web-demo: { ports: !reset [] }
+  idp: { ports: !reset [] }

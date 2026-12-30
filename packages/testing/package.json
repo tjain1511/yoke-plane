@@ -1,0 +1,31 @@
+{
+  "name": "@yoke/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./control-plane": "./src/control-plane.ts",
+    "./faults": "./src/faults.ts",
+    "./git-host": "./src/git-host.ts",
+    "./images": "./src/images.ts",
+    "./leaks": "./src/leaks.ts",
+    "./oauth": "./src/oauth.ts",
+    "./report": "./src/report.ts",
+    "./slow-network": "./src/slow-network.ts",
+    "./sts": "./src/sts.ts",
+    "./vault": "./src/vault.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@yoke/contracts": "workspace:*",
+    "pg": "catalog:",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@types/pg": "catalog:",
+    "@types/ws": "catalog:"
+  }
+}

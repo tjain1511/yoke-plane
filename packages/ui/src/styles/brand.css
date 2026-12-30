@@ -1,0 +1,69 @@
+/*
+ * The moving symbol, after the owner's symbol-running.svg: a pulse goes up one stem, then up the
+ * other, and the cursor blinks. While a machine starts, a tile lights up only when a pulse arrives.
+ * Everything moves only for people who did not ask for less motion; otherwise it is the plain symbol.
+ * scripts/brand/generate.mjs copies this file into apps/web/index.html, so run it after a change.
+ */
+.brand-pulse {
+  --pulse-length: 9;
+  stroke-dasharray: var(--pulse-length) 100;
+  stroke-dashoffset: var(--pulse-length);
+}
+/* In the drawing for small sizes the pulse of the original would be a speck. */
+.brand-pulse-small {
+  --pulse-length: 24;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .brand-pulse {
+    animation: brand-pulse 2.4s linear infinite;
+  }
+  .brand-cursor {
+    animation: brand-cursor 1.2s steps(1) infinite;
+  }
+  .brand-starting .brand-tile {
+    animation: brand-tile 2.4s var(--easing-standard, ease) infinite;
+  }
+  .brand-starting .brand-cursor {
+    animation: none;
+  }
+  .brand-running .brand-pulse-second,
+  .brand-starting .brand-pulse-second,
+  .brand-starting .brand-tile-second {
+    animation-delay: 1.2s;
+  }
+}
+
+@keyframes brand-pulse {
+  0% {
+    stroke-dashoffset: var(--pulse-length);
+  }
+  50%,
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+@keyframes brand-cursor {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes brand-tile {
+  0%,
+  35% {
+    opacity: 0;
+  }
+  50%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

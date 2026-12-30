@@ -1,0 +1,247 @@
+import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react';
+import { PostMessage } from '@yoke/contracts';
+import { cn, IconButton, Kbd } from '@yoke/ui';
+import { ArrowUp, Square } from 'lucide-react';
+import { type KeyboardEvent, type ReactNode, type SyntheticEvent, useEffect, useId, useState } from 'react';
+import { AttachButton, ImageStrip } from '../attachments/composer-images.tsx';
+import type { ComposerImages } from '../attachments/use-composer-images.ts';
+import { commandKeys } from '../shell/shortcuts.ts';
+import { completeDirective, type Directive, matchingDirectives } from './directives.ts';
+import { readDraft, writeDraft } from './drafts.ts';
+import { MarkdownInput } from './editor/markdown-input.tsx';
+import { isInFence } from './editor/tokens.ts';
+import { COMPOSER_INPUT_ID } from './focus.ts';
+
+export const MESSAGE_LIMIT = PostMessage.shape.body.maxLength ?? Infinity;
+/** The count is only interesting near the limit. */
+const SHOW_COUNT_FROM = MESSAGE_LIMIT * 0.9;
+const count = (value: number) => value.toLocaleString('en');
+
+export interface ComposerProps {
+  /** Under which the unsent text is kept. */
+  draftKey: string;
+  /** Those that go with the text. */
+  images: ComposerImages;
+  /** Why nothing can be written here, or null. */
+  disabledReason: string | null;
+  isRunning: boolean;
+  /** What sending does to the work of an answered turn. */
+  sendNote?: string | null;
+  /** Null when no turn runs, or this person may not stop it. */
+  onStop: (() => void) | null;
+  stopping: boolean;
+  /** Suggests the directives of the scripted harness. */
+  suggestDirectives: boolean;
+  /** What the next turns use. Shown below the text. */
+  choices: ReactNode;
+  /** More of them, below the frame. */
+  options?: ReactNode;
+  /** Asked before a message is sent. False keeps the text. */
+  maySend?: () => boolean;
+  autoFocus?: boolean;
+}
+
+export function Composer({
+  draftKey,
+  images,
+  disabledReason,
+  isRunning,
+  sendNote = null,
+  onStop,
+  stopping,
+  suggestDirectives,
+  choices,
+  options,
+  maySend,
+  autoFocus = false,
+}: ComposerProps) {
+  const text = useAuiState((state) => state.composer.text);
+  const { composer, thread } = useAui();
+  const tooLong = text.length > MESSAGE_LIMIT;
+  const cannotSend = tooLong || images.problem !== null;
+  const onlyImages = images.items.length > 0 && text.trim() === '';
+  const [caret, setCaret] = useState(0);
+  const inCode = isInFence(text, caret);
+  const hintId = useId();
+  const noteId = useId();
+  useDraft(draftKey, text);
+  const suggestions = useDirectiveSuggestions(suggestDirectives && disabledReason === null, text);
+
+  /** For the Enter key and for the button, which the library handles apart. */
+  const hold = (event: SyntheticEvent) => {
+    if (cannotSend || maySend?.() === false) event.preventDefault();
+    else if (onlyImages && !isRunning) {
+      // The library sends nothing without a text.
+      event.preventDefault();
+      composer.setText('');
+      thread.append('');
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-gutter pb-[max(--spacing(4),env(safe-area-inset-bottom))] max-md:px-3 max-md:pb-[max(--spacing(3),env(safe-area-inset-bottom))]">
+      <ComposerPrimitive.Root className="relative" onSubmit={hold}>
+        {suggestions.list}
+        {/* One box to look at: the text, and below it the controls. */}
+        <div
+          className={cn(
+            'relative grid grid-cols-1 rounded-2xl border border-input bg-background p-2 shadow-xs transition-colors',
+            // Only while somebody writes. The controls in it have rings of their own.
+            'has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring',
+            disabledReason !== null && 'border-border bg-muted shadow-none',
+            tooLong && 'border-destructive',
+          )}
+          onPaste={images.onPaste}
+        >
+          <ImageStrip images={images} />
+          <MarkdownInput
+            id={COMPOSER_INPUT_ID}
+            value={text}
+            onCaret={setCaret}
+            aria-label="Message"
+            aria-describedby={disabledReason === null ? hintId : noteId}
+            aria-invalid={tooLong}
+            {...suggestions.inputProps}
+            autoFocus={autoFocus}
+            disabled={disabledReason !== null}
+            placeholder={disabledReason === null ? 'Ask the agent to do something' : ''}
+            enterKeyHint={inCode ? 'enter' : 'send'}
+            // Beside the keyboard of a phone there still has to be a conversation to see.
+            className="max-h-[min(--spacing(60),40dvh)]"
+          />
+          <div className="@container mt-1.5 flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {disabledReason === null && <AttachButton images={images} />}
+              {choices}
+            </div>
+            {disabledReason === null && (
+              // Still the description of the field where there is no room to show it.
+              <span id={hintId} className="shrink-0 text-xs text-muted-foreground @max-xl:hidden">
+                {isRunning
+                  ? 'It can be sent when the agent is done'
+                  : inCode
+                    ? `Enter for a new line, ${commandKeys('Enter')} to send`
+                    : (sendNote ?? 'Enter to send, Shift+Enter for a new line')}
+                {inCode && <span className="sr-only">. Escape, then Tab, leaves the code</span>}
+              </span>
+            )}
+            {onStop && (
+              <IconButton
+                label="Stop"
+                variant="outline"
+                className="rounded-xl"
+                loading={stopping}
+                onClick={onStop}
+              >
+                <Square aria-hidden className="fill-current" />
+              </IconButton>
+            )}
+            {isRunning && onStop ? null : onlyImages ? (
+              <IconButton
+                type="submit"
+                label="Send"
+                variant="default"
+                className="rounded-xl"
+                disabled={cannotSend || isRunning}
+              >
+                <ArrowUp aria-hidden />
+              </IconButton>
+            ) : (
+              <ComposerPrimitive.Send asChild disabled={cannotSend} onClick={hold}>
+                <IconButton label="Send" variant="default" className="rounded-xl">
+                  <ArrowUp aria-hidden />
+                </IconButton>
+              </ComposerPrimitive.Send>
+            )}
+          </div>
+        </div>
+      </ComposerPrimitive.Root>
+      {options}
+      {(disabledReason !== null || text.length > SHOW_COUNT_FROM) && (
+        <p className="mt-2 flex items-center justify-between gap-4 px-1 text-xs text-muted-foreground">
+          <span id={noteId}>{disabledReason}</span>
+          {text.length > SHOW_COUNT_FROM && (
+            <span role="status" className={cn(tooLong && 'text-destructive')}>
+              {count(text.length)} of {count(MESSAGE_LIMIT)} characters
+            </span>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function useDraft(draftKey: string, text: string) {
+  const { composer } = useAui();
+  useEffect(() => {
+    const draft = readDraft(draftKey);
+    if (draft !== '') composer.setText(draft);
+  }, [composer, draftKey]);
+  // After the first effect on purpose: it has read the draft before this overwrites it.
+  useEffect(() => {
+    writeDraft(draftKey, text);
+  }, [draftKey, text]);
+}
+
+/** A list above the input. Arrow keys choose, Tab inserts, Escape closes; Enter always sends. */
+function useDirectiveSuggestions(enabled: boolean, text: string) {
+  const { composer } = useAui();
+  const listId = useId();
+  const [closedFor, setClosedFor] = useState<string | null>(null);
+  const [selected, setSelected] = useState(0);
+  const directives = enabled && closedFor !== text ? matchingDirectives(text) : [];
+  if (directives.length === 0) return { list: null, inputProps: {} };
+
+  const index = Math.min(selected, directives.length - 1);
+  const optionId = (at: number) => `${listId}-${String(at)}`;
+  const insert = (directive: Directive) => {
+    composer.setText(completeDirective(text, directive));
+    setSelected(0);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const current = directives[index];
+    if (event.key === 'ArrowDown') setSelected((index + 1) % directives.length);
+    else if (event.key === 'ArrowUp') setSelected((index - 1 + directives.length) % directives.length);
+    else if (event.key === 'Tab' && !event.shiftKey && current) insert(current);
+    else if (event.key === 'Escape') setClosedFor(text);
+    else return;
+    event.preventDefault();
+  };
+  return {
+    inputProps: {
+      onKeyDown,
+      'aria-autocomplete': 'list' as const,
+      'aria-controls': listId,
+      'aria-activedescendant': optionId(index),
+    },
+    list: (
+      <div className="absolute inset-x-0 bottom-full z-(--z-popover) mb-2 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md">
+        <p className="flex items-center justify-between px-2 py-1.5 text-xs text-muted-foreground">
+          <span>Directives of the scripted harness</span>
+          <span className="max-sm:hidden">
+            <Kbd>Tab</Kbd> to insert
+          </span>
+        </p>
+        <ul id={listId} role="listbox" aria-label="Directives">
+          {directives.map((directive, at) => (
+            <li
+              key={directive.command}
+              id={optionId(at)}
+              role="option"
+              aria-selected={at === index}
+              className="flex cursor-pointer pointer-coarse:min-h-10 pointer-coarse:items-center flex-wrap items-baseline justify-between gap-x-4 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-selected:bg-accent"
+              // Before the input loses the focus.
+              onMouseDown={(event) => {
+                event.preventDefault();
+                insert(directive);
+              }}
+            >
+              <code className="font-mono text-xs">{directive.usage}</code>
+              <span className="text-xs text-muted-foreground">{directive.description}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ),
+  };
+}

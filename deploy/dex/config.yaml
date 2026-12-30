@@ -1,0 +1,50 @@
+# DEVELOPMENT ONLY. Local identity provider with public, well-known credentials.
+# Never deploy this file or reuse its values.
+issuer: http://127.0.0.1:5556/dex
+
+# Users and sessions reset when the container restarts.
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+# The look of the sign-in page. Dex's own templates with the styles of deploy/dex/theme.
+frontend:
+  issuer: Yoke Plane
+  dir: /srv/dex/web
+  theme: yoke
+  logoURL: theme/logo.svg
+
+oauth2:
+  skipApprovalScreen: true
+
+staticClients:
+  - id: yoke-plane
+    name: Yoke Plane (development)
+    secretEnv: YOKE_OIDC_CLIENT_SECRET
+    redirectURIs:
+      # Browsers use the web app's address, which forwards /auth to the api.
+      - http://127.0.0.1:5173/auth/callback
+      - http://127.0.0.1:8080/auth/callback
+
+enablePasswordDB: true
+
+# The password of all four users is `password`.
+staticPasswords:
+  - email: admin@example.test
+    hash: &password "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: admin
+    userID: 00000000-0000-4000-8000-000000000001
+  - email: member@example.test
+    hash: *password
+    username: member
+    userID: 00000000-0000-4000-8000-000000000002
+  - email: viewer@example.test
+    hash: *password
+    username: viewer
+    userID: 00000000-0000-4000-8000-000000000003
+  - email: member2@example.test
+    hash: *password
+    username: member2
+    userID: 00000000-0000-4000-8000-000000000004

@@ -1,0 +1,20 @@
+# 0033 · Antigravity's models are a list of ours, and its own records say which one answered
+
+**Status:** accepted · 2026-12-30 · extends [0021](0021-model-choice.md) and [0023](0023-reported-cost-and-limits.md) · how a model is named to the CLI, and what subagents use, changed with [0034](0034-antigravity-over-acp.md)
+
+**Context.** Antigravity had no choice of models, no model under its answers and no model in the usage, because nobody had tried what its CLI can do. What was found out with the unmodified CLI 1.6.6:
+
+- **Choosing.** `--model` takes a family (`gemini-helium`) or a family with its effort (`gemini-helium-high`), `--effort` takes `none`, `low`, `medium`, `high`, `xhigh` or `max`. A name that carries one effort beside another in `--effort` is refused, and so are an effort that a model lacks and an unknown model; the error lists the models of the login. A resumed conversation can go on with another model and keeps its history. When nothing is said, it goes back to the default, for the model and the effort.
+- **What there is depends on the login.** `agy models` asks Google, and without a login it lists nothing. The one real login that was tried had Helium and Hydrogen only, with Helium at high effort as the default. An API key has the Gemini models without Helium, with Neon as the default. Google's page about models names plans for the others, and Claude Opus 5.5 and Sonnet 5.5 for paid ones.
+- **What answered is not in the output.** `init` repeats the argument, also when it is not the whole truth, and no step, usage or result names a model. The CLI's own transcript of a conversation (`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl`) names it for each step, with the effort, and mostly had the line before the step was printed as done; in a real turn with a subagent it came later. A subagent has a transcript of its own, and can use another model than the agent.
+
+**Decision.**
+
+1. The catalogue is a list in the source, as for the other harnesses, with every model that a login may have. The description says which plan has it. None is marked as the default, because that depends on the login.
+2. The adapter passes what is chosen. For a model of the catalogue the effort goes into the name (`gemini-helium-low`), because for a model that the login lacks `--effort` hides the reason and the list: the CLI then only says that the effort is not supported. For other names it passes `--model` and `--effort`, and takes the effort out of a name when another one is chosen.
+3. After each step with tokens, the adapter reads the new lines of the transcript. The model of the step is reported and gets its tokens. Steps without one are looked up again with each later step and at the end. Without a transcript the turn has only the model that was asked for, and its tokens have none, as before. The argument that `init` repeats is never reported as what answered.
+4. A refused model ends the turn with a sentence that names the models of that login.
+
+**Alternatives.** _A list for each account:_ better, since a person now sees models that their plan may not have. It needs the CLI and the login outside of a machine, in the sign-in service, and a place to keep the list; no other harness has it. It can be added without changing the contract. _`agy acp`,_ which lists models too: it does not name the model that answered either. _Reporting the argument:_ it would call a guess a fact, and could not say the default.
+
+**Consequences.** The transcript is not a documented interface. When a new version moves it or changes it, the model under the answer disappears, and nothing else breaks; the unit tests replay a recording, so record again before the version is raised. Tokens of subagents are in no output of the CLI and are still not counted. Real turns through the product ran with Helium and Hydrogen. Not verified with a real login: Neon, Carbon, Argon, the Flash and Pro models, and both Claude models, of which the names were read from the program.

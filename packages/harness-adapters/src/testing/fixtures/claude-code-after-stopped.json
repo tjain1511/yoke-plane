@@ -1,0 +1,103 @@
+{
+  "source": "Recorded from Claude Code 2.1.358 on 2026-12-30 with a real model (Haiku 5.5); identifiers replaced. Reduced to the messages about what runs, and to what the adapter reads.",
+  "steps": [
+    {
+      "in": {
+        "type": "user"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "be9d0zvag",
+        "tool_use_id": "toolu_1",
+        "status": "stopped",
+        "summary": "Background shell command was stopped by the user or by the app connected to this session",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "init",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 0,
+        "result": "",
+        "origin": {
+          "kind": "task-notification"
+        },
+        "usage": {
+          "input_tokens": 0,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 0
+        },
+        "permission_denials": [],
+        "model_usage_since_last_result": {}
+      }
+    },
+    {
+      "out": {
+        "type": "system",
+        "subtype": "init",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "out": {
+        "type": "assistant",
+        "parent_tool_use_id": null,
+        "message": {
+          "id": "msg_1",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "ok"
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 591,
+            "cache_read_input_tokens": 14887,
+            "output_tokens": 4
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 1,
+        "result": "ok",
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 591,
+          "cache_read_input_tokens": 14887,
+          "output_tokens": 4
+        },
+        "permission_denials": [],
+        "model_usage_since_last_result": {
+          "claude-haiku-5-5": {
+            "inputTokens": 2,
+            "outputTokens": 4,
+            "cacheReadInputTokens": 14887,
+            "cacheCreationInputTokens": 591,
+            "costUSD": 0.00026927
+          }
+        }
+      }
+    }
+  ]
+}

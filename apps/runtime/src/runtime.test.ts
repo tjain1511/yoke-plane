@@ -1,0 +1,532 @@
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import type { ToolRule, TurnEvent } from '@yoke/contracts';
+import { getHarnessAdapter, registeredHarnessKinds, type HarnessAdapter } from '@yoke/harness-adapters';
+import {
+  FakeControlPlane,
+  type FakeControlPlaneOptions,
+  type ImageRequestFrame,
+} from '@yoke/testing/control-plane';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from './config.ts';
+import { runtimeUrl } from './connection.ts';
+import { createLogger } from './logger.ts';
+import { Redactor } from './redactor.ts';
+import { Runtime, type RuntimeOptions } from './runtime.ts';
+
+const TOKEN = 'synthetic-runtime-token-0001';
+const turnIds = Array.from({ length: 3 }, (_, i) => `0193f3a0-0000-7000-8000-00000000000${String(i)}`);
+const [T1 = '', T2 = '', T3 = ''] = turnIds;
+
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function startPlane(options?: FakeControlPlaneOptions): Promise<FakeControlPlane> {
+  const plane = await FakeControlPlane.start(options);
+  cleanups.push(() => plane.close());
+  return plane;
+}
+
+async function startRuntime(plane: FakeControlPlane, options: Partial<RuntimeOptions> = {}) {
+  const workdir = await mkdtemp(join(tmpdir(), 'yoke-runtime-'));
+  const redactor = new Redactor();
+  redactor.remember('runtime-token', [TOKEN]);
+  const logs: string[] = [];
+  const runtime = new Runtime({
+    controlPlaneUrl: plane.url,
+    token: TOKEN,
+    runtimeVersion: 'test',
+    workdir,
+    harnesses: registeredHarnessKinds(),
+    access: ['port'],
+    getAdapter: getHarnessAdapter,
+    redactor,
+    log: createLogger('trace', redactor, (line) => logs.push(line)),
+    heartbeatIntervalMs: 30,
+    backoff: { minMs: 10, maxMs: 50 },
+    interruptGraceMs: 200,
+    stopGraceMs: 200,
+    ...options,
+  });
+  runtime.start();
+  cleanups.push(async () => {
+    await runtime.stop('test over');
+    await rm(workdir, { recursive: true, force: true });
+  });
+  await plane.waitForConnection();
+  return { runtime, workdir, logs };
+}
+
+const events = (frames: { event: TurnEvent }[]) => frames.map((f) => f.event);
+const reply = (frames: { event: TurnEvent }[]) =>
+  events(frames).flatMap((e) => (e.type === 'message.completed' ? [e.text] : []));
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+/** An adapter that behaves in ways the fake harness never does. */
+const scripted = (run: HarnessAdapter['run']): Partial<RuntimeOptions> => ({
+  getAdapter: () => ({ ...getHarnessAdapter('fake'), run }),
+});
+
+describe('configuration', () => {
+  it('names missing variables, never values, and derives the socket address', () => {
+    expect(() =>
+      loadConfig({ YOKE_CONTROL_PLANE_URL: 'ftp://x', YOKE_RUNTIME_TOKEN: 'tooshort', YOKE_WORKDIR: '/w' }),
+    ).toThrow(/^(?![^]*tooshort)[^]*YOKE_CONTROL_PLANE_URL[^]*YOKE_RUNTIME_TOKEN/);
+    expect(runtimeUrl('https://plane.test/base/', 'connect')).toBe(
+      'wss://plane.test/base/runtime/v1/connect',
+    );
+    expect(runtimeUrl('http://api:8080', 'connect')).toBe('ws://api:8080/runtime/v1/connect');
+  });
+});
+
+describe('turns', () => {
+  it('shakes hands, then streams a turn in order without gaps', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    expect(plane.received[0]?.frame).toEqual({
+      type: 'hello',
+      protocol: 1,
+      token: TOKEN,
+      runtimeVersion: 'test',
+      harnesses: ['fake', 'claude-code', 'codex', 'antigravity'],
+      access: ['port'],
+      images: true,
+      activities: true,
+    });
+
+    plane.startTurn(T1, 'one two three');
+    const frames = await plane.turnEnd(T1);
+    expect(frames.map((f) => f.seq)).toEqual(range(1, frames.length));
+    expect(events(frames).map((e) => (e.type === 'message.delta' ? e.text : e.type))).toEqual([
+      'session.started',
+      'Echo:',
+      ' one',
+      ' two',
+      ' three',
+      'message.completed',
+      'turn.completed',
+    ]);
+  });
+
+  it('passes on the model of a turn, and takes a missing one for the default', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    plane.startTurn(T1, '/model', { model: 'fake-deep', reasoningEffort: 'high' });
+    expect(reply(await plane.turnEnd(T1))).toEqual(['Model: fake-deep, effort: high']);
+    plane.startTurn(T2, '/model');
+    expect(reply(await plane.turnEnd(T2))).toEqual(['Model: default, effort: default']);
+  });
+
+  it('stops one activity, and does not wait for commands when a message waits', async () => {
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq, event }, p) => {
+        p.ack(turnId, seq);
+        if (event.type !== 'agent.state') return;
+        if (turnId === T1) {
+          // The first is for another turn, and does nothing.
+          p.send({ type: 'activity.stop', turnId: T3, activityId: 'command-1' });
+          p.send({ type: 'activity.stop', turnId, activityId: 'command-1' });
+        }
+        if (turnId === T2) p.send({ type: 'turn.finish', turnId });
+      },
+    });
+    await startRuntime(plane);
+    const input = '/background {"command":"pnpm dev","seconds":600}';
+    const ending = async (turnId: string) =>
+      events(await plane.turnEnd(turnId)).flatMap((e) => (e.type === 'activity.ended' ? [e.ending] : []));
+    plane.startTurn(T1, input);
+    expect(await ending(T1)).toEqual(['stopped']);
+    plane.startTurn(T2, input);
+    expect(await ending(T2)).toEqual(['next_message']);
+    plane.startTurn(T3, input, { backgroundSeconds: 0 });
+    expect(await ending(T3)).toEqual(['time_limit']);
+  });
+
+  it('relays approvals and honours tool rules', async () => {
+    const decisions: Record<string, 'allow' | 'deny'> = { write: 'allow', merge: 'deny' };
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq, event }, p) => {
+        p.ack(turnId, seq);
+        if (event.type !== 'approval.required') return;
+        const decision = decisions[event.tool] ?? 'deny';
+        p.send({ type: 'approval.resolve', turnId, approvalId: event.approvalId, decision });
+      },
+    });
+    await startRuntime(plane);
+    const toolRules: ToolRule[] = [
+      { server: 'github', tool: 'read', effect: 'allow' },
+      { server: 'github', tool: 'write', effect: 'ask' },
+      { server: 'github', tool: 'merge', effect: 'ask' },
+      { server: 'github', tool: 'delete', effect: 'deny' },
+    ];
+    const input = ['read', 'write', 'merge', 'delete', 'other'].map((t) => `/tool github ${t} {}`).join('\n');
+    plane.startTurn(T1, input, { toolRules });
+    const all = events(await plane.turnEnd(T1));
+    expect(all.flatMap((e) => (e.type === 'approval.required' ? [e.tool] : []))).toEqual(['write', 'merge']);
+    expect(all.flatMap((e) => (e.type === 'tool.completed' ? [e.text ?? e.error] : []))).toEqual([
+      'github:read:{}',
+      'github:write:{}',
+      'declined by user',
+      'denied by policy',
+      'denied by policy',
+    ]);
+    expect(all.at(-1)).toMatchObject({
+      type: 'turn.completed',
+      ok: true,
+      denied: ['github/merge', 'github/delete', 'github/other'],
+    });
+  });
+
+  it('interrupts a slow turn and reports work in heartbeats only while it runs', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    plane.startTurn(T1, '/slow 30');
+    // More than the one sent when the turn starts, so the periodic heartbeat reports it too.
+    const working = () => plane.heartbeats.filter((h) => h.working && h.activeTurnId === T1);
+    await plane.waitFor(() => working().length >= 3, 'working heartbeats');
+    plane.send({ type: 'turn.interrupt', turnId: T1 });
+    const frames = await plane.turnEnd(T1);
+    expect(frames.at(-1)?.event).toEqual({ type: 'turn.failed', error: 'interrupted' });
+    const seen = plane.heartbeats.length;
+    await plane.waitFor(() => plane.heartbeats.length >= seen + 3, 'idle heartbeats');
+    expect(plane.heartbeats.at(-1)).toEqual({ type: 'heartbeat', working: false, activeTurnId: null });
+  });
+
+  it('runs a repeated turn.start once and refuses a second turn meanwhile', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    plane.startTurn(T1, '/slow 0.3');
+    plane.startTurn(T1, '/slow 0.3');
+    plane.startTurn(T2, 'too early');
+    expect(events(await plane.turnEnd(T2))).toEqual([
+      { type: 'turn.failed', error: 'another turn is already running' },
+    ]);
+    const frames = await plane.turnEnd(T1);
+    plane.startTurn(T1, 'again');
+    plane.startTurn(T3, 'next');
+    await plane.turnEnd(T3);
+    expect(plane.events(T1)).toHaveLength(frames.length);
+    expect(frames.map((f) => f.seq)).toEqual(range(1, frames.length));
+  });
+
+  it('closes a turn whose adapter throws, ends early, or ignores an interrupt', async () => {
+    const plane = await startPlane();
+    await startRuntime(
+      plane,
+      scripted(async function* (turn) {
+        yield { type: 'message.delta', text: 'x' };
+        if (turn.input === 'throw') throw new Error('harness crashed');
+        if (turn.input === 'hang') yield await new Promise<never>(() => undefined);
+      }),
+    );
+    plane.startTurn(T1, 'throw');
+    expect((await plane.turnEnd(T1)).at(-1)?.event).toEqual({
+      type: 'turn.failed',
+      error: 'harness crashed',
+    });
+    plane.startTurn(T2, 'end');
+    expect((await plane.turnEnd(T2)).at(-1)?.event).toEqual({
+      type: 'turn.failed',
+      error: 'the harness ended without a result',
+    });
+    plane.startTurn(T3, 'hang');
+    await plane.waitFor(() => plane.events(T3).length === 1, 'the first event');
+    plane.send({ type: 'turn.interrupt', turnId: T3 });
+    expect((await plane.turnEnd(T3)).at(-1)?.event).toEqual({ type: 'turn.failed', error: 'interrupted' });
+  });
+});
+
+describe('delivery', () => {
+  // Small limits put most of the turn on disk, so both parts of the spool are covered.
+  it.each([
+    ['memory', undefined],
+    ['disk', { memoryBytes: 300, diskBytes: 1_000_000 }],
+  ])('resends everything after the last acknowledgement on a new connection (%s)', async (_, spoolLimits) => {
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq }, p) => {
+        // On the first connection, acknowledge up to 3 and cut it at 6.
+        if (p.connections > 1 || seq <= 3) p.ack(turnId, seq);
+        else if (seq === 6) p.drop();
+      },
+    });
+    const { workdir } = await startRuntime(plane, {
+      ...(spoolLimits && { spoolLimits }),
+      // Long enough for the turn to go on while disconnected.
+      backoff: { minMs: 600, maxMs: 600 },
+    });
+    plane.startTurn(T1, '/slow 1.5');
+    const all = await plane.turnEnd(T1);
+    expect(plane.events(T1, 1).map((f) => f.seq)).toEqual(range(1, 6));
+    const resent = plane.events(T1, 2);
+    expect(resent.map((f) => f.seq)).toEqual(range(4, all.at(-1)?.seq ?? 0));
+    expect(resent.at(-1)?.event.type).toBe('turn.completed');
+    const text = events([...plane.events(T1, 1).slice(0, 3), ...resent])
+      .flatMap((e) => (e.type === 'message.delta' ? [e.text] : []))
+      .join('');
+    expect([text]).toEqual(reply(resent));
+
+    // Nothing is kept once everything is acknowledged.
+    const spool = () => readdir(join(workdir, '.yoke', 'spool')).catch(() => []);
+    await expect.poll(spool).toEqual([]);
+  });
+
+  it('slows the harness down instead of dropping events when the spool is full', async () => {
+    let produced = 0;
+    let acknowledge = false;
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq }, p) => {
+        if (acknowledge) p.ack(turnId, seq);
+      },
+    });
+    await startRuntime(plane, {
+      spoolLimits: { memoryBytes: 500, diskBytes: 500 },
+      // eslint-disable-next-line @typescript-eslint/require-await
+      ...scripted(async function* () {
+        for (; produced < 100; produced++) yield { type: 'message.delta', text: String(produced) };
+        yield { type: 'turn.completed', ok: true, denied: [] };
+      }),
+    });
+    plane.startTurn(T1, 'go');
+    await plane.waitFor(() => plane.heartbeats.length > 10, 'some time to pass');
+    expect(produced).toBeLessThan(20);
+    acknowledge = true;
+    plane.ack(T1, plane.events(T1).length);
+    const frames = await plane.turnEnd(T1);
+    expect(frames.map((f) => f.seq)).toEqual(range(1, 101));
+  });
+});
+
+describe('restore', () => {
+  it('recalls on a new machine only what the restore text contains', async () => {
+    const plane = await startPlane();
+    const first = await startRuntime(plane);
+    plane.startTurn(T1, '/remember color=blue\n/recall color');
+    expect(reply(await plane.turnEnd(T1))).toEqual(['Remembered color', 'blue']);
+    await first.runtime.stop('replaced');
+
+    const second = await startPlane();
+    await startRuntime(second);
+    second.startTurn(T2, '/recall color');
+    expect(reply(await second.turnEnd(T2))).toEqual(['UNKNOWN']);
+    second.startTurn(T3, '/recall color', {
+      restore: { text: 'User: /remember color=blue\nAssistant: Remembered color', omittedMessages: 0 },
+    });
+    expect(reply(await second.turnEnd(T3))).toEqual(['blue']);
+  });
+});
+
+describe('secrets', () => {
+  const SECRET = 'synthetic "secret" \\ value-42';
+  const inFiles = async (dir: string): Promise<string> => {
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+    const files = entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    return (await Promise.all(files.map((file) => readFile(file, 'utf8')))).join('\n');
+  };
+  const leaks = (text: string) =>
+    [SECRET, JSON.stringify(SECRET).slice(1, -1), TOKEN].filter((value) => text.includes(value));
+
+  it('passes them to the harness for one turn and nowhere else', async () => {
+    const plane = await startPlane();
+    const { workdir, logs } = await startRuntime(plane);
+    plane.startTurn(T1, '/env API_KEY\n/env OTHER\n/remember a=b', { secretEnv: { API_KEY: SECRET } });
+    expect(reply(await plane.turnEnd(T1)).slice(0, 2)).toEqual(['set', 'unset']);
+    plane.startTurn(T2, '/env API_KEY');
+    const second = await plane.turnEnd(T2);
+    expect(reply(second)).toEqual(['unset']);
+    const files = await inFiles(workdir);
+    expect(files).toContain('"a":"b"');
+    expect(logs.length).toBeGreaterThan(3);
+    expect(leaks(logs.join('') + files + JSON.stringify([...plane.events(T1), ...second]))).toEqual([]);
+  });
+
+  it('removes them from events, spool files and logs even if a harness leaks them', async () => {
+    // Nothing is acknowledged, so the spool files are still there to be searched.
+    const plane = await startPlane({ onEvent: () => undefined });
+    const { workdir, logs } = await startRuntime(plane, {
+      spoolLimits: { memoryBytes: 1, diskBytes: 1_000_000 },
+      // eslint-disable-next-line @typescript-eslint/require-await
+      ...scripted(async function* (turn) {
+        const secret = turn.secretEnv['API_KEY'] ?? '';
+        yield { type: 'message.delta', text: `it is ${secret}!` };
+        yield { type: 'tool.requested', callId: '1', server: 's', tool: 't', args: { [secret]: [secret] } };
+        throw new Error(`bad key ${secret}`);
+      }),
+    });
+    plane.startTurn(T1, 'leak', { secretEnv: { API_KEY: SECRET } });
+    const frames = await plane.turnEnd(T1);
+    expect(events(frames)[0]).toEqual({ type: 'message.delta', text: 'it is [redacted]!' });
+    expect(frames.at(-1)?.event).toEqual({ type: 'turn.failed', error: 'bad key [redacted]' });
+    const files = await inFiles(workdir);
+    expect(files).toContain('[redacted]');
+    expect(logs.join('')).toContain('bad key [redacted]');
+    expect(leaks(logs.join('') + files + JSON.stringify(frames))).toEqual([]);
+  });
+
+  it('serves current values to the turn, and masks those too', async () => {
+    const LATER = 'synthetic-later-value';
+    const plane = await startPlane({
+      onEvent: () => undefined,
+      onCredentials: ({ turnId, requestId, kind }, p) => {
+        const values = kind === 'aws' ? { AWS_SESSION_TOKEN: LATER } : { API_KEY: LATER };
+        const result = { ok: true, values, expiresAt: null } as const;
+        p.send({ type: 'credentials.result', turnId, requestId, result });
+      },
+    });
+    let env: Readonly<Record<string, string>> = {};
+    const read = async (path: string) =>
+      (await fetch(path, { headers: { authorization: env['YOKE_CREDENTIALS_TOKEN'] ?? '' } })).text();
+    const { workdir, logs } = await startRuntime(plane, {
+      spoolLimits: { memoryBytes: 1, diskBytes: 1_000_000 },
+      ...scripted(async function* (turn) {
+        env = turn.secretEnv;
+        yield { type: 'message.delta', text: await read(env['YOKE_CREDENTIALS_URL'] ?? '') };
+        yield {
+          type: 'message.delta',
+          text: `${turn.secretEnv['API_KEY'] ?? ''} ${env['YOKE_CREDENTIALS_TOKEN'] ?? ''}`,
+        };
+        yield { type: 'turn.completed', ok: true, denied: [] };
+      }),
+    });
+    plane.startTurn(T1, 'x', { secretEnv: { API_KEY: SECRET }, credentials: { aws: false } });
+    const frames = await plane.turnEnd(T1);
+    expect(events(frames).slice(0, 2)).toEqual([
+      { type: 'message.delta', text: '{"values":{"API_KEY":"[redacted]"},"expiresAt":null}' },
+      { type: 'message.delta', text: '[redacted] [redacted]' },
+    ]);
+    const written = logs.join('') + (await inFiles(workdir)) + JSON.stringify(frames);
+    expect(leaks(written)).toEqual([]);
+    expect(written).not.toContain(LATER);
+    expect(env['AWS_CONTAINER_CREDENTIALS_FULL_URI']).toBeUndefined();
+    // Nobody listens there once the turn is over.
+    await expect(read(env['YOKE_CREDENTIALS_URL'] ?? '')).rejects.toThrow();
+  });
+
+  it('opens no endpoint for a session without bindings', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    plane.startTurn(T1, '/env YOKE_CREDENTIALS_URL\n/refresh API_KEY');
+    expect(reply(await plane.turnEnd(T1))).toEqual(['unset', 'no credentials endpoint']);
+  });
+
+  it('does not log the content of an invalid frame', async () => {
+    const plane = await startPlane();
+    const { logs } = await startRuntime(plane);
+    plane.startTurn('not-a-uuid', 'x', { secretEnv: { API_KEY: SECRET } });
+    await plane.waitFor(() => logs.join('').includes('received an invalid frame'), 'the log line');
+    expect(leaks(logs.join(''))).toEqual([]);
+  });
+});
+
+describe('images of a message', () => {
+  const image = (name: string, bytes: number) => ({
+    ...{ id: crypto.randomUUID(), name, mediaType: 'image/png' as const, bytes, width: 1, height: 1 },
+  });
+  const content = (bytes: number) => Buffer.alloc(bytes, 'pixels');
+  /** Answers with at most `size` bytes at a time. */
+  const answer = ({ requestId, offset }: ImageRequestFrame, plane: FakeControlPlane, size = 10) => {
+    const data = content(25)
+      .subarray(offset, offset + size)
+      .toString('base64');
+    plane.send({ type: 'image.result', requestId, result: { ok: true, data } });
+  };
+  const leftIn = (workdir: string) => readdir(join(workdir, '.yoke', 'images')).catch(() => []);
+
+  it('are fetched in parts into files of the turn, which are gone after it', async () => {
+    const asked: number[] = [];
+    const plane = await startPlane({
+      onImage: (frame, p) => {
+        asked.push(frame.offset);
+        answer(frame, p);
+      },
+    });
+    let seen: unknown;
+    const { workdir } = await startRuntime(plane, {
+      ...scripted(async function* (turn) {
+        const [file, second] = turn.images ?? [];
+        seen = {
+          file: file && { ...file, path: relative(workdir, file.path) },
+          content: await readFile(file?.path ?? '', 'utf8'),
+          mode: ((await stat(file?.path ?? '')).mode & 0o777).toString(8),
+          second: second?.name,
+        };
+        yield { type: 'turn.completed', ok: true, denied: [] };
+      }),
+    });
+    const name = '../../etc/passwd.png';
+    plane.startTurn(T1, '', { images: [image(name, 25), image('b.png', 25)] });
+    expect(events(await plane.turnEnd(T1)).at(-1)).toMatchObject({ type: 'turn.completed' });
+    expect(asked).toEqual([0, 10, 20, 0, 10, 20]);
+    expect(seen).toEqual({
+      file: { path: join('.yoke', 'images', T1, 'image-1.png'), name, mediaType: 'image/png', bytes: 25 },
+      content: content(25).toString(),
+      mode: '600',
+      second: 'b.png',
+    });
+    expect(await leftIn(workdir)).toEqual([]);
+  });
+
+  it('are asked for again after the connection was lost', async () => {
+    let dropped = false;
+    const plane = await startPlane({
+      onImage: (frame, p) => {
+        if (frame.offset === 10 && !dropped) {
+          dropped = true;
+          p.drop();
+        } else answer(frame, p);
+      },
+    });
+    await startRuntime(plane);
+    plane.startTurn(T1, '', { images: [image('a.png', 25)] });
+    expect(reply(await plane.turnEnd(T1))).toEqual([expect.stringMatching(/^Images: 1 .*25 bytes/)]);
+    expect(plane.connections).toBe(2);
+  });
+
+  it('end the turn with a sentence when they cannot be had', async () => {
+    const plane = await startPlane({
+      onImage: ({ requestId, turnId }, p) => {
+        const result =
+          turnId === T1
+            ? { ok: false as const, error: 'the image is gone' }
+            : { ok: true as const, data: content(26).toString('base64') };
+        p.send({ type: 'image.result', requestId, result });
+      },
+    });
+    const { workdir } = await startRuntime(plane);
+    const failed = async (turnId: string) => {
+      plane.startTurn(turnId, 'look', { images: [image('a.png', 25)] });
+      return events(await plane.turnEnd(turnId));
+    };
+    const error = (text: string) => [{ type: 'turn.failed', error: text }];
+    expect(await failed(T1)).toEqual(error('an image of the message is missing: the image is gone'));
+    expect(await failed(T2)).toEqual(error('an image of the message arrived damaged'));
+    expect(await leftIn(workdir)).toEqual([]);
+  });
+
+  it('do not hold up an interrupt', async () => {
+    const plane = await startPlane();
+    await startRuntime(plane);
+    plane.startTurn(T1, 'look', { images: [image('a.png', 25)] });
+    await plane.waitFor(
+      () => plane.received.some(({ frame }) => frame.type === 'image.request'),
+      'a request',
+    );
+    plane.send({ type: 'turn.interrupt', turnId: T1 });
+    expect(events(await plane.turnEnd(T1))).toEqual([{ type: 'turn.failed', error: 'interrupted' }]);
+  });
+});
+
+describe('shutdown', () => {
+  it('ends the active turn, delivers its last event and stops', async () => {
+    const plane = await startPlane();
+    const { runtime } = await startRuntime(plane, { stopGraceMs: 5_000 });
+    plane.startTurn(T1, '/slow 30');
+    await plane.waitFor(() => plane.events(T1).length > 1, 'the turn to run');
+    plane.send({ type: 'shutdown', reason: 'session ended' });
+    await runtime.done;
+    expect(plane.events(T1).at(-1)?.event).toEqual({ type: 'turn.failed', error: 'interrupted' });
+    expect(plane.connections).toBe(1);
+  });
+});

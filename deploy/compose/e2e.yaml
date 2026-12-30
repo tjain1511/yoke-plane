@@ -1,0 +1,173 @@
+# Override for e2e/run.sh: timers short enough to wait for, and a synthetic secret to look for.
+# The tests derive every limit from the same values, so change them here only.
+x-timers: &timers
+  YOKE_IDLE_TIMEOUT_SECONDS: "20"
+  YOKE_MAX_LIFETIME_SECONDS: "90"
+  YOKE_APPROVAL_TIMEOUT_SECONDS: "15"
+  YOKE_JOB_POLL_SECONDS: "2"
+  YOKE_CLOCK_INTERVAL_SECONDS: "2"
+  YOKE_RECONCILE_INTERVAL_SECONDS: "5"
+  YOKE_RECONCILE_GRACE_SECONDS: "10"
+  YOKE_BOOT_TIMEOUT_SECONDS: "20"
+  YOKE_RUNTIME_SILENCE_SECONDS: "30"
+
+services:
+  api:
+    # Without `watch`: a restart in the middle of a run would change what is measured.
+    command: ["tsx", "src/main.ts"]
+    environment:
+      <<: *timers
+      # Fixed, so that a developer's .env does not change the outcome.
+      YOKE_PUBLIC_URL: http://127.0.0.1:5173
+      YOKE_PORTS_URL: http://ports.localhost:8080
+      YOKE_DEV_TOOL_RULES: ""
+      YOKE_GITHUB_APP_SLUG: e2e-app
+      YOKE_GITHUB_APP_CLIENT_ID: e2e-client
+      YOKE_GITHUB_APP_CLIENT_SECRET: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}-client-secret
+      YOKE_GITHUB_URL: http://git-host:8721
+      YOKE_GITHUB_API_URL: http://git-host:8721/api/v3
+      YOKE_DEV_TURN_ENV: '{"E2E_SECRET":"${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}"}'
+
+  worker:
+    command: ["tsx", "src/main.ts"]
+    environment:
+      <<: *timers
+      YOKE_CONTROL_PLANE_URL: http://api:8080
+
+  gateway:
+    command: ["tsx", "src/main.ts"]
+    environment:
+      <<: *timers
+
+  # An MCP server that the product was not made for. The tests tell it which tokens to accept.
+  marker-http:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["node", "/workspace/packages/testing/fixtures/marker-mcp.mjs"]
+    environment:
+      PORT: "8717"
+      MARKER_SERVER_ID: marker
+      MARKER_AUTH: "1"
+      MARKER_ADMIN_TOKEN: synthetic-admin-token # fixture value, not a secret
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8717/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Another system that subscribed to events.
+  receiver:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["tsx", "/workspace/e2e/src/fixtures/receiver.ts"]
+    environment:
+      PORT: "8718"
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8718/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # An MCP server that people sign in to, with its authorization server.
+  oauth-mcp:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["tsx", "/workspace/e2e/src/fixtures/oauth.ts"]
+    environment:
+      PORT: "8719"
+      CONTROL_PORT: "8720"
+      PUBLIC_URL: http://oauth-mcp:8719
+      # Every token contains it, so the search of the logs covers them.
+      MARK: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8720/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # A git host with an App, a person and a private repository.
+  git-host:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["tsx", "/workspace/e2e/src/fixtures/git-host.ts"]
+    environment:
+      PORT: "8721"
+      CONTROL_PORT: "8722"
+      PUBLIC_URL: http://git-host:8721
+      REDIRECT_URI: http://127.0.0.1:5173/oauth/git/callback
+      # Every code, token and secret contains it, so the search of the logs covers them.
+      MARK: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8722/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # What production puts in front of the api: the same server and the same configuration as the web
+  # image (deploy/containers/Containerfile.prod), without the app's files.
+  web-nginx:
+    image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine
+    profiles: [e2e]
+    read_only: true
+    tmpfs: [/tmp, "/etc/nginx/conf.d:mode=1777"]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      API_URL: http://api:8080
+    volumes:
+      - ./deploy/containers/web.conf.template:/etc/nginx/templates/default.conf.template:ro,z
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      api: { condition: service_healthy }
+
+  e2e:
+    depends_on:
+      web-nginx: { condition: service_healthy }
+      marker-http: { condition: service_healthy }
+      oauth-mcp: { condition: service_healthy }
+      git-host: { condition: service_healthy }
+      receiver: { condition: service_healthy }
+    environment:
+      <<: *timers
+      E2E_SECRET: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}

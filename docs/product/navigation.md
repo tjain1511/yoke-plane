@@ -1,0 +1,71 @@
+# Navigation
+
+The web app is laid out like the chat products that people use already, so that nobody has to learn it. The idea is taken, not the look: colours, type and symbols are the product's own ([brand.md](brand.md)). The code is in `apps/web/src/features/shell`, on top of `AppShell` in `packages/ui`.
+
+## The sidebar
+
+From top to bottom:
+
+- **New chat** (Alt+Shift+N, ⌥⇧N on a Mac) and **Search** (Ctrl+K, ⌘K).
+- **Sessions**: the person's own open sessions by their last activity. Pinned ones first, then by day: Today, Yesterday, Previous 7 days, Older. The small button beside the heading groups by project instead, the project with the newest activity first. More load as the list scrolls.
+- **All sessions**, the page with the filters for archived and, for admins, everybody's sessions. **Settings**.
+- The person and the organization, with a menu: switch the organization, theme, audit log for admins, sign out, and the component gallery during development.
+
+A session has one mark on its right: its machine as a small computer, which also shows what the agent does there.
+
+| Mark | Meaning |
+| --- | --- |
+| Raises a hand | A tool call waits for approval |
+| Frowns, with an exclamation mark | The last turn failed, or the machine did |
+| Types, with eyes in the colours of the brand | The agent is working |
+| Has a clock | A message is queued |
+| Has a wrench | The agent has answered, and background tasks still run |
+| Opens its eyes | The machine starts or wakes up |
+| Smiles | The machine runs, and nothing goes on |
+| Closes its eyes | The machine is being paused or shut down |
+| Sleeps | The machine is paused |
+| Dark screen | The machine is shut down, or there is none |
+
+The first that holds counts, from the top; only a queued message gives way to a machine that is on its way. A dot on the mark is an answer that the person has not seen; never for the open session. All sessions and the bar of a session show the same status with its word, such as "Working" or "Paused". The tooltip has the whole of it, such as "Machine running · agent is idle", and why something failed. In All sessions a warning sign follows the status when the machine will be destroyed within 48 hours.
+
+The menu of a session, which appears on hover and on focus and is always there on a touch screen, pins, renames and archives. Archiving asks first. Pins and what is unread belong to the person ([how the API keeps them](../architecture/api.md#pins-and-what-is-unread)). The sidebar shows up to 100 pinned sessions.
+
+Ctrl+B (⌘B) or the button beside the logo folds the sidebar to a rail with the icons of New chat, Search, Settings and the person. While a message is being written, the same keys make text bold; see [Writing a message](#writing-a-message). That and the grouping are kept in the browser, per person. Below 768 pixels the sidebar is a drawer, opened from the one bar at the top; see [On a phone](#on-a-phone). The drawer closes when a page opens.
+
+The list asks for changes every 15 seconds. What happens in the open session refreshes it at once. There is no event stream per session.
+
+## Writing a message
+
+The box is the same for a new chat and in a session. It shows Markdown while it is typed: `code`, code blocks, **bold** and _italic_ get their look, and all characters stay, because the agent gets the text exactly as it was typed. The whole box is in a font of one width. In any other, the caret would not stand where the text seems to be.
+
+| Key | Does |
+| --- | --- |
+| Enter | Sends. Within a code block, a new line |
+| Shift+Enter | A new line |
+| Ctrl+Enter (⌘Enter) | Sends, also from within a code block |
+| Three backticks, then Enter | Starts a code block, which ends with three more on a line of their own |
+| Tab, Shift+Tab | Within a code block, move the selected lines. Elsewhere, and after Escape, move the focus |
+| A backtick over a selection | Makes it code |
+| Ctrl+B, Ctrl+I (⌘B, ⌘I) | Make the selection bold or italic, or undo that. In an empty box Ctrl+B is for the sidebar |
+
+Sent messages show the same Markdown as answers, with the line breaks that were typed. HTML is shown as text, and links lead to the web or to mail only. Every message can be copied as it was written, with the button that appears beside it, or below an answer; on a touch screen it is always there. The line with the model and the tokens opens the tokens by kind, under a pointer, with the focus or after a tap. What the harness did not report is called that.
+
+## Search
+
+Finds the person's own sessions by a part of their title, also archived ones, and leads to every page: a new chat, all sessions, the audit log, each page of the settings, and other organizations. Without words it starts with the most recent sessions. Arrow keys move, Enter opens, Escape goes back to where the person was. It does not look into the conversations.
+
+## On a phone
+
+Every page works from 360 pixels on, without scrolling sideways.
+
+- There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the details, and the menu, which also renames there.
+- Dialogs come from the bottom edge and are as wide as the screen. Their buttons stay in sight while a long form scrolls. Search fills the screen. The details of a session come from the right, as on a tablet.
+- A table turns into a list: each row a block with the names of the columns beside the values. This follows the width that the table has, not the window, so it also happens beside a wide sidebar.
+- The terminal covers the conversation. A row of keys above it has those that the keyboard of a phone lacks: Ctrl for the next key, Esc, Tab, Ctrl+C and the arrows. A keyboard and a mouse get neither.
+- The composer ends above the keyboard and the home bar of the phone.
+
+Under a finger everything is at least 40 pixels in each direction, on a large tablet too: that depends on the pointer, not on the width. How to keep it so is in the [conventions](../development/conventions.md#ui).
+
+## With the keyboard
+
+The sidebar is a navigation landmark after the link to skip it. The sessions are one stop for Tab, at the open one or where the person was last; the arrow keys, Home and End move between them, and Tab goes to the menu of the session and then on to what is below the list. So the settings are never behind hundreds of sessions. The shortcuts do nothing in the terminal, which needs every key, and while a dialog is open.

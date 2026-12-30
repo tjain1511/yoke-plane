@@ -1,0 +1,403 @@
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { type AccessEndReason, AccessStreamQuery, Id, MAX_ACCESS_FRAME_BYTES, Slug } from '@yoke/contracts';
+import {
+  addPageBytes,
+  createPageConnection,
+  type Db,
+  endAccessGrant,
+  findWebSession,
+  getAccessGrant,
+  isWebSessionLive,
+  listOpenPageGrants,
+  listStaleAccessGrants,
+  markAccessConnected,
+  pageBytes,
+  requestMachineAccess,
+  recordAccessBytes,
+  type StoredGrant,
+  takeAccessMachineToken,
+  takeAccessTicket,
+  type TenantScope,
+  touchSession,
+  type Trx,
+  withTenant,
+} from '@yoke/db';
+import { countsAsActivity } from '@yoke/domain';
+import type { FastifyBaseLogger } from 'fastify';
+import { WebSocketServer } from 'ws';
+import { z } from 'zod';
+import { appendUserAction } from '../audit.ts';
+import { SESSION_COOKIE } from '../auth/authenticate.ts';
+import type { ApiDependencies } from '../dependencies.ts';
+import { organizationOf } from '../http/tenant.ts';
+import { refuseUpgrade } from '../sockets.ts';
+import { PageConnection } from './page-connection.ts';
+import { type Standing, standingOf } from './policy.ts';
+import { type AccessEnd, AccessRelay } from './relay.ts';
+
+const BROWSER_PATH = /^\/api\/v1\/orgs\/([^/]+)\/sessions\/([^/]+)\/access\/([^/]+)\/stream$/;
+const MACHINE_PATH = /^\/runtime\/v1\/access\/([^/]+)$/;
+/** So that a relay that is about to end by itself says why, and not the sweep. */
+const SWEEP_GRACE_MS = 10_000;
+
+const BrowserParams = z.tuple([Slug, Id, Id]);
+
+type HubDeps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'timings'> & {
+  parseCookies: (header: string) => Record<string, string | undefined>;
+};
+
+/** Records in one place that a grant is over, with what went through it. */
+export function auditAccessEnd(
+  trx: Trx,
+  tenant: TenantScope,
+  grant: StoredGrant,
+  { bytes, now }: { bytes: { toMachine: number; fromMachine: number }; now: Date },
+): Promise<void> {
+  return appendUserAction(
+    trx,
+    {
+      ...tenant,
+      userId: grant.userId,
+      action: 'access.ended',
+      target: { type: 'session', id: grant.sessionId },
+      detail: {
+        ...describeGrant(grant),
+        reason: grant.endReason,
+        connected: grant.connectedAt !== null,
+        bytesToMachine: bytes.toMachine,
+        bytesFromMachine: bytes.fromMachine,
+      },
+    },
+    now,
+  );
+}
+export const describeGrant = (grant: StoredGrant) => ({
+  grantId: grant.id,
+  kind: grant.kind,
+  ...(grant.port !== null && { port: grant.port }),
+  ...(grant.label !== null && { label: grant.label }),
+  generation: grant.generation,
+});
+
+/** Ends a page, and through the notification every connection of it. False when it had ended before. */
+export async function endPage(
+  trx: Trx,
+  tenant: TenantScope,
+  { grantId, reason, now }: { grantId: string; reason: AccessEndReason; now: Date },
+): Promise<{ grant: StoredGrant | undefined; ended: boolean }> {
+  const result = await endAccessGrant(trx, tenant, { grantId, reason, now });
+  if (result.ended && result.grant) {
+    // Of the connections that are over. What is cut now is in their own rows.
+    await auditAccessEnd(trx, tenant, result.grant, { bytes: await pageBytes(trx, tenant, grantId), now });
+  }
+  return result;
+}
+
+/** The access that goes through this process. Both sockets of a grant have to arrive here. */
+export class AccessHub {
+  readonly #deps: HubDeps;
+  readonly #log: FastifyBaseLogger;
+  readonly #server = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_ACCESS_FRAME_BYTES,
+    perMessageDeflate: false,
+  });
+  readonly #relays = new Map<string, AccessRelay>();
+  readonly #publicOrigin: string;
+  #sweep: NodeJS.Timeout | undefined;
+  #closing = false;
+
+  constructor(deps: HubDeps, log: FastifyBaseLogger) {
+    this.#deps = deps;
+    this.#log = log;
+    this.#publicOrigin = new URL(deps.config.YOKE_PUBLIC_URL).origin;
+  }
+
+  start(): void {
+    this.#sweep = setInterval(() => {
+      this.sweep().catch((error: unknown) => {
+        this.#log.warn({ err: error }, 'could not look for access grants that nobody ended');
+      });
+    }, this.#deps.timings.accessSweepMs);
+  }
+
+  /** Takes the payload of `ACCESS_CHANGES_CHANNEL` or `RIGHTS_CHANGES_CHANNEL`. */
+  changed(id: string): void {
+    for (const relay of this.#relays.values()) if (id === '' || relay.dependsOn.has(id)) relay.recheck();
+    this.#checkPages(id).catch((error: unknown) => {
+      this.#log.warn({ err: error }, 'could not check the open pages');
+    });
+  }
+
+  /** Every instance does this, because none holds a page. Ending one twice changes nothing. */
+  async #checkPages(changed = ''): Promise<void> {
+    const { db, clock } = this.#deps;
+    for (const { id, organizationId } of await listOpenPageGrants(db, { changed, now: clock.now() })) {
+      const tenant = { organizationId };
+      const page = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, id));
+      const reason = page && !page.endReason && (await this.#pageStanding(tenant, page)).end;
+      if (!reason) continue;
+      await withTenant(db, tenant, (trx) => endPage(trx, tenant, { grantId: id, reason, now: clock.now() }));
+    }
+  }
+
+  async #pageStanding(tenant: TenantScope, page: StoredGrant): Promise<Standing> {
+    const { db, clock } = this.#deps;
+    const signedIn = await isWebSessionLive(db, { webSessionId: page.webSessionId, now: clock.now() });
+    return standingOf(this.#deps, tenant, page, { signedIn, now: () => clock.now() });
+  }
+
+  /** A new connection to the port of a page. Lives no longer than the page. */
+  async connectPage(tenant: TenantScope, page: StoredGrant): Promise<PageConnection> {
+    const { db, clock, config } = this.#deps;
+    const dialUrl = config.YOKE_API_INSTANCE_URL ?? null;
+    const grant = await withTenant(db, tenant, (trx) =>
+      createPageConnection(trx, tenant, { page, dialUrl, now: clock.now() }),
+    );
+    const connection = new PageConnection();
+    this.#open(connection.far, tenant, grant, {
+      page,
+      standing: () => this.#pageStanding(tenant, page),
+    });
+    if (this.#closing) this.#relays.get(grant.id)?.end('platform_unavailable');
+    return connection;
+  }
+
+  async close(): Promise<void> {
+    this.#closing = true;
+    clearInterval(this.#sweep);
+    const relays = [...this.#relays.values()];
+    for (const relay of relays) relay.end('platform_unavailable');
+    await Promise.all(relays.map(({ ended }) => ended));
+    this.#server.close();
+  }
+
+  /** Handles an upgrade request when its path is about access. */
+  upgrade(path: string, request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
+    const browser = BROWSER_PATH.exec(path);
+    const machine = MACHINE_PATH.exec(path);
+    if (!browser && !machine) return false;
+    socket.on('error', () => undefined);
+    const work = this.#closing
+      ? Promise.resolve(503)
+      : browser
+        ? this.#browserArrives(browser.slice(1), request, socket, head)
+        : this.#machineArrives(machine?.[1] ?? '', request, socket, head);
+    work
+      .catch((error: unknown) => {
+        this.#log.error({ err: error }, 'could not open an access connection');
+        return 500;
+      })
+      .then((refused) => {
+        if (refused !== undefined) refuseUpgrade(socket, refused);
+      })
+      .catch(() => undefined);
+    return true;
+  }
+
+  /** Returns the HTTP status of a refusal. */
+  async #browserArrives(
+    params: string[],
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): Promise<number | undefined> {
+    const { db, clock, config, parseCookies } = this.#deps;
+    // Browsers send cookies with a WebSocket of any page, and always say which page it was.
+    if (request.headers.origin !== this.#publicOrigin) {
+      this.#log.warn('refused an access connection from another origin');
+      return 403;
+    }
+    const cookie = parseCookies(request.headers.cookie ?? '')[SESSION_COOKIE];
+    const signIn = async () =>
+      cookie === undefined ? undefined : await findWebSession(db, { token: cookie, now: clock.now() });
+    const webSession = await signIn();
+    if (!webSession) return 401;
+    const parsed = BrowserParams.safeParse(params);
+    const { searchParams } = new URL(request.url ?? '', 'http://api');
+    const query = AccessStreamQuery.safeParse(Object.fromEntries(searchParams)).data;
+    if (!parsed.success) return 404;
+    if (!query) return 403;
+    const [slug, sessionId, grantId] = parsed.data;
+    const organization = await organizationOf(db, webSession.user.id, slug);
+    if (!organization) return 404;
+    const tenant = { organizationId: organization.id };
+    if ('resume' in query) {
+      const relay = this.#relays.get(grantId);
+      // Of this process only: the shell is gone with the api that held it.
+      const isTheirs = relay?.tenant.organizationId === tenant.organizationId;
+      if (!isTheirs || !relay.mayResume({ sessionId, webSessionId: webSession.id }, query)) return 403;
+      if (socket.destroyed) return 503;
+      this.#server.handleUpgrade(request, socket, head, (webSocket) => {
+        relay.resume(webSocket, query.from);
+      });
+      return undefined;
+    }
+    const grant = await withTenant(db, tenant, (trx) =>
+      takeAccessTicket(trx, tenant, {
+        grantId,
+        sessionId,
+        webSessionId: webSession.id,
+        ticket: query.ticket,
+        dialUrl: config.YOKE_API_INSTANCE_URL ?? null,
+        now: clock.now(),
+      }),
+    );
+    if (!grant) {
+      this.#log.warn({ grantId }, 'refused an access ticket');
+      return 403;
+    }
+    if (socket.destroyed || this.#closing) {
+      await this.#recordEnd(tenant, grant.id, 'closed', { toMachine: 0, fromMachine: 0 });
+      return 503;
+    }
+    this.#server.handleUpgrade(request, socket, head, (webSocket) => {
+      this.#open(webSocket, tenant, grant, {
+        flows: query.flow !== undefined,
+        standing: async () =>
+          standingOf(this.#deps, tenant, grant, {
+            signedIn: (await signIn()) !== undefined,
+            now: () => clock.now(),
+          }),
+      });
+    });
+    return undefined;
+  }
+
+  #open(
+    browser: AccessEnd,
+    tenant: TenantScope,
+    grant: StoredGrant,
+    /** `page`: what this is one connection of. The audit log has the page only. */
+    {
+      page,
+      flows = false,
+      standing,
+    }: { page?: StoredGrant; flows?: boolean; standing: () => Promise<Standing> },
+  ): void {
+    const { db, clock, timings, config } = this.#deps;
+    const relay = new AccessRelay({
+      tenant,
+      grant,
+      dependsOn: new Set([
+        grant.id,
+        ...(page ? [page.id] : []),
+        grant.sessionId,
+        grant.webSessionId,
+        tenant.organizationId,
+      ]),
+      browser,
+      flows,
+      clock,
+      timings,
+      idleTimeoutMs: config.YOKE_ACCESS_IDLE_TIMEOUT_SECONDS * 1000,
+      log: this.#log.child({
+        organizationId: tenant.organizationId,
+        grantId: grant.id,
+        sessionId: grant.sessionId,
+      }),
+      check: standing,
+      onActivity: async (at) => {
+        if (!countsAsActivity('terminal_input')) return;
+        await withTenant(db, tenant, (trx) => touchSession(trx, tenant, grant.sessionId, at));
+      },
+      onConnected: () =>
+        withTenant(db, tenant, async (trx) => {
+          const now = clock.now();
+          let first = await markAccessConnected(trx, tenant, { grantId: grant.id, now });
+          if (page) first = await markAccessConnected(trx, tenant, { grantId: page.id, now });
+          if (!first) return;
+          await appendUserAction(
+            trx,
+            {
+              ...tenant,
+              userId: grant.userId,
+              action: 'access.connected',
+              target: { type: 'session', id: grant.sessionId },
+              detail: describeGrant(page ?? grant),
+            },
+            now,
+          );
+        }),
+      onEnded: async (reason, bytes) => {
+        this.#relays.delete(grant.id);
+        await this.#recordEnd(tenant, grant.id, reason, bytes);
+      },
+    });
+    this.#relays.set(grant.id, relay);
+    // Only now, because the machine may answer at once.
+    withTenant(db, tenant, (trx) => requestMachineAccess(trx, tenant, grant.machineId)).catch(
+      (error: unknown) => {
+        this.#log.error({ err: error }, 'could not ask a machine to open access');
+        relay.end('platform_unavailable');
+      },
+    );
+  }
+
+  async #machineArrives(
+    grantId: string,
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): Promise<number | undefined> {
+    const { db, clock } = this.#deps;
+    const relay = this.#relays.get(grantId);
+    // Another replica may hold the browser's socket.
+    if (!relay?.waitsForMachine) return 404;
+    const token = /^bearer +(\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    if (token === undefined) return 401;
+    const taken = await withTenant(db, relay.tenant, (trx) =>
+      takeAccessMachineToken(trx, relay.tenant, { grantId, token, now: clock.now() }),
+    );
+    if (!taken) {
+      this.#log.warn({ grantId }, 'refused the token of a machine for access');
+      return 401;
+    }
+    this.#server.handleUpgrade(request, socket, head, (webSocket) => {
+      relay.attachMachine(webSocket);
+    });
+    return undefined;
+  }
+
+  /** Every grant has one entry with its end, whoever ended it. */
+  #recordEnd(
+    tenant: TenantScope,
+    grantId: string,
+    reason: AccessEndReason,
+    bytes: { toMachine: number; fromMachine: number },
+  ): Promise<void> {
+    const { db, clock } = this.#deps;
+    return withTenant(db, tenant, async (trx) => {
+      const now = clock.now();
+      const { grant } = await endAccessGrant(trx, tenant, { grantId, reason, now });
+      if (!grant) return;
+      await recordAccessBytes(trx, tenant, { grantId, ...bytes });
+      if (grant.pageGrantId === null) await auditAccessEnd(trx, tenant, grant, { bytes, now });
+      else await addPageBytes(trx, tenant, { grantId: grant.pageGrantId, ...bytes });
+    });
+  }
+
+  /** Ends grants that were never used, and those of an instance that is gone. */
+  async sweep(): Promise<void> {
+    const { db, clock } = this.#deps;
+    const now = clock.now();
+    const stale = await listStaleAccessGrants(db, { now: new Date(now.getTime() - SWEEP_GRACE_MS) });
+    for (const { id, organizationId } of stale) await endStale(db, { organizationId }, id, now);
+    await this.#checkPages();
+  }
+}
+
+const endStale = (db: Db, tenant: TenantScope, grantId: string, now: Date): Promise<void> =>
+  withTenant(db, tenant, async (trx) => {
+    const held = await getAccessGrant(trx, tenant, grantId);
+    if (held?.kind === 'page') {
+      await endPage(trx, tenant, { grantId, reason: 'expired', now });
+      return;
+    }
+    const reason = held?.ticketUsedAt ? 'expired' : 'unused';
+    const { grant, ended } = await endAccessGrant(trx, tenant, { grantId, reason, now });
+    // A connection of a page is in the trace of its page.
+    if (!ended || grant?.pageGrantId !== null) return;
+    await auditAccessEnd(trx, tenant, grant, { bytes: { toMachine: 0, fromMachine: 0 }, now });
+  });

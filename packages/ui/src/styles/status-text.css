@@ -1,0 +1,64 @@
+/*
+ * The light that goes over the words of StatusText. A copy of the words in the colour of the page's text
+ * lies exactly over them, and shows only through a soft window. The window goes from left to right, the copy
+ * inside it goes back by as much, so the words stand still. Only `transform` moves, on whole elements, so
+ * that a loop needs no layout and no paint. The words below keep their colour, so nothing gets fainter.
+ * The copy is drawn by the styles: the page has the words once, for reading, searching and copying.
+ */
+.status-text {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+/* Cuts off the window outside of the words, and stops it out of sight. */
+.status-text-light {
+  position: absolute;
+  inset: 0;
+  display: none;
+  color: var(--foreground);
+  content-visibility: auto;
+  pointer-events: none;
+}
+.status-text-window {
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(to right, transparent 10%, black 50%, transparent 90%);
+}
+.status-text-window::before {
+  position: absolute;
+  inset: 0;
+  content: attr(data-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .status-text-light {
+    display: block;
+  }
+  /* Both linear and equally long, or the words would swim. */
+  .status-text-window {
+    animation: status-text-window var(--loop-ambient) linear infinite;
+  }
+  .status-text-window::before {
+    animation: status-text-words var(--loop-ambient) linear infinite;
+  }
+}
+
+/* Then a pause until the next round of the picture beside it. */
+@keyframes status-text-window {
+  0% {
+    transform: translateX(-100%);
+  }
+  75%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes status-text-words {
+  0% {
+    transform: translateX(100%);
+  }
+  75%,
+  100% {
+    transform: translateX(-100%);
+  }
+}

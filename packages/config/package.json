@@ -1,0 +1,19 @@
+{
+  "name": "@yoke/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./metrics": "./src/metrics.ts",
+    "./outbound": "./src/outbound.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "prom-client": "15.1.3",
+    "undici": "catalog:",
+    "zod": "catalog:"
+  }
+}

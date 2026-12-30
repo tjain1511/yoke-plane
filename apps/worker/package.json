@@ -1,0 +1,25 @@
+{
+  "name": "@yoke/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "typecheck": "tsc -p .",
+    "build": "node ../../scripts/bundle.mjs src/main.ts"
+  },
+  "dependencies": {
+    "@yoke/compute-adapters": "workspace:*",
+    "@yoke/config": "workspace:*",
+    "@yoke/contracts": "workspace:*",
+    "@yoke/db": "workspace:*",
+    "@yoke/domain": "workspace:*",
+    "@yoke/secrets": "workspace:*",
+    "pino": "catalog:",
+    "undici": "7.30.5",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@yoke/testing": "workspace:*"
+  }
+}

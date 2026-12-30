@@ -1,0 +1,341 @@
+import { EventEmitter } from 'node:events';
+import { type AccessEndReason, TERMINAL_WINDOW_BYTES } from '@yoke/contracts';
+import type { StoredGrant } from '@yoke/db';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WebSocket } from 'ws';
+import { DEFAULT_TIMINGS } from '../dependencies.ts';
+import type { Standing } from './policy.ts';
+import { AccessRelay } from './relay.ts';
+
+const START = new Date('2026-01-01T00:00:00Z');
+const MIB = 1024 * 1024;
+const HOLDER = { sessionId: 'session', webSessionId: 'sign-in' };
+
+/** A socket whose other side answers and drains only when the test says so. */
+class FakeSocket extends EventEmitter {
+  readyState = 1;
+  isPaused = false;
+  bufferedAmount = 0;
+  answersPings = true;
+  readonly sent: (string | Buffer)[] = [];
+  readonly #drained: (() => void)[] = [];
+  pause() {
+    this.isPaused = true;
+  }
+  resume() {
+    this.isPaused = false;
+  }
+  send(data: string | Buffer, _options?: unknown, done?: () => void) {
+    this.sent.push(data);
+    this.bufferedAmount += data.length;
+    if (done) this.#drained.push(done);
+  }
+  drain() {
+    this.bufferedAmount = 0;
+    for (const done of this.#drained.splice(0)) done();
+  }
+  ping() {
+    if (this.answersPings) this.emit('pong');
+  }
+  close() {
+    this.readyState = 3;
+    this.emit('close', 1000);
+  }
+  terminate() {
+    this.readyState = 3;
+    this.emit('close', 1006);
+  }
+  receive(data: string | Buffer) {
+    this.emit('message', Buffer.from(data), typeof data !== 'string');
+  }
+  get text() {
+    return this.sent.filter((data) => typeof data !== 'string').join('');
+  }
+  get frames(): unknown[] {
+    return this.sent.flatMap((data) => (typeof data === 'string' ? [JSON.parse(data) as unknown] : []));
+  }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: START });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function setUp({
+  kind = 'terminal' as const,
+  flows = false,
+  check = (): Promise<Standing> => Promise.resolve({ end: null, inputIsActivity: true }),
+} = {}) {
+  const browser = new FakeSocket();
+  const machine = new FakeSocket();
+  const ends: { reason: AccessEndReason; bytes: { toMachine: number; fromMachine: number } }[] = [];
+  const typed: Date[] = [];
+  const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const relay = new AccessRelay({
+    tenant: { organizationId: 'org' },
+    grant: { id: 'grant', kind, ...HOLDER, expiresAt: new Date(START.getTime() + 3_600_000) } as StoredGrant,
+    dependsOn: new Set(['grant']),
+    browser,
+    flows,
+    clock: { now: () => new Date() },
+    timings: DEFAULT_TIMINGS,
+    idleTimeoutMs: 60_000,
+    log: quiet as never,
+    check,
+    onActivity: (at) => {
+      typed.push(at);
+      return Promise.resolve();
+    },
+    onConnected: () => Promise.resolve(),
+    onEnded: (reason, bytes) => {
+      ends.push({ reason, bytes });
+      return Promise.resolve();
+    },
+  });
+  const join = (opened = '{"type":"opened"}') => {
+    relay.attachMachine(machine as unknown as WebSocket);
+    machine.receive(opened);
+  };
+  return { relay, browser, machine, ends, typed, join };
+}
+
+describe('AccessRelay', () => {
+  it('takes nothing from the browser before the machine is there, and gives up in time', async () => {
+    const { browser, ends } = setUp();
+    expect(browser.isPaused).toBe(true);
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessConnectMs);
+    expect(ends).toEqual([{ reason: 'machine_unreachable', bytes: { toMachine: 0, fromMachine: 0 } }]);
+    expect(browser.frames).toEqual([{ type: 'ended', reason: 'machine_unreachable' }]);
+  });
+
+  it('passes nothing after its end and counts what it passed before', () => {
+    const { relay, browser, machine, ends, join } = setUp();
+    join();
+    expect(browser.isPaused).toBe(false);
+    browser.receive(Buffer.from('ls'));
+    machine.receive(Buffer.from('file'));
+    relay.end('ended_by_admin');
+    browser.receive(Buffer.from('rm'));
+    machine.receive(Buffer.from('more'));
+    relay.end('expired');
+    expect(machine.text).toBe('ls');
+    expect(browser.text).toBe('file');
+    expect([browser.readyState, machine.readyState]).toEqual([3, 3]);
+    expect(ends).toEqual([{ reason: 'ended_by_admin', bytes: { toMachine: 2, fromMachine: 4 } }]);
+  });
+
+  it('stops reading one side while the other does not keep up', () => {
+    const { browser, machine, join } = setUp();
+    join();
+    machine.receive(Buffer.alloc(MIB));
+    expect(machine.isPaused).toBe(true);
+    expect(browser.isPaused).toBe(false);
+    browser.drain();
+    expect(machine.isPaused).toBe(false);
+  });
+
+  it('ends when it could not be checked for a while', async () => {
+    const { ends, join } = setUp({ check: () => Promise.reject(new Error('the database is away')) });
+    join();
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 4);
+    expect(ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
+    expect(ends[0]?.reason).toBe('platform_unavailable');
+  });
+
+  it('ends when a check never comes back', async () => {
+    const { ends, join } = setUp({ check: () => new Promise(() => undefined) });
+    join();
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 6);
+    expect(ends[0]?.reason).toBe('platform_unavailable');
+  });
+
+  it('ends when nothing moved for the idle timeout', async () => {
+    const { machine, ends, join } = setUp();
+    join();
+    await vi.advanceTimersByTimeAsync(50_000);
+    machine.receive(Buffer.from('x'));
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(ends[0]?.reason).toBe('idle');
+  });
+
+  it('notices a side that no longer answers, unless it is only not read', async () => {
+    const { machine, browser, ends, join } = setUp();
+    join();
+    machine.answersPings = false;
+    machine.pause();
+    const keepBusy = setInterval(() => {
+      browser.receive(Buffer.from('x'));
+    }, 1_000);
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessProbeMs * 10);
+    expect(ends).toEqual([]);
+    machine.resume();
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessProbeMs * 8);
+    clearInterval(keepBusy);
+    expect(ends[0]?.reason).toBe('machine_unreachable');
+  });
+
+  it('counts typing as activity, not the terminal, its output or an open socket', async () => {
+    const { machine, browser, typed, join } = setUp();
+    join();
+    machine.receive(Buffer.from('output'));
+    browser.receive(Buffer.from('\x1b[1;1R'));
+    browser.receive(JSON.stringify({ type: 'resize', cols: 80, rows: 24 }));
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
+    expect(typed).toEqual([]);
+    const at = new Date();
+    browser.receive(Buffer.from('l'));
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
+    expect(typed).toEqual([at]);
+    expect(machine.frames).toEqual([{ type: 'resize', cols: 80, rows: 24 }]);
+  });
+});
+
+describe('a terminal whose browser says what it drew', () => {
+  const FLOWS = '{"type":"opened","flow":true}';
+  const keyOf = (browser: FakeSocket): string =>
+    browser.frames
+      .flatMap((frame) => {
+        const { type, flow } = frame as { type: string; flow?: { resumeKey: string } };
+        return type === 'ready' && flow ? [flow.resumeKey] : [];
+      })
+      .at(-1) ?? '';
+  const drawn = (browser: FakeSocket, bytes: number) => {
+    browser.receive(JSON.stringify({ type: 'ack', bytes }));
+  };
+
+  it('tells the machine, which keeps to the window by itself', () => {
+    const { browser, machine, join } = setUp({ flows: true });
+    join(FLOWS);
+    machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES));
+    expect(machine.isPaused).toBe(false);
+    drawn(browser, 10);
+    expect(machine.frames).toEqual([]);
+    drawn(browser, 100_000);
+    expect(machine.frames).toEqual([{ type: 'ack', bytes: 100_000 }]);
+    // More than there was.
+    drawn(browser, 10 * MIB);
+    expect(machine.frames).toHaveLength(1);
+    // It says that it keeps to it, and does not.
+    machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES + 100_000));
+    expect(machine.isPaused).toBe(true);
+  });
+
+  it('holds up a machine that is older than the window', () => {
+    const { browser, machine, join } = setUp({ flows: true });
+    join();
+    machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES));
+    browser.drain();
+    expect(machine.isPaused).toBe(true);
+    drawn(browser, 1);
+    expect(machine.isPaused).toBe(false);
+    expect(machine.frames).toEqual([]);
+  });
+
+  it('answers for a browser that is older than the window', () => {
+    const { browser, machine, join } = setUp();
+    join(FLOWS);
+    expect(browser.frames).toEqual([{ type: 'ready', expiresAt: '2026-01-01T01:00:00.000Z' }]);
+    machine.receive(Buffer.alloc(100_000));
+    expect(machine.frames).toEqual([]);
+    browser.drain();
+    expect(machine.frames).toEqual([{ type: 'ack', bytes: 100_000 }]);
+  });
+
+  it('gives a browser that comes back what it missed, once', () => {
+    const { relay, browser, machine, ends, join } = setUp({ flows: true });
+    join(FLOWS);
+    browser.receive(Buffer.from('ls'));
+    machine.receive(Buffer.from('one '));
+    machine.receive(Buffer.from('two '));
+    const key = keyOf(browser);
+    browser.terminate();
+    machine.receive(Buffer.from('three'));
+    expect(ends).toEqual([]);
+
+    const where = { resume: key, from: 6 };
+    expect(relay.mayResume(HOLDER, where)).toBe(true);
+    for (const [holder, query] of [
+      [HOLDER, { ...where, resume: 'x'.repeat(43) }],
+      [HOLDER, { ...where, from: 14 }],
+      [{ ...HOLDER, sessionId: 'other' }, where],
+      [{ ...HOLDER, webSessionId: 'other' }, where],
+    ] as const) {
+      expect(relay.mayResume(holder, query)).toBe(false);
+    }
+    const second = new FakeSocket();
+    relay.resume(second, 6);
+    expect(second.frames).toMatchObject([{ type: 'ready', flow: { received: 2 } }]);
+    expect(second.text).toBe('o three');
+    // It may not have got the new key. Once it says something, it has.
+    expect(relay.mayResume(HOLDER, where)).toBe(true);
+    second.receive(Buffer.from('!'));
+    expect(relay.mayResume(HOLDER, where)).toBe(false);
+    expect(relay.mayResume(HOLDER, { resume: keyOf(second), from: 13 })).toBe(true);
+    // Before what it acknowledged there is nothing any more.
+    drawn(second, 13);
+    expect(relay.mayResume(HOLDER, { resume: keyOf(second), from: 12 })).toBe(false);
+    expect(machine.text).toBe('ls!');
+    relay.end('expired');
+    expect(ends).toEqual([{ reason: 'expired', bytes: { toMachine: 3, fromMachine: 13 } }]);
+  });
+
+  it('takes a new connection before it notices that the old one is dead', () => {
+    const { relay, browser, machine, ends, join } = setUp({ flows: true });
+    join(FLOWS);
+    const second = new FakeSocket();
+    relay.resume(second, 0);
+    expect(browser.readyState).toBe(3);
+    browser.receive(Buffer.from('ghost'));
+    machine.receive(Buffer.from('here'));
+    expect([machine.text, second.text, ends]).toEqual(['', 'here', []]);
+  });
+
+  it('holds the shell up while nobody looks, and ends it when nobody comes', async () => {
+    const { browser, machine, ends, join, relay } = setUp({ flows: true });
+    join();
+    const key = keyOf(browser);
+    browser.terminate();
+    machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES));
+    expect(machine.isPaused).toBe(true);
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessResumeMs - 1_000);
+    expect(ends).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ends[0]?.reason).toBe('closed');
+    expect(relay.mayResume(HOLDER, { resume: key, from: 0 })).toBe(false);
+  });
+
+  it('ends at once when the browser says goodbye, or rights are lost while it is away', async () => {
+    const leaving = setUp({ flows: true });
+    leaving.join();
+    leaving.browser.close();
+    expect(leaving.ends[0]?.reason).toBe('closed');
+
+    let end: AccessEndReason | null = null;
+    const away = setUp({ flows: true, check: () => Promise.resolve({ end, inputIsActivity: true }) });
+    away.join();
+    away.browser.terminate();
+    end = 'signed_out';
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
+    expect(away.ends[0]?.reason).toBe('signed_out');
+  });
+
+  it('says how far away the machine is', () => {
+    const { browser, machine, join } = setUp({ flows: true });
+    machine.answersPings = false;
+    join(FLOWS);
+    browser.receive('{"type":"ping","id":1}');
+    vi.advanceTimersByTime(80);
+    machine.emit('pong');
+    browser.receive('{"type":"ping","id":2}');
+    expect(browser.frames.slice(1)).toEqual([
+      { type: 'pong', id: 1, received: 0, machineMs: null },
+      { type: 'pong', id: 2, received: 0, machineMs: 80 },
+    ]);
+    expect(machine.frames).toEqual([]);
+  });
+});

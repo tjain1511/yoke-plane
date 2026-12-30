@@ -1,0 +1,48 @@
+import type { SecretBindingView, SecretDelivery, SecretSourceKind, SecretSourceView } from '@yoke/contracts';
+
+export const SOURCE_NAMES: Record<SecretSourceKind, string> = {
+  static: 'Fixed value',
+  vault: 'HashiCorp Vault',
+  aws_role: 'AWS role',
+};
+
+export const SOURCE_DESCRIPTIONS: Record<SecretSourceKind, string> = {
+  static: 'One value that you enter here, such as a token.',
+  vault: 'Read from your Vault for every turn, from KV or as new credentials.',
+  aws_role: 'Temporary keys of a role in your AWS account, made for every turn.',
+};
+
+/** What everybody who gives a value to a session has to know (decision 0017). */
+export const EXPOSURE =
+  'Values are read anew for every turn. Anything that runs in the machine during a turn can read them, the agent included.';
+
+export const AWS_KEYS = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'] as const;
+
+/** The fields of a source as far as they are known. What a Vault holds is known only to the Vault. */
+export function fieldsOf(kind: SecretSourceKind): readonly string[] | null {
+  if (kind === 'vault') return null;
+  return kind === 'static' ? ['value'] : AWS_KEYS;
+}
+
+/** The names of the variables, or null when AWS programs fetch the keys themselves. */
+export const variablesOf = (delivery: SecretDelivery): string[] | null =>
+  delivery.type === 'environment' ? Object.keys(delivery.variables).sort() : null;
+
+export const deliveryText = (delivery: SecretDelivery): string =>
+  variablesOf(delivery)?.join(', ') ?? 'Keys for AWS programs';
+
+/** Why the next turn of a session with this binding would fail, or null. */
+export const bindingProblem = ({ source }: Pick<SecretBindingView, 'source'>): string | null =>
+  source.status === 'disabled' ? 'the source is disabled' : null;
+
+export function sourcePlace({ config }: Pick<SecretSourceView, 'config'>): string | null {
+  if (config.kind === 'vault') return `${config.engine === 'kv2' ? `${config.mount}/` : ''}${config.path}`;
+  return config.kind === 'aws_role' ? config.roleArn : null;
+}
+
+/** The API has no code for this, so the sentence that it puts into a failed turn is recognised. */
+const FAILED_SOURCE = /^The secret source "(.+)" cannot be used: ([\s\S]+)$/;
+export function failedSource(error: string): { name: string; why: string } | null {
+  const [, name, why] = FAILED_SOURCE.exec(error) ?? [];
+  return name === undefined || why === undefined ? null : { name, why };
+}

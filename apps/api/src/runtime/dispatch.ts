@@ -1,0 +1,338 @@
+import type { ControlFrame, Message, ToolRule } from '@yoke/contracts';
+import {
+  type Db,
+  findTurnToFinish,
+  getMachine,
+  getSession,
+  getTurnInput,
+  listDueActivityStops,
+  listDueApprovalAnswers,
+  listDueInterrupts,
+  listMessages,
+  listSessionConnectors,
+  listToolNames,
+  listTurnGenerations,
+  setTurnAccount,
+  listUnfinishedTurns,
+  lockSession,
+  type Machine,
+  markActivityStopDelivered,
+  markApprovalDelivered,
+  markFinishDelivered,
+  markInterruptDelivered,
+  mintGatewayToken,
+  type RuntimeBinding,
+  type Trx,
+  type Turn,
+  withTenant,
+} from '@yoke/db';
+import {
+  builtinEffectIn,
+  buildRestoreContext,
+  type Clock,
+  canRunTurns,
+  heldSetting,
+  isLiveMachine,
+  isTurnActive,
+  type ResolvedSettings,
+  splitForRestore,
+} from '@yoke/domain';
+import type { SecretStore } from '@yoke/secrets';
+import type { ApiConfig } from '../config.ts';
+import { refuseForCost } from '../cost-budgets.ts';
+import { loginForTurn } from '../harness-accounts.ts';
+import type { GitHostConfig } from '../git-hosts.ts';
+import { turnRepository } from '../git-repositories.ts';
+import { loadSettings, type SettingsConfig, withLoginSettings } from '../settings.ts';
+import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '../session-secrets.ts';
+import type { SourceReader } from '../source-reader.ts';
+import { modeOf } from '../turn-choice.ts';
+import { failTurn, moveTurn } from '../turns.ts';
+import { markRuntimeConnected } from './machine-status.ts';
+
+type TurnStart = Extract<ControlFrame, { type: 'turn.start' }>;
+type TurnInterrupt = Extract<ControlFrame, { type: 'turn.interrupt' }>;
+
+/**
+ * The gateway decides about connector tools and asks for approvals itself. The harness must neither
+ * ask a second time nor deny: refused calls have to reach the gateway, which tells the user why.
+ */
+const GATEWAY_TOOL_RULE: ToolRule = { server: 'yoke', tool: '*', effect: 'allow' };
+
+export interface DispatchContext {
+  db: Db;
+  config: SettingsConfig &
+    GitHostConfig &
+    Pick<ApiConfig, 'YOKE_DEV_TOOL_RULES' | 'YOKE_DEV_TURN_ENV' | 'YOKE_GATEWAY_URL'>;
+  secrets: SecretStore;
+  sources: SourceReader;
+  clock: Clock;
+  binding: RuntimeBinding;
+  /** The runtime at the other end can fetch the images of a message. */
+  takesImages: boolean;
+  /** It reports activities, can stop one, and can be told to finish. */
+  hasActivities: boolean;
+  now: () => Date;
+  /** Resolves to false when the frame did not leave this process. */
+  send: (frame: ControlFrame) => Promise<boolean>;
+}
+
+export interface DispatchCause {
+  /** Also repeat what an earlier connection may have lost. The runtime ignores what it knows. */
+  reconnected: boolean;
+  /**
+   * Somebody says the machine is awake. A mere poll must not end `resuming`: the worker may not have
+   * woken the machine yet, and would then never do it.
+   */
+  awake: boolean;
+}
+
+/** How often a turn is built again because its bindings changed or one before it failed. */
+const MAX_ATTEMPTS = 10;
+
+/**
+ * Runs `work` in a transaction. When it needs values from secret sources it returns the plan to read
+ * them; they are read with no transaction open, and `work` runs again with them.
+ */
+async function withSecrets<T>(
+  context: DispatchContext,
+  work: (trx: Trx, read: SecretsRead | undefined) => Promise<T | { plan: SecretsPlan }>,
+): Promise<T> {
+  let read: SecretsRead | undefined;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const result = await withTenant(context.db, context.binding, (trx) => work(trx, read));
+    if (typeof result !== 'object' || result === null || !('plan' in result)) return result;
+    read = await readSecrets(context, context.binding, result.plan);
+  }
+  throw new Error('the secret bindings of the session did not stay the same for long enough');
+}
+
+/**
+ * Sends a runtime everything that is due, in order: answers to its approvals, interrupts, stops of single
+ * activities, that another message waits, and the next turn when none is active. Returns `gone` when the machine is being removed.
+ */
+export async function sendDue(
+  context: DispatchContext,
+  { reconnected, awake }: DispatchCause,
+): Promise<'ok' | 'gone'> {
+  const { db, binding, now, send } = context;
+  const query = { sessionId: binding.sessionId, generation: binding.generation, redeliver: reconnected };
+  const inTenant = <T>(work: (trx: Trx) => Promise<T>) => withTenant(db, binding, work);
+
+  // First, because the answers and interrupts below may be about this turn.
+  if (reconnected) {
+    const repeated = await withSecrets(context, (trx, read) => undeliveredTurn(trx, context, read));
+    if (repeated) await send(repeated);
+  }
+
+  const answers = await inTenant((trx) => listDueApprovalAnswers(trx, binding, query));
+  for (const { approval, harnessApprovalId } of answers) {
+    if (harnessApprovalId === null) continue;
+    const sent = await send({
+      type: 'approval.resolve',
+      turnId: approval.turnId,
+      approvalId: harnessApprovalId,
+      decision: approval.status === 'allowed' ? 'allow' : 'deny',
+    });
+    if (!sent) return 'ok';
+    // Marked after sending: a crash in between sends it twice, never not at all.
+    await inTenant((trx) => markApprovalDelivered(trx, binding, { approvalId: approval.id, now: now() }));
+  }
+
+  for (const turnId of await inTenant((trx) => listDueInterrupts(trx, binding, query))) {
+    if (!(await send({ type: 'turn.interrupt', turnId }))) return 'ok';
+    await inTenant((trx) => markInterruptDelivered(trx, binding, { turnId, now: now() }));
+  }
+
+  if (context.hasActivities) {
+    for (const { turnId, id } of await inTenant((trx) => listDueActivityStops(trx, binding, query))) {
+      if (!(await send({ type: 'activity.stop', turnId, activityId: id }))) return 'ok';
+      await inTenant((trx) => markActivityStopDelivered(trx, binding, { turnId, id, now: now() }));
+    }
+    const holding = await inTenant((trx) => findTurnToFinish(trx, binding, query));
+    if (holding !== undefined) {
+      if (!(await send({ type: 'turn.finish', turnId: holding }))) return 'ok';
+      await inTenant((trx) => markFinishDelivered(trx, binding, { turnId: holding, now: now() }));
+    }
+  }
+
+  const next = await withSecrets(context, async (trx, read) => {
+    await lockSession(trx, binding, binding.sessionId);
+    if (awake) await markRuntimeConnected(trx, binding, now());
+    const machine = await getMachine(trx, binding, binding.machineId);
+    if (!machine || !isLiveMachine(machine.status) || machine.status === 'destroying') return 'gone';
+    return canRunTurns(machine.status) ? takeNextTurn(trx, context, machine, read) : undefined;
+  });
+  if (next === 'gone') return 'gone';
+  // If this is lost, the turn stays `dispatched` and the next connection repeats it.
+  if (next) await send(next);
+  return 'ok';
+}
+
+/**
+ * Marks the oldest queued turn as dispatched, unless one is active. A turn whose harness cannot be
+ * signed in fails here, and the next one gets its chance.
+ */
+async function takeNextTurn(
+  trx: Trx,
+  context: DispatchContext,
+  machine: Machine,
+  read: SecretsRead | undefined,
+): Promise<TurnStart | { plan: SecretsPlan } | undefined> {
+  const { binding, now } = context;
+  const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
+  if (turns.some(({ status }) => isTurnActive(status))) return undefined;
+  for (const [index, turn] of turns.entries()) {
+    const start = await buildTurnStart(trx, context, machine, turn, turns.slice(index), read);
+    if ('plan' in start) return start;
+    if (start.ok) {
+      await moveTurn(trx, binding, turn, 'dispatched', now(), { generation: binding.generation });
+      return start.frame;
+    }
+    await failTurn(trx, binding, turn, start.error, now());
+  }
+  return undefined;
+}
+
+/** The turn sent to this machine of which nothing has come back yet. */
+async function undeliveredTurn(
+  trx: Trx,
+  context: DispatchContext,
+  read: SecretsRead | undefined,
+): Promise<TurnStart | TurnInterrupt | { plan: SecretsPlan } | undefined> {
+  const { binding, now } = context;
+  await lockSession(trx, binding, binding.sessionId);
+  const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
+  const turn = turns.find((t) => t.status === 'dispatched' && t.generation === binding.generation);
+  if (!turn) return undefined;
+  const machine = await getMachine(trx, binding, binding.machineId);
+  if (!machine) return undefined;
+  const start = await buildTurnStart(trx, context, machine, turn, turns, read);
+  if ('plan' in start) return start;
+  if (start.ok) return start.frame;
+  await failTurn(trx, binding, turn, start.error, now());
+  // It may have arrived the first time.
+  return { type: 'turn.interrupt', turnId: turn.id };
+}
+
+/** `plan`: first read these secret sources, then build it again. */
+type BuiltTurn = { ok: true; frame: TurnStart } | { ok: false; error: string } | { plan: SecretsPlan };
+
+async function buildTurnStart(
+  trx: Trx,
+  context: DispatchContext,
+  machine: Machine,
+  turn: Turn,
+  unfinished: readonly Turn[],
+  read: SecretsRead | undefined,
+): Promise<BuiltTurn> {
+  const { binding, config, secrets, now } = context;
+  const { sessionId } = binding;
+  const session = await getSession(trx, binding, sessionId);
+  const input = await getTurnInput(trx, binding, turn.id);
+  if (!session || !input) throw new Error(`turn ${turn.id} has no session or no message`);
+  const { attachments: images } = input;
+  // An older runtime would run the turn as if there were none.
+  if (images && !context.takesImages) {
+    return { ok: false, error: 'the machine of this session is too old to take images' };
+  }
+  const plan = await planSecrets(trx, binding, context, { session, turnId: turn.id, purpose: 'turn', read });
+  if (plan && plan.key !== read?.key) return { plan };
+  const bound = plan ? read : undefined;
+  if (bound && !bound.ok) return bound;
+
+  // Read now: turning stored subscriptions off counts from the next turn.
+  const whose = { projectId: session.projectId, userId: session.ownerUserId };
+  const settings = await loadSettings(trx, binding, config, whose);
+  const allowed = withLoginSettings(config, settings);
+  const login = await loginForTurn(trx, binding, { config: allowed, secrets }, session, turn.id);
+  if (!login.ok) return login;
+  // One that was sent already goes on, like every turn that runs.
+  if (turn.status === 'queued') {
+    const { projectId, ownerUserId } = session;
+    const payer = { projectId, ownerUserId, accountId: login.account?.id, now: now() };
+    const error = await refuseForCost(trx, binding, settings, { ...payer, turnId: turn.id, sessionId });
+    if (error !== null) return { ok: false, error };
+  }
+  await setTurnAccount(trx, binding, { turnId: turn.id, account: login.account });
+
+  // Only the first turn on a machine that replaces one the agent already worked on needs history.
+  const generations = await listTurnGenerations(trx, binding, { sessionId, exceptTurnId: turn.id });
+  const replacesMachine = generations.length > 0 && !generations.includes(binding.generation);
+  // Messages still waiting for their own turn, this one included, are not history yet.
+  const waiting = new Set(unfinished.map(({ id }) => id));
+  const history = replacesMachine
+    ? (await listMessages(trx, binding, { sessionId })).filter((m) => !m.turnId || !waiting.has(m.turnId))
+    : [];
+
+  const gatewayUrl = await gatewayFor(trx, binding, config, machine, turn.id);
+  const repository = await turnRepository(trx, binding, config, settings, sessionId);
+  const permissionMode = modeOf(turn);
+  const held = heldSetting(session.effective, 'tools.builtinEffect');
+  const toolRules = config.YOKE_DEV_TOOL_RULES ?? [
+    { server: '*', tool: '*', effect: builtinEffectIn(permissionMode, held) },
+  ];
+  const frame: TurnStart = {
+    type: 'turn.start',
+    turnId: turn.id,
+    harness: session.harness,
+    input: input.body,
+    restore: history.length > 0 ? await restoreFrom(trx, binding, settings, history) : null,
+    harnessSessionId: machine.harnessSessionRef,
+    // Decided when the turn was queued.
+    model: turn.model,
+    reasoningEffort: turn.reasoningEffort,
+    permissionMode,
+    toolRules: gatewayUrl === null ? toolRules : [...toolRules, GATEWAY_TOOL_RULE],
+    gatewayUrl,
+    // Bindings cannot name what signs a harness in; if one ever did, the login would still win.
+    secretEnv: { ...bound?.environment, ...login.secretEnv },
+    ...(bound && { credentials: { aws: bound.aws !== null } }),
+    ...(repository && { repository }),
+    ...(images && { images }),
+    // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.
+    backgroundSeconds: session.effective.idleTimeoutSeconds,
+    ...(turn.requestId !== null && { requestId: turn.requestId }),
+  };
+  return { ok: true, frame };
+}
+
+/** What the agent gets of a conversation that it cannot remember (ADR 0007, ADR 0019). */
+async function restoreFrom(
+  trx: Trx,
+  tenant: RuntimeBinding,
+  settings: ResolvedSettings,
+  history: readonly Message[],
+): Promise<TurnStart['restore']> {
+  const split = splitForRestore(history, {
+    budgetChars: settings['restore.budgetChars'].value,
+    summaryChars: settings['restore.summaryChars'].value,
+  });
+  const turnIds = split.summaryChars > 0 ? split.omitted.flatMap(({ turnId }) => turnId ?? []) : [];
+  return buildRestoreContext(split, await listToolNames(trx, tenant, turnIds));
+}
+
+/**
+ * The address of the session's connectors for one turn, or null when it has none. The token is part
+ * of the address, because that is all that every harness can be configured with. A turn that is sent
+ * again gets a second token, and the first one keeps working.
+ */
+async function gatewayFor(
+  trx: Trx,
+  { organizationId, sessionId, generation, machineId }: RuntimeBinding,
+  config: DispatchContext['config'],
+  machine: Machine,
+  turnId: string,
+): Promise<string | null> {
+  const connectors = await listSessionConnectors(trx, { organizationId }, sessionId);
+  if (connectors.length === 0) return null;
+  const token = await mintGatewayToken(
+    trx,
+    { organizationId, sessionId, generation, machineId, turnId },
+    { expiresAt: machine.lifetimeDeadlineAt },
+  );
+  const url = new URL(config.YOKE_GATEWAY_URL);
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/mcp/v1/sessions/${sessionId}`;
+  url.searchParams.set('token', token);
+  return url.href;
+}

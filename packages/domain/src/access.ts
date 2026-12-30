@@ -1,0 +1,121 @@
+import type {
+  AccessEndReason,
+  AccessKind,
+  AccessRefusal,
+  MachineStatus,
+  SessionStatus,
+} from '@yoke/contracts';
+import { type Actor, allows, can, canAccessSession } from './permissions.ts';
+import { coversPorts } from './ports.ts';
+import type { ResolvedSettings } from './settings.ts';
+
+/** How long a browser has to connect with its ticket. */
+export const ACCESS_TICKET_SECONDS = 30;
+/** Grants of one session that are open at the same time. */
+export const MAX_OPEN_GRANTS = 20;
+
+type AccessSettings = Pick<
+  ResolvedSettings,
+  'access.terminalEnabled' | 'access.portForwardingEnabled' | 'access.allowedPorts' | 'access.adminsMayOpen'
+>;
+
+export interface AccessRequest {
+  actor: Actor;
+  session: { ownerUserId: string; projectId: string; status: SessionStatus };
+  machine: { status: MachineStatus; access: readonly AccessKind[] | null } | undefined;
+  settings: AccessSettings;
+  kind: AccessKind;
+  /** Leave it out to ask about ports in general. */
+  port?: number | null;
+}
+
+/** Why somebody may not have this access now, or null. The lasting reasons come first. */
+export function accessRefusal({
+  actor,
+  session,
+  machine,
+  settings,
+  kind,
+  port = null,
+}: AccessRequest): AccessRefusal | null {
+  if (!allows(actor, 'session.access')) return 'permission';
+  if (
+    !canAccessSession(actor, session, 'session.access') &&
+    !(
+      settings['access.adminsMayOpen'].value &&
+      can(actor.role, 'access.manage') &&
+      canAccessSession(actor, session, false)
+    )
+  ) {
+    return 'not_owner';
+  }
+  const enabled = settings[kind === 'terminal' ? 'access.terminalEnabled' : 'access.portForwardingEnabled'];
+  if (!enabled.value) return 'disabled';
+  if (
+    kind !== 'terminal' &&
+    port !== null &&
+    !coversPorts(settings['access.allowedPorts'].value, String(port))
+  ) {
+    return 'port_not_allowed';
+  }
+  if (session.status !== 'open') return 'session_ended';
+  if (machine?.status !== 'running') return 'machine_not_running';
+  return machine.access?.includes(kind === 'page' ? 'port' : kind) ? null : 'not_supported';
+}
+
+/** An open grant, and everything that it depends on, as it is now. */
+export interface GrantFacts {
+  now: Date;
+  grant: { expiresAt: Date; endReason: AccessEndReason | null; machineId: string };
+  /** The browser it was opened in is still signed in. */
+  signedIn: boolean;
+  /** Undefined when the user is no longer a member. */
+  request:
+    | (Omit<AccessRequest, 'machine'> & {
+        machine: (NonNullable<AccessRequest['machine']> & { id: string }) | undefined;
+      })
+    | undefined;
+}
+
+/** Why an open grant has to end now, or null while it may go on. */
+export function accessEnd({ now, grant, signedIn, request }: GrantFacts): AccessEndReason | null {
+  if (grant.endReason) return grant.endReason;
+  if (now >= grant.expiresAt) return 'expired';
+  if (!signedIn) return 'signed_out';
+  if (!request) return 'permission_lost';
+  const refusal = accessRefusal(request);
+  switch (refusal) {
+    case 'permission':
+      return 'permission_lost';
+    case 'not_owner':
+      // An admin who could open it because of a setting.
+      return can(request.actor.role, 'access.manage') ? 'disabled' : 'permission_lost';
+    case 'disabled':
+    case 'port_not_allowed':
+    case 'not_configured':
+      return 'disabled';
+    case 'session_ended':
+      return 'session_ended';
+    case 'machine_not_running':
+      return ['pausing', 'paused', 'resuming'].includes(request.machine?.status ?? '')
+        ? 'machine_paused'
+        : 'machine_stopped';
+    case 'not_supported':
+      return 'machine_unreachable';
+    case null:
+      return request.machine?.id === grant.machineId ? null : 'machine_stopped';
+  }
+}
+
+/** Neither can outlast the machine: access never moves its deadline. */
+export const accessExpiry = (now: Date, maxGrantSeconds: number, lifetimeDeadlineAt: Date): Date =>
+  new Date(Math.min(now.getTime() + maxGrantSeconds * 1000, lifetimeDeadlineAt.getTime()));
+
+// eslint-disable-next-line no-control-regex
+const REPLY = /^(?:\x1b\[[?>]?[\d;]*[Rcn]|\x1b\[[IO]|\x1b\](?:\d+;)[^\x07\x1b]*(?:\x07|\x1b\\))+$/;
+
+/**
+ * Whether bytes from a terminal are only what the terminal says by itself: answers to questions of a
+ * program, and changes of focus. Nobody typed them, so they are no activity.
+ */
+export const isTerminalReply = (text: string): boolean => text.length <= 256 && REPLY.test(text);

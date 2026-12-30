@@ -1,0 +1,28 @@
+#!/bin/sh
+# Compose for the hosted stack on its machine, as the user that owns it: `sudo yoke-hosted ps`,
+# `sudo yoke-hosted logs -f api`. `sudo yoke-hosted podman …` runs Podman itself.
+# Installed to /usr/local/sbin by deploy/hosted/install.sh.
+set -eu
+user=yoke
+home=/var/lib/yoke
+[ "$(id -u)" -eq 0 ] || { echo 'yoke-hosted: run this with sudo' >&2; exit 1; }
+# The journal keeps the logs of a system user among those of the system, which `yoke` may not read:
+# Podman would print nothing, without an error. Only this command gets the group that may.
+command=${1:-}
+if [ "$command" = podman ]; then command=${2:-}; fi
+set_groups=
+if [ "$command" = logs ]; then set_groups="-g $user -G systemd-journal"; fi
+if [ "${1:-}" = podman ]; then
+  shift
+else
+  set -- compose -p yoke-hosted --env-file "$home/hosted.env" -f "$home/src/deploy/compose/hosted.yaml" "$@"
+fi
+uid=$(id -u "$user")
+cd "$home"
+# A clean environment: a variable of the caller would win over the one in the file.
+# shellcheck disable=SC2086 # words, or nothing
+exec runuser -u "$user" $set_groups -- env -i HOME="$home" USER="$user" LOGNAME="$user" TERM="${TERM:-dumb}" \
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+  PODMAN_COMPOSE_PROVIDER=/usr/bin/podman-compose PODMAN_COMPOSE_WARNING_LOGS=false \
+  podman "$@"

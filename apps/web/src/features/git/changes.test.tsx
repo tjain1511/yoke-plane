@@ -1,0 +1,290 @@
+import type {
+  RepositoryAction,
+  RepositoryOperation,
+  RepositoryOutcome,
+  Role,
+  Session,
+  SessionRepositoryView,
+} from '@yoke/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { connectorDetails, listConnectors } from '../../demo/demo-connectors.ts';
+import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
+import { harnessModels } from '../../demo/demo-models.ts';
+import {
+  demoPullRequest,
+  fileDiff,
+  repositoryChanges,
+  repositoryView,
+  workRepository,
+} from '../../demo/demo-repository.ts';
+import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
+import { renderApp } from '../../testing/render-app.tsx';
+import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
+import { snapshotOf } from '../../testing/snapshot.ts';
+
+const now = Date.now();
+const [example] = sessions(now);
+if (!example) throw new Error('no example session');
+const session: Session = { ...example, machine: machine(now), repository: workRepository() };
+const path = `/api/v1/orgs/acme/sessions/${session.id}`;
+const OPERATIONS = `POST ${path}/repository/operations`;
+const PULL_REQUEST = `POST ${path}/repository/pull-request`;
+const REFRESH = `${PULL_REQUEST}/refresh`;
+const ID = '0193f3a0-0000-7000-8000-00000000000a';
+
+beforeEach(() => {
+  setWindowWidth(1440);
+});
+
+async function openPanel({
+  view = repositoryView(now),
+  shown = session,
+  role = 'member',
+  outcome = () => ({ ok: true, changes: view.changes, diff: null, commit: null, pushed: null }),
+}: {
+  view?: SessionRepositoryView;
+  shown?: Session;
+  role?: Role;
+  outcome?: (action: RepositoryAction) => RepositoryOutcome;
+} = {}) {
+  let current = view;
+  let asked: RepositoryAction | undefined;
+  const operation = (done: RepositoryOutcome | null): RepositoryOperation => ({
+    id: ID,
+    action: asked ?? { kind: 'refresh' },
+    outcome: done,
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 60_000).toISOString(),
+  });
+  const organizations = ME.organizations.map((organization) => ({ ...organization, role }));
+  const server = new FakeServer({ ...ME, activeOrganizationSlug: 'acme', organizations })
+    .on(`GET ${path}`, () => Response.json(shown))
+    .on(`GET ${path}/connectors`, () => page([]))
+    .on(`GET ${path}/access`, () => apiError(403, 'forbidden'))
+    .on(`GET ${path}/usage`, () => apiError(500, 'internal'))
+    .on(`GET ${path}/secret-bindings`, () => page([]))
+    .on('GET /api/v1/orgs/acme/secret-bindings', () => page([]))
+    .on(CONNECTORS, () => Response.json(listConnectors(connectorDetails(now))))
+    .on(MODELS, () => page(harnessModels()))
+    .on('GET /api/v1/orgs/acme/sessions', () => page([listed(shown)]))
+    .on(`GET ${path}/repository`, () => Response.json(current))
+    .on(REFRESH, () => Response.json(current))
+    .on(OPERATIONS, ({ body }) => {
+      asked = body as RepositoryAction;
+      return Response.json(operation(null), { status: 202 });
+    })
+    .on(`GET ${path}/repository/operations/${ID}`, () =>
+      Response.json(operation(outcome(asked ?? { kind: 'refresh' }))),
+    );
+  const app = renderApp(`/o/acme/sessions/${shown.id}`, server);
+  await screen.findByRole('heading', { level: 1, name: shown.title });
+  const stream = app.streams.at(-1);
+  stream?.open();
+  stream?.send(snapshotOf([], { session: shown }));
+  const section = await screen.findByRole('region', { name: 'Changes' });
+  return {
+    ...app,
+    server,
+    section,
+    panel: within(section),
+    change: (next: SessionRepositoryView) => {
+      current = next;
+    },
+  };
+}
+const button = (name: string | RegExp) => screen.findByRole('button', { name });
+
+describe('the changes of a session', () => {
+  it('lists them with what is not committed and not pushed yet', async () => {
+    const { panel, section } = await openPanel();
+    expect(
+      await panel.findByText('3 files not committed, 1 commit ahead of main, 1 not pushed.'),
+    ).toBeVisible();
+    const files = within(panel.getByRole('list', { name: 'Changed files' })).getAllByRole('listitem');
+    expect(files).toHaveLength(4);
+    expect(files[1]).toHaveTextContent(/added src\/export\/csv\.ts/);
+    expect(panel.getByRole('button', { name: 'Commit' })).toBeEnabled();
+    expect(panel.getByRole('button', { name: 'Push' })).toBeEnabled();
+    // Nothing is at the host, so there is nothing to open one from.
+    expect(panel.queryByRole('button', { name: /^Open/ })).toBeNull();
+    expect(await axeViolations(section)).toEqual([]);
+  });
+
+  it('shows the changes of a file, asked from the machine', async () => {
+    const { user, server } = await openPanel({
+      outcome: () => ({
+        ok: true,
+        changes: null,
+        diff: fileDiff('src/export/report.ts'),
+        commit: null,
+        pushed: null,
+      }),
+    });
+    await user.click(await button(/report\.ts/));
+    const sheet = await screen.findByRole('dialog', { name: 'src/export/report.ts' });
+    expect(within(sheet).getByRole('status')).toHaveTextContent('Asking the machine');
+    const diff = await within(sheet).findByRole('group', { name: 'Changes of src/export/report.ts' });
+    expect(diff).toHaveTextContent('return toCsv(sorted);');
+    expect(diff).not.toHaveTextContent('diff --git');
+    expect(server.callsTo(OPERATIONS).map(({ body }) => body)).toEqual([
+      { kind: 'diff', path: 'src/export/report.ts' },
+    ]);
+    expect(await axeViolations(sheet)).toEqual([]);
+  });
+
+  it('commits with a message that starts as the title of the session', async () => {
+    let refuses = true;
+    const { user, server } = await openPanel({
+      outcome: () =>
+        refuses
+          ? { ok: false, problem: 'hook_refused', error: 'lint: 3 problems' }
+          : { ok: true, changes: repositoryChanges(), diff: null, commit: null, pushed: null },
+    });
+    await user.click(await button('Commit'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Commit all changes' }));
+    const message = dialog.getByLabelText('Message');
+    expect(message).toHaveValue('Prototype the export to CSV');
+    await user.clear(message);
+    await user.click(dialog.getByRole('button', { name: 'Commit' }));
+    expect(dialog.getByText('Enter a message of up to 5,000 characters.')).toBeInTheDocument();
+    await user.type(message, 'Export rows');
+    await user.click(dialog.getByRole('button', { name: 'Commit' }));
+    // What the hook said is what helps.
+    expect(await dialog.findByText('lint: 3 problems')).toBeInTheDocument();
+    refuses = false;
+    await user.click(dialog.getByRole('button', { name: 'Commit' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    const calls = server.callsTo(OPERATIONS);
+    expect(calls.map(({ body }) => body)).toEqual([
+      { kind: 'commit', message: 'Export rows' },
+      { kind: 'commit', message: 'Export rows' },
+    ]);
+    // The second one is another request.
+    expect(new Set(calls.map(({ headers }) => headers.get('Idempotency-Key'))).size).toBe(2);
+  });
+
+  it('pushes, reads the changes again, and says why it did not work', async () => {
+    const pushed = repositoryView(now, {
+      changes: repositoryChanges({
+        published: true,
+        counts: { files: 1, additions: 1, deletions: 0, uncommitted: 0, ahead: 1, behind: 0, unpushed: 0 },
+      }),
+    });
+    let works = false;
+    const { user, panel, change } = await openPanel({
+      outcome: () =>
+        works
+          ? { ok: true, changes: pushed.changes, diff: null, commit: null, pushed: 1 }
+          : { ok: false, problem: 'push_rejected', error: 'x' },
+    });
+    await user.click(await button('Push'));
+    expect(await panel.findByText(/Ask the agent to pull first/)).toBeInTheDocument();
+    works = true;
+    change(pushed);
+    await user.click(await button('Push'));
+    expect(await panel.findByText('1 commit ahead of main, all pushed.')).toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: 'Push' })).toBeNull();
+    expect(panel.getByRole('button', { name: 'Open pull request' })).toBeEnabled();
+  });
+
+  it('opens a pull request with a text that can be changed, in the words of the host', async () => {
+    const changes = repositoryChanges({ published: true });
+    const view = repositoryView(now, { changes, pullRequestName: 'merge request' });
+    const { user, server, panel } = await openPanel({ view });
+    let refuses = true;
+    const opened = {
+      ...view,
+      repository: workRepository({ pullRequest: demoPullRequest(now, { checks: 'failing' }) }),
+    };
+    server.on(PULL_REQUEST, () =>
+      refuses
+        ? Response.json(
+            {
+              error: { code: 'git_host_failed', message: 'no', details: { reason: 'pull_request_refused' } },
+            },
+            { status: 422 },
+          )
+        : Response.json(opened),
+    );
+    await user.click(await button('Open merge request'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Open a merge request' }));
+    const title = dialog.getByLabelText(/^Title/);
+    expect(title).toHaveValue('Prototype the export to CSV');
+    expect(dialog.getByRole('checkbox', { name: /^Draft/ })).toBeChecked();
+    await user.clear(title);
+    await user.type(title, 'Export');
+    await user.click(dialog.getByRole('checkbox', { name: /^Draft/ }));
+    await user.click(dialog.getByRole('button', { name: 'Open merge request' }));
+    expect(await dialog.findByText('The git host did not open it')).toBeInTheDocument();
+    refuses = false;
+    await user.click(dialog.getByRole('button', { name: 'Open merge request' }));
+    expect(await panel.findByRole('link', { name: 'Export the report as CSV' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/web/pull/128',
+    );
+    expect(panel.getByText('Checks failed')).toBeInTheDocument();
+    expect(server.callsTo(PULL_REQUEST).at(-1)?.body).toMatchObject({ title: 'Export', draft: false });
+    expect(panel.queryByRole('button', { name: /^Open/ })).toBeNull();
+  });
+
+  it('asks how the pull request stands when the page opens', async () => {
+    const repository = workRepository({ pullRequest: demoPullRequest(now) });
+    const { server } = await openPanel({
+      shown: { ...session, repository },
+      view: repositoryView(now, { repository }),
+    });
+    await waitFor(() => {
+      expect(server.callsTo(REFRESH)).toHaveLength(1);
+    });
+  });
+
+  it('offers nothing to others, and says why it has to wait', async () => {
+    const reader = await openPanel({ role: 'viewer' });
+    expect(await reader.panel.findByText(/3 files not committed/)).toBeInTheDocument();
+    expect(reader.panel.queryByRole('button')).toBeNull();
+    reader.unmount();
+
+    const paused = await openPanel({ shown: { ...session, machine: machine(now, { status: 'paused' }) } });
+    expect(await paused.panel.findByRole('button', { name: 'Commit' })).toBeDisabled();
+    expect(paused.panel.getByText(/The next message starts it\.$/)).toBeInTheDocument();
+  });
+
+  it('says why a session without a git account cannot push, and still commits', async () => {
+    const repository = workRepository({ accountId: null });
+    const { panel } = await openPanel({
+      shown: { ...session, repository },
+      view: repositoryView(now, { repository }),
+    });
+    expect(await panel.findByRole('button', { name: 'Push' })).toBeDisabled();
+    expect(panel.getByText(/^Pushing needs a git account, and this session has none\./)).toBeVisible();
+    expect(panel.getByRole('button', { name: 'Commit' })).toBeEnabled();
+  });
+
+  it('has nothing to do on the base branch', async () => {
+    const changes = repositoryChanges({ branch: 'main' });
+    const { panel } = await openPanel({ view: repositoryView(now, { changes }) });
+    await panel.findByText(/3 files not committed/);
+    expect(panel.queryByRole('button', { name: 'Commit' })).toBeNull();
+    expect(panel.queryByRole('button', { name: 'Push' })).toBeNull();
+  });
+});
+
+it('shows the pull request in the list of sessions', async () => {
+  const merged = demoPullRequest(now, { state: 'merged' });
+  const server = new FakeServer()
+    .on('GET /api/v1/orgs/acme/sessions', () =>
+      page([
+        listed({ ...session, repository: workRepository({ pullRequest: merged }) }),
+        listed({ ...session, id: ID, title: 'Without one' }),
+      ]),
+    )
+    .on('GET /api/v1/orgs/acme/projects', () => page([]));
+  renderApp('/o/acme/sessions', server);
+  const list = within(await screen.findByRole('list', { name: 'Sessions' }));
+  expect(list.getByText('#128 Merged')).toBeInTheDocument();
+  expect(list.getAllByText(/^#/)).toHaveLength(1);
+});

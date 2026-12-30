@@ -1,0 +1,35 @@
+{
+  "name": "yoke-plane",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18 <23"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint apps --max-warnings 0 && NODE_OPTIONS=--max-old-space-size=4096 eslint . --ignore-pattern 'apps/**' --max-warnings 0",
+    "typecheck": "tsc --noEmit -p . && pnpm -r typecheck",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:gates": "vitest run --config vitest.integration.config.ts .gate. tenancy schema.integration access.integration clocks reconciler usage worker/src/worker.integration stream/events secrets/src/store runtime/secrets runtime/git",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "build": "pnpm -r build",
+    "gate": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  },
+  "packageManager": "pnpm@11.29.1+sha512.c13adfdbf6ba9addb9714ca4dc9538819d49c16ed3f142ff1d509c259df825378f6884aa6c673b0c67ded5d08e7ca5e052393a4d638f72ef3981472989836c73"
+}

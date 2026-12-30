@@ -1,0 +1,145 @@
+import {
+  GitAccountView,
+  GitConnectStart,
+  GitRepositoryList,
+  page,
+  type RepositoryAction,
+  RepositoryOperation,
+  SessionRepositoryView,
+} from '@yoke/contracts';
+import { expect, it } from 'vitest';
+import { z } from 'zod';
+import { Browser, post } from '../support/browser.ts';
+import { Conversation, ORG } from '../support/conversation.ts';
+import { until } from '../support/settings.ts';
+
+const CONTROL = 'http://git-host:8722';
+const Control = z.object({
+  counts: z.object({ refreshes: z.number() }),
+  gitRequests: z.array(z.string()),
+  pullRequests: z.array(
+    z.object({ head: z.string(), base: z.string(), author: z.string(), draft: z.boolean() }),
+  ),
+});
+const control = async (path = '') => Control.parse(await (await fetch(`${CONTROL}/${path}`)).json());
+
+/** Connects the account of ada at the git host. */
+async function connect(member: Browser): Promise<GitAccountView> {
+  const { authorizationUrl } = await member.post(`${ORG}/git/accounts/oauth/start`, GitConnectStart, {
+    host: 'github',
+  });
+  expect(await member.leaveAndComeBack(`${authorizationUrl}&login=ada`)).toBe(
+    '/o/acme/settings/git?connect=success',
+  );
+  const [account] = (await member.get(`${ORG}/git/accounts`, page(GitAccountView))).items;
+  if (!account) throw new Error('no account');
+  return account;
+}
+const disconnect = async (member: Browser, { id }: GitAccountView) => {
+  const { status } = await member.call(`${ORG}/git/accounts/${id}`, { method: 'DELETE' });
+  expect(status).toBeLessThan(300);
+};
+
+it('clones a private repository of a connected GitHub account into the machine, and the agent works in it', async () => {
+  const member = await Browser.signIn('member');
+  const account = await connect(member);
+  expect(account).toMatchObject({ login: 'ada', auth: 'app', status: 'connected' });
+  const found = await member.get(
+    `${ORG}/git/accounts/${account.id}/repositories?query=web`,
+    GitRepositoryList,
+  );
+  expect(found.items).toMatchObject([{ fullName: 'acme/web', private: true, defaultBranch: 'main' }]);
+
+  // Nobody else can use the account, not even an administrator.
+  const admin = await Browser.signIn('admin');
+  expect(await admin.refusal(`${ORG}/git/accounts/${account.id}/repositories`)).toBe('404 not_found');
+
+  const conversation = await Conversation.start(member, '/read README.md', {
+    repository: { host: 'github', fullName: 'acme/web', ref: 'feature/checkout' },
+  });
+  const answer = await conversation.answer(await conversation.firstTurn());
+  expect(answer).toContain('the readme of acme/web');
+  const steps = conversation.stream.all('repository.status');
+  expect(steps.map(({ change }) => change)).toEqual(['cloning', 'cloned']);
+  expect((await conversation.session()).repository).toMatchObject({
+    fullName: 'acme/web',
+    baseBranch: 'feature/checkout',
+    branch: expect.stringMatching(/^yoke\/[0-9a-f]{8}/) as string,
+    status: 'ready',
+    problem: null,
+  });
+  expect(await conversation.ask('/read BRANCH')).toContain('feature/checkout');
+
+  // Tokens end while the account is connected: another session gets a new one without anybody noticing.
+  const before = await control('expire');
+  const later = await Conversation.start(member, '/read README.md', {
+    repository: { host: 'github', fullName: 'acme/web' },
+  });
+  expect(await later.answer(await later.firstTurn())).toContain('the readme of acme/web');
+  const after = await control();
+  expect(after.counts.refreshes).toBe(before.counts.refreshes + 1);
+  expect(after.gitRequests).toContain('ada git-upload-pack acme/web');
+
+  await disconnect(member, account);
+  expect((await member.get(`${ORG}/git/accounts`, page(GitAccountView))).items).toEqual([]);
+});
+
+it('goes from a change of the agent to a merged pull request', async () => {
+  const member = await Browser.signIn('member');
+  const account = await connect(member);
+  const conversation = await Conversation.start(member, '/write notes/today.md Written by the agent', {
+    title: 'Take notes',
+    repository: { host: 'github', fullName: 'acme/web' },
+  });
+  expect(await conversation.answer(await conversation.firstTurn())).toContain('Wrote notes/today.md');
+
+  const path = `${conversation.path}/repository`;
+  const work = () => member.get(path, SessionRepositoryView);
+  const perform = async (action: RepositoryAction) => {
+    const { id } = await member.post(`${path}/operations`, RepositoryOperation, action);
+    return until(`the machine to ${action.kind}`, 30, async () => {
+      const { outcome } = await member.get(`${path}/operations/${id}`, RepositoryOperation);
+      return outcome ?? undefined;
+    });
+  };
+  const { repository, changes, suggestion } = await work();
+  const branch = `yoke/${conversation.id.slice(-8)}-take-notes`;
+  expect(repository).toMatchObject({ branch, baseBranch: 'main', pullRequest: null });
+  expect(changes).toMatchObject({
+    counts: { files: 1, additions: 1, uncommitted: 1, ahead: 0 },
+    files: [{ path: 'notes/today.md', change: 'added', state: 'uncommitted' }],
+  });
+  expect(await perform({ kind: 'diff', path: 'notes/today.md' })).toMatchObject({
+    diff: { text: expect.stringContaining('+Written by the agent') as string },
+  });
+  expect(await perform({ kind: 'commit', message: suggestion.commitMessage })).toMatchObject({
+    ok: true,
+    commit: { subject: 'Take notes' },
+  });
+  expect(await perform({ kind: 'push' })).toMatchObject({ ok: true, pushed: 1 });
+
+  const opened = await member.post(`${path}/pull-request`, SessionRepositoryView, suggestion.pullRequest);
+  expect(opened.repository.pullRequest).toMatchObject({ state: 'open', draft: true, head: branch });
+  const { pullRequests, gitRequests } = await control();
+  expect(pullRequests).toEqual([{ head: branch, base: 'main', author: 'ada', draft: true }]);
+  expect(gitRequests).toContain('ada git-receive-pack acme/web');
+
+  // Somebody merges it at the host. The page asks when it is opened.
+  await control(`merge/${String(opened.repository.pullRequest?.number)}`);
+  await until('the merge to be seen', 40, async () => {
+    const seen = await member.post(`${path}/pull-request/refresh`, SessionRepositoryView);
+    return seen.repository.pullRequest?.state === 'merged';
+  });
+  const told = await until('the events', 10, () => {
+    const events = conversation.stream.all('repository.pull_request');
+    return events.length === 2 && events;
+  });
+  expect(told.map(({ before }) => before)).toEqual([null, 'open']);
+  expect(conversation.stream.all('repository.committed')).toHaveLength(1);
+  expect(conversation.stream.all('repository.pushed')).toMatchObject([{ branch, commits: 1 }]);
+
+  // Only its owner writes to the repository.
+  const admin = await Browser.signIn('admin');
+  expect(await admin.refusal(`${path}/operations`, post({ kind: 'push' }))).toMatch(/^40[034] /);
+  await disconnect(member, account);
+});

@@ -1,0 +1,36 @@
+# Identity provider of the hosted stack. Built into its image (Containerfile.prod, APP=idp), whose
+# entrypoint fills in the variables. It has one user and no default password.
+issuer: https://{{ getenv "YOKE_PUBLIC_HOST" }}/dex
+
+# Signing keys are made anew at a start, which only ends sign-ins that are half done.
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+# The look of the sign-in page. Dex's own templates with the styles of deploy/dex/theme.
+frontend:
+  issuer: Yoke Plane
+  dir: /srv/dex/web
+  theme: yoke
+  logoURL: theme/logo.svg
+
+oauth2:
+  skipApprovalScreen: true
+
+staticClients:
+  - id: yoke-plane
+    name: Yoke Plane
+    secretEnv: YOKE_OIDC_CLIENT_SECRET
+    redirectURIs:
+      - https://{{ getenv "YOKE_PUBLIC_HOST" }}/auth/callback
+
+enablePasswordDB: true
+
+staticPasswords:
+  - email: '{{ getenv "YOKE_ADMIN_EMAIL" }}'
+    # bcrypt, in base64 because its dollar signs mean something to Compose.
+    hashFromEnv: YOKE_ADMIN_PASSWORD_HASH
+    username: admin
+    userID: '{{ getenv "YOKE_ADMIN_ID" }}'
