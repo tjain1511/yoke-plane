@@ -31,6 +31,7 @@ const runtime = new Runtime({
   access: await detectAccess(config.YOKE_WORKDIR, log, desktop),
   desktop,
   getAdapter: getHarnessAdapter,
+  sharedHost: config.YOKE_SHARED_HOST,
   heartbeatIntervalMs: config.YOKE_HEARTBEAT_INTERVAL_MS,
   redactor,
   log,

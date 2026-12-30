@@ -1,6 +1,9 @@
 # Added to hosted.yaml by e2e/hosted.sh: no host ports, the public name on the stack's own network, and
 # a browser. The settings and the images are those of a real installation.
 services:
+  api:
+    ports: !reset []
+
   proxy:
     ports: !reset []
     networks:
@@ -21,6 +24,7 @@ services:
       - no-new-privileges:true
     environment:
       WEB_URL: https://${YOKE_PUBLIC_HOST}
+      PORTS_HOST: ${YOKE_PORTS_HOST}
       ADMIN_EMAIL: ${YOKE_ADMIN_EMAIL}
       ORGANIZATION: ${YOKE_ORGANIZATION}
       METRICS_TOKEN: ${YOKE_METRICS_TOKEN}

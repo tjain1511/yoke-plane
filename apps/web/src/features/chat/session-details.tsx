@@ -25,15 +25,15 @@ import {
 import type { ReactNode, RefObject } from 'react';
 import { useSessionRepository } from '../../api/git-queries.ts';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
-import { accessOf, type SessionAccess } from '../../lib/access.ts';
+import type { SessionAccess } from '../../lib/access.ts';
 import { ChangesSection } from '../git/changes-section.tsx';
 import { checkedOut, repositoriesOf } from '../git/repositories.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
+import { ConnectSection } from '../connect/connect-section.tsx';
+import { useMachine } from '../connect/machine-context.ts';
 import { PortsSection } from '../ports/ports-section.tsx';
-import { usePages } from '../ports/use-pages.ts';
 import { providerTitle } from '../providers/providers.ts';
 import { effectiveSettings } from '../sessions/effective-settings.ts';
-import { useOrg } from '../shell/org-context.ts';
 import { SessionAccountLimits } from '../usage/account-limits.tsx';
 import { SessionUsageSection } from '../usage/session-usage.tsx';
 import { ActivitySection } from './activity-list.tsx';
@@ -76,11 +76,8 @@ export function SessionDetails({
   state,
   toggle,
 }: SessionDetailsProps) {
-  const { organization } = useOrg();
-  const mayOpenPorts = accessOf(organization.role).openAccess;
+  const machine = useMachine();
   const { wide, open, setOpen } = state;
-  // Here and not in the section, so that a port that ended while the details were hidden is still reported.
-  const ports = usePages(org, session, { enabled: mayOpenPorts, watched: open });
 
   const sections = (
     <>
@@ -102,7 +99,8 @@ export function SessionDetails({
       />
       <SkillsSection org={org} session={session} access={access} />
       <SecretsSection org={org} session={session} access={access} />
-      {mayOpenPorts && <PortsSection org={org} session={session} ports={ports} />}
+      {machine && <PortsSection ports={machine.ports} />}
+      <ConnectSection />
       <SessionUsageSection org={org} session={session} isBusy={isBusy} />
     </>
   );

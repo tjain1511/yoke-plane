@@ -1,26 +1,28 @@
 import type { Session } from '@yoke/contracts';
 import { BusyMark, Button, cn, IconButton, LoadingLine, StatusText, Tooltip } from '@yoke/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, RotateCw, Search, X } from 'lucide-react';
 import {
+  type KeyboardEvent,
   lazy,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
   Suspense,
-  useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from 'react';
 import { queryKeys } from '../../api/queries.ts';
 import { useOrg } from '../shell/org-context.ts';
-import type { Latency, TerminalState } from './terminal-link.ts';
+import { MOST_TABS, type OpenTerminals, type TerminalTab } from './kept-terminals.ts';
+import type { KeptTerminal, Latency } from './terminal-link.ts';
 import { TerminalMenu } from './terminal-menu.tsx';
-import { useTerminalPreferences } from './terminal-preferences.ts';
+import { type TerminalPreferences, useTerminalPreferences } from './terminal-preferences.ts';
 import type { Matches, ScreenHandle, ScreenKey } from './terminal-screen.tsx';
 import { TerminalSearch } from './terminal-search.tsx';
-import { useTerminalConnection } from './use-terminal-connection.ts';
+import { type ConnectionState, useTerminalConnection } from './use-terminal-connection.ts';
 
 const TerminalScreen = lazy(() => import('./terminal-screen.tsx'));
 
@@ -31,68 +33,79 @@ const inRange = (height: number) => Math.min(HEIGHT.largest, Math.max(HEIGHT.sma
 interface TerminalPanelProps {
   org: string;
   session: Session;
-  onClose: () => void;
+  terminals: OpenTerminals;
 }
 
-/** A shell on the machine of the session, under the conversation. On a phone it takes the place of it. */
-export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
-  const queryClient = useQueryClient();
+interface Report {
+  state: ConnectionState;
+  latency: Latency | null;
+}
+
+/** Shells on the machine of the session, under the conversation. On a phone they take the place of it. */
+export function TerminalPanel({ org, session, terminals }: TerminalPanelProps) {
+  const { tabs, active } = terminals;
   const [height, setHeight] = useState(HEIGHT.usual);
-  const panel = useRef<HTMLElement>(null);
-  const screen = useRef<ScreenHandle>(null);
+  const screens = useRef(new Map<number, ScreenHandle>());
   const closeButton = useRef<HTMLButtonElement>(null);
-  const again = useRef<HTMLButtonElement>(null);
   const { me } = useOrg();
   const [preferences, changePreferences] = useTerminalPreferences(me.user.id);
+  const [reports, setReports] = useState<ReadonlyMap<number, Report>>(new Map());
   const [searching, setSearching] = useState(false);
   const [matches, setMatches] = useState<Matches | null>(null);
-  const [control, setControl] = useState(false);
-  /** What the shell said before the emulator was loaded. Null from then on. */
-  const early = useRef<[Uint8Array, () => void][] | null>([]);
-  const { state, latency, type, resize, reconnect } = useTerminalConnection(
-    org,
-    session.id,
-    useCallback((data: Uint8Array, drawn: () => void) => {
-      if (early.current) early.current.push([data, drawn]);
-      else screen.current?.write(data, drawn);
-    }, []),
-  );
+  /** Those whose shells end when they go away. The others only leave the page. */
+  const closed = useRef(new Set<number>());
+  const tabId = useId();
+  // For the menu, which works on the terminal in front.
+  const front = useRef<ScreenHandle>(null);
   useEffect(() => {
-    if (latency) screen.current?.measured(latency.totalMs);
-  }, [latency]);
-  useEffect(() => {
-    screen.current?.stall(state.status !== 'connected');
-  }, [state.status]);
-  const holdControl = (held: boolean) => {
-    setControl(held);
-    screen.current?.holdControl(held);
-  };
+    front.current = screens.current.get(active) ?? null;
+  });
+  const report = reports.get(active);
 
-  const ended = state.status === 'ended';
-  useEffect(() => {
-    if (!ended) return;
-    // Whether another one is possible may have changed as well.
-    void queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
-    // Only for somebody who was typing. Others are not pulled out of the conversation.
-    if (panel.current?.contains(document.activeElement)) again.current?.focus();
-  }, [ended, org, queryClient, session.id]);
+  const endSearch = () => {
+    setSearching(false);
+    setMatches(null);
+    front.current?.endSearch();
+  };
+  const select = (number: number) => {
+    if (searching) endSearch();
+    terminals.select(number);
+  };
+  const close = (number: number) => {
+    closed.current.add(number);
+    if (searching && number === active) endSearch();
+    terminals.remove(number);
+  };
 
   return (
     <section
-      ref={panel}
       aria-label="Terminal"
       className="flex min-h-0 shrink-0 flex-col border-t border-border bg-background animate-rise-in max-md:animate-slide-in-bottom max-md:absolute max-md:inset-0 max-md:h-full! max-md:border-t-0 max-md:pb-safe-bottom"
       style={{ height: `${String(height)}%` }}
     >
       <ResizeHandle height={height} onChange={setHeight} />
-      <div className="flex shrink-0 items-center gap-3 border-b border-border px-gutter py-1 max-md:px-3">
-        <h2 className="text-sm font-medium">Terminal</h2>
-        <Status state={state} />
-        {state.status === 'connected' && latency && <Distance latency={latency} />}
-        <p className="ml-auto text-xs text-muted-foreground max-md:sr-only">
+      <div className="flex shrink-0 items-center gap-3 border-b border-border px-gutter py-1 max-md:gap-2 max-md:px-3">
+        <h2 className={cn('text-sm font-medium', tabs.length > 1 && 'sr-only')}>Terminal</h2>
+        <div className="flex min-w-0 items-center gap-1">
+          {tabs.length > 1 && <TabStrip {...{ tabs, active, tabId }} onSelect={select} onClose={close} />}
+          <IconButton
+            label="New terminal"
+            className="size-7 shrink-0"
+            disabled={tabs.length >= MOST_TABS}
+            onClick={() => {
+              if (searching) endSearch();
+              terminals.add();
+            }}
+          >
+            <Plus aria-hidden />
+          </IconButton>
+        </div>
+        {report && <Status state={report.state} />}
+        {report?.state.status === 'connected' && report.latency && <Distance latency={report.latency} />}
+        <p className="ml-auto text-xs whitespace-nowrap text-muted-foreground max-lg:sr-only">
           <kbd className="font-mono">F6</kbd> leaves the terminal
         </p>
-        <div className="flex items-center gap-1 max-md:ml-auto">
+        <div className="flex shrink-0 items-center gap-1 max-lg:ml-auto">
           <IconButton
             label="Search in the terminal"
             aria-expanded={searching}
@@ -106,12 +119,20 @@ export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
           <TerminalMenu
             preferences={preferences}
             onChange={changePreferences}
-            screen={screen}
+            screen={front}
             onSearch={() => {
               setSearching(true);
             }}
           />
-          <IconButton ref={closeButton} label="Close the terminal" className="size-7" onClick={onClose}>
+          <IconButton
+            ref={closeButton}
+            label={tabs.length > 1 ? 'Close all terminals' : 'Close the terminal'}
+            className="size-7"
+            onClick={() => {
+              for (const { number } of tabs) closed.current.add(number);
+              terminals.removeAll();
+            }}
+          >
             <X aria-hidden />
           </IconButton>
         </div>
@@ -121,16 +142,210 @@ export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
           matches={matches}
           onSearch={(text, direction) => {
             if (text === '') setMatches(null);
-            screen.current?.search(text, direction);
+            front.current?.search(text, direction);
           }}
           onClose={() => {
-            setSearching(false);
-            setMatches(null);
-            screen.current?.endSearch();
-            screen.current?.focus();
+            endSearch();
+            front.current?.focus();
           }}
         />
       )}
+      <div className="relative min-h-0 flex-1">
+        {tabs.map((tab) => (
+          <TerminalView
+            key={tab.number}
+            id={`${tabId}-${String(tab.number)}`}
+            labelledBy={tabs.length > 1 ? `${tabId}-tab-${String(tab.number)}` : undefined}
+            org={org}
+            session={session}
+            tab={tab}
+            isActive={tab.number === active}
+            preferences={preferences}
+            isClosed={() => closed.current.has(tab.number)}
+            onKept={(kept) => {
+              if (!closed.current.has(tab.number)) terminals.keep(tab.number, kept);
+            }}
+            onScreen={(screen) => {
+              if (tab.number === active) front.current = screen;
+              if (screen) screens.current.set(tab.number, screen);
+              else screens.current.delete(tab.number);
+            }}
+            onReport={(next) => {
+              setReports((all) => new Map(all).set(tab.number, next));
+            }}
+            onLeave={() => closeButton.current?.focus()}
+            onSearch={() => {
+              setSearching(true);
+            }}
+            onMatches={setMatches}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+interface TabStripProps {
+  tabs: readonly TerminalTab[];
+  active: number;
+  tabId: string;
+  onSelect: (number: number) => void;
+  onClose: (number: number) => void;
+}
+
+function TabStrip({ tabs, active, tabId, onSelect, onClose }: TabStripProps) {
+  const strip = useRef<HTMLDivElement>(null);
+  const move = (event: KeyboardEvent, index: number) => {
+    const to = {
+      ArrowLeft: index - 1,
+      ArrowRight: index + 1,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    const next = to === undefined ? undefined : tabs[(to + tabs.length) % tabs.length];
+    if (next) {
+      event.preventDefault();
+      onSelect(next.number);
+      document.getElementById(`${tabId}-tab-${String(next.number)}`)?.focus();
+    } else if (event.key === 'Delete') {
+      const [before, after] = [tabs[index - 1], tabs[index + 1]];
+      const neighbour = after ?? before;
+      onClose(active);
+      if (neighbour) document.getElementById(`${tabId}-tab-${String(neighbour.number)}`)?.focus();
+    }
+  };
+  return (
+    <div ref={strip} className="flex min-w-0 items-center gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="Terminals" className="flex gap-1">
+        {tabs.map(({ number }, index) => {
+          const selected = number === active;
+          return (
+            <button
+              key={number}
+              type="button"
+              role="tab"
+              id={`${tabId}-tab-${String(number)}`}
+              aria-selected={selected}
+              aria-controls={`${tabId}-${String(number)}`}
+              aria-keyshortcuts="Delete"
+              tabIndex={selected ? 0 : -1}
+              className={cn(
+                'h-7 shrink-0 rounded-md px-2 text-xs whitespace-nowrap transition-colors focus-visible:-outline-offset-2 pointer-coarse:min-h-10',
+                selected ? 'bg-secondary font-medium' : 'text-muted-foreground hover:bg-accent',
+              )}
+              onClick={() => {
+                onSelect(number);
+              }}
+              onKeyDown={(event) => {
+                move(event, index);
+              }}
+            >
+              Terminal {number}
+            </button>
+          );
+        })}
+      </div>
+      <IconButton
+        label={`Close terminal ${String(active)}`}
+        className="size-6 shrink-0 text-muted-foreground"
+        onClick={() => {
+          onClose(active);
+        }}
+      >
+        <X aria-hidden className="size-3.5" />
+      </IconButton>
+    </div>
+  );
+}
+
+interface TerminalViewProps {
+  id: string;
+  /** Its tab, if there are any. */
+  labelledBy: string | undefined;
+  org: string;
+  session: Session;
+  tab: TerminalTab;
+  isActive: boolean;
+  preferences: TerminalPreferences;
+  isClosed: () => boolean;
+  onKept: (kept: KeptTerminal | null) => void;
+  onScreen: (screen: ScreenHandle | null) => void;
+  onReport: (report: Report) => void;
+  onLeave: () => void;
+  onSearch: () => void;
+  onMatches: (matches: Matches) => void;
+}
+
+/** One shell. Behind the others it goes on, at the same size. */
+function TerminalView(props: TerminalViewProps) {
+  const { id, labelledBy, org, session, tab, isActive, preferences } = props;
+  const { isClosed, onKept, onScreen, onReport, onLeave, onSearch, onMatches } = props;
+  const queryClient = useQueryClient();
+  const place = useRef<HTMLDivElement>(null);
+  const screen = useRef<ScreenHandle>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const [control, setControl] = useState(false);
+  /** What the shell said before the emulator was loaded. Null from then on. */
+  const early = useRef<[Uint8Array, () => void][] | null>([]);
+  const { state, latency, type, resize, reconnect } = useTerminalConnection({
+    org,
+    sessionId: session.id,
+    ready: session.machine?.status === 'running',
+    kept: tab.kept,
+    onKept,
+    isClosed,
+    onOutput: (data, drawn) => {
+      if (early.current) early.current.push([data, drawn]);
+      else screen.current?.write(data, drawn);
+    },
+  });
+  const report = useRef(onReport);
+  useEffect(() => {
+    report.current = onReport;
+  });
+  useEffect(() => {
+    report.current({ state, latency });
+    // By its status: the state of a wait is a new object each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.status, latency]);
+  useEffect(() => {
+    if (latency) screen.current?.measured(latency.totalMs);
+  }, [latency]);
+  useEffect(() => {
+    screen.current?.stall(state.status !== 'connected');
+  }, [state.status]);
+  const wasActive = useRef(isActive);
+  useEffect(() => {
+    // Somebody who goes through the tabs with the keyboard stays there.
+    const inTabs = document.activeElement?.getAttribute('role') === 'tab';
+    if (isActive && !wasActive.current && !inTabs) screen.current?.focus();
+    wasActive.current = isActive;
+  }, [isActive]);
+  const holdControl = (held: boolean) => {
+    setControl(held);
+    screen.current?.holdControl(held);
+  };
+
+  const ended = state.status === 'ended';
+  useEffect(() => {
+    if (!ended) return;
+    // Whether another one is possible may have changed as well.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
+    // Only for somebody who was typing. Others are not pulled out of the conversation.
+    if (place.current?.contains(document.activeElement)) again.current?.focus();
+  }, [ended, org, queryClient, session.id]);
+
+  return (
+    <div
+      ref={place}
+      id={id}
+      role={labelledBy === undefined ? undefined : 'tabpanel'}
+      aria-labelledby={labelledBy}
+      aria-hidden={isActive ? undefined : true}
+      inert={!isActive}
+      className={cn('absolute inset-0 flex flex-col', !isActive && 'invisible')}
+    >
+      {state.status === 'waiting' && <WaitingLine session={session} />}
       {state.status === 'ended' && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-muted px-gutter py-2 max-md:px-3">
           <div role="alert" className="text-sm">
@@ -152,7 +367,7 @@ export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
           </Button>
         </div>
       )}
-      {state.status !== 'ended' && (
+      {state.status !== 'ended' && state.status !== 'waiting' && (
         <TouchKeys
           onPress={(key) => {
             holdControl(false);
@@ -167,7 +382,10 @@ export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
       <div className="min-h-0 flex-1 px-gutter py-2 max-md:px-3">
         <Suspense fallback={<LoadingLine>Opening the terminal</LoadingLine>}>
           <TerminalScreen
-            ref={screen}
+            ref={(handle: ScreenHandle | null) => {
+              screen.current = handle;
+              onScreen(handle);
+            }}
             preferences={preferences}
             onReady={() => {
               const waiting = early.current ?? [];
@@ -177,18 +395,36 @@ export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
             }}
             onType={type}
             onResize={resize}
-            onLeave={() => closeButton.current?.focus()}
-            onSearch={() => {
-              setSearching(true);
-            }}
-            onMatches={setMatches}
+            onLeave={onLeave}
+            onSearch={onSearch}
+            onMatches={onMatches}
             onControlUsed={() => {
               setControl(false);
             }}
           />
         </Suspense>
       </div>
-    </section>
+    </div>
+  );
+}
+
+const COMING: ReadonlySet<string> = new Set(['requested', 'provisioning', 'booting', 'resuming']);
+
+/** Says what the terminal waits for, and what helps. */
+function WaitingLine({ session: { machine } }: { session: Session }) {
+  const coming = machine !== null && COMING.has(machine.status);
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-gutter py-2 text-sm max-md:px-3"
+    >
+      {coming && <BusyMark />}
+      {coming
+        ? machine.status === 'resuming'
+          ? 'The machine is waking up. The terminal opens as soon as it runs.'
+          : 'The machine is starting. The terminal opens as soon as it runs.'
+        : 'The machine is not running. Send a message to start or wake it, and the terminal opens then.'}
+    </div>
   );
 }
 
@@ -253,8 +489,9 @@ function TouchKeys({
   );
 }
 
-function Status({ state }: { state: TerminalState }) {
+function Status({ state }: { state: ConnectionState }) {
   const text = {
+    waiting: 'Waiting for the machine',
     connecting: 'Connecting',
     connected: 'Connected',
     reconnecting: 'Reconnecting…',

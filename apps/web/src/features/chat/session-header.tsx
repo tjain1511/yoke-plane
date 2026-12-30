@@ -39,6 +39,7 @@ import type { SessionAccess } from '../../lib/access.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
+import { EditorButton } from '../connect/editor-button.tsx';
 import { DesktopButton } from '../desktop/desktop-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
 import { MoveDialog } from './move-dialog.tsx';
@@ -156,6 +157,7 @@ export function SessionHeader(props: SessionHeaderProps) {
                 open={terminalOpen}
                 onOpenChange={onTerminalOpenChange}
               />
+              <EditorButton />
               <DesktopButton
                 org={org}
                 session={session}

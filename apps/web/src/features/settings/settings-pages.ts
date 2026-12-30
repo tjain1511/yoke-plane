@@ -9,6 +9,7 @@ const PAGES = [
   { to: '/o/$orgSlug/settings/connectors', label: 'Connectors', needs: 'useConnectors' },
   { to: '/o/$orgSlug/settings/skills', label: 'Skills', needs: 'useSkills' },
   { to: '/o/$orgSlug/settings/git', label: 'Git accounts', needs: 'useGitAccounts' },
+  { to: '/o/$orgSlug/settings/ssh-keys', label: 'SSH keys', needs: 'openAccess' },
   { to: '/o/$orgSlug/settings/secrets', label: 'Connections', needs: 'useSecrets' },
   { to: '/o/$orgSlug/settings/rules', label: 'Rules and limits' },
   { to: '/o/$orgSlug/settings/usage', label: 'Usage' },

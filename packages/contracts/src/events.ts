@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Activity, ActivityHarnessEvent, ActivityId, ACTIVITY_OUTPUT_CHARS } from './activities.ts';
+import { ListeningPort } from './access.ts';
 import { Id, Timestamp } from './common.ts';
 import { PullRequestState, RepositoryChangeCounts, RepositoryCommit, SessionRepository } from './git.ts';
 import { ModelChoice, TurnChoice } from './models.ts';
@@ -193,6 +194,15 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     resetsAt: Timestamp,
   }),
   z.object({ ...base, type: z.literal('machine.status'), machine: MachineView }),
+  /** Something on the machine started or stopped waiting for connections. */
+  z.object({
+    ...base,
+    type: z.literal('ports.changed'),
+    /** All of them, as they are now. */
+    listening: z.array(ListeningPort),
+    /** Those that were not there before on this machine. */
+    opened: z.array(ListeningPort),
+  }),
   z.object({
     ...base,
     type: z.literal('connector.denied'),

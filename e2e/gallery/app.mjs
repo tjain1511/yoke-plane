@@ -93,7 +93,7 @@ async function openPorts(page, typed) {
   for (const [port, label] of typed) {
     await panel.getByRole('textbox', { name: /^Port/ }).fill(port);
     await panel.getByRole('textbox', { name: /^Label/ }).fill(label);
-    await panel.getByRole('button', { name: 'Open port' }).click();
+    await panel.getByRole('button', { name: 'Open port', exact: true }).click();
   }
   return panel;
 }
@@ -1863,6 +1863,77 @@ const PAGES = [
       ]);
       await panel.getByRole('link', { name: /^Preview of the shop/ }).waitFor();
       return panel.getByText('Enter a number from 1 to 65535.');
+    },
+  },
+  {
+    name: 'ports-found',
+    milestone: 'm15',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => (await openPorts(page, [])).getByRole('button', { name: 'Open port 5173' }),
+  },
+  {
+    name: 'ports-menu',
+    milestone: 'm15',
+    path: chat(1),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      const panel = await openPorts(page, [['3000', '']]);
+      await panel.getByRole('button', { name: 'More for Port 3000' }).click();
+      return page.getByRole('menuitem', { name: 'Make it public…' });
+    },
+  },
+  {
+    name: 'ports-qr',
+    milestone: 'm15',
+    path: chat(1),
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      const panel = await openPorts(page, [['3000', '']]);
+      await panel.getByRole('button', { name: 'More for Port 3000' }).click();
+      await page.getByRole('menuitem', { name: 'Show a QR code' }).click();
+      return page.getByRole('img', { name: /^QR code of/ });
+    },
+  },
+  {
+    name: 'ssh-command',
+    milestone: 'm15',
+    path: chat(1),
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      return page.getByText(/^ssh -p 2222 /);
+    },
+  },
+  {
+    name: 'ssh-keys',
+    milestone: 'm15',
+    path: '/o/acme/settings/ssh-keys',
+    mobile: true,
+    ready: (page) => page.getByRole('button', { name: 'Remove laptop' }),
+  },
+  {
+    name: 'terminal-tabs',
+    milestone: 'm15',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      const terminal = await openTerminal(page);
+      await terminal.getByRole('button', { name: 'New terminal' }).click();
+      return terminal.getByRole('tab', { name: 'Terminal 2', selected: true });
+    },
+  },
+  {
+    name: 'terminal-waiting',
+    milestone: 'm15',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+      return page.getByText(/^The machine is not running\. Send a message to start or wake it, and/);
     },
   },
   {

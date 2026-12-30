@@ -28,3 +28,6 @@ Nothing here stops work. Each entry is a question for the owner with the default
   **Resolved 2026-12-29:** the first way, on one EC2 instance ([decision 0020](../architecture/decisions/0020-single-instance-hosted-control-plane.md), [hosted.md](../development/hosted.md)). Machines at Daytona, EC2 and Railway reached it and ran turns of real harnesses (M8-02). A control plane on a laptop is still out of their reach.
 - **How long the hosted instance stays.** It costs money while it runs, also without sessions. Default: it stays until the owner says otherwise; [hosted.md](../development/hosted.md#operate) says how to take it down.
 - Billing check on Daytona, AWS and Railway for the live runs.
+- **Public ports are off by default.** Anybody with the address could use what an agent runs, and certificate logs show the addresses. Default: an admin turns `access.publicPortsEnabled` on (ADR 0038).
+- **How long access lasts.** `access.maxGrantSeconds` went from one hour to eight by default, for terminals and ports too, because an editor that loses its connection every hour is of little use (ADR 0039). An organization can set less.
+- **SSH is on by default**, for the owner of a session only, and ends with their sign-in. `access.sshEnabled` turns it off.

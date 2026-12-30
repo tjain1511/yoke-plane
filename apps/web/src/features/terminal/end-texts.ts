@@ -3,6 +3,8 @@ import type { AccessEndReason, AccessRefusal } from '@yoke/contracts';
 export interface EndText {
   title: string;
   explanation: string;
+  /** A new one opens by itself when the machine runs again. */
+  untilMachineRuns?: true;
 }
 
 /** Why a terminal ended, in words. */
@@ -28,11 +30,13 @@ export const END_TEXTS: Record<AccessEndReason, EndText> = {
   },
   machine_paused: {
     title: 'The machine was paused',
-    explanation: 'Send a message to wake it, then open a new terminal.',
+    explanation: 'Send a message to wake it. A new terminal opens then.',
+    untilMachineRuns: true,
   },
   machine_stopped: {
     title: 'The machine was shut down',
-    explanation: 'The next message starts a new one.',
+    explanation: 'The next message starts a new one, and a new terminal opens on it.',
+    untilMachineRuns: true,
   },
   signed_out: { title: 'You were signed out', explanation: 'Sign in again to open a terminal.' },
   permission_lost: {
@@ -63,12 +67,19 @@ export const LOST: EndText = {
   explanation: 'Check your network, then open a new terminal.',
 };
 
+/** The same terminal was opened in another tab of the browser, or in a copy of this one. */
+export const ELSEWHERE: EndText = {
+  title: 'The terminal goes on in another tab',
+  explanation: 'Open a new one to work here as well.',
+};
+
 /** Why the button does nothing now. Null: the person cannot have a terminal here, so it is not shown. */
 export const REFUSAL_TEXTS: Record<AccessRefusal, string | null> = {
   permission: null,
   not_owner: null,
   disabled: null,
   port_not_allowed: null,
+  public_not_allowed: null,
   session_ended: 'The session has ended.',
   machine_not_running: 'The machine is not running. Send a message to start or wake it.',
   not_supported: 'This machine cannot offer a terminal.',
