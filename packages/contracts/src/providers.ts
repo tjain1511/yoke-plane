@@ -90,8 +90,9 @@ export const SUPPORTED_HARNESS_VERSIONS: Record<'claude-code' | 'codex' | 'antig
 };
 
 /**
- * Installed on every new machine. An image may contain them already. Of Antigravity only the versions
- * that the platform knows, and the one that Google serves at the moment, can be installed.
+ * Installed on every new machine. An image may contain them already. `latest` is the newest release when the
+ * machine is made; it stays when the machine starts again. Of Antigravity only the versions that the
+ * platform knows, and the one that Google serves at the moment, can be installed.
  */
 const InstalledHarnesses = z
   .array(
