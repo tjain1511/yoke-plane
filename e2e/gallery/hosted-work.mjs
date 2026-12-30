@@ -210,6 +210,13 @@ export async function steps(names, context) {
   }
 
   /** The title comes from the message, which starts with our own name for that reason. */
+  /** Goes on with this session. It is ended at the last, whichever one comes after it. */
+  function adopt(sessionId) {
+    id = sessionId;
+    undo.push([`session ${sessionId}`, () => end(sessionId)]);
+    note(`session ${sessionId}`);
+  }
+
   async function start(write) {
     await sidebar().getByRole('link', { name: 'New chat' }).click();
     await context.newChat();
@@ -221,9 +228,7 @@ export async function steps(names, context) {
     await look(page, picture('composer'));
     await page.keyboard.press('Enter');
     await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
-    id = page.url().split('/').at(-1);
-    undo.push([`session ${id}`, () => end(id)]);
-    note(`session ${id}`);
+    adopt(page.url().split('/').at(-1));
     return text;
   }
 
@@ -728,9 +733,7 @@ export async function steps(names, context) {
       harnessAccountId: accounts.find(({ label }) => label === context.account).id,
       ...{ maxLifetimeSeconds: 900, idleTimeoutSeconds: 900, firstMessage: 'Reply "ok" only.' },
     });
-    id = session.id;
-    undo.push([`session ${id}`, () => end(id)]);
-    note(`session ${id}`);
+    adopt(session.id);
     await check('a machine with a short life is ready', () => lastTurn().then((turn) => ended(turn, 'risk')));
     await check('work at risk is a symbol in the list, which says more when it is asked', async () => {
       await sidebar().getByRole('link', { name: 'All sessions' }).click();
@@ -889,7 +892,7 @@ export async function steps(names, context) {
     openTerminal,
     ended,
     session: () => id,
-    use: (sessionId) => (id = sessionId),
+    adopt,
   };
   const agy = antigravity(context, tools);
   const ways = remote(context, tools);
