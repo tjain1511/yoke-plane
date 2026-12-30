@@ -1,6 +1,6 @@
 # 0024 · Ports open as pages at a host name of their own
 
-**Status:** accepted · 2026-12-29 · builds on [0018](0018-remote-access-relay.md)
+**Status:** accepted · 2026-12-29 · builds on [0018](0018-remote-access-relay.md) · the names, the link and who may follow it are changed by [0038](0038-ports-in-one-click.md)
 
 **Context.** The relay carries a port as one TCP connection over a WebSocket. A browser cannot navigate to that, and a page needs many connections: assets, requests of its scripts, a WebSocket that reloads it. What it shows was written by an agent, so it must not run at the address of the product, where its scripts could act as the person who looks.
 
@@ -18,7 +18,7 @@
 **Consequences and limits.**
 
 - HTTP and WebSockets only. Other protocols have the `port` route of 0018.
-- An installation needs a wildcard DNS name and certificate, best below a domain of its own. The Compose stack needs neither, since browsers find every name below `localhost` on the same machine. Safari may not. **The hosted stack does not set `YOKE_PORTS_URL` yet**, so its panel says that pages are not set up.
+- An installation needs a wildcard DNS name and certificate, best below a domain of its own. The Compose stack needs neither, since browsers find every name below `localhost` on the same machine. Safari may not. The hosted stack has both since 0038.
 - With several api processes each connection of a page needs what 0018 says about `YOKE_API_INSTANCE_URL`.
 - Every new connection costs a round trip to the machine. Idle ones are used again for two seconds; a page has at most 32 at once.
 - Pages with absolute addresses of `localhost` in their content are not rewritten.

@@ -117,6 +117,7 @@ services:
       YOKE_API_INSTANCE_URL: ${YOKE_API_INSTANCE_URL:-}
       # Browsers find every name below localhost on this machine, so each page gets one of its own.
       YOKE_PORTS_URL: ${YOKE_PORTS_URL:-http://ports.localhost:8080}
+      YOKE_SSH_URL: ${YOKE_SSH_URL:-ssh://localhost:2222}
       YOKE_ACCESS_IDLE_TIMEOUT_SECONDS: ${YOKE_ACCESS_IDLE_TIMEOUT_SECONDS:-}
       # Browsers and ID tokens name the first address; this container reaches Dex at the second.
       OIDC_ISSUER: http://127.0.0.1:5556/dex
@@ -156,6 +157,7 @@ services:
       YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:-}
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:2222:2222"
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:

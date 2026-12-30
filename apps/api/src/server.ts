@@ -12,6 +12,8 @@ import { createIdentityIssuer, keyringFrom } from '@yoke/secrets';
 import Fastify, { type FastifyInstance, LogController } from 'fastify';
 import { AccessHub } from './access/hub.ts';
 import { PageFront } from './access/page-front.ts';
+import { sshAddress } from './access/ssh/address.ts';
+import { SshFront } from './access/ssh/server.ts';
 import { requireAuthentication } from './auth/authenticate.ts';
 import { deriveKeys } from './auth/keys.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
@@ -46,8 +48,10 @@ import { registerSecretSourceRoutes } from './routes/secret-sources.ts';
 import { registerSessionDefaultRoutes } from './routes/session-defaults.ts';
 import { registerSessionRepositoryRoutes } from './routes/session-repository.ts';
 import { registerSessionRoutes } from './routes/sessions.ts';
+import { registerPageRoutes } from './routes/pages.ts';
 import { registerPlatformSettingsRoutes, registerSettingsRoutes } from './routes/settings.ts';
 import { registerSkillRoutes } from './routes/skills.ts';
+import { registerSshKeyRoutes } from './routes/ssh-keys.ts';
 import { registerTimelineRoutes } from './routes/timeline.ts';
 import { registerPersonalTokenRoutes, registerTokenRoutes } from './routes/tokens.ts';
 import { registerUsageRoutes } from './routes/usage.ts';
@@ -90,6 +94,8 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
   const runtimes = new RuntimeHub({ ...deps, sources, leases, git }, app.log);
   const access = new AccessHub({ ...deps, parseCookies: (header) => app.parseCookie(header) }, app.log);
   const pages = new PageFront(deps, access, app.log);
+  const sshAt = sshAddress(config);
+  const ssh = sshAt && new SshFront(deps, access, sshAt, app.log);
 
   app.decorateRequest('authentication', null);
   app.addHook('onRequest', (request, reply, done) => {
@@ -117,6 +123,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
       requireAuthentication(scope, deps, keys);
       registerMeRoutes(scope, deps, keys);
       registerPersonalTokenRoutes(scope, deps);
+      registerSshKeyRoutes(scope, deps);
       registerPlatformSettingsRoutes(scope, deps);
       scope.register(
         (organization, _organizationOptions, organizationDone) => {
@@ -134,7 +141,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);
           registerSessionDefaultRoutes(organization, tenant, config);
-          registerAccessRoutes(organization, tenant, config);
+          registerAccessRoutes(organization, tenant, config, sshAt);
           registerConversationRoutes(organization, tenant, deps);
           registerAttachmentRoutes(organization, tenant, deps);
           registerTimelineRoutes(organization, tenant);
@@ -156,6 +163,11 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     { prefix: '/api/v1' },
   );
 
+  app.register((scope, _options, done) => {
+    registerPageRoutes(scope, deps, pages);
+    done();
+  });
+
   // Describes the interface and nothing of what is behind it, so anybody may read it.
   app.get('/api/v1/openapi.json', () => openApiDocument());
   registerIdentityRoutes(app, identity);
@@ -169,6 +181,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
 
   // One connection listens for the whole process. Payloads carry IDs only.
   let listener: ReturnType<typeof startListener> | undefined;
+  if (ssh) app.addHook('onListen', () => ssh.listen());
   app.addHook('onReady', (done) => {
     pages.standBefore(app.server);
     app.server.on('upgrade', (request, socket, head) => {
@@ -226,6 +239,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     });
     streams.closeAll();
     pages.close();
+    await ssh?.close();
     await access.close();
     await Promise.all([runtimes.close(), leases.close(), listener?.close()]);
   });

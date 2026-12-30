@@ -2,42 +2,33 @@ import {
   type AccessGrant,
   type AccessKind,
   type AccessOpened,
-  type AccessRefusal,
   type AccessState,
+  ChangePage,
   Id,
   OpenAccess,
   OpenPage,
-  type Session,
+  type SshOpened,
 } from '@yoke/contracts';
 import {
   createAccessGrant,
   createPageGrant,
-  createPageTicket,
+  createSshGrant,
   endAccessGrant,
   getAccessGrant,
   listOpenAccessGrants,
   listUserRefs,
-  lockSession,
-  type Machine,
+  setPagePublic,
   type StoredGrant,
   toAccessGrant,
 } from '@yoke/db';
-import {
-  ACCESS_SWITCH,
-  ACCESS_TICKET_SECONDS,
-  accessExpiry,
-  accessRefusal,
-  allows,
-  desktopOffer,
-  MAX_OPEN_GRANTS,
-  type ResolvedSettings,
-} from '@yoke/domain';
+import { ACCESS_TICKET_SECONDS, accessRefusal, allows, desktopOffer } from '@yoke/domain';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { auditAccessEnd, describeGrant, endPage } from '../access/hub.ts';
-import { pageAddress } from '../access/page-front.ts';
-import { messagePage, NOT_YOURS } from '../access/page-messages.ts';
+import { auditAccessEnd, describeGrant, endOverdue, endShared, isShared } from '../access/hub.ts';
+import { addressOfPage } from '../access/page-front.ts';
+import { allowAccess, auditOpened, refused, unconfigured } from '../access/open.ts';
 import { accessRequest } from '../access/policy.ts';
+import type { SshAddress } from '../access/ssh/address.ts';
 import { appendUserAction } from '../audit.ts';
 import { signedIn } from '../auth/authenticate.ts';
 import type { ApiConfig } from '../config.ts';
@@ -51,84 +42,27 @@ import {
   type TenantRoutes,
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
-import { refusedBy } from '../settings.ts';
 
 const GrantParams = z.object({ grantId: Id });
 
-interface Wanted {
-  kind: AccessKind;
-  port: number | null;
-  viewOnly?: boolean;
-}
-
-/** For the sentences of a refusal. */
-const SWITCHED_OFF: Record<AccessKind, string> = {
-  terminal: 'the web terminal is',
-  port: 'port forwarding is',
-  page: 'port forwarding is',
-  desktop: 'the desktop is',
-};
-const NOT_SUPPORTED: Record<AccessKind, string> = {
-  terminal: 'this machine cannot offer a terminal',
-  port: 'this machine cannot forward ports',
-  page: 'this machine cannot forward ports',
-  desktop: 'this machine cannot show a desktop',
-};
-
-/** Tells somebody why they may not open access, in words. */
-function refused(
-  refusal: AccessRefusal,
-  sessionId: string,
-  { kind, port, viewOnly }: Wanted,
-  settings: ResolvedSettings,
-): ApiError {
-  const denial = {
-    permission: 'session.access',
-    targetType: 'session',
-    targetId: sessionId,
-    detail: { kind, ...(port !== null && { port }), refusal },
-  } as const;
-  switch (refusal) {
-    case 'permission':
-      return new ApiError('forbidden', 'your role does not allow session.access', { denial });
-    case 'not_owner':
-      return new ApiError('forbidden', 'only the owner of a session can reach its machine', { denial });
-    case 'disabled': {
-      const key = ACCESS_SWITCH[kind];
-      if (kind === 'desktop' && !viewOnly && settings[key].value) {
-        const control = 'access.desktopControl';
-        const message = 'the desktop can only be watched here';
-        return refusedBy('not_allowed_by_policy', message, control, settings[control]);
-      }
-      const message = `${SWITCHED_OFF[kind]} turned off here`;
-      return refusedBy('not_allowed_by_policy', message, key, settings[key]);
-    }
-    case 'port_not_allowed': {
-      const key = 'access.allowedPorts';
-      const allowed = settings[key];
-      return refusedBy('not_allowed_by_policy', `port ${String(port)} is not allowed`, key, allowed, {
-        allowed: allowed.value,
-      });
-    }
-    case 'session_ended':
-      return new ApiError('session_closed', 'the session has ended');
-    case 'machine_not_running':
-      return new ApiError('machine_not_running', 'the machine of the session is not running');
-    case 'not_supported':
-      return new ApiError('not_supported_by_machine', NOT_SUPPORTED[kind]);
-    case 'not_configured':
-      return new ApiError('not_implemented', 'this installation has no address for pages of a machine');
-  }
-}
-
-async function withUsers(call: TenantCall, grants: readonly StoredGrant[]): Promise<AccessGrant[]> {
+async function withUsers(
+  call: TenantCall,
+  grants: readonly StoredGrant[],
+  { YOKE_PORTS_URL: base }: ApiConfig,
+): Promise<AccessGrant[]> {
   const users = await listUserRefs(
     call.trx,
     call.ctx,
     grants.map(({ userId }) => userId),
   );
   const webSessionId = atBrowser(call.request);
-  return grants.map((grant) => toAccessGrant(grant, { user: users.get(grant.userId) ?? null, webSessionId }));
+  return grants.map((grant) =>
+    toAccessGrant(grant, {
+      user: users.get(grant.userId) ?? null,
+      webSessionId,
+      address: addressOfPage(base, grant),
+    }),
+  );
 }
 
 async function grantOf(call: TenantCall, sessionId: string): Promise<StoredGrant> {
@@ -138,62 +72,24 @@ async function grantOf(call: TenantCall, sessionId: string): Promise<StoredGrant
   return grant;
 }
 
-/** For people at a browser only: a grant belongs to a sign-in and ends with it. */
+/** For people at a browser only. */
 function atBrowser(request: FastifyRequest): string {
   return signedIn(request).id;
 }
 
-interface Allowed {
-  session: Session;
-  machine: Machine;
-  settings: ResolvedSettings;
-  open: StoredGrant[];
-  expiresAt: Date;
-}
-
-/** What access needs that the caller may open now. Throws why not. Holds the session's lock. */
-async function allowAccess(call: TenantCall, config: ApiConfig, wanted: Wanted): Promise<Allowed> {
-  const { trx, ctx, now, request } = call;
-  await stayMember(call);
-  // Locked, so that grants are counted one by one.
-  await lockSession(trx, ctx, sessionIdOf(request));
-  const session = await readableSession(call, sessionIdOf(request));
-  const asked = await accessRequest(trx, ctx, config, { actor: ctx, session, ...wanted });
-  const refusal = accessRefusal(asked) ?? unconfigured(config, wanted.kind);
-  if (refusal) throw refused(refusal, session.id, wanted, asked.settings);
-  const { machine, settings } = asked;
-  if (!machine) throw new Error('access was allowed without a machine');
-  const open = await listOpenAccessGrants(trx, ctx, { sessionId: session.id, now });
-  if (open.length >= MAX_OPEN_GRANTS) {
-    throw new ApiError(
-      'conflict',
-      `this session already has ${String(open.length)} open terminals, ports and desktops`,
-    );
-  }
-  const expiresAt = accessExpiry(now, settings['access.maxGrantSeconds'].value, machine.lifetimeDeadlineAt);
-  return { session, machine, settings, open, expiresAt };
-}
-const unconfigured = (config: ApiConfig, kind: AccessKind): AccessRefusal | null =>
-  kind === 'page' && config.YOKE_PORTS_URL === undefined ? 'not_configured' : null;
-
-const auditOpened = ({ trx, ctx, now }: TenantCall, session: Session, grant: StoredGrant) =>
-  appendUserAction(
-    trx,
-    {
-      ...ctx,
-      action: 'access.opened',
-      target: { type: 'session', id: session.id },
-      detail: {
-        ...describeGrant(grant),
-        expiresAt: grant.expiresAt.toISOString(),
-        ownSession: session.ownerUserId === ctx.userId,
-      },
-    },
-    now,
-  );
-
 /** Access to the machine of a session (ADR 0018). The bytes go through `AccessHub`. */
-export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes, config: ApiConfig): void {
+export function registerAccessRoutes(
+  app: FastifyInstance,
+  tenant: TenantRoutes,
+  config: ApiConfig,
+  ssh: SshAddress | undefined,
+): void {
+  const viewOf = async (call: TenantCall, grant: StoredGrant): Promise<AccessGrant> => {
+    const [view] = await withUsers(call, [grant], config);
+    if (!view) throw new Error('unreachable');
+    return view;
+  };
+
   app.get(
     '/sessions/:sessionId/access',
     tenant(async (call): Promise<AccessState> => {
@@ -205,13 +101,19 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
         const refusal = accessRefusal({ ...asked, kind }) ?? unconfigured(config, kind);
         return { available: refusal === null, refusal };
       };
+      const open = await listOpenAccessGrants(trx, ctx, { sessionId: session.id, now });
+      const { machine, settings } = asked;
       return {
         terminal: offer('terminal'),
         port: offer('port'),
         page: offer('page'),
+        ssh: offer('ssh'),
         desktop: desktopOffer(asked),
-        allowedPorts: asked.settings['access.allowedPorts'].value,
-        grants: await withUsers(call, await listOpenAccessGrants(trx, ctx, { sessionId: session.id, now })),
+        allowedPorts: settings['access.allowedPorts'].value,
+        publicPages: settings['access.publicPortsEnabled'].value,
+        listening: machine?.status === 'running' ? machine.listening : [],
+        sshServer: ssh?.server ?? null,
+        grants: await withUsers(call, open, config),
       };
     }),
   );
@@ -224,7 +126,12 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
       const input = parse(OpenAccess, request.body);
       const viewOnly = input.kind === 'desktop' && input.viewOnly;
       const wanted = { kind: input.kind, port: input.kind === 'port' ? input.port : null, viewOnly };
-      const { session, machine, settings, expiresAt } = await allowAccess(call, config, wanted);
+      const { session, machine, settings, expiresAt } = await allowAccess(
+        call,
+        config,
+        sessionIdOf(request),
+        wanted,
+      );
       const { grant, ticket } = await createAccessGrant(trx, ctx, {
         sessionId: session.id,
         machine,
@@ -236,8 +143,7 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
         now,
       });
       await auditOpened(call, session, grant);
-      const [view] = await withUsers(call, [grant]);
-      if (!view) throw new Error('unreachable');
+      const view = await viewOf(call, grant);
       const { orgSlug } = request.params as { orgSlug: string };
       reply.code(201);
       return {
@@ -251,76 +157,125 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
 
   app.get(
     '/sessions/:sessionId/access/:grantId',
-    tenant(async (call): Promise<AccessGrant | undefined> => {
+    tenant(async (call): Promise<AccessGrant> => {
       atBrowser(call.request);
       const session = await readableSession(call, sessionIdOf(call.request));
-      return (await withUsers(call, [await grantOf(call, session.id)]))[0];
+      return viewOf(call, await grantOf(call, session.id));
     }),
   );
 
   app.post(
     '/sessions/:sessionId/pages',
-    tenant(async (call): Promise<AccessGrant | undefined> => {
+    tenant(async (call): Promise<AccessGrant> => {
       const { trx, ctx, now, request, reply } = call;
       const webSessionId = atBrowser(request);
-      const { port, label = null } = parse(OpenPage, request.body);
-      const { session, machine, expiresAt, open } = await allowAccess(call, config, { kind: 'page', port });
-      if (
-        open.some(
-          (grant) => grant.kind === 'page' && grant.port === port && grant.webSessionId === webSessionId,
-        )
-      ) {
+      const { port, label = null, public: isPublic = false } = parse(OpenPage, request.body);
+      const wanted = { kind: 'page', port, isPublic } as const;
+      const { session, machine, expiresAt, open } = await allowAccess(
+        call,
+        config,
+        sessionIdOf(request),
+        wanted,
+      );
+      // One address for one port, whoever opened it.
+      if (open.some((grant) => grant.kind === 'page' && grant.port === port)) {
         throw new ApiError('conflict', `port ${String(port)} is already open`);
       }
+      await endOverdue(trx, ctx, { sessionId: session.id, now });
       const grant = await createPageGrant(trx, ctx, {
         sessionId: session.id,
         machine,
         webSessionId,
         port,
         label,
+        isPublic,
         expiresAt,
         now,
       });
       await auditOpened(call, session, grant);
       reply.code(201);
-      return (await withUsers(call, [grant]))[0];
+      return viewOf(call, grant);
     }),
   );
 
-  /**
-   * A link for a new tab. It holds nothing secret and leads to the page through a ticket that works
-   * once, so it can stay in a history. Answers with a page for people, whatever happens.
-   */
-  const addressFor = tenant(async (call): Promise<string | undefined> => {
-    const { trx, ctx, now, request } = call;
-    const webSessionId = atBrowser(request);
-    const session = await readableSession(call, sessionIdOf(request));
-    const page = await grantOf(call, session.id);
-    const { YOKE_PORTS_URL: base } = config;
-    const usable = page.kind === 'page' && !page.endedAt && page.expiresAt > now;
-    if (!usable || page.webSessionId !== webSessionId || base === undefined) return undefined;
-    const expiresAt = new Date(now.getTime() + ACCESS_TICKET_SECONDS * 1000);
-    const ticket = await createPageTicket(trx, ctx, { grantId: page.id, expiresAt, now });
-    return pageAddress(base, page, ctx, ticket);
-  });
-  app.get('/sessions/:sessionId/pages/:grantId/open', async (request, reply) => {
-    // Answers only after the ticket is stored, because the browser comes back with it at once.
-    const address = (await addressFor(request, reply)) as string | undefined;
-    if (address === undefined) {
-      reply.hijack();
-      messagePage(reply.raw, 410, NOT_YOURS);
-      return reply;
-    }
-    return reply
-      .header('cache-control', 'no-store')
-      .header('referrer-policy', 'no-referrer')
-      .redirect(address, 303);
-  });
+  /** For whoever opened it and for the owner of the session, if they could open it like that themselves. */
+  app.patch(
+    '/sessions/:sessionId/pages/:grantId',
+    tenant(async (call): Promise<AccessGrant> => {
+      const { trx, ctx, now, request } = call;
+      atBrowser(request);
+      const { public: isPublic } = parse(ChangePage, request.body);
+      await stayMember(call);
+      const session = await readableSession(call, sessionIdOf(request));
+      const page = await grantOf(call, session.id);
+      if (page.kind !== 'page') throw notFound('page');
+      if (page.userId !== ctx.userId && session.ownerUserId !== ctx.userId) {
+        requirePermission(call, 'access.manage', { type: 'session', id: session.id });
+      }
+      const wanted = { kind: 'page', port: page.port, isPublic } as const;
+      const asked = await accessRequest(trx, ctx, config, { actor: ctx, session, ...wanted });
+      const refusal = accessRefusal(asked);
+      if (refusal) throw refused(refusal, session.id, wanted, asked.settings);
+      const changed = await setPagePublic(trx, ctx, { grantId: page.id, isPublic });
+      if (!changed) throw new ApiError('conflict', 'this page is closed');
+      if (page.isPublic !== isPublic) {
+        await appendUserAction(
+          trx,
+          {
+            ...ctx,
+            action: isPublic ? 'access.made_public' : 'access.made_private',
+            target: { type: 'session', id: session.id },
+            detail: describeGrant(changed),
+          },
+          now,
+        );
+      }
+      return viewOf(call, changed);
+    }),
+  );
+
+  /** Lets the person's own SSH programs in, until the grant ends (ADR 0039). */
+  app.post(
+    '/sessions/:sessionId/ssh',
+    tenant(async (call): Promise<SshOpened> => {
+      const { trx, ctx, now, request, reply } = call;
+      const webSessionId = atBrowser(request);
+      const wanted = { kind: 'ssh', port: null } as const;
+      const { session, machine, expiresAt, open } = await allowAccess(
+        call,
+        config,
+        sessionIdOf(request),
+        wanted,
+      );
+      if (!ssh) throw new Error('SSH was allowed without an address');
+      // Names that nobody used are of no use to anybody but a thief.
+      for (const { id, ...before } of open) {
+        if (before.kind !== 'ssh' || before.webSessionId !== webSessionId || before.connectedAt) continue;
+        await endShared(trx, ctx, { grantId: id, reason: 'closed', now });
+      }
+      const { grant, login } = await createSshGrant(trx, ctx, {
+        sessionId: session.id,
+        machine,
+        webSessionId,
+        sshKeyId: null,
+        expiresAt,
+        now,
+      });
+      await auditOpened(call, session, grant);
+      reply.code(201);
+      return {
+        grant: await viewOf(call, grant),
+        server: ssh.server,
+        username: login,
+        directory: machine.directory,
+      };
+    }),
+  );
 
   /** Ending it again changes nothing. */
   app.delete(
     '/sessions/:sessionId/access/:grantId',
-    tenant(async (call): Promise<AccessGrant | undefined> => {
+    tenant(async (call): Promise<AccessGrant> => {
       const { trx, ctx, now, request } = call;
       atBrowser(request);
       const session = await readableSession(call, sessionIdOf(request));
@@ -331,7 +286,7 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
         requirePermission(call, 'access.manage', { type: 'session', id: session.id });
       }
       const reason = own || session.ownerUserId === ctx.userId ? 'ended_by_user' : 'ended_by_admin';
-      const end = before.kind === 'page' ? endPage : endAccessGrant;
+      const end = isShared(before) ? endShared : endAccessGrant;
       const { grant, ended } = await end(trx, ctx, { grantId: before.id, reason, now });
       if (!grant) throw notFound('access grant');
       if (ended) {
@@ -350,7 +305,7 @@ export function registerAccessRoutes(app: FastifyInstance, tenant: TenantRoutes,
           await auditAccessEnd(trx, ctx, grant, { bytes: { toMachine: 0, fromMachine: 0 }, now });
         }
       }
-      return (await withUsers(call, [grant]))[0];
+      return viewOf(call, grant);
     }),
   );
 }

@@ -153,12 +153,14 @@ const now = Date.now();
 const [example] = sessions(now);
 if (!example) throw new Error('no example session');
 const session: Session = { ...example, title: 'Fix the test', machine: machine(now) };
+const running = session;
 const path = `/api/v1/orgs/acme/sessions/${session.id}`;
 const OPEN = `POST ${path}/access`;
 const GRANT = '00000000-0000-4000-8000-000000000077';
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   FakeTerminal.last = undefined;
 });
 
@@ -166,8 +168,12 @@ const stateWith = (refusal: AccessRefusal | null): AccessState => ({
   terminal: { available: refusal === null, refusal },
   port: { available: false, refusal: 'disabled' },
   page: { available: false, refusal: 'disabled' },
+  ssh: { available: false, refusal: 'not_configured' },
   desktop: { available: false, refusal: 'disabled', mayDrive: false, watchFirst: false },
   allowedPorts: [],
+  publicPages: false,
+  listening: [],
+  sshServer: null,
   grants: [],
 });
 async function answerOpen(): Promise<AccessOpened> {
@@ -183,7 +189,8 @@ async function answerOpen(): Promise<AccessOpened> {
 async function openSession({
   refusal = null,
   role = 'member',
-}: { refusal?: AccessRefusal | null; role?: Role } = {}) {
+  session = running,
+}: { refusal?: AccessRefusal | null; role?: Role; session?: Session } = {}) {
   const server = new FakeServer({
     ...ME,
     organizations: ME.organizations.map((organization) => ({ ...organization, role })),
@@ -237,13 +244,30 @@ describe('the button', () => {
     expect(screen.queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
   });
 
-  it('says why it does nothing while the machine does not run', async () => {
-    const { user, server } = await openSession({ refusal: 'machine_not_running' });
+  it('says why it does nothing when there can be no terminal', async () => {
+    const { user, server } = await openSession({ refusal: 'not_supported' });
     const button = await screen.findByRole('button', { name: 'Terminal' });
     expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription(/^The machine is not running/);
+    expect(button).toHaveAccessibleDescription('This machine cannot offer a terminal.');
     await user.click(button);
     expect(server.callsTo(OPEN)).toHaveLength(0);
+  });
+
+  it('opens a terminal that waits for the machine', async () => {
+    const paused: Session = { ...session, machine: { ...machine(now), status: 'paused' } };
+    const app = await openSession({ refusal: 'machine_not_running', session: paused });
+    await app.user.click(await screen.findByRole('button', { name: 'Terminal' }));
+    expect(await screen.findByText(/^The machine is not running\. Send a message/)).toBeInTheDocument();
+    const status = (state: 'resuming' | 'running') =>
+      app.streams
+        .at(-1)
+        ?.send(snapshotOf([], { session: { ...session, machine: { ...machine(now), status: state } } }));
+    status('resuming');
+    expect(await screen.findByText(/^The machine is waking up/)).toBeInTheDocument();
+    expect(app.server.callsTo(OPEN)).toHaveLength(0);
+    status('running');
+    (await app.socket()).tell(readyWith('key-1'));
+    expect(await screen.findByText('Connected')).toBeInTheDocument();
   });
 });
 
@@ -260,6 +284,76 @@ describe('the terminal', () => {
     terminal().onType('ls ü\r');
     expect(first.typed).toBe('ls ü\r');
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('keeps what is typed before the shell is there', async () => {
+    const app = await openSession();
+    await app.user.click(await screen.findByRole('button', { name: 'Terminal' }));
+    const socket = await app.socket();
+    await screen.findByRole('textbox', { name: 'Terminal input' });
+    app.terminal().onType('make\r');
+    expect(socket.typed).toBe('');
+    socket.tell(readyWith('key-1'));
+    expect(socket.typed).toBe('make\r');
+  });
+
+  it('goes on after the page was loaded again, and when it was hidden', async () => {
+    const app = await openTerminal();
+    app.first.tell(readyWith('key-1'));
+    app.unmount();
+    // Not a goodbye, which would end the shell.
+    expect(app.first.closedWith).toBe(4000);
+
+    const again = await openSession();
+    const second = await again.socket();
+    expect(second.path).toBe(`${path}/access/${GRANT}/stream?resume=key-1&replay=1`);
+    await screen.findByRole('textbox', { name: 'Terminal input' });
+    const ready = readyWith('key-2', 5);
+    if (ready.type === 'ready' && ready.flow) ready.flow.from = 1_000;
+    second.tell(ready);
+    second.print('$ make');
+    expect(again.terminal().text).toBe('$ make');
+    again.terminal().onType('x');
+    expect(second.typed).toBe('x');
+    expect(again.server.callsTo(OPEN)).toHaveLength(0);
+
+    const button = screen.getByRole('button', { name: 'Terminal' });
+    await again.user.click(button);
+    expect(second.closedWith).toBe(4000);
+    await again.user.click(button);
+    expect((await again.socket(2)).path).toContain('resume=key-2&replay=1');
+  });
+
+  it('says that it went on in another tab of the browser, and leaves it alone', async () => {
+    const { first, server } = await openTerminal();
+    first.tell(readyWith('key-1'));
+    first.drop(4001);
+    expect(await screen.findByRole('alert')).toHaveTextContent('goes on in another tab');
+    expect(server.callsTo(`DELETE ${path}/access/${GRANT}`)).toHaveLength(0);
+  });
+
+  it('has several shells, which go on behind each other and end one by one', async () => {
+    const { user, first, socket, container } = await openTerminal();
+    first.tell(readyWith('key-1'));
+    await user.click(screen.getByRole('button', { name: 'New terminal' }));
+    const second = await socket(2);
+    second.tell(readyWith('key-2'));
+    const tab = (number: number) => screen.getByRole('tab', { name: `Terminal ${String(number)}` });
+    expect(tab(2)).toHaveAttribute('aria-selected', 'true');
+    expect(first.readyState).toBe(1);
+    expect(await axeViolations(container)).toEqual([]);
+    tab(2).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(tab(1)).toHaveAttribute('aria-selected', 'true');
+    expect(tab(1)).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Close terminal 1' }));
+    // Without a code: the shell ends.
+    expect(first.closedWith).toBeNull();
+    expect(second.readyState).toBe(1);
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close the terminal' }));
+    expect(second.closedWith).toBeNull();
+    expect(sessionStorage).toHaveLength(0);
   });
 
   it('can be left with F6, resized with the arrow keys, and closed', async () => {
@@ -362,6 +456,29 @@ describe('the terminal', () => {
     expect(server.callsTo(OPEN)).toHaveLength(1);
     second.drop();
     expect((await socket(3)).path).toContain('resume=key-2&from=12');
+  });
+
+  it('opens no connection for a page that leaves at once', async () => {
+    const openSocket = vi.fn((path: string) => new FakeAccessSocket(path));
+    const start = () => {
+      const link = new TerminalLink({
+        open: answerOpen,
+        openSocket,
+        endReason: () => Promise.resolve(null),
+        abandon: () => undefined,
+        onOutput: () => undefined,
+        onState: () => undefined,
+        onLatency: () => undefined,
+        resume: { grantId: GRANT, path: `${path}/access/${GRANT}/stream`, resumeKey: 'key-1' },
+      });
+      link.start();
+      return link;
+    };
+    start().detach();
+    const stays = start();
+    await Promise.resolve();
+    expect(openSocket).toHaveBeenCalledTimes(1);
+    stays.detach();
   });
 
   it('notices a connection that died without a word, and does not say goodbye on it', async () => {
@@ -488,6 +605,8 @@ describe('the terminal', () => {
     expect(terminal().options['screenReaderMode']).toBe(true);
     await choose('menuitemradio', /^Never/);
     unmount();
+    // Another tab, which has no terminals to go on with.
+    sessionStorage.clear();
     await openTerminal();
     expect(terminal().options).toMatchObject({ fontSize: 16, screenReaderMode: true });
     await user.click(screen.getByRole('button', { name: 'Terminal options' }));

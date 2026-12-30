@@ -431,13 +431,31 @@ export const SETTINGS: SettingRegistry = {
     scopes: DOWN_TO_PROJECT,
     covers: coversPorts,
   },
+  'access.publicPortsEnabled': {
+    ...access,
+    // Off by default, which must not keep an organization from turning it on. A lock does.
+    narrows: false,
+    title: 'Public ports',
+    description:
+      'Whether people may share a port of a machine with everybody who has its address, without signing in. Turned off, such pages end at once.',
+    default: false,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'access.sshEnabled': {
+    ...access,
+    title: 'SSH and editors',
+    description:
+      'Whether people may reach the machines of their sessions with SSH and with an editor on their computer. Needs the web terminal to be allowed too. Turned off, open connections end at once.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
   'access.maxGrantSeconds': {
     ...limit,
     title: 'Longest access',
     description:
-      'How long a terminal or a connection to a port may stay open before it has to be opened anew.',
+      'How long a terminal, a shared port or an SSH login may stay open before it has to be opened anew.',
     unit: 'seconds',
-    default: 3_600,
+    default: 28_800,
     scopes: DOWN_TO_PROJECT,
     timing: 'next_action',
   },

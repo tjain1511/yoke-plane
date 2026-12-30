@@ -1,6 +1,5 @@
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
 import {
   createServer as createHttpServer,
   type IncomingHttpHeaders,
@@ -9,10 +8,8 @@ import {
   type RequestListener,
 } from 'node:http';
 import { type AddressInfo, createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type ComputeAdapter, computeAdapters } from '@yoke/compute-adapters';
 import type {
   AccessClientFrame,
   AccessEndReason,
@@ -27,30 +24,25 @@ import { SlowNetwork } from '@yoke/testing/slow-network';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { startTestApi, type TestApi, TestBrowser, until } from '../testing/api.ts';
+import { LocalMachines } from '../testing/machines.ts';
 import { bootMachine, currentMachine, moveMachine, RawRuntime } from '../testing/runtime.ts';
 
 const ORG = '/api/v1/orgs/acme';
 const ORIGIN = 'http://127.0.0.1:5173';
 const PAGES = 'http://ports.localhost:8080';
-const CONTEXT = { profile: { id: 'local', kind: 'local', config: {} }, credentials: {} };
 /** Notifications have to do it: the periodic check comes only every three seconds. */
 const CUT_LIMIT_MS = 1_500;
 
 let api: TestApi;
 let admin: TestBrowser;
 let member: TestBrowser;
-let baseDir: string;
-let compute: ComputeAdapter;
+let machines: LocalMachines;
 let echo: Server;
 let echoPort: number;
-const machines: string[] = [];
 const viewers: Viewer[] = [];
 
 beforeAll(async () => {
-  baseDir = await mkdtemp(join(tmpdir(), 'yoke-access-'));
-  compute = computeAdapters({ local: { baseDir, runtimeEnv: { YOKE_HEARTBEAT_INTERVAL_MS: '100' } } })(
-    'local',
-  );
+  machines = await LocalMachines.create();
   api = await startTestApi({
     env: { YOKE_PLATFORM_ADMINS: 'admin@example.test', YOKE_PORTS_URL: PAGES },
   });
@@ -66,33 +58,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await api.close();
   echo.close();
-  await rm(baseDir, { recursive: true, force: true });
+  await machines.close();
 });
 beforeEach(async () => {
   await api.db.owner.deleteFrom('settings_values').execute();
 });
 afterEach(async () => {
   for (const viewer of viewers.splice(0)) viewer.socket.terminate();
-  for (const machineKey of machines.splice(0)) {
-    await compute.destroy(CONTEXT, { machineKey, providerId: machineKey });
-  }
+  await machines.destroyAll();
 });
 
-/** A session of `owner` whose machine is a runtime process of its own, as the worker starts it. */
-async function runningSession(owner = member, via = api): Promise<{ sessionId: string; machine: Machine }> {
-  const { id: sessionId } = await api.createSession(owner);
-  const { machine, token } = await bootMachine(api, sessionId);
-  const { machineKey } = machine;
-  const ref = { machineKey, providerId: machineKey };
-  machines.push(machineKey);
-  await compute.create(CONTEXT, { machineKey, lifetimeDeadlineAt: machine.lifetimeDeadlineAt });
-  await compute.bootstrap(CONTEXT, ref, { controlPlaneUrl: via.url, token, runtimeVersion: 'test' });
-  await until(
-    async () => (await currentMachine(api, sessionId)).access ?? undefined,
-    'the machine to connect',
-  );
-  return { sessionId, machine: await currentMachine(api, sessionId) };
-}
+const runningSession = (owner = member, via = api) => machines.start(api, owner, via);
 
 const accessPath = (sessionId: string) => `${ORG}/sessions/${sessionId}/access`;
 const request = <T = AccessOpened>(
@@ -213,9 +189,13 @@ describe('a terminal through the platform', () => {
       terminal: { available: true, refusal: null },
       port: { available: true, refusal: null },
       page: { available: true, refusal: null },
+      ssh: { available: false, refusal: 'not_configured' },
       // The machine of this test has no such programs.
       desktop: { available: false, refusal: 'not_supported', mayDrive: false, watchFirst: false },
       allowedPorts: ['1-65535'],
+      publicPages: false,
+      listening: [],
+      sshServer: null,
       grants: [],
     });
 
@@ -255,8 +235,9 @@ describe('a terminal through the platform', () => {
     const grants = await api.db.owner.selectFrom('access_grants').selectAll().execute();
     const machineLog = readFileSync(
       join(
-        baseDir,
-        readdirSync(baseDir).find((name) => name.includes(encodeURIComponent(machine.machineKey))) ?? '',
+        machines.baseDir,
+        readdirSync(machines.baseDir).find((name) => name.includes(encodeURIComponent(machine.machineKey))) ??
+          '',
         'runtime.log',
       ),
       'utf8',
@@ -398,7 +379,7 @@ describe('a terminal through the platform', () => {
     const viewer = view(member, body);
     const asked = await raw.next('access.open');
     expect(asked).toMatchObject({ grantId: body.grant.id, kind: 'terminal', port: null, url: null });
-    expect(asked.maxSeconds).toBeLessThanOrEqual(3_600);
+    expect(asked.maxSeconds).toBeLessThanOrEqual(28_800);
     expect(await dial(body.grant.id).refused()).toBe(401);
     expect(await dial(body.grant.id, 'x'.repeat(43)).refused()).toBe(401);
     expect(await dial(body.grant.id, body.ticket).refused()).toBe(401);
@@ -495,6 +476,32 @@ describe('a connection that breaks', () => {
     expect(api.logs.join('')).not.toContain(first.resumeKey);
     expect(await back(member).refused()).toBe(403);
     await network.close();
+  });
+
+  it('shows a page that was loaded again what was there, and tells the one before', async () => {
+    const { sessionId } = await runningSession();
+    const { body } = await request(member, sessionId);
+    const first = watchFlow(api.url, body);
+    await first.ready();
+    first.type('echo "be""fore"\r');
+    await until(() => first.text.includes('before'), 'output');
+    const again = () =>
+      new Viewer(`${api.url}${body.streamPath}?resume=${first.resumeKey}&replay=1`, {
+        ...member.credentials,
+        origin: ORIGIN,
+      });
+    const replaced = once(first.socket, 'close') as Promise<[number]>;
+    const second = again();
+    await second.ready();
+    await until(() => second.text.includes('before'), 'the output from before');
+    expect(second.text).toBe(first.text);
+    expect(second.frames[0]).toMatchObject({ type: 'ready', flow: { from: 0 } });
+    const [code] = await replaced;
+    expect(code).toBe(4001);
+    second.type('echo "af""ter"\r');
+    await until(() => second.text.includes('after'), 'the same shell');
+    // The key of the first connection is used up.
+    expect(await again().refused()).toBe(403);
   });
 
   it('ends the shell when nobody comes back', async () => {
@@ -741,29 +748,37 @@ describe('a page of a port', () => {
     for await (const chunk of response) text += String(chunk);
     return { status: response.statusCode, headers: response.headers, text };
   }
-  /** Follows the link of the Ports panel up to the page. Returns the cookie, and where the page is. */
-  async function enter(browser: TestBrowser, sessionId: string, grantId: string) {
-    const link = await browser.fetch('GET', `${pagesPath(sessionId)}/${grantId}/open`);
+  const AS_PAGE = { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'none' };
+  /** Follows the address of a page, through the product, which knows who somebody is. */
+  async function enter(browser: TestBrowser, address: string, path = '/') {
+    const { origin } = new URL(address);
+    const sent = await visit(`${origin}${path}`, { headers: AS_PAGE });
+    const entry = new URL(sent.headers.location ?? '');
+    const link = await browser.fetch('GET', `${entry.pathname}${entry.search}`);
     const ticket = link.headers.get('location') ?? '';
+    if (!ticket.startsWith(origin)) return { link, ticket, answer: undefined, cookie: '', origin };
     const answer = await visit(ticket);
     const cookie = answer.headers['set-cookie']?.[0]?.split(';')[0] ?? '';
-    return { link, ticket, answer, cookie, origin: new URL(ticket).origin };
+    return { link, ticket, answer, cookie, origin };
   }
   async function shown(browser = member) {
     const { sessionId, machine } = await runningSession(browser);
     const { port, seen } = await site();
     const { status, body: grant } = await openPage(browser, sessionId, { port, label: 'Preview' });
     expect(status).toBe(201);
-    return { sessionId, machine, port, seen, grant, ...(await enter(browser, sessionId, grant.id)) };
+    return { sessionId, machine, port, seen, grant, ...(await enter(browser, grant.address ?? '')) };
   }
 
   it('is shown at an address of its own, after a ticket that works once', async () => {
     const { sessionId, seen, port, grant, link, ticket, answer, cookie, origin } = await shown();
-    expect(grant).toMatchObject({ kind: 'page', port, label: 'Preview', endedAt: null });
+    expect(grant).toMatchObject({ kind: 'page', port, label: 'Preview', endedAt: null, public: false });
     expect(link.status).toBe(303);
-    expect(origin).toBe(`http://${grant.id}.ports.localhost:8080`);
+    expect(grant.address).toBe(`${origin}/`);
+    expect(new URL(origin).host).toMatch(
+      new RegExp(`^${String(port)}-[a-z2-7]{16}\\.ports\\.localhost:8080$`),
+    );
     expect(answer).toMatchObject({ status: 303, headers: { location: '/', 'cache-control': 'no-store' } });
-    expect(answer.headers['set-cookie']?.[0]).toMatch(/; HttpOnly; SameSite=Lax$/);
+    expect(answer?.headers['set-cookie']?.[0]).toMatch(/; HttpOnly; SameSite=Lax$/);
 
     expect(await visit(`${origin}/a?b=c`, { headers: { cookie: `${cookie}; own=1` } })).toMatchObject({
       status: 200,
@@ -832,8 +847,8 @@ describe('a page of a port', () => {
     expect(await from('cross-site', 'navigate', 'POST')).toBe(403);
     expect(seen).toEqual([]);
     expect(await from('cross-site', 'navigate')).toBe(200);
-    // Hosts that are none of ours, and names that are no page, never reach the api behind.
-    expect((await visit('http://nothing.ports.localhost:8080/healthz')).status).toBe(404);
+    // Names that are no page never reach the api behind, and hosts that are none of ours do.
+    expect((await visit('http://nothing.ports.localhost:8080/healthz')).status).toBe(401);
     expect((await visit('http://127.0.0.1:8080/healthz')).status).toBe(200);
   });
 
@@ -842,7 +857,7 @@ describe('a page of a port', () => {
     const { port } = await site();
     for (const stop of sites.splice(0)) stop();
     const { body: grant } = await openPage(member, sessionId, { port });
-    const { cookie, origin } = await enter(member, sessionId, grant.id);
+    const { cookie, origin } = await enter(member, grant.address ?? '');
     const failed = await visit(`${origin}/`, { headers: { cookie } });
     expect(failed.status).toBe(502);
     expect(failed.text).toContain(`Nothing answers on port ${String(port)}`);
@@ -881,18 +896,114 @@ describe('a page of a port', () => {
     await without.close();
   });
 
-  it('opens for the sign-in that opened it only, and no longer once it is closed', async () => {
+  it('opens after a sign-in, for people who could open it themselves, and no longer once it is closed', async () => {
     const { sessionId, grant, cookie, origin } = await shown();
-    const open = async (browser: TestBrowser) =>
-      (await browser.fetch('GET', `${pagesPath(sessionId)}/${grant.id}/open`)).status;
-    expect(await open(await api.browser('member@example.test'))).toBe(410);
-    expect(await open(admin)).toBe(410);
-    expect(await open(await api.browser('member2@example.test'))).toBe(404);
-    expect(await open(member)).toBe(303);
+    const address = grant.address ?? '';
+    const stranger = await api.browser('member2@example.test');
+    // The same answer as for a page that does not exist.
+    for (const browser of [admin, stranger]) {
+      const { link } = await enter(browser, address);
+      expect(link.status).toBe(404);
+    }
+    const unknown = await enter(member, 'http://3000-aaaaaaaaaaaaaaaa.ports.localhost:8080/');
+    expect(unknown.link.status).toBe(404);
+    // Another sign-in of the same person, and back to where the link led.
+    const phone = await enter(await api.browser('member@example.test'), address, '/deep?x=1');
+    expect(phone.answer).toMatchObject({ status: 303, headers: { location: '/deep?x=1' } });
+    expect((await visit(`${origin}/`, { headers: { cookie: phone.cookie } })).status).toBe(200);
+    const nobody = await visit(`${origin}/`, { headers: AS_PAGE });
+    const signIn = await fetch(`${api.url}${new URL(nobody.headers.location ?? '').pathname}`, {
+      redirect: 'manual',
+    });
+    expect(signIn.headers.get('location')).toMatch(/^\/auth\/login\?returnTo=%2Fapi%2Fv1%2Fpages%2F/);
+    // Not to another site, whoever made the link.
+    const evil = await member.fetch(
+      'GET',
+      `/api/v1/pages/${new URL(origin).host.split('.')[0] ?? ''}?path=${encodeURIComponent('//evil.test')}`,
+    );
+    expect(evil.headers.get('location')).not.toContain('evil');
+
+    await setOrganization({ key: 'access.adminsMayOpen', value: true });
+    const guest = await enter(admin, address);
+    expect((await visit(`${origin}/`, { headers: { cookie: guest.cookie } })).status).toBe(200);
+    expect((await auditOf(grant.id)).map(({ action }) => action)).toContain('access.page_visited');
+    await setOrganization({ key: 'access.adminsMayOpen', value: false });
+    await until(
+      async () => (await visit(`${origin}/`, { headers: { cookie: guest.cookie } })).status === 401,
+      'the guest to be shut out',
+    );
+    expect((await visit(`${origin}/`, { headers: { cookie } })).status).toBe(200);
+
     const { status, body } = await admin.call<AccessGrant>('DELETE', `${accessPath(sessionId)}/${grant.id}`);
     expect([status, body.endReason]).toEqual([200, 'ended_by_admin']);
-    expect(await open(member)).toBe(410);
-    expect((await visit(`${origin}/`, { headers: { cookie } })).status).toBe(401);
+    await until(
+      async () => (await visit(`${origin}/`, { headers: { cookie } })).status === 401,
+      'the page to be gone',
+    );
+    expect((await enter(member, address)).link.status).toBe(404);
+    // The next one is at the same place, so that bookmarks and certificates go on.
+    const { body: next } = await openPage(member, sessionId, { port: grant.port });
+    expect(next.address).toBe(address);
+  });
+
+  it('is for everybody only where a setting says so, and until it is private again', async () => {
+    const { sessionId } = await runningSession();
+    const { port, seen } = await site();
+    const { status, body } = await openPage(member, sessionId, { port, public: true });
+    expect([status, body.error.code]).toEqual([422, 'not_allowed_by_policy']);
+    const { body: grant } = await openPage(member, sessionId, { port });
+    const change = (isPublic: boolean, browser = member) =>
+      browser.call<AccessGrant & ErrorEnvelope>('PATCH', `${pagesPath(sessionId)}/${grant.id}`, {
+        public: isPublic,
+      });
+    expect((await change(true)).status).toBe(422);
+    await setOrganization({ key: 'access.publicPortsEnabled', value: true });
+    expect((await change(true, admin)).status).toBe(403);
+    const address = grant.address ?? '';
+    expect((await visit(address)).status).toBe(401);
+    expect((await change(true)).body).toMatchObject({ public: true, address });
+    const anybody = async () => (await visit(address)).status;
+    await until(async () => (await anybody()) === 200, 'the page to be public');
+    // An API behind a public page may be asked by other sites, and does its own checks.
+    const headers = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors', origin: 'http://other.test' };
+    expect((await visit(address, { headers })).status).toBe(200);
+    expect(seen.at(-1)?.headers.origin).toBe('http://other.test');
+    expect((await change(false)).body.public).toBe(false);
+    await until(async () => (await anybody()) === 401, 'the page to be private');
+    await change(true);
+    await until(async () => (await anybody()) === 200, 'the page to be public');
+    await setOrganization({ key: 'access.publicPortsEnabled', value: false });
+    expect(await ending(grant.id)).toMatchObject({ reason: 'disabled', public: true });
+    expect((await auditOf(grant.id)).map(({ action }) => action)).toEqual(
+      expect.arrayContaining(['access.made_public', 'access.made_private']),
+    );
+  });
+
+  it('gets a certificate, which nobody can have for names of their own', async () => {
+    const { grant, sessionId } = await shown();
+    const ask = async (domain: string) =>
+      (await fetch(`${api.url}/internal/ports/certificate?domain=${domain}`)).status;
+    const { hostname } = new URL(grant.address ?? '');
+    expect(await ask(hostname)).toBe(200);
+    expect(await ask(`x${hostname}`)).toBe(404);
+    expect(await ask('3000-aaaaaaaaaaaaaaaa.ports.localhost')).toBe(404);
+    expect(await ask('evil.test')).toBe(404);
+    expect(await ask('')).toBe(404);
+    await member.call('DELETE', `${accessPath(sessionId)}/${grant.id}`);
+    await until(async () => (await ask(hostname)) === 404, 'the name to be gone');
+  });
+
+  it('goes on without the sign-in that opened it, but not for that browser', async () => {
+    const browser = await api.browser('member@example.test');
+    const { cookie, origin, grant } = await shown(browser);
+    const phone = await enter(member, grant.address ?? '');
+    await browser.post('/auth/logout');
+    await until(
+      async () => (await visit(`${origin}/`, { headers: { cookie } })).status === 401,
+      'the browser to be shut out',
+    );
+    expect((await visit(`${origin}/`, { headers: { cookie: phone.cookie } })).status).toBe(200);
+    expect((await grantRow(grant.id)).ended_at).toBeNull();
   });
 
   const pulls: [
@@ -907,7 +1018,6 @@ describe('a page of a port', () => {
       'disabled',
       () => setOrganization({ key: 'access.allowedPorts', value: ['1'] }),
     ],
-    ['the user signs out', 'signed_out', ({ browser }) => browser.post('/auth/logout')],
   ];
   it.each(pulls)('ends at once when %s, with an answer that is still coming', async (_name, reason, pull) => {
     const browser = await api.browser('member@example.test');
@@ -919,7 +1029,7 @@ describe('a page of a port', () => {
       });
     });
     const { body: grant } = await openPage(browser, sessionId, { port });
-    const { cookie, origin } = await enter(browser, sessionId, grant.id);
+    const { cookie, origin } = await enter(browser, grant.address ?? '');
     const asked = httpRequest(api.url, {
       headers: { host: new URL(origin).host, cookie },
       agent: false,

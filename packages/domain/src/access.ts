@@ -19,6 +19,8 @@ type AccessSettings = Pick<
   | 'access.terminalEnabled'
   | 'access.portForwardingEnabled'
   | 'access.allowedPorts'
+  | 'access.publicPortsEnabled'
+  | 'access.sshEnabled'
   | 'access.adminsMayOpen'
   | 'access.desktopEnabled'
   | 'access.desktopControl'
@@ -34,17 +36,25 @@ export interface AccessRequest {
   kind: AccessKind;
   /** Leave it out to ask about ports in general. */
   port?: number | null;
+  /** For a page that everybody with its address can see. */
+  isPublic?: boolean;
   /** A desktop to watch only. */
   viewOnly?: boolean;
 }
 
-/** What turns a kind of access on or off. */
-export const ACCESS_SWITCH = {
-  terminal: 'access.terminalEnabled',
-  port: 'access.portForwardingEnabled',
-  page: 'access.portForwardingEnabled',
-  desktop: 'access.desktopEnabled',
-} as const satisfies Record<AccessKind, keyof AccessSettings>;
+/** The settings that all have to be on for a kind of access. */
+export const ACCESS_SWITCHES = {
+  terminal: ['access.terminalEnabled'],
+  port: ['access.portForwardingEnabled'],
+  page: ['access.portForwardingEnabled'],
+  // A shell is a shell, whichever program shows it.
+  ssh: ['access.sshEnabled', 'access.terminalEnabled'],
+  exec: ['access.sshEnabled', 'access.terminalEnabled'],
+  desktop: ['access.desktopEnabled'],
+} as const satisfies Record<AccessKind, readonly (keyof AccessSettings)[]>;
+const hasPort = (kind: AccessKind): boolean => kind === 'port' || kind === 'page';
+/** What the machine has to be able to do for it. */
+const MACHINE_KINDS: Partial<Record<AccessKind, AccessKind>> = { page: 'port', ssh: 'exec' };
 
 /** Whether they may do on the machine what its owner may. */
 const mayUse = ({ actor, session, settings }: AccessRequest): boolean =>
@@ -61,25 +71,31 @@ const mayWatch = ({ actor, session, settings, kind, viewOnly }: AccessRequest): 
 
 /** Why somebody may not have this access now, or null. The lasting reasons come first. */
 export function accessRefusal(request: AccessRequest): AccessRefusal | null {
-  const { actor, session, machine, settings, kind, port = null, viewOnly = false } = request;
+  const {
+    actor,
+    session,
+    machine,
+    settings,
+    kind,
+    port = null,
+    isPublic = false,
+    viewOnly = false,
+  } = request;
   if (!mayWatch(request)) {
     if (!allows(actor, 'session.access')) return 'permission';
     if (!mayUse(request)) return 'not_owner';
   }
-  if (!settings[ACCESS_SWITCH[kind]].value) return 'disabled';
+  if (ACCESS_SWITCHES[kind].some((key) => !settings[key].value)) return 'disabled';
   if (kind === 'desktop' && !viewOnly && settings['access.desktopControl'].value === 'watch_only') {
     return 'disabled';
   }
-  if (
-    (kind === 'port' || kind === 'page') &&
-    port !== null &&
-    !coversPorts(settings['access.allowedPorts'].value, String(port))
-  ) {
+  if (isPublic && !settings['access.publicPortsEnabled'].value) return 'public_not_allowed';
+  if (hasPort(kind) && port !== null && !coversPorts(settings['access.allowedPorts'].value, String(port))) {
     return 'port_not_allowed';
   }
   if (session.status !== 'open') return 'session_ended';
   if (machine?.status !== 'running') return 'machine_not_running';
-  return machine.access?.includes(kind === 'page' ? 'port' : kind) ? null : 'not_supported';
+  return machine.access?.includes(MACHINE_KINDS[kind] ?? kind) ? null : 'not_supported';
 }
 
 /** An open grant, and everything that it depends on, as it is now. */
@@ -117,6 +133,7 @@ export function accessEnd({ now, grant, signedIn, request }: GrantFacts): Access
       return can(request.actor.role, 'access.manage') ? 'disabled' : 'permission_lost';
     case 'disabled':
     case 'port_not_allowed':
+    case 'public_not_allowed':
     case 'not_configured':
       return 'disabled';
     case 'session_ended':

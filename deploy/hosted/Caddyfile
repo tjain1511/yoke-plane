@@ -5,6 +5,11 @@
 	persist_config off
 	skip_install_trust
 	acme_ca {$YOKE_ACME_CA}
+	# Each port of a session that somebody opens is a page with a name of its own. Its certificate is made
+	# at the first visit, and only for names that the api knows: anybody could ask for others.
+	on_demand_tls {
+		ask http://api:8080/internal/ports/certificate
+	}
 	servers {
 		# HTTP/3 needs a UDP port, which nothing publishes.
 		protocols h1 h2
@@ -25,6 +30,16 @@
 }
 (tls_internal) {
 	tls internal
+}
+(on_demand_acme) {
+	tls {
+		on_demand
+	}
+}
+(on_demand_internal) {
+	tls internal {
+		on_demand
+	}
 }
 (service) {
 	reverse_proxy {args[0]} {
@@ -55,6 +70,9 @@ http://127.0.0.1:2020 {
 		# there; this holds if one is added.
 		@metrics path /metrics /metrics/* */metrics
 		respond @metrics 404
+		# What only this proxy asks the api.
+		@internal path /internal /internal/* */internal/*
+		respond @internal 404
 
 		@health path /api/healthz /api/readyz
 		handle @health {
@@ -81,4 +99,12 @@ http://127.0.0.1:2020 {
 			import service web:8080
 		}
 	}
+}
+
+# Pages of ports (ADR 0024, 0038). Agents write them, so they get none of the headers above, and the api
+# decides about every request. It tells them from the product by the name.
+*.{$YOKE_PORTS_HOST} {
+	import on_demand_{$YOKE_TLS}
+	header -Server
+	import service api:8080
 }

@@ -11,3 +11,4 @@ export type { NetworkReport, PrivateNetwork } from './private-networks.ts';
 export { createRailwayAdapter, type RailwayAdapterOptions } from './railway/adapter.ts';
 export { RailwayConfig } from './railway/config.ts';
 export * from './registry.ts';
+export { type SshKey, sshKeyFrom } from './ssh-key.ts';

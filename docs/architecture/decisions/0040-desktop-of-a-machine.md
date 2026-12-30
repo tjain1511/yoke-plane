@@ -21,7 +21,7 @@
 
 **Consequences and limits.**
 
-- The first opening on a machine waits for the installation. In a container of Debian 13 on a laptop the screen took 45 seconds and 320 MB of disk, the browser 22 seconds more. Ubuntu has the same packages with 360 MB. Providers: see [the tests of the hosted installation](../../development/hosted.md).
+- The first opening on a machine waits for the installation. In a container of Debian 13 on a laptop the screen took 45 seconds and 320 MB of disk, the browser 22 seconds more. Ubuntu has the same packages with 360 MB. On Daytona the first picture came after 39 to 49 seconds; how to measure it: [the tests of the hosted installation](../../development/hosted.md).
 - The packages of the distribution are not pinned to a version. Its repositories keep only the newest one, so a pinned one would fail within weeks.
 - The person at the desktop and the agent are the same user, as at the terminal. What is on the screen is for whoever may see it: a password that is typed there can be read by the agent.
 - All people at one desktop share one clipboard setting on the server; the last one who came to use it decides. Those who only watch get nothing either way.

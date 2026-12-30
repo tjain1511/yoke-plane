@@ -8,6 +8,7 @@
 # there otherwise. Settings come from the environment, then from the file, then from the defaults here:
 #
 #   YOKE_PUBLIC_HOST                 required the first time: the host name in people's browsers
+#   YOKE_PORTS_HOST                  ports-<YOKE_PUBLIC_HOST>; every name below it has to lead here as well
 #   YOKE_IMAGE_TAG                   required the first time: the tag of the images
 #   YOKE_ADMIN_EMAIL                 admin@example.test
 #   YOKE_ORGANIZATION                main; only the first installation uses it
@@ -67,7 +68,12 @@ secret() {
 random() { openssl rand -hex "$1"; }
 
 label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+host=$(stored YOKE_PUBLIC_HOST)
+# The one that was derived follows a new host name. One that somebody chose stays.
+ports=$(stored YOKE_PORTS_HOST)
+if [ "$ports" = "ports-$host" ]; then ports=; fi
 setting YOKE_PUBLIC_HOST "${YOKE_PUBLIC_HOST:-}" '' "$label(\\.$label)*"
+setting YOKE_PORTS_HOST "${YOKE_PORTS_HOST:-${ports:-ports-$(stored YOKE_PUBLIC_HOST)}}" '' "$label(\\.$label)*"
 setting YOKE_IMAGE_TAG "${YOKE_IMAGE_TAG:-}" '' '[a-z0-9][a-z0-9._-]{0,63}'
 setting YOKE_ADMIN_EMAIL "${YOKE_ADMIN_EMAIL:-}" admin@example.test '[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+'
 setting YOKE_ORGANIZATION "${YOKE_ORGANIZATION:-}" main "$label"

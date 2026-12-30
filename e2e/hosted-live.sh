@@ -27,6 +27,8 @@
 #                       it `risk` (one turn, a session that lives for a quarter of an hour) and `sign-in`
 #                       (Antigravity, as far as Google's address). See e2e/gallery/hosted-work.mjs. `theme`
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
+#                       `terminal-tabs`, `ports-auto`, `ports-private` and `ssh-endpoint` use the ways to the
+#                       machine (one turn to begin with; the last needs port 2222 of the installation).
 #                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
 #                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
 #                       `skill`, `skill-pause` and `connector` (two turns each, the last with
@@ -70,6 +72,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-remote.mjs:/visual/hosted-remote.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
