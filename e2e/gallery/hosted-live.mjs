@@ -802,9 +802,11 @@ async function run() {
   await check('nothing changed for the other sessions', () => unchanged(before));
 }
 
+/** Of those that had nothing to do. Others can be at work at the same time, and theirs go on. */
 async function unchanged(before) {
   const after = await listed();
-  for (const one of before)
+  const atRest = before.filter(({ machine }) => [null, 'paused', 'destroyed'].includes(machine));
+  for (const one of atRest)
     assert.deepEqual(
       after.find(({ id }) => id === one.id),
       one,
