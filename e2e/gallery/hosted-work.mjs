@@ -900,6 +900,8 @@ export async function steps(names, context) {
   const known = {
     'repo-connect': repository.connect,
     'repo-cwd': repository.cwd,
+    'repo-multi': repository.several,
+    'repo-scope': repository.scope,
     ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'desktop-open': screen.open,
