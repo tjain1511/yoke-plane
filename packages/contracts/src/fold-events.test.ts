@@ -74,3 +74,12 @@ it('keeps only the newest output of each activity, however the events arrive', (
     );
   }
 });
+
+it('keeps only the newest state of each clone', () => {
+  const progress = (n: number, percent: number): StoredSessionEvent => ({
+    ...{ v: 1, type: 'repository.progress', turnId: null, repositoryId: turn(n), phase: 'history', percent },
+  });
+  const events = numbered(progress(1, 10), progress(2, 5), delta('a'), progress(1, 60), delta('b'));
+  expect(foldEvents(events).map(({ seq }) => seq)).toEqual([2, 3, 4, 5]);
+  expect(foldEvents([...foldEvents(events.slice(0, 3)), ...events.slice(3)])).toEqual(foldEvents(events));
+});

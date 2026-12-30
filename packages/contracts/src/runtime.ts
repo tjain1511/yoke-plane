@@ -5,12 +5,13 @@ import { Attachment } from './attachments.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
 import {
+  CloneProgress,
   CommitAuthor,
   GitCloneProblem,
   MAX_SESSION_REPOSITORIES,
   PullRequestAnswer,
   PullRequestAsk,
-  RepositoryAction,
+  RepositoryTask,
   RepositoryEvent,
   RepositoryOutcome,
   TurnGitHost,
@@ -234,7 +235,10 @@ export const RepositoryRequest = z.object({
   requestId: Id,
   /** Missing: the first. */
   repositoryId: Id.optional(),
-  action: RepositoryAction,
+  /** `clone` and `forget` only go to a runtime that said in its hello that it can. */
+  action: RepositoryTask,
+  /** For `clone`. */
+  repository: TurnRepository.optional(),
   /** For `commit`. */
   author: CommitAuthor.nullable(),
   /** The runtime gives up after that. */
@@ -319,6 +323,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     skills: z.boolean().optional(),
     /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
     activities: z.boolean().optional(),
+    /** It can clone a repository between turns, and forget one. Missing: the next turn does it. */
+    repositories: z.boolean().optional(),
     /**
      * It answers questions about its files and keeps artifacts, as `WORKSPACE_VERSION` says. Missing: a
      * runtime from before there were any.
@@ -383,6 +389,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
   }),
   /** The socket of `access.open` could not be opened: wrong instance, no network, refused token. */
   z.object({ type: z.literal('access.failed'), grantId: Id }),
+  /** How far the clone is that a `repository.request` asked for. In a turn it is an event of the turn. */
+  z.object({ type: z.literal('repository.progress'), repositoryId: Id, ...CloneProgress.shape }),
   z.object({ type: z.literal('repository.result'), requestId: Id, outcome: RepositoryOutcome }),
   z.object({ type: z.literal('workspace.result'), requestId: Id, outcome: WorkspaceOutcome }),
   /** The repositories after a turn, when something is not as in the last report. */

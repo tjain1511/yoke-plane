@@ -8,8 +8,8 @@ const SECOND = process.env.HOSTED_SECOND_REPOSITORY || 'octocat/Spoon-Knife';
 const START = 90_000;
 
 export function repositories(context, tools) {
-  const { api, check, eventually, undo, end, tag, profile, harness } = context;
-  const { note, ended, lastTurn, use, session, events, openTerminal } = tools;
+  const { api, check, eventually, tag, profile, harness } = context;
+  const { note, ended, lastTurn, adopt, session, events, openTerminal } = tools;
 
   async function account() {
     const { items } = await api('GET', '/git/accounts');
@@ -56,8 +56,7 @@ export function repositories(context, tools) {
       repositories: names.map((fullName) => ({ host: 'github', fullName, accountId })),
       firstMessage: ask(command),
     });
-    use(made.id);
-    undo.push([`session ${made.id}`, () => end(made.id)]);
+    adopt(made.id);
     return (await ended(await lastTurn(), 'the first command')).answers.join('\n');
   }
 
@@ -102,8 +101,9 @@ export function repositories(context, tools) {
         held.map(({ id }) => api('GET', `/sessions/${session()}/repository?repositoryId=${id}`)),
       );
       assert.deepEqual(
-        views.map(({ changes }) => changes.counts.files),
-        [0, 1],
+        // Null: nothing happened there since the clone.
+        views.map(({ changes }) => changes?.counts.files ?? null),
+        [null, 1],
       );
     });
 
@@ -131,5 +131,49 @@ export function repositories(context, tools) {
       }
       await close();
     });
-  return { connect, cwd, several, scope };
+
+  const picker = () =>
+    check('a repository is found in the dialog by name and by address, with its branches', async () => {
+      const { page, org } = context;
+      await page.goto(`${new globalThis.URL(page.url()).origin}/o/${org}/new`);
+      await page.getByRole('button', { name: 'Repository: Add repository' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Add a repository' });
+      const search = dialog.getByRole('combobox', { name: 'Search repositories' });
+      await dialog.getByRole('listbox', { name: 'Repositories' }).getByRole('option').first().waitFor();
+      note(`${await dialog.getByRole('option').count()} repositories are shown at first`);
+      await search.fill(`https://github.com/${REPOSITORY}/issues`);
+      await dialog.getByRole('option', { name: new RegExp(`^${REPOSITORY}`) }).click();
+      await dialog.getByRole('button', { name: 'Add' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: `Repository: ${REPOSITORY}` }).waitFor();
+    });
+
+  const addLater = () =>
+    check('a repository is added on the page while the session runs, and removed again', async () => {
+      const { page, org } = context;
+      const name = SECOND.split('/')[1];
+      await start([REPOSITORY], 'git log --oneline -1');
+      await page.goto(`${new globalThis.URL(page.url()).origin}/o/${org}/sessions/${session()}`);
+      const list = page.getByRole('region', { name: 'Repositories' });
+      await list.getByRole('button', { name: 'Add repository' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Add a repository' });
+      await dialog
+        .getByRole('combobox', { name: 'Search repositories' })
+        .fill(`https://github.com/${SECOND}`);
+      await dialog.getByRole('option', { name: new RegExp(`^${SECOND}`) }).click();
+      await dialog.getByRole('button', { name: 'Add' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await eventually('the clone', START, async () => {
+        const { repositories: held } = await api('GET', `/sessions/${session()}`);
+        return held.find(({ fullName }) => fullName === SECOND)?.status === 'ready';
+      });
+      assert.match(await run(`git -C ../${name} log --oneline -1`), /[0-9a-f]{7}/);
+      await list.getByRole('button', { name: `Remove ${SECOND}` }).click();
+      const confirm = page.getByRole('alertdialog', { name: `Remove ${SECOND}?` });
+      await confirm.getByRole('checkbox').click();
+      await confirm.getByRole('button', { name: 'Remove' }).click();
+      await confirm.waitFor({ state: 'detached' });
+      assert.match(await run(`test -e ../${name} && echo there || echo gone`), /gone/);
+    });
+  return { connect, cwd, several, scope, picker, addLater };
 }

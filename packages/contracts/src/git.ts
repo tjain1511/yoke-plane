@@ -247,12 +247,36 @@ export const RepositoryAction = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('commit'), message: CommitMessage }),
   /** Never replaces what is at the host. */
   z.strictObject({ kind: z.literal('push') }),
+  /** For one that is not on the machine yet, for example because the last try failed. */
+  z.strictObject({ kind: z.literal('clone') }),
 ]);
 export type RepositoryAction = z.infer<typeof RepositoryAction>;
+
+/** What a machine is asked to do: also `forget`, which follows from removing a repository. */
+export const RepositoryTask = z.discriminatedUnion('kind', [
+  ...RepositoryAction.options,
+  z.strictObject({ kind: z.literal('forget'), deleteFiles: z.boolean() }),
+]);
+export type RepositoryTask = z.infer<typeof RepositoryTask>;
 
 /** Whom commits are attributed to. */
 export const CommitAuthor = z.object({ name: z.string(), email: z.string() });
 export type CommitAuthor = z.infer<typeof CommitAuthor>;
+
+/** How a clone came out. */
+export const RepositoryClone = z.object({
+  branch: z.string().max(255).nullable(),
+  /** Null when the repository is empty. */
+  commit: GitCommit.nullable(),
+  seconds: z.number().nonnegative(),
+  /** Where the machine before was, which was never pushed. What was asked for is there instead. */
+  missingRef: z.string().max(255).nullable(),
+  /** What the work is compared with. Missing from a runtime of before this field. */
+  baseBranch: z.string().max(255).nullable().optional(),
+  /** Below the working directory of the session. Missing from an earlier runtime too. */
+  directory: z.string().max(300).optional(),
+});
+export type RepositoryClone = z.infer<typeof RepositoryClone>;
 
 /** What came of an action. After `commit` and `push` with the changes as they are then. */
 export const RepositoryOutcome = z.discriminatedUnion('ok', [
@@ -264,6 +288,8 @@ export const RepositoryOutcome = z.discriminatedUnion('ok', [
     commit: RepositoryCommit.nullable(),
     /** How many commits were pushed. */
     pushed: Count.nullable(),
+    /** After `clone`. */
+    clone: RepositoryClone.optional(),
   }),
   z.object({
     ok: z.literal(false),
@@ -279,7 +305,7 @@ export const RepositoryOperation = z.object({
   id: Id,
   /** Null for one from before a session could have several. */
   repositoryId: Id.nullable(),
-  action: RepositoryAction,
+  action: RepositoryTask,
   /** Null: not done yet. */
   outcome: RepositoryOutcome.nullable(),
   createdAt: Timestamp,
@@ -341,26 +367,36 @@ export type SessionRepositoryView = z.infer<typeof SessionRepositoryView>;
 export const SessionRepositoryQuery = z.object({ repositoryId: Id.optional() });
 export type SessionRepositoryQuery = z.infer<typeof SessionRepositoryQuery>;
 
+/**
+ * Taking a repository out of a session. Git gets no more credentials for it at once. Its files stay on the
+ * machine unless they shall be deleted, which needs a running machine.
+ */
+export const RemoveRepositoryQuery = z.object({ files: z.enum(['keep', 'delete']).default('keep') });
+export type RemoveRepositoryQuery = z.infer<typeof RemoveRepositoryQuery>;
+
+/** `operation`: what the machine does about it. Null when there is nothing for it to do. */
+export const RepositoryRemoval = z.object({ operation: RepositoryOperation.nullable() });
+export type RepositoryRemoval = z.infer<typeof RepositoryRemoval>;
+
+/**
+ * How far a clone is, as git says it. First comes the history, then the files of what is checked out.
+ * `percent` is null while git does not say.
+ */
+export const CloneProgress = z.object({
+  phase: z.enum(['history', 'files']),
+  percent: z.number().int().min(0).max(100).nullable(),
+});
+export type CloneProgress = z.infer<typeof CloneProgress>;
+
 /** Missing from a runtime of before a session could have several: the first. */
 const which = { repositoryId: Id.optional() };
 
 /** What the runtime says about a repository of a turn. The api adds the rest from the database. */
 export const RepositoryEvent = z.discriminatedUnion('type', [
   z.object({ ...which, type: z.literal('repository.cloning') }),
-  z.object({
-    ...which,
-    type: z.literal('repository.cloned'),
-    branch: z.string().max(255).nullable(),
-    /** Null when the repository is empty. */
-    commit: GitCommit.nullable(),
-    seconds: z.number().nonnegative(),
-    /** Where the machine before was, which was never pushed. What was asked for is there instead. */
-    missingRef: z.string().max(255).nullable(),
-    /** What the work is compared with. Missing from a runtime of before this field. */
-    baseBranch: z.string().max(255).nullable().optional(),
-    /** Below the working directory of the session. Missing from an earlier runtime too. */
-    directory: z.string().max(300).optional(),
-  }),
+  /** Only of a clone that takes longer, and not more than once a second. */
+  z.object({ ...which, type: z.literal('repository.clone_progress'), ...CloneProgress.shape }),
+  z.object({ ...which, type: z.literal('repository.cloned'), ...RepositoryClone.shape }),
   z.object({ ...which, type: z.literal('repository.clone_failed'), problem: GitCloneProblem }),
   /** The turn left another branch or commit checked out. */
   z.object({

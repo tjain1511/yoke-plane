@@ -14,6 +14,8 @@ import {
   Coins,
   Cpu,
   FolderGit2,
+  FolderMinus,
+  FolderPlus,
   GitCommitHorizontal,
   GitPullRequest,
   Info,
@@ -30,7 +32,15 @@ import {
 } from 'lucide-react';
 import { describeEnd } from '../../lib/end-reasons.ts';
 import { formatBytes, formatDateTime, sentence } from '../../lib/format.ts';
-import { checkedOut, CLONE_PROBLEMS, counted, needsAccount } from '../git/repositories.ts';
+import { CloneAgain } from '../git/repositories-section.tsx';
+import {
+  checkedOut,
+  CLONE_PROBLEMS,
+  counted,
+  needsAccount,
+  progressText,
+  repositoriesOf,
+} from '../git/repositories.ts';
 import { choiceLabel } from '../models/models.ts';
 import { MODE_NAMES } from '../models/modes.ts';
 import { providerTitle } from '../providers/providers.ts';
@@ -101,6 +111,20 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return <BudgetNotice {...notice} />;
     case 'repository':
       return <RepositoryNotice {...notice} />;
+    case 'repository_added':
+      return (
+        <Line
+          icon={FolderPlus}
+        >{`Added ${notice.fullName}. The agent hears of it with the next message.`}</Line>
+      );
+    case 'repository_removed':
+      return (
+        <Line icon={FolderMinus}>
+          {`Removed ${notice.fullName}. ${
+            notice.deleteFiles ? 'Its files are deleted too.' : 'Its files stay on the machine.'
+          }`}
+        </Line>
+      );
     case 'committed':
       return (
         <Line icon={GitCommitHorizontal}>
@@ -173,12 +197,18 @@ const seconds = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 function RepositoryNotice(props: Extract<Notice, { type: 'repository' }>) {
   const { state, repository, problem, replaced, missingRef } = props;
   const { slug } = useOrg();
+  const { session, access } = useChat();
+  // What is left to do is known by the session: another try may have worked since.
+  const now = repositoriesOf(session).find(({ id }) => id !== undefined && id === repository.id);
+  const canRetry = access === 'write' && session.status === 'open' && now?.status === 'failed';
+  const progress = progressText(props.progress);
   const at = checkedOut(repository);
   const name = at === null ? repository.fullName : `${repository.fullName} at ${at}`;
   if (state === 'cloning') {
     return (
       <Line icon={FolderGit2} busy="cloning">
         <StatusText>{`Cloning ${name}`}</StatusText>
+        {progress !== null && <span className="tabular-nums">{` · ${progress}`}</span>}
       </Line>
     );
   }
@@ -198,6 +228,11 @@ function RepositoryNotice(props: Extract<Notice, { type: 'repository' }>) {
               Git accounts
             </Link>
           </>
+        )}
+        {canRetry && now.id !== undefined && (
+          <span className="mt-2 grid gap-2">
+            <CloneAgain org={slug} session={session} repositoryId={now.id} />
+          </span>
         )}
       </Line>
     );

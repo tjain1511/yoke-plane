@@ -3,6 +3,7 @@ import type { Session, TurnChange } from '@yoke/contracts';
 import { Alert, Button, EmptyState, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, ShieldQuestion } from 'lucide-react';
 import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { AddRepositoryButton } from '../git/repositories-section.tsx';
 import { errorMessage } from '../../api/api-error.ts';
 import { useHarnessModels } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
@@ -200,6 +201,7 @@ export function ChatThread({
   };
 
   const chat: ChatContextValue = {
+    session,
     access,
     connectors,
     connectorIds,
@@ -324,6 +326,19 @@ export function ChatThread({
             images={images}
             autoFocus={starting}
             disabledReason={blocked}
+            tools={
+              blocked === null &&
+              !starting && (
+                <AddRepositoryButton
+                  org={org}
+                  session={session}
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    focusComposer();
+                  }}
+                />
+              )
+            }
             isRunning={!isFree}
             sendNote={sendNote}
             stopping={stoppingTurnId !== null && stoppingTurnId === turn?.id}

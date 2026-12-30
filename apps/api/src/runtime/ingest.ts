@@ -241,7 +241,11 @@ async function store(
       return { v: 1, type: 'agent.state', turnId, state };
     }
     case 'repository':
-      return recordRepository(trx, binding, turnId, translation.event, now);
+      return (
+        (await recordRepository(trx, binding, turnId, translation.event, now)) ??
+          // Of one that the session does not have any more. Something has to take its place.
+          { v: 1, type: 'session.updated', session: await requireSession(trx, binding) }
+      );
     case 'answer': {
       const message = await appendMessage(trx, binding, {
         sessionId,

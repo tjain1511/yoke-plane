@@ -539,6 +539,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     pull_request_asked_at: 'timestamptz?',
     position: 'int4',
     directory: 'text?',
+    removed_at: 'timestamptz?',
   },
   repository_operations: {
     id: 'uuid',

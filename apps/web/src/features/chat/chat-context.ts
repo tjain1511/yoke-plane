@@ -1,11 +1,12 @@
 import { createContext, useContext } from 'react';
-import type { HarnessModelsView } from '@yoke/contracts';
+import type { HarnessModelsView, Session } from '@yoke/contracts';
 import type { SessionAccess } from '../../lib/access.ts';
 import type { ConnectorNames } from '../connectors/connectors.ts';
 import type { Modes } from '../models/modes.ts';
 import type { TimelineItem, Turn } from './timeline.ts';
 
 export interface ChatContextValue {
+  session: Session;
   access: SessionAccess;
   /** What people call the connectors, by the name that tool calls have. */
   connectors: ConnectorNames;

@@ -176,13 +176,13 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 
 - M13-01 · review · One set of components for every wait in `packages/ui` (`LoadingLine`, `LoadingRows`, `BusyMark`, and `cloning` for `StatusGlyph`), used in the whole web app, with a test that refuses any other way to draw one
 - M13-02 · review · A connection that explains itself: the exact permission that a token lacks, single sign-on, renamed repositories, classic tokens, trying an account, replacing its token, and one endpoint that finds a repository by anything that somebody pastes. Verified against the fixture of a git host, not against GitHub itself
-- M13-03 · todo · One dialog to add repositories, for a new chat, a webhook and a running session: search, several at once, account and branch, keyboard and phone. After M13-02
+- M13-03 · review · One dialog to add a repository, for a new chat, a webhook, a skill and a running session: search or any address, account and branch, keyboard and phone. It adds one at a time and marks those that are there already
 - M13-04 · review · Several repositories in a session, cloned side by side, with changes, commits, pushes and pull requests of each
 - M13-05 · review · `git.repositoryAccess`: whether a machine may sign in for the chosen repositories only, or for all that the account reaches. Enforced where the credential is given out. After M13-04
-- M13-06 · todo · Adding and removing a repository while a session runs. After M13-04
+- M13-06 · review · Adding and removing a repository while a session is open, from its details and the composer. The agent hears of it with the next message, git's access ends at once, and files are deleted only when somebody says so
 - M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider
 - M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor
-- M13-09 · todo · How far a clone is, as git reports it, and trying again after a failure
+- M13-09 · review · How far a clone is, as git reports it, in the conversation and the details, and trying again after a failure
 
 ## M14 · Workspace viewers
 

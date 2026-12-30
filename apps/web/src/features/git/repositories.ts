@@ -1,5 +1,6 @@
 import { isAtGitHost } from '@yoke/contracts';
 import type {
+  CloneProgress,
   GitCloneProblem,
   GitHostKind,
   RepositoryProblem,
@@ -29,22 +30,33 @@ export const repositoriesOf = ({
 export const isSameChoice = (a: SessionRepositoryInput, b: SessionRepositoryInput) =>
   isAtGitHost(a, b.host) && repositoryName(a).toLowerCase() === repositoryName(b).toLowerCase();
 
+/** One that a session has, as somebody would choose it. */
+export const choiceOf = ({ host, fullName }: SessionRepository): SessionRepositoryInput => ({
+  host,
+  fullName,
+});
+
 /** What is checked out, as short as possible. */
 export const checkedOut = ({ branch, commit, requestedRef }: SessionRepository) =>
   branch ?? commit?.slice(0, 7) ?? requestedRef;
 
+/** How far a clone is, behind the words that it goes on. */
+export const progressText = (progress: CloneProgress | null): string | null => {
+  if (!progress) return null;
+  const { phase, percent } = progress;
+  const what = phase === 'history' ? 'the history' : 'the files';
+  return percent === null ? what : `${what}, ${String(percent)}%`;
+};
+
 /** Why a clone failed and what somebody can do about it. */
 export const CLONE_PROBLEMS: Record<GitCloneProblem, string> = {
-  no_access:
-    'It does not exist, or the git account may not read it. Check the access there, then send a message to try again.',
-  ref_not_found:
-    'The branch, tag or commit does not exist there. Create it, then send a message to try again.',
-  account_unavailable:
-    'The git account was disconnected or has expired. Connect it again, then send a message to try again.',
+  no_access: 'It does not exist, or the git account may not read it. Check the access there, then try again.',
+  ref_not_found: 'The branch, tag or commit does not exist there. Create it, then try again.',
+  account_unavailable: 'The git account was disconnected or has expired. Connect it again, then try again.',
   not_allowed: 'The rules of the organization do not allow this repository.',
-  unreachable: 'The git host did not answer. Send a message to try again.',
+  unreachable: 'The git host did not answer. Try again in a moment.',
   git_missing: 'The machine has no git. An administrator has to use an image that has it.',
-  failed: 'Something went wrong while cloning. Send a message to try again.',
+  failed: 'Something went wrong while cloning. Try again in a moment.',
 };
 /** Those that connecting the account again can solve. */
 export const needsAccount = (problem: GitCloneProblem | null) =>

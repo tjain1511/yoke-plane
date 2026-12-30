@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { Activity, ActivityHarnessEvent, ActivityId, ACTIVITY_OUTPUT_CHARS } from './activities.ts';
 import { ListeningPort } from './access.ts';
 import { Id, Timestamp } from './common.ts';
-import { PullRequestState, RepositoryChangeCounts, RepositoryCommit, SessionRepository } from './git.ts';
+import {
+  CloneProgress,
+  PullRequestState,
+  RepositoryChangeCounts,
+  RepositoryCommit,
+  SessionRepository,
+} from './git.ts';
 import { ModelChoice, TurnChoice } from './models.ts';
 import { PermissionMode } from './modes.ts';
 import {
@@ -215,9 +221,20 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     code: ConnectorDenialCode.optional(),
   }),
   /** What happens to a repository of the session. `repository` is how it is afterwards. */
+  /** A person changed which repositories the session has while it was open. */
+  z.object({ ...base, type: z.literal('repository.added'), repository: SessionRepository }),
   z.object({
-    ...turn,
+    ...base,
+    type: z.literal('repository.removed'),
+    repository: SessionRepository,
+    /** Whether the person asked for its files to be deleted too. */
+    deleteFiles: z.boolean(),
+  }),
+  z.object({
+    ...base,
     type: z.literal('repository.status'),
+    /** Null: the machine cloned it between turns. */
+    turnId: Id.nullable(),
     /** `moved`: the turn left another branch or commit checked out. */
     change: z.enum(['cloning', 'cloned', 'failed', 'moved']),
     repository: SessionRepository,
@@ -227,6 +244,15 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     seconds: z.number().nonnegative().optional(),
     /** Where the machine before was, which was never pushed. */
     missingRef: z.string().optional(),
+  }),
+  /** How far a clone is. Only the newest of each repository is kept. */
+  z.object({
+    ...base,
+    type: z.literal('repository.progress'),
+    /** Null: between turns. */
+    turnId: Id.nullable(),
+    repositoryId: Id,
+    ...CloneProgress.shape,
   }),
   /** What the session changed in a repository, by the numbers. Ask for the report itself. */
   z.object({

@@ -5,6 +5,7 @@ import {
   type GitHostView,
   type GitRepository,
   PutGitApp,
+  ResolveGitAddress,
   type SessionRepository,
   type SessionRepositoryInput,
 } from '@yoke/contracts';
@@ -96,6 +97,17 @@ export function createDemoGit(now: number) {
       }
       if (method === 'DELETE') app = null;
       return json(gitApp(now, { app }));
+    }
+    if (kind === 'resolve') {
+      const { address } = ResolveGitAddress.parse(body);
+      const name = nameOfAddress(address).split('/').slice(0, 2).join('/');
+      const repository = gitRepositories(now).find(({ fullName }) => fullName === name);
+      if (!repository) {
+        const error = { code: 'git_host_failed', message: 'not found', details: { reason: 'no_access' } };
+        return json({ error: { ...error, requestId: 'demo' } }, 502);
+      }
+      const accountId = repository.private ? (accounts[0]?.id ?? null) : null;
+      return json({ host: 'github', repository, accountId, ref: null });
     }
     if (action === 'check') {
       const account = accounts.find((one) => one.id === id);

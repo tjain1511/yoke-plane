@@ -399,7 +399,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await control(page, 'Repository').click();
-      return page.getByRole('button', { name: /acme\/web/ });
+      return page.getByRole('option', { name: /acme\/web/ });
     },
   },
   {
@@ -410,10 +410,10 @@ const PAGES = [
     ready: async (page) => {
       for (const name of [/acme\/web/, /acme\/api/]) {
         await page.getByRole('button', { name: 'Repository: Add repository' }).click();
-        await page.getByRole('dialog', { name: 'Repository' }).getByRole('button', { name }).click();
-        await page.getByRole('button', { name: /^Default branch/ }).waitFor();
-        await page.keyboard.press('Escape');
-        await page.getByRole('dialog', { name: 'Repository' }).waitFor({ state: 'detached' });
+        const dialog = page.getByRole('dialog', { name: 'Add a repository' });
+        await dialog.getByRole('option', { name }).click();
+        await dialog.getByRole('button', { name: 'Add' }).click();
+        await dialog.waitFor({ state: 'detached' });
       }
       return page.getByRole('button', { name: 'Repository: acme/api' });
     },
@@ -425,10 +425,22 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await control(page, 'Repository').click();
-      await page.getByRole('button', { name: /acme\/web/ }).click();
-      await page.getByRole('button', { name: 'checkout-redesign' }).click();
-      await page.keyboard.press('Escape');
-      return page.getByRole('button', { name: 'Repository: acme/web checkout-redesign' });
+      await page.getByRole('option', { name: /acme\/web/ }).click();
+      await page.getByRole('option', { name: 'checkout-redesign' }).click();
+      return page.getByRole('option', { name: 'checkout-redesign', selected: true });
+    },
+  },
+  {
+    name: 'new-session-address',
+    milestone: 'm13',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await control(page, 'Repository').click();
+      await page
+        .getByRole('combobox', { name: 'Search repositories' })
+        .fill('https://github.com/octo-example/notes');
+      return page.getByRole('option', { name: /octo-example\/notes Public/ });
     },
   },
   {
@@ -822,6 +834,39 @@ const PAGES = [
     path: chat(5),
     mobile: true,
     ready: async (page) => (await openChanges(page)).getByRole('button', { name: 'Commit', exact: true }),
+  },
+  {
+    name: 'chat-repositories',
+    milestone: 'm13',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) => {
+      const list = (await openDetails(page)).getByRole('region', { name: 'Repositories' });
+      await list.getByText(/^It could not be cloned/).scrollIntoViewIfNeeded();
+      return list.getByRole('button', { name: 'Clone again' });
+    },
+  },
+  {
+    name: 'chat-repository-cloning',
+    milestone: 'm13',
+    path: chat(5),
+    ready: async (page) => {
+      const list = (await openDetails(page)).getByRole('region', { name: 'Repositories' });
+      await list.getByRole('button', { name: 'Clone again' }).click();
+      return list.getByText('Cloning', { exact: true });
+    },
+  },
+  {
+    name: 'chat-repository-remove',
+    milestone: 'm13',
+    path: chat(5),
+    scope: '[role=alertdialog]',
+    mobile: true,
+    ready: async (page) => {
+      const list = (await openDetails(page)).getByRole('region', { name: 'Repositories' });
+      await list.getByRole('button', { name: 'Remove acme/api' }).click();
+      return page.getByRole('alertdialog', { name: 'Remove acme/api?' });
+    },
   },
   {
     name: 'chat-changes-file',

@@ -1,4 +1,4 @@
-import type { Session, SessionRepository, SessionState } from '@yoke/contracts';
+import type { Session, SessionState } from '@yoke/contracts';
 import {
   Button,
   Countdown,
@@ -10,24 +10,12 @@ import {
   SheetTitle,
   StatusBadge,
 } from '@yoke/ui';
-import {
-  Bot,
-  Folder,
-  FolderGit2,
-  Gauge,
-  GitBranch,
-  GitCommitHorizontal,
-  KeyRound,
-  type LucideIcon,
-  MessageSquare,
-  Server,
-} from 'lucide-react';
+import { Bot, Folder, Gauge, type LucideIcon, MessageSquare, Server } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
-import { useSessionRepository } from '../../api/git-queries.ts';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { ChangesSection } from '../git/changes-section.tsx';
-import { checkedOut, repositoriesOf } from '../git/repositories.ts';
+import { RepositoriesSection } from '../git/repositories-section.tsx';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { ConnectSection } from '../connect/connect-section.tsx';
 import { useMachine } from '../connect/machine-context.ts';
@@ -43,7 +31,7 @@ import type { DetailsState } from './details-state.ts';
 import { NetworksSection } from './networks-section.tsx';
 import { SecretsSection } from './secrets-section.tsx';
 import { SkillsSection } from './skills-section.tsx';
-import type { Timeline } from './timeline.ts';
+import { cloneOf, type Timeline } from './timeline.ts';
 
 export interface SessionDetailsProps {
   /** For `aria-controls` of the button that shows and hides them. */
@@ -81,7 +69,11 @@ export function SessionDetails({
 
   const sections = (
     <>
-      <EnvironmentSection {...{ org, session, sessionState, isBusy, repositorySeq }} />
+      <EnvironmentSection {...{ org, session, sessionState, isBusy }} />
+      <RepositoriesSection
+        {...{ org, session, access, isBusy, repositorySeq }}
+        progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
+      />
       <ActivitySection
         timeline={timeline}
         onJump={() => {
@@ -161,65 +153,13 @@ function Fact({
   );
 }
 
-function RepositoryFacts({ repository }: { repository: SessionRepository }) {
-  const at = checkedOut(repository);
-  const isCommit = repository.branch === null && repository.commit !== null;
-  return (
-    <>
-      <Fact icon={FolderGit2} name="Repository">
-        <a
-          href={repository.url}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="rounded-sm underline-offset-4 hover:underline"
-        >
-          {repository.fullName}
-        </a>
-      </Fact>
-      {at !== null && (
-        <Fact icon={isCommit ? GitCommitHorizontal : GitBranch} name={isCommit ? 'Commit' : 'Branch'}>
-          <span>{at}</span>
-        </Fact>
-      )}
-    </>
-  );
-}
-
-/** What git on the machine may sign in to, as the settings have it now. */
-function ReachFact({
-  org,
-  session,
-  repositories,
-  repositorySeq,
-}: Pick<SessionDetailsProps, 'org' | 'session' | 'repositorySeq'> & { repositories: SessionRepository[] }) {
-  // The changes read the same.
-  const place = { sessionId: session.id, repositoryId: repositories[0]?.id };
-  const { data } = useSessionRepository(org, place, repositorySeq);
-  if (!data) return null;
-  if (data.access === 'account') {
-    return (
-      <Fact icon={KeyRound} name="Access to repositories">
-        Git reaches every repository of the git account
-      </Fact>
-    );
-  }
-  if (repositories.every(({ accountId }) => accountId === null)) return null;
-  return (
-    <Fact icon={KeyRound} name="Access to repositories">
-      {repositories.length === 1 ? 'Git reaches this repository only' : 'Git reaches these repositories only'}
-    </Fact>
-  );
-}
-
 function EnvironmentSection({
   org,
   session,
   sessionState,
   isBusy,
-  repositorySeq,
-}: Pick<SessionDetailsProps, 'org' | 'session' | 'sessionState' | 'isBusy' | 'repositorySeq'>) {
+}: Pick<SessionDetailsProps, 'org' | 'session' | 'sessionState' | 'isBusy'>) {
   const { machine, harness, provider, projectId } = session;
-  const repositories = repositoriesOf(session);
   const projects = useProjects(org);
   const project = projects.data?.items.find(({ id }) => id === projectId);
   // Only the accounts that the person can use. That of somebody else's session stays unnamed.
@@ -276,10 +216,6 @@ function EnvironmentSection({
             </div>
           )}
         </Fact>
-        {repositories.map((repository) => (
-          <RepositoryFacts key={repository.id ?? repository.fullName} repository={repository} />
-        ))}
-        {repositories.length > 0 && <ReachFact {...{ org, session, repositories, repositorySeq }} />}
         {project && (
           <Fact icon={Folder} name="Project">
             <span>{project.name}</span>

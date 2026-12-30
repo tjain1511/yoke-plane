@@ -30,11 +30,13 @@ When the page says **Connect again**, the host does not accept the account any m
 
 ### Start a session
 
-Choose the repository when you start a session, with **Add repository** below the message, or in a webhook: search by name, or paste the https address of any public repository, which needs no account. The branch is the default one unless you choose another; a tag or a commit works too.
+Choose the repository when you start a session, with **Add repository** below the message, or in a webhook: search by name, or paste any address of one, also of a page inside it or for ssh. A public repository needs no account. The branch is the default one unless you choose another; a tag or a commit works too.
 
-The transcript says what happens: "Cloned: acme/web at main in 8 s." If it fails, it says why. Fix that, for example by installing the App on the repository, and send a message; it is tried again. The details of the session show the repository and the branch that the agent is on.
+The transcript says what happens, with how far a longer clone is, and then: "Cloned: acme/web at main in 8 s." If it fails, it says why. Fix that, for example by installing the App on the repository, and choose **Clone again**, or send a message. The details of the session show the repository and the branch that the agent is on.
 
 A new session can have up to ten repositories: after the first, **Add repository** is there again. They are cloned side by side, and the agent starts in the first and is told where the others are. If the first cannot be cloned, the turn fails; without one of the others it goes on, and you both are told. Webhooks start sessions with one.
+
+**While a session is open** you can add a repository and remove one, in its details or with the folder below the message. An added one is cloned at once if the machine runs, also while the agent works, and otherwise with the next message; the agent is told with the next message. From a removed one git gets nothing more, at once. Its files stay on the machine unless you choose to delete them too, which needs a running machine and an agent that is not working. If you remove the repository where the agent started, it goes on in the same directory.
 
 By default git in a session signs in to the repositories that were chosen for it and to no other, whatever your account reaches. A setting (**Repositories that a session reaches**) can open everything that your account reaches. The details of the session say which of the two counts.
 

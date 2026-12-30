@@ -1,4 +1,5 @@
 import type {
+  GitHostView,
   RepositoryAction,
   RepositoryOperation,
   RepositoryOutcome,
@@ -12,6 +13,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { connectorDetails, listConnectors } from '../../demo/demo-connectors.ts';
 import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
 import { harnessModels } from '../../demo/demo-models.ts';
+import { GIT_ACCOUNT_IDS, gitAccount, gitHost, gitRepositories } from '../../demo/demo-git.ts';
 import {
   demoPullRequest,
   fileDiff,
@@ -43,11 +45,13 @@ async function openPanel({
   view = repositoryView(now),
   shown = session,
   role = 'member',
+  hosts = [],
   outcome = () => ({ ok: true, changes: view.changes, diff: null, commit: null, pushed: null }),
 }: {
   view?: SessionRepositoryView;
   shown?: Session;
   role?: Role;
+  hosts?: GitHostView[];
   outcome?: (action: RepositoryAction) => RepositoryOutcome;
 } = {}) {
   let current = view;
@@ -69,6 +73,7 @@ async function openPanel({
     .on(`GET ${path}/secret-bindings`, () => page([]))
     .on('GET /api/v1/orgs/acme/secret-bindings', () => page([]))
     .on(CONNECTORS, () => Response.json(listConnectors(connectorDetails(now))))
+    .on('GET /api/v1/orgs/acme/git/hosts', () => page(hosts))
     .on(MODELS, () => page(harnessModels()))
     .on('GET /api/v1/orgs/acme/sessions', () => page([listed(shown)]))
     .on(`GET ${path}/repository`, () => Response.json(current))
@@ -279,9 +284,9 @@ describe('the changes of a session', () => {
     });
     expect(server.callsTo(OPERATIONS)[0]?.query.get('repositoryId')).toBe(OTHER);
     expect(await axeViolations(section)).toEqual([]);
-    const environment = within(await screen.findByRole('region', { name: 'Environment' }));
-    expect(environment.getByRole('link', { name: 'acme/api' })).toBeInTheDocument();
-    expect(await environment.findByText('Git reaches these repositories only')).toBeInTheDocument();
+    const list = within(await screen.findByRole('region', { name: 'Repositories' }));
+    expect(list.getByRole('link', { name: 'acme/api' })).toBeInTheDocument();
+    expect(await list.findByText('Git reaches these repositories only')).toBeInTheDocument();
   });
 
   it('has nothing to do on the base branch', async () => {
@@ -307,4 +312,72 @@ it('shows the pull request in the list of sessions', async () => {
   const list = within(await screen.findByRole('list', { name: 'Sessions' }));
   expect(list.getByText('#128 Merged')).toBeInTheDocument();
   expect(list.getAllByText(/^#/)).toHaveLength(1);
+});
+
+describe('the repositories of a session', () => {
+  const web = workRepository({ id: ID, directory: 'web' });
+  const failed = workRepository({
+    ...{ id: OTHER, fullName: 'acme/api', status: 'failed', problem: 'unreachable', branch: null },
+  });
+  const shown = { ...session, repository: web, repositories: [web, failed] };
+  const REPOSITORIES = `${path}/repositories`;
+  const section = async () => within(await screen.findByRole('region', { name: 'Repositories' }));
+
+  it('can be tried again after a failure', async () => {
+    const { user, server } = await openPanel({ shown });
+    const list = await section();
+    expect(list.getByText(/^It could not be cloned\. The git host did not answer\./)).toBeInTheDocument();
+    await user.click(list.getByRole('button', { name: 'Clone again' }));
+    await waitFor(() => {
+      expect(server.callsTo(OPERATIONS)[0]?.body).toEqual({ kind: 'clone' });
+    });
+    expect(server.callsTo(OPERATIONS)[0]?.query.get('repositoryId')).toBe(OTHER);
+  });
+
+  it('can be removed, with or without their files', async () => {
+    const { user, server } = await openPanel({ shown });
+    server.on(`DELETE ${REPOSITORIES}/${ID}`, () => Response.json({ operation: null }));
+    await user.click((await section()).getByRole('button', { name: 'Remove acme/web' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove acme/web?' });
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Delete its files/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(server.callsTo(`DELETE ${REPOSITORIES}/${ID}`)[0]?.query.get('files')).toBe('delete');
+  });
+
+  it('get another one from the details and from the composer', async () => {
+    const { user, server } = await openPanel({ shown, hosts: [gitHost()] });
+    const accountId = GIT_ACCOUNT_IDS.app;
+    let answer = () => apiError(409, 'session_closed', 'the session is archived');
+    server
+      .on('GET /api/v1/orgs/acme/git/accounts', () => page([gitAccount(now)]))
+      .on(`GET /api/v1/orgs/acme/git/accounts/${accountId}/repositories`, () =>
+        Response.json({ items: gitRepositories(now), nextCursor: null, truncated: false }),
+      )
+      .on(`GET /api/v1/orgs/acme/git/accounts/${accountId}/branches`, () => page([]))
+      .on(`POST ${REPOSITORIES}`, () => answer());
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Add repository' })).toHaveLength(2);
+    });
+    await user.click((await section()).getByRole('button', { name: 'Add repository' }));
+    const picker = within(await screen.findByRole('dialog', { name: 'Add a repository' }));
+    expect(await picker.findByRole('option', { name: 'acme/web Is there already' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await user.click(picker.getByRole('option', { name: /^octo-example\/notes/ }));
+    await user.click(picker.getByRole('button', { name: 'Add' }));
+    expect(await picker.findByRole('alert')).toHaveTextContent('That did not work');
+    answer = () => Response.json({ ...web, id: undefined, fullName: 'octo-example/notes' }, { status: 201 });
+    await user.click(picker.getByRole('button', { name: 'Add' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(server.callsTo(`POST ${REPOSITORIES}`)[1]?.body).toEqual({
+      ...{ host: 'github', fullName: 'octo-example/notes', accountId },
+    });
+  });
 });
