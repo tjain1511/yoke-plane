@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MAX_FILES, plan, readMap, readWorkspaces, runners } from './plan.mjs';
+import { MAX_FILES, plan, readMap, readWorkspaces, runners, WALK_PARTS } from './plan.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
 const workspaces = readWorkspaces();
@@ -117,11 +117,28 @@ test('the name of a file cannot become a command', () => {
   assert.ok(jobs.unit.args.endsWith(` 'packages/ui/src/a'\\''; touch b.ts'`));
 });
 
-test('every check that runs has one runner', () => {
+test('every check that runs has a runner, and no other', () => {
   for (const paths of [['pnpm-lock.yaml'], ['packages/harness-adapters/src/fake/index.ts'], ['README.md']]) {
     const result = planFor(paths);
-    assert.deepEqual(Object.values(runners(result)).flat().sort(), running(result).sort());
+    const checks = runners(result).flatMap(({ work }) => work.map(({ check }) => check));
+    assert.deepEqual([...new Set(checks)].sort(), running(result).sort());
   }
+});
+
+test('the full set runs in parts, a selection in one piece', () => {
+  const names = (paths) => runners(planFor(paths)).map(({ name }) => name);
+  const full = names(['pnpm-lock.yaml']);
+  assert.ok(full.length <= 12, 'other branches need runners too');
+  assert.equal(new Set(full).size, full.length);
+  assert.deepEqual(full.filter((name) => name.startsWith('demo')).length, 3);
+  assert.ok(names(['apps/web/src/features/connectors/index.ts']).includes('browser'));
+});
+
+test('the parts of the walk-through are all of its steps', () => {
+  const walk = readFileSync(join(ROOT, 'e2e/gallery/walk-through.mjs'), 'utf8');
+  const [, steps] = /^const STEPS = \{\n(.*?)^\};/ms.exec(walk);
+  const names = [...steps.matchAll(/^ {2}'?([\w-]+)'?: /gm)].map(([, name]) => name);
+  assert.deepEqual(WALK_PARTS.join(' ').split(' ').sort(), names.sort());
 });
 
 test('everything that the map names exists', () => {

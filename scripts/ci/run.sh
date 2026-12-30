@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs one check of the plan that scripts/ci/plan.mjs made, the same way in GitHub Actions and on a computer.
 #
-#   scripts/ci/run.sh <check> [arguments of the plan]
+#   scripts/ci/run.sh <check> [arguments of the plan] [part, such as 2/3; only of demo]
 #
 #   static, unit, integration, build   the arguments are a command that runs in the development image
 #   e2e, browser, demo                 the arguments choose scenarios, steps or pages; none means all
@@ -37,7 +37,7 @@ case $check in
   demo)
     files='-f compose.yaml -f deploy/compose/no-ports.yaml -f deploy/compose/demo-built.yaml'
     $engine compose $files --profile visual build web-demo visual-app
-    visual -e "VISUAL_AT_ONCE=$(getconf _NPROCESSORS_ONLN)" visual-app sh -c "node app.mjs $arguments; code=\$?; tar -cC /tmp/app .; exit \$code"
+    visual -e "VISUAL_AT_ONCE=$(getconf _NPROCESSORS_ONLN)" -e "VISUAL_PART=${3:-}" visual-app sh -c "node app.mjs $arguments; code=\$?; tar -cC /tmp/app .; exit \$code"
     ;;
   gallery)
     $engine compose build migrate visual
