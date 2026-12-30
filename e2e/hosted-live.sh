@@ -29,14 +29,15 @@
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
 #                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
 #                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
-#                       `skill` and `connector` (two turns each, the second with HOSTED_CONNECTOR_URL) are the
-#                       same for every harness, each in a session of its own, so run them one by one.
+#                       `skill`, `skill-pause` and `connector` (two turns each, the last with
+#                       HOSTED_CONNECTOR_URL) are the same for every harness, each in its own session.
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
-#                       With HOSTED_CONNECTIONS=aws=<name>,vault=<name>, connections that the other side
+#                       With HOSTED_CONNECTIONS=aws=<name>,vault=<name>,vpn=<name>, connections that the other side
 #                       trusts already: `conn-aws-role` (two turns), `conn-vault` (one), `conn-leak` (one),
-#                       and one turn to begin with
+#                       `conn-vpn` (four, with HOSTED_VPN_PAGE, an http address that only the network leads
+#                       to, and a provider whose machines can join), and one turn to begin with
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository). Both only read at GitHub.
 #                       HOSTED_REPOSITORY names another public one
@@ -64,6 +65,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -e "HOSTED_PROFILE=${HOSTED_PROFILE:-features $provider $harness}" \
     -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
     -e "HOSTED_STEPS=${HOSTED_STEPS:-}" -e "HOSTED_CONNECTIONS=${HOSTED_CONNECTIONS:-}" \
+    -e "HOSTED_VPN_PAGE=${HOSTED_VPN_PAGE:-}" \
     -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" \
     -v "$PWD/e2e/gallery/hosted-live.mjs:/visual/hosted-live.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \

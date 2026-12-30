@@ -93,6 +93,7 @@ export function createVaultSource(
     kind: 'vault',
     address: config.address,
     ...(config.namespace !== undefined && { namespace: config.namespace }),
+    ...(config.caCertificate !== undefined && { caCertificate: config.caCertificate }),
     token,
     ...(leaseId !== undefined && { leaseId }),
   });
@@ -151,6 +152,7 @@ export function createVaultSource(
           [VAULT_FIELDS.address]: config.address.replace(/\/+$/, ''),
           // Programs take an empty one for none.
           [VAULT_FIELDS.namespace]: config.namespace ?? '',
+          [VAULT_FIELDS.ca]: config.caCertificate ?? '',
           ...(token && { [VAULT_FIELDS.token]: token.token }),
         };
         const lease = 'lease' in found ? found.lease : undefined;

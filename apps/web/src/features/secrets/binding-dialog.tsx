@@ -2,6 +2,7 @@ import type { SecretSourceView } from '@yoke/contracts';
 import {
   Alert,
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -48,6 +49,7 @@ export interface BindingDialogProps {
 
 /** Decides which sessions get the values of a source, and under which names. Open while rendered. */
 export function BindingDialog({ sources, onClose }: BindingDialogProps) {
+  const isNetwork = sources.length === 1 && sources[0]?.config.kind === 'vpn_wireguard';
   return (
     <Dialog
       open
@@ -57,9 +59,11 @@ export function BindingDialog({ sources, onClose }: BindingDialogProps) {
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Give sessions a secret</DialogTitle>
+          <DialogTitle>{isNetwork ? 'Let machines join' : 'Give sessions a secret'}</DialogTitle>
           <DialogDescription>
-            Everybody who runs a session with it can read the value. It counts from the next turn on.
+            {isNetwork
+              ? 'Everybody who runs a session with it reaches what the network lets its machine reach. Machines join when they start or wake.'
+              : 'Everybody who runs a session with it can read the value. It counts from the next turn on.'}
           </DialogDescription>
         </DialogHeader>
         <BindingForm sources={sources} onClose={onClose} />
@@ -222,10 +226,26 @@ function BindingForm({ sources, onClose }: BindingDialogProps) {
             <RadioGroupItem
               value="vault_token"
               label="A token for Vault"
-              description="As VAULT_ADDR, VAULT_TOKEN and VAULT_NAMESPACE. It is revoked when the turn ends."
+              description="As VAULT_ADDR, VAULT_TOKEN, VAULT_NAMESPACE and VAULT_CACERT_BYTES. It is revoked when the turn ends."
             />
           </RadioGroup>
         </Field>
+      )}
+      {kind === 'vpn_wireguard' && (
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            checked={values.required}
+            onCheckedChange={(checked) => {
+              change({ required: checked === true });
+            }}
+          />
+          <span className="grid gap-1">
+            Do not run turns without it
+            <span className="text-xs text-muted-foreground">
+              Otherwise a session goes on when its machine cannot join, and shows why.
+            </span>
+          </span>
+        </label>
       )}
       {kind !== undefined && values.delivery === 'environment' && (
         <Variables

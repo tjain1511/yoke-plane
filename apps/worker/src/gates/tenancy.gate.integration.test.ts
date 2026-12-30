@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createSecretSource, setMachineNetwork } from '@yoke/db';
 import {
   createMigratedDatabase,
   dumpOrganization,
@@ -42,6 +43,34 @@ const WORK: Record<JobKind, (h: Harness) => Promise<Record<string, string>>> = {
     return { machineId: (await h.machine(sessionId)).id };
   },
   'vm.rearm_backstop': async (h) => ({ machineId: (await h.runningSession()).machine.id }),
+  // The machine is in a network that no binding of its session names any more.
+  'vm.networks': async (h) => {
+    const { machine } = await h.runningSession();
+    const now = h.clock.now();
+    const config = {
+      kind: 'vpn_wireguard',
+      endpoint: 'vpn.example.test:51820',
+      serverPublicKey: 'c2VydmVyLXB1YmxpYy1rZXktZm9yLWEtdGVzdC0wMDA=',
+      routes: ['10.20.0.0/16'],
+      firstAddress: '10.70.0.10',
+      machines: 1,
+      dnsServers: [],
+      dnsDomains: [],
+    } as const;
+    await h.in(async (trx) => {
+      const source = await createSecretSource(trx, acme, {
+        projectId: null,
+        name: 'Network',
+        config: { ...config, routes: [...config.routes], dnsServers: [], dnsDomains: [] },
+        credentialSecretId: null,
+        now,
+      });
+      if (!source.ok) throw new Error(source.error);
+      const network = { machineId: machine.id, sourceId: source.value, routes: [], now };
+      await setMachineNetwork(trx, acme, { ...network, state: 'connected' });
+    });
+    return { machineId: machine.id };
+  },
   'vm.pause': async (h) => {
     const { machine } = await h.runningSession();
     h.clock.advance(IDLE_SECONDS);

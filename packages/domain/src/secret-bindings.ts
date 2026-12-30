@@ -1,4 +1,10 @@
-import { deliveredVariables, type SecretBindingMode, type SecretDelivery } from '@yoke/contracts';
+import {
+  type ConnectionKind,
+  deliveredVariables,
+  type SecretBindingMode,
+  type SecretDelivery,
+  type SecretSourceKind,
+} from '@yoke/contracts';
 
 /** A binding as far as it matters which one decides about a variable. */
 export interface BindingRule {
@@ -35,6 +41,27 @@ export function effectiveSecrets(bindings: readonly BindingRule[]): EffectiveSec
     }
   }
   return { environment, awsSourceId };
+}
+
+/** The private networks that a machine joins, and whether turns need them. All of them count. */
+export function privateNetworks(bindings: readonly BindingRule[]): Map<string, { required: boolean }> {
+  const networks = new Map<string, { required: boolean }>();
+  for (const { sourceId, delivery } of bindings) {
+    if (delivery.type !== 'private_network') continue;
+    const required = delivery.required || networks.get(sourceId)?.required === true;
+    networks.set(sourceId, { required });
+  }
+  return networks;
+}
+
+/** Why a connection gives nothing now, whatever the other side would say, or null. */
+export function connectionProblem(
+  { kind, disabled }: { kind: SecretSourceKind; disabled: boolean },
+  enabled: readonly ConnectionKind[],
+): string | null {
+  if (disabled) return 'it is disabled';
+  if (kind === 'static' || enabled.includes(kind)) return null;
+  return 'the settings do not allow connections of its kind';
 }
 
 /**

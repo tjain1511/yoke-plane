@@ -16,13 +16,13 @@
   "dependencies": {
     "@aws-sdk/client-ec2": "3.1196.0",
     "@yoke/config": "workspace:*",
+    "@yoke/contracts": "workspace:*",
     "@yoke/domain": "workspace:*",
     "ssh2": "1.17.0",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@types/ssh2": "1.15.6",
-    "@yoke/contracts": "workspace:*",
     "@yoke/testing": "workspace:*"
   }
 }

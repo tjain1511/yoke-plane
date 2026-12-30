@@ -40,6 +40,7 @@ import { ActivitySection } from './activity-list.tsx';
 import { ConnectorsSection } from './connectors-section.tsx';
 import { DetailsSection } from './details-section.tsx';
 import type { DetailsState } from './details-state.ts';
+import { NetworksSection } from './networks-section.tsx';
 import { SecretsSection } from './secrets-section.tsx';
 import { SkillsSection } from './skills-section.tsx';
 import type { Timeline } from './timeline.ts';
@@ -93,6 +94,12 @@ export function SessionDetails({
       />
       <ChangesSection {...{ org, session, access, isBusy, repositorySeq }} />
       <ConnectorsSection org={org} session={session} access={access} />
+      <NetworksSection
+        org={org}
+        session={session}
+        access={access}
+        machineStatus={session.machine?.status ?? null}
+      />
       <SkillsSection org={org} session={session} access={access} />
       <SecretsSection org={org} session={session} access={access} />
       {mayOpenPorts && <PortsSection org={org} session={session} ports={ports} />}

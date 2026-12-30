@@ -9,6 +9,7 @@ import {
   createConnector,
   createAccessGrant,
   createPageTicket,
+  addNetworkPeer,
   createAccountPool,
   createApiToken,
   createConnectorRefresh,
@@ -49,6 +50,7 @@ import {
   recordLimitHit,
   recordTurnUsage,
   recordWebhookDelivery,
+  setMachineNetwork,
   setMachineStatus,
   setPoolAccounts,
   setSessionConnectors,
@@ -374,6 +376,10 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       now,
     });
     await setSessionSecretBindings(trx, tenant, { sessionId, bindingIds: [bindingId], now });
+    const network = { sourceId: source.value, address: '10.70.0.10', now };
+    await addNetworkPeer(trx, tenant, { ...network, publicKey: 'synthetic', privateSecretId: secretId });
+    const joined = { ...network, machineId: machine.id, routes: ['10.20.0.0/16'] };
+    await setMachineNetwork(trx, tenant, { ...joined, state: 'connected' });
     const { organizationId } = tenant;
     const binding = { organizationId, sessionId, turnId, generation: 1, machineId: machine.id };
     await mintGatewayToken(trx, binding, { expiresAt });

@@ -74,5 +74,6 @@ export function openSource(
       if ('accessKeyId' in credential) return createAwsRoleSource(config, credential, use, deps);
     }
   }
+  if (config.kind === 'vpn_wireguard') throw new SourceError('it is a private network and has no values');
   throw new SourceError('its credential does not belong to its configuration');
 }

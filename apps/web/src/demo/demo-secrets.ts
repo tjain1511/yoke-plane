@@ -2,6 +2,8 @@ import {
   CreateSecretBinding,
   CreateSecretSource,
   deliveredVariables,
+  machineAddresses,
+  type MachineNetworkView,
   PutSecretSourceConfiguration,
   PutSessionSecretBindings,
   type SecretBindingView,
@@ -22,12 +24,14 @@ export const SOURCE_IDS = {
   reports: demoId('020', 3),
   registry: demoId('020', 4),
   cloud: demoId('020', 5),
+  office: demoId('020', 6),
 } as const;
 export const BINDING_IDS = {
   deploy: demoId('021', 1),
   database: demoId('021', 2),
   reports: demoId('021', 3),
   registry: demoId('021', 4),
+  office: demoId('021', 5),
 } as const;
 
 const CLOUD: SecretSourceConfig = {
@@ -40,8 +44,27 @@ const CLOUD: SecretSourceConfig = {
   audience: 'sts.amazonaws.com',
   sessionTags: true,
 };
+const OFFICE: SecretSourceConfig = {
+  kind: 'vpn_wireguard',
+  endpoint: 'vpn.example.test:51820',
+  serverPublicKey: 'c2VydmVyLXB1YmxpYy1rZXktZm9yLWEtZGVtby0wMDA=',
+  routes: ['10.20.0.0/16', '10.30.4.0/24'],
+  firstAddress: '10.70.0.10',
+  machines: 3,
+  dnsServers: ['10.20.0.2'],
+  dnsDomains: ['corp.example'],
+};
+/** Made up: no private key belongs to them. */
+const peersOf = (config: SecretSourceConfig) =>
+  config.kind === 'vpn_wireguard'
+    ? machineAddresses(config).map((address, index) => ({
+        address,
+        publicKey: btoa(`machine-${String(index).padStart(2, '0')}-public-key-of-a-demo!`),
+        inUse: index === 0,
+      }))
+    : [];
 const identityOf = (id: string, config: SecretSourceConfig): SourceIdentity | null =>
-  config.kind !== 'static' && usesIdentity(config)
+  (config.kind === 'vault' || config.kind === 'aws_role') && usesIdentity(config)
     ? {
         issuer: 'https://yoke.example.test/api/v1/identity',
         subject: `organization:${demoId('001', 1)}:connection:${id}`,
@@ -139,6 +162,10 @@ export function secretSources(now: number): SecretSourceView[] {
       credential: null,
       identity: identityOf(SOURCE_IDS.cloud, CLOUD),
     },
+    {
+      ...source({ id: SOURCE_IDS.office, name: 'Office network', config: OFFICE }, '', -8 * MINUTE),
+      credential: null,
+    },
   ];
 }
 
@@ -181,6 +208,7 @@ export function secretBindings(now: number): SecretBindingView[] {
       mode: 'optional',
       delivery: { type: 'environment', variables: { REGISTRY_KEY: 'value' } },
     }),
+    ...binding('office', { mode: 'optional', delivery: { type: 'private_network', required: false } }),
   ];
 }
 
@@ -193,7 +221,10 @@ const gone = () => new Response(null, { status: 204 });
 export function createDemoSecrets(now: number) {
   let sources = secretSources(now);
   let bindings = secretBindings(now);
-  const chosen = new Map<string, string[]>([[SESSION_IDS.secrets, [BINDING_IDS.database]]]);
+  const chosen = new Map<string, string[]>([
+    [SESSION_IDS.secrets, [BINDING_IDS.database]],
+    [SESSION_IDS.approval, [BINDING_IDS.office]],
+  ]);
 
   const viewOf = (source: SecretSourceView): SecretSourceView => ({
     ...source,
@@ -309,6 +340,7 @@ export function createDemoSecrets(now: number) {
     if (id === undefined) return method === 'GET' ? page(sources.map(viewOf)) : createSource(body);
     const source = sources.find((item) => item.id === id);
     if (!source) return refuse(404, 'not_found', 'secret source not found');
+    if (action === 'peers') return page(peersOf(source.config));
     return method === 'GET' ? json(viewOf(source)) : changeSource(source, method, action, body);
   }
 
@@ -324,5 +356,28 @@ export function createDemoSecrets(now: number) {
         .map((binding) => ({ ...binding, chosen: ids.includes(binding.id) })),
     );
   }
-  return { route, sessionRoute, choose };
+  /** They answer at once, those of a source that is disabled too. */
+  function networksRoute(session: { id: string }) {
+    const ids = chosen.get(session.id) ?? [];
+    return page(
+      bindings.flatMap(({ id, mode, delivery, source: { id: sourceId, name, status } }) => {
+        const config = sources.find((source) => source.id === sourceId)?.config;
+        if (delivery.type !== 'private_network' || config?.kind !== 'vpn_wireguard') return [];
+        if (mode === 'optional' && !ids.includes(id)) return [];
+        const off = status === 'disabled';
+        const network: MachineNetworkView = {
+          sourceId,
+          name,
+          state: off ? 'failed' : 'connected',
+          problem: off ? 'it is disabled' : null,
+          required: delivery.required,
+          address: off ? null : config.firstAddress,
+          routes: config.routes,
+          changedAt: timestamps(now)(-6 * MINUTE),
+        };
+        return [network];
+      }),
+    );
+  }
+  return { route, sessionRoute, networksRoute, choose };
 }

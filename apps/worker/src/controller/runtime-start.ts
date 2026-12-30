@@ -3,6 +3,7 @@ import { type Machine, mintRuntimeToken, pendingRuntimeStart, type TenantScope, 
 import { failBoot } from './boot-timeout.ts';
 import type { Compute } from './compute.ts';
 import { type ControllerDeps, secondsAfter } from './deps.ts';
+import { joinNetworks } from './networks.ts';
 import { withMachine } from './transitions.ts';
 
 const BOOTSTRAP_TRIES = 3;
@@ -41,11 +42,16 @@ export async function startRuntime(
   deps: ControllerDeps,
   tenant: TenantScope,
   machineId: string,
-  { adapter, ctx }: Compute,
+  compute: Compute,
   ref: MachineRef,
   token: string,
   bootAttempt: number,
 ): Promise<void> {
+  const { adapter, ctx } = compute;
+  // First, so that no turn runs before it is known which networks the machine is in.
+  await joinNetworks(deps, tenant, machineId, compute, ref).catch((error: unknown) => {
+    deps.log.error({ err: error, machineKey: ref.machineKey }, 'could not join private networks');
+  });
   const boot: RuntimeBootstrap = {
     controlPlaneUrl: deps.settings.controlPlaneUrl,
     token,

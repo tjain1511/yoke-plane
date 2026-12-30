@@ -194,18 +194,22 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 
 - M17-01 · review · Skills as records of the platform: scopes, versions, settings, audit, row-level security, API (decision 0041)
 - M17-02 · review · Import from an upload, a zip file or a folder of a git repository, pinned to a commit
-- M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model; not yet with a real model
+- M17-03 · review · Delivery to the machine with each turn, and a format for each of Claude Code, Codex, Antigravity and the scripted harness — checked with the real CLIs and a stand-in for the model, and with real models on Daytona
 - M17-04 · review · Skills in the web app: settings pages, choice for a new session, section in the details, note in the chat
-- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs; the steps `skill` and `connector` for a hosted installation are written (`e2e/gallery/hosted-skills.mjs`) and have not run
+- M17-05 · review · Proof that connectors and skills work with every harness: offline with the real CLIs, and on a hosted installation with Daytona and real models (`e2e/gallery/hosted-skills.mjs`)
 
 ## M18 · Connections
 
 - M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)
-- M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature; real AWS is still to be tried on the hosted installation
+- M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature. Real AWS is not verified: it needs an administrator of the AWS account to do the two steps that the page of the connection shows (`docs/development/setup.md`, "An AWS role without a stored key")
 - M18-03 · review · Vault: sign-in with the installation's identity, a short-lived token for the session, and revocation when the turn ends or the connection is turned off. After M18-01 — against a real Vault in development mode
-- M18-04 · todo · Private networks over WireGuard, joined when a machine starts and left when it stops. After M18-01
+- M18-04 · review · Private networks over WireGuard, joined when a machine starts and left when it sleeps. Decision 0043. After M18-01 — against the WireGuard of a real kernel in containers; machines of AWS EC2 only, and not yet tried there
 - M18-05 · todo · AWS IAM Identity Center: sign-in from the app, accounts and permission sets. After M18-02
 - M18-06 · todo · Connections of one person, for their own sessions only. After M18-01
+
+## M19 · Harness versions and provider profiles
+
+- M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. Not verified: `latest` on a machine at Daytona, EC2 or Railway (M4-03)
 
 ## M4 onwards
 
