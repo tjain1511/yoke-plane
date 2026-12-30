@@ -496,6 +496,9 @@ describe('the row below the composer', () => {
     const chips = buttons[0]?.parentElement;
     expect(chips).toHaveClass('min-w-0', '@max-lg:overflow-x-auto');
     for (const element of [await row(), chips]) expect(element).not.toHaveClass('flex-wrap');
+    // With room, names give way and counts stay whole.
+    expect(await chip('Skills')).toHaveClass('shrink-0');
+    expect(await chip('Compute provider')).toHaveClass('shrink');
   });
 
   it('shortens a long name of a provider, and says it in full', async () => {
