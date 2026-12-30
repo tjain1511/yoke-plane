@@ -165,7 +165,7 @@ export const post = (body?: unknown, key: string = randomUUID()): Request => ({
   headers: { 'idempotency-key': key },
 });
 
-function accepted<T extends z.ZodType>(
+export function accepted<T extends z.ZodType>(
   { status, body }: { status: number; body: unknown },
   schema: T,
 ): z.output<T> {

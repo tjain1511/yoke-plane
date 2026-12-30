@@ -778,17 +778,17 @@ async function repositories(admin, member) {
   await look(member, 'm10-real-git-accounts');
   done('a member connected an account of the git host');
 
-  const picker = member.getByRole('dialog', { name: 'Repository' });
+  const picker = member.getByRole('dialog', { name: 'Add a repository' });
   await startSession(member, '/read README.md', {
     title: 'In a repository',
     prepare: async () => {
       await button(member, 'Repository: Add repository').click();
-      await picker.getByRole('button', { name: /acme\/web/ }).waitFor();
+      await picker.getByRole('option', { name: /acme\/web/ }).waitFor();
       await look(member, 'm10-real-repositories', '[role=dialog]');
-      await picker.getByRole('button', { name: /acme\/web/ }).click();
-      await picker.getByRole('button', { name: 'feature/checkout' }).click();
+      await picker.getByRole('option', { name: /acme\/web/ }).click();
+      await picker.getByRole('option', { name: 'feature/checkout' }).click();
       await look(member, 'm10-real-branches', '[role=dialog]');
-      await member.keyboard.press('Escape');
+      await button(picker, 'Add').click();
       await button(member, 'Repository: acme/web feature/checkout').waitFor();
     },
     picture: 'm10-real-new-chat',

@@ -904,6 +904,8 @@ export async function steps(names, context) {
     'repo-cwd': repository.cwd,
     'repo-multi': repository.several,
     'repo-scope': repository.scope,
+    'repo-picker': repository.picker,
+    'repo-add-later': repository.addLater,
     ...skillsAndConnectors(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,

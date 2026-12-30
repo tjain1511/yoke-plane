@@ -43,7 +43,8 @@
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
 #                       two public ones), `repo-scope` (one: git may not sign in for a repository that nobody
-#                       chose). All of them only read at GitHub. HOSTED_REPOSITORY and
+#                       chose), `repo-picker` (no turn), `repo-add-later` (three: one more is added
+#                       and removed on the page). All of them only read at GitHub. HOSTED_REPOSITORY and
 #                       HOSTED_SECOND_REPOSITORY name other public ones
 #   HOSTED_MOVE_TO=aws-ec2  with `features`: also moves the session to that provider and back
 #   YOKE_IMAGE_TAG      tag of the development image that runs the test, default dev

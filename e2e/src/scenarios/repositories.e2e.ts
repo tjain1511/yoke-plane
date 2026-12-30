@@ -5,11 +5,13 @@ import {
   page,
   type RepositoryAction,
   RepositoryOperation,
+  RepositoryRemoval,
+  SessionRepository,
   SessionRepositoryView,
 } from '@yoke/contracts';
 import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
-import { Browser, post } from '../support/browser.ts';
+import { accepted, Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 import { until } from '../support/settings.ts';
 
@@ -226,5 +228,45 @@ it('works in two repositories, and signs in for those only unless the settings g
   expect(allowed).toContain('refs/heads/main');
   expect(allowed).not.toContain('refused');
   expect((await view(repository?.id)).access).toBe('account');
+  await disconnect(member, account);
+});
+
+it('gets another repository while it is open, and gives one back', async () => {
+  const member = await Browser.signIn('member');
+  const account = await connect(member);
+  const conversation = await Conversation.start(member, '/read README.md', {
+    title: 'One more',
+    repository: { host: 'github', fullName: 'acme/web' },
+  });
+  await conversation.answer(await conversation.firstTurn());
+  const path = `${conversation.path}/repositories`;
+  const api = { host: 'github', fullName: 'acme/api' };
+  const added = await member.post(path, SessionRepository, api);
+  expect(added).toMatchObject({ fullName: 'acme/api', status: 'pending' });
+  expect(await member.refusal(path, post(api))).toBe('400 validation_failed');
+
+  // The machine clones it at once, without a message.
+  const held = async () => (await conversation.session()).repositories ?? [];
+  await until('the clone', 60, async () => (await held())[1]?.status === 'ready');
+  expect(await conversation.ask('/shell pwd && cat ../api/README.md')).toMatch(
+    /\/web\nthe readme of acme\/api/,
+  );
+  const remote = (await held())[1]?.url;
+  const read = `/shell git ls-remote ${String(remote)}.git main || echo refused`;
+  expect(await conversation.ask(read)).toContain('refs/heads/main');
+
+  // Without it git does not sign in there any more. Its files go only when somebody says so.
+  const { operation } = accepted(
+    await member.call(`${path}/${String(added.id)}?files=delete`, { method: 'DELETE' }),
+    RepositoryRemoval,
+  );
+  if (!operation) throw new Error('the machine was not asked to delete the files');
+  await until('the files to be gone', 30, async () => {
+    const at = `${conversation.path}/repository/operations/${operation.id}`;
+    return (await member.get(at, RepositoryOperation)).outcome?.ok;
+  });
+  expect((await held()).map(({ fullName }) => fullName)).toEqual(['acme/web']);
+  expect(await conversation.ask('/shell ls ..')).not.toMatch(/^api$/m);
+  expect(await conversation.ask(read)).toContain('refused');
   await disconnect(member, account);
 });

@@ -342,10 +342,11 @@ async function chooseConnector(connector) {
 async function newChat(connector, profile, drawn) {
   await chooseAll(profile);
   await button(page, /^Repository:/).click();
-  const picker = page.getByRole('dialog', { name: 'Repository' });
-  await picker.getByLabel(/public repository/i).fill(`https://github.com/${REPOSITORY}`);
-  await picker.getByRole('button', { name: new RegExp(REPOSITORY) }).click();
-  await page.keyboard.press('Escape');
+  const picker = page.getByRole('dialog', { name: 'Add a repository' });
+  const search = picker.getByRole('combobox', { name: 'Search repositories' });
+  await search.fill(`https://github.com/${REPOSITORY}`);
+  await picker.getByRole('option', { name: new RegExp(REPOSITORY) }).click();
+  await button(picker, 'Add').click();
   await button(page, `Repository: ${REPOSITORY}`).waitFor();
   if (connector) await chooseConnector(connector);
 
