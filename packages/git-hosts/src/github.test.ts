@@ -77,6 +77,7 @@ describe('addresses', () => {
     ['git@gitlab.com:acme/web.git', undefined],
     ['https://user:password@github.com/acme/web', undefined],
     ['two words', undefined],
+    ['https://github.com/acme/web/more', undefined],
     ['https://github.com/acme', undefined],
     ['https://token@github.com/acme/web', undefined],
     ['https://github.com.evil.test/acme/web', undefined],

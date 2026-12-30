@@ -51,6 +51,13 @@ const permission = (name: string, level: string) =>
   `${PERMISSIONS[name] ?? name.replaceAll('_', ' ')}: ${LEVELS[level] ?? level}`;
 const WRITE_CONTENTS = permission('contents', 'write');
 const WRITE_PULLS = permission('pull_requests', 'write');
+/** The pages of a repository. Anything else after its name is an address that does not exist. */
+const PAGES = new Set(
+  'actions blame blob branches commit commits compare discussions edit graphs issues labels milestones network packages projects pull pulls pulse raw releases security settings stargazers tags tree watchers wiki'.split(
+    ' ',
+  ),
+);
+const isPage = (name: string | undefined) => name === undefined || PAGES.has(name);
 const CLASSIC_SCOPE = 'repo (scope of a classic token)';
 
 const User = z.object({ id: z.number(), login: z.string(), name: z.string().nullish() });
@@ -308,7 +315,8 @@ export function createGitHub({
         isRepositoryName,
         split: (path) => {
           const [owner, repository, ...rest] = path.split('/');
-          return owner && repository ? { fullName: `${owner}/${repository}`, rest } : undefined;
+          if (!owner || !repository || !isPage(rest[0])) return undefined;
+          return { fullName: `${owner}/${repository}`, rest };
         },
       }),
     pageUrl: (fullName) => `${webUrl}/${fullName}`,

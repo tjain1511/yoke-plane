@@ -462,6 +462,8 @@ export function registerGitRoutes(
         settings: await settingsOf(call),
       };
     });
+    if (accountId !== undefined && !accounts.some(({ id }) => id === accountId))
+      throw notFound('git account');
     const enabled = settings['git.enabledHosts'].value;
     const usable = accounts
       .filter((account) => !needsReconnect(account, now) && !gitDenial(settings, account))
