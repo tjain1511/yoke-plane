@@ -9,6 +9,7 @@ import type {
   ProviderContext,
   RuntimeBootstrap,
 } from './adapter.ts';
+import type { NetworkReport, PrivateNetwork } from './private-networks.ts';
 import {
   ComputeRejectedError,
   ComputeTimeoutError,
@@ -17,7 +18,7 @@ import {
 } from './errors.ts';
 
 export type FakeOperation =
-  'create' | 'get' | 'list' | 'pause' | 'resume' | 'destroy' | 'bootstrap' | 'rearmBackstop';
+  'create' | 'get' | 'list' | 'pause' | 'resume' | 'destroy' | 'bootstrap' | 'joinNetworks' | 'rearmBackstop';
 
 /**
  * - `timeout-after-effect`: the operation happened, but the caller sees `ComputeTimeoutError`.
@@ -32,6 +33,8 @@ export interface FakeComputeOptions {
   now?: () => Date;
   /** Runs as part of a successful bootstrap, for example to start an in-process runtime. */
   onBootstrap?: (ref: MachineRef, boot: RuntimeBootstrap) => void | Promise<void>;
+  /** Answers for a machine that joins private networks. Without it machines cannot. */
+  onJoin?: (ref: MachineRef, networks: readonly PrivateNetwork[]) => NetworkReport[];
 }
 
 interface FakeMachine extends MachineObservation {
@@ -78,6 +81,7 @@ export class FakeComputeAdapter implements ComputeAdapter {
       maxLifetimeSeconds: null,
       egressPolicy: false,
       nestedContainers: false,
+      privateNetworks: this.#options.onJoin !== undefined,
       desktop: false,
       idempotency: 'key',
       maxCpu: 8,
@@ -162,6 +166,17 @@ export class FakeComputeAdapter implements ComputeAdapter {
       this.#existing(ref).state = 'running';
       await this.#options.onBootstrap?.(ref, boot);
       return { started: true, timings: {} };
+    });
+  }
+
+  joinNetworks(
+    ctx: ProviderContext,
+    ref: MachineRef,
+    networks: readonly PrivateNetwork[],
+  ): Promise<NetworkReport[]> {
+    return this.#perform('joinNetworks', ctx, ref.machineKey, () => {
+      this.#existing(ref);
+      return this.#options.onJoin?.(ref, networks) ?? [];
     });
   }
 

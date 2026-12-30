@@ -201,9 +201,9 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 ## M18 · Connections
 
 - M18-01 · review · Connections: what was "Secrets" in the web app, with ways to sign in that store no credential, a last use, and settings for the allowed kinds and the longest life of credentials. Decision 0042 (owner's request of 2026-12-30)
-- M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature; real AWS is still to be tried on the hosted installation
+- M18-02 · review · AWS role: trust in the installation's own identity (OpenID Connect) or a stored key, session tags, a session policy, and a profile for AWS programs that ends with the turn. After M18-01 — against a stand-in for STS that checks the signature. Real AWS is not verified: it needs an administrator of the AWS account to do the two steps that the page of the connection shows (`docs/development/setup.md`, "An AWS role without a stored key")
 - M18-03 · review · Vault: sign-in with the installation's identity, a short-lived token for the session, and revocation when the turn ends or the connection is turned off. After M18-01 — against a real Vault in development mode
-- M18-04 · todo · Private networks over WireGuard, joined when a machine starts and left when it stops. After M18-01
+- M18-04 · review · Private networks over WireGuard, joined when a machine starts and left when it sleeps. Decision 0043. After M18-01 — against the WireGuard of a real kernel in containers; machines of AWS EC2 only, and not yet tried there
 - M18-05 · todo · AWS IAM Identity Center: sign-in from the app, accounts and permission sets. After M18-02
 - M18-06 · todo · Connections of one person, for their own sessions only. After M18-01
 

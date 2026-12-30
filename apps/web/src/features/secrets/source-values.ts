@@ -10,6 +10,8 @@ export interface SourceValues {
   kind: SecretSourceKind;
   address: string;
   namespace: string;
+  /** In PEM. */
+  caCertificate: string;
   auth: 'token' | 'approle' | 'jwt';
   authMount: string;
   /** For `jwt` only. */
@@ -30,6 +32,14 @@ export interface SourceValues {
   externalId: string;
   sessionName: string;
   minutes: string;
+  endpoint: string;
+  serverPublicKey: string;
+  /** Lists, with commas, spaces or lines between their items. */
+  routes: string;
+  firstAddress: string;
+  machines: string;
+  dnsServers: string;
+  dnsDomains: string;
 }
 /** Kept apart from the rest, so that they can be cleared alone. */
 export const NO_CREDENTIAL = {
@@ -39,7 +49,10 @@ export const NO_CREDENTIAL = {
   secretId: '',
   accessKeyId: '',
   secretAccessKey: '',
+  presharedKey: '',
 };
+/** Parts that a source works without. */
+const OPTIONAL: readonly (keyof typeof NO_CREDENTIAL)[] = ['presharedKey'];
 export type CredentialValues = typeof NO_CREDENTIAL;
 export type SourceField = keyof SourceValues | keyof CredentialValues;
 export type SourceProblems = Partial<Record<SourceField, string>>;
@@ -50,6 +63,7 @@ export const NEW_SOURCE: SourceValues = {
   kind: 'static',
   address: '',
   namespace: '',
+  caCertificate: '',
   auth: 'approle',
   authMount: 'approle',
   role: '',
@@ -67,17 +81,35 @@ export const NEW_SOURCE: SourceValues = {
   externalId: '',
   sessionName: 'yoke-{sessionId}',
   minutes: '60',
+  endpoint: '',
+  serverPublicKey: '',
+  routes: '',
+  firstAddress: '',
+  machines: '10',
+  dnsServers: '',
+  dnsDomains: '',
 };
 
 /** The settings that are stored. The credential never comes back, so its fields start empty. */
 export function sourceValues(config: SecretSourceConfig): SourceValues {
   if (config.kind === 'static') return NEW_SOURCE;
+  if (config.kind === 'vpn_wireguard') {
+    return {
+      ...NEW_SOURCE,
+      ...config,
+      routes: config.routes.join(', '),
+      machines: String(config.machines),
+      dnsServers: config.dnsServers.join(', '),
+      dnsDomains: config.dnsDomains.join(', '),
+    };
+  }
   if (config.kind === 'vault') {
     const { tokenSeconds, tokenPolicies, audience, ...vault } = config;
     return {
       ...NEW_SOURCE,
       ...vault,
       namespace: vault.namespace ?? '',
+      caCertificate: vault.caCertificate ?? '',
       role: vault.role ?? '',
       path: vault.path ?? '',
       audience: audience === AUDIENCES.vault ? '' : audience,
@@ -100,6 +132,7 @@ export function sourceValues(config: SecretSourceConfig): SourceValues {
 /** Which parts of the credential a source of this kind takes. */
 export function credentialFields({ kind, auth, awsAuth }: SourceValues): (keyof CredentialValues)[] {
   if (kind === 'static') return ['value'];
+  if (kind === 'vpn_wireguard') return ['presharedKey'];
   if (kind === 'aws_role') return awsAuth === 'web_identity' ? [] : ['accessKeyId', 'secretAccessKey'];
   if (auth === 'jwt') return [];
   return auth === 'token' ? ['token'] : ['roleId', 'secretId'];
@@ -108,23 +141,37 @@ export function credentialFields({ kind, auth, awsAuth }: SourceValues): (keyof 
 /** Null, which no setting is, when it is no whole number. */
 const secondsOf = (minutes: string): number | null =>
   /^\d+$/.test(minutes.trim()) ? Number(minutes) * 60 : null;
+const listOf = (text: string): string[] => text.split(/[\s,]+/).filter((item) => item !== '');
 const optional = (name: string, value: string) => (value.trim() === '' ? {} : { [name]: value.trim() });
 
 function configOf(values: SourceValues): unknown {
   const { kind, auth, engine } = values;
   if (kind === 'static') return { kind };
+  if (kind === 'vpn_wireguard') {
+    return {
+      kind,
+      endpoint: values.endpoint.trim(),
+      serverPublicKey: values.serverPublicKey.trim(),
+      routes: listOf(values.routes),
+      firstAddress: values.firstAddress.trim(),
+      machines: /^\d+$/.test(values.machines.trim()) ? Number(values.machines) : null,
+      dnsServers: listOf(values.dnsServers),
+      dnsDomains: listOf(values.dnsDomains),
+    };
+  }
   if (kind === 'vault') {
     return {
       kind,
       address: values.address.trim(),
       ...optional('namespace', values.namespace),
+      ...optional('caCertificate', values.caCertificate),
       auth,
       ...(auth !== 'token' && optional('authMount', values.authMount)),
       ...(auth === 'jwt' && { ...optional('role', values.role), ...optional('audience', values.audience) }),
       engine,
       ...(engine === 'kv2' && optional('mount', values.mount)),
       ...(engine !== 'none' && optional('path', values.path)),
-      tokenPolicies: values.tokenPolicies.split(/[\s,]+/).filter((name) => name !== ''),
+      tokenPolicies: listOf(values.tokenPolicies),
       tokenSeconds: secondsOf(values.tokenMinutes),
     };
   }
@@ -155,8 +202,13 @@ const EMPTY: Partial<Record<SourceField, string>> = {
   secretId: 'Enter the secret ID.',
   accessKeyId: 'Enter the access key ID.',
   secretAccessKey: 'Enter the secret access key.',
+  endpoint: 'Enter the address of the server.',
+  serverPublicKey: 'Enter the public key of the server.',
+  routes: 'Enter at least one range.',
+  firstAddress: 'Enter an address.',
 };
-const MINUTES: Partial<Record<SourceField, string>> = {
+const NUMBERS: Partial<Record<SourceField, string>> = {
+  machines: 'Enter a whole number from 1 to 64.',
   minutes: 'Enter a whole number from 15 to 720.',
   tokenMinutes: 'Enter a whole number from 1 to 720.',
 };
@@ -165,6 +217,8 @@ const MINUTES: Partial<Record<SourceField, string>> = {
 export function fieldOf(path: string): SourceField | null {
   const parts = path.split('.');
   if (parts.includes('tokenPolicies')) return 'tokenPolicies';
+  const list = (['routes', 'dnsServers', 'dnsDomains'] as const).find((name) => parts.includes(name));
+  if (list) return list;
   const name = parts.at(-1) ?? '';
   if (name === 'durationSeconds') return 'minutes';
   if (name === 'tokenSeconds') return 'tokenMinutes';
@@ -177,7 +231,9 @@ export type CheckedSource =
 /** Checks everything that the page can know. The API checks again. */
 export function checkSource(values: SourceValues, credential: CredentialValues): CheckedSource {
   const problems: SourceProblems = {};
-  const parts = credentialFields(values);
+  const parts = credentialFields(values).filter(
+    (field) => !OPTIONAL.includes(field) || credential[field].trim() !== '',
+  );
   const all = { ...values, ...credential };
   const config = configOf(values);
   for (const field of parts) if (all[field].trim() === '') problems[field] = EMPTY[field] ?? 'Enter it.';
@@ -187,7 +243,7 @@ export function checkSource(values: SourceValues, credential: CredentialValues):
       credential: Object.fromEntries(parts.map((field) => [field, credential[field]])),
     }),
   });
-  for (const { path, message } of parsed.error?.issues ?? []) {
+  for (const { path, message, code } of parsed.error?.issues ?? []) {
     const field = fieldOf(path.map(String).join('.'));
     if (field === null) {
       // A union does not say which part is wrong. Only their length is left to be.
@@ -195,7 +251,7 @@ export function checkSource(values: SourceValues, credential: CredentialValues):
       continue;
     }
     const empty = String(all[field]).trim() === '' ? EMPTY[field] : undefined;
-    problems[field] ??= empty ?? MINUTES[field] ?? sentence(message);
+    problems[field] ??= empty ?? (code === 'custom' ? undefined : NUMBERS[field]) ?? sentence(message);
   }
   return parsed.success && Object.keys(problems).length === 0
     ? { ok: true, input: parsed.data }

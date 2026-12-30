@@ -1,3 +1,5 @@
+import type { NetworkReport, PrivateNetwork } from './private-networks.ts';
+
 export interface ComputeCapabilities {
   /** `process` is the local development adapter only: it isolates nothing. */
   isolation: 'vm' | 'microvm' | 'process';
@@ -7,6 +9,8 @@ export interface ComputeCapabilities {
   maxLifetimeSeconds: number | null;
   egressPolicy: boolean;
   nestedContainers: boolean;
+  /** Whether machines can join WireGuard networks. Then the adapter has `joinNetworks`. */
+  privateNetworks: boolean;
   desktop: boolean;
   /** How the provider prevents duplicates of one machine key. */
   idempotency: 'key' | 'unique-name' | 'none';
@@ -112,4 +116,13 @@ export interface ComputeAdapter {
    * new token replaces the running runtime, because the old one can no longer be trusted to connect.
    */
   bootstrap(ctx: ProviderContext, ref: MachineRef, boot: RuntimeBootstrap): Promise<BootstrapReport>;
+  /**
+   * Puts a running machine in exactly these networks. Only with `capabilities.privateNetworks`. A machine
+   * has left all of them after a pause that keeps only the disk.
+   */
+  joinNetworks?(
+    ctx: ProviderContext,
+    ref: MachineRef,
+    networks: readonly PrivateNetwork[],
+  ): Promise<NetworkReport[]>;
 }

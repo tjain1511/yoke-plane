@@ -18,6 +18,8 @@ const keys = {
     ['org', org, 'secret-bindings', projectId ?? null] as const,
   ofSession: (org: string, sessionId: string) =>
     [...queryKeys.session(org, sessionId), 'secret-bindings'] as const,
+  peers: (org: string, id: string, version: number) => ['org', org, 'network-peers', id, version] as const,
+  networks: (org: string, sessionId: string) => [...queryKeys.session(org, sessionId), 'networks'] as const,
 };
 
 export function useSecretSources(org: string) {
@@ -138,13 +140,57 @@ export function useSessionSecretBindings(org: string, sessionId: string) {
   });
 }
 
+/** The keys that the server of a private network has to know. They follow its settings. */
+export function useNetworkPeers(org: string, sourceId: string, version: number) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: keys.peers(org, sourceId, version),
+    queryFn: ({ signal }) => api.networkPeers(org, sourceId, signal),
+  });
+}
+
+/** How often it is asked while a machine joins. */
+const JOINING_MS = 2_000;
+
+/** The private networks of the machine. `machineStatus` is a part of what is asked for. */
+export function useSessionNetworks(org: string, sessionId: string, machineStatus: string | null) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: [...keys.networks(org, sessionId), machineStatus],
+    queryFn: ({ signal }) => api.sessionNetworks(org, sessionId, signal),
+    enabled: machineStatus !== null,
+    refetchInterval: ({ state }) =>
+      state.data?.items.some((network) => network.state === 'joining') ? JOINING_MS : false,
+  });
+}
+
+/** The answer is from before the machine tries, so it is asked again soon after. */
+function useAskNetworksLater(org: string, sessionId: string) {
+  const queryClient = useQueryClient();
+  return () => {
+    setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: keys.networks(org, sessionId) });
+    }, JOINING_MS);
+  };
+}
+
+export function useJoinSessionNetworks(org: string, sessionId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: () => api.joinSessionNetworks(org, sessionId),
+    onSuccess: useAskNetworksLater(org, sessionId),
+  });
+}
+
 export function usePutSessionSecretBindings(org: string, sessionId: string) {
   const { api } = useServices();
   const queryClient = useQueryClient();
+  const askNetworks = useAskNetworksLater(org, sessionId);
   return useMutation({
     mutationFn: (bindingIds: string[]) => api.putSessionSecretBindings(org, sessionId, bindingIds),
     onSuccess: (bindings) => {
       queryClient.setQueryData(keys.ofSession(org, sessionId), bindings);
+      askNetworks();
     },
   });
 }

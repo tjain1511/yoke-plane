@@ -122,6 +122,7 @@ describe('the settings of a source', () => {
       secretId: 'd',
       accessKeyId: 'e',
       secretAccessKey: 'f',
+      presharedKey: 'c2hhcmVkLWtleS1mb3ItYS10ZXN0LTAwMDAwMDAwMDA=',
     };
     expect(checkSource(sourceValues(config), filled)).toMatchObject({ ok: true, input: { config } });
   });

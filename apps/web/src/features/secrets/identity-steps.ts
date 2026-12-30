@@ -11,7 +11,7 @@ const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** How the other side comes to trust this source and no other. Empty when it stores a credential. */
 export function setupSteps({ config, identity }: Pick<SecretSourceView, 'config' | 'identity'>): SetupStep[] {
-  if (!identity || config.kind === 'static') return [];
+  if (!identity || (config.kind !== 'aws_role' && config.kind !== 'vault')) return [];
   const { issuer, subject, audience } = identity;
   if (config.kind === 'aws_role') {
     const [, partition = 'aws', , , account = ''] = config.roleArn.split(':');

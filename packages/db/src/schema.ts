@@ -25,6 +25,7 @@ import type {
   ImageMediaType,
   LimitHit,
   LiveLimitsOutcome,
+  MachineNetworkState,
   MachineStatus,
   Message,
   PublicEventType,
@@ -580,6 +581,27 @@ export interface Database {
     next_attempt_at: Date;
     ended_at: Date | null;
     outcome: 'revoked' | 'expired' | 'failed' | null;
+  };
+  network_peers: {
+    id: string;
+    organization_id: string;
+    source_id: string;
+    address: string;
+    public_key: string;
+    private_secret_id: string;
+    machine_id: string | null;
+    created_at: Date;
+    removed_at: Date | null;
+  };
+  machine_networks: {
+    organization_id: string;
+    machine_id: string;
+    source_id: string;
+    state: MachineNetworkState;
+    problem: string | null;
+    address: string | null;
+    routes: Json<string[]>;
+    changed_at: Date;
   };
   identity_keys: {
     id: string;
