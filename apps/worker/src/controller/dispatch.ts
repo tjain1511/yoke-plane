@@ -9,6 +9,7 @@ import {
   lockSession,
   type Machine,
   notifyRuntimeControl,
+  shareProviderProfile,
   sumRunningSeconds,
   type TenantScope,
   type Trx,
@@ -156,10 +157,12 @@ async function requestMachine(
   sessionId: string,
 ): Promise<Step> {
   const profile = await getSessionProviderProfile(trx, tenant, sessionId);
-  if (!profile || profile.disabled) {
+  // Held until the machine's row is written, so that the profile cannot be deleted in between.
+  const removed = profile !== undefined && !(await shareProviderProfile(trx, tenant, profile.id));
+  if (!profile || removed || profile.disabled) {
     const queued = await listQueuedTurns(trx, tenant, sessionId);
-    const error =
-      "Could not start a machine: the session's compute provider is disabled. Move the session to another one";
+    const state = removed ? 'was removed' : 'is disabled';
+    const error = `Could not start a machine: the session's compute provider ${state}. Move the session to another one`;
     await endTurns(trx, deps, tenant, queued, { how: 'fail', error });
     return { do: 'nothing' };
   }

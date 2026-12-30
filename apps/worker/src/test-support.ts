@@ -2,14 +2,21 @@ import type { ComputeCapabilities, ProviderContext } from '@yoke/compute-adapter
 import { FakeComputeAdapter, type FakeComputeOptions } from '@yoke/compute-adapters/testing';
 import type { SessionEvent } from '@yoke/contracts';
 import {
+  addProviderProfileVersion,
+  createProviderProfile,
   createSession,
   type Db,
+  enableProviderProfile,
   getCurrentMachine,
   getTurn,
+  type JsonObject,
   listAudit,
   listEvents,
+  listProviderProfileVersions,
   type Machine,
+  newId,
   postMessage,
+  recordProfileCheck,
   setTurnStatus,
   type Trx,
   type Turn,
@@ -18,7 +25,7 @@ import {
 } from '@yoke/db';
 import { sessionInput, type TestTenant } from '@yoke/db/testing';
 import type { Clock } from '@yoke/domain';
-import { createSecretStore } from '@yoke/secrets';
+import { createSecretStore, putProviderCredentials } from '@yoke/secrets';
 import { testKeyring } from '@yoke/secrets/testing';
 import { pino } from 'pino';
 import { clockTick } from './controller/clock.ts';
@@ -157,6 +164,32 @@ export class Harness {
     );
     if (!first) throw new Error('no first message');
     return { sessionId: session.id, turnId: first.turnId };
+  }
+  /** Another provider profile of the tenant, at its first version. One without a check is a draft. */
+  async profile(
+    versions: readonly { config?: JsonObject; apiKey?: string; draft?: boolean }[] = [{}],
+  ): Promise<TestTenant> {
+    const { tenant, secrets } = this;
+    const now = this.clock.now();
+    return this.in(async (trx) => {
+      const name = `profile-${newId()}`;
+      const created = await createProviderProfile(trx, tenant, { kind: 'daytona', name, now });
+      if (!created.ok) throw new Error(created.error);
+      const profileId = created.value.id;
+      for (const { config = {}, apiKey } of versions) {
+        const credentialSecretId =
+          apiKey === undefined
+            ? null
+            : await putProviderCredentials(secrets, trx, tenant, { name, values: { apiKey } });
+        await addProviderProfileVersion(trx, tenant, { profileId, config, credentialSecretId, now });
+      }
+      const stored = (await listProviderProfileVersions(trx, tenant, profileId)).reverse();
+      for (const [index, { versionId }] of stored.entries()) {
+        if (!versions[index]?.draft) await recordProfileCheck(trx, tenant, { versionId, problems: [], now });
+      }
+      await enableProviderProfile(trx, tenant, { profileId, version: 1 });
+      return { ...tenant, profileId, profileVersionId: stored[0]?.versionId ?? '' };
+    });
   }
   async message(sessionId: string): Promise<string> {
     const { turnId } = await this.in((trx) =>

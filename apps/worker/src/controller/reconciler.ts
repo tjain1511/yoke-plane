@@ -1,26 +1,49 @@
-import type { MachineObservation } from '@yoke/compute-adapters';
+import { isComputeError, type MachineObservation } from '@yoke/compute-adapters';
 import {
   appendAudit,
   closeFinishedUsage,
+  finishProfileRemoval,
   getMachine,
   getProviderProfile,
+  getRemovalFacts,
+  getRemovingProfile,
   listLiveMachines,
   listMachinesByKey,
   listProviderProfileRefs,
+  lockProviderProfileForRemoval,
   type MachineRef,
+  type ProviderProfile,
+  setRemovalError,
   type TenantScope,
   withTenant,
 } from '@yoke/db';
 import { isLiveMachine } from '@yoke/domain';
+import { type ProviderCredentialValues, SecretUnavailableError } from '@yoke/secrets';
 import { enqueue, type JobKind } from '../jobs/kinds.ts';
 import { cleanupAlerts, reconcileErrors, repairs } from '../metrics.ts';
-import { computeFor, computeForProfile, destroyAndVerify, observe } from './compute.ts';
+import {
+  type Compute,
+  computeFor,
+  computeForProfile,
+  destroyAndVerify,
+  MachineStillListedError,
+  observe,
+} from './compute.ts';
 import { type ControllerDeps, secondsBetween } from './deps.ts';
 import { auditMachine, beginDestroy, markLost, withMachine } from './transitions.ts';
 
 /** `<sessionId>:<generation>`. Anything else at a provider is not ours and is never touched. */
 const MACHINE_KEY = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[1-9]\d*$/;
 const PAGE = 200;
+const MAX_ERROR_LENGTH = 500;
+
+/** What a search for orphans left behind. */
+interface Remains {
+  /** Whether a machine without a live row is still too young to judge. */
+  young: boolean;
+  /** Why the first orphan that is still there could not be destroyed. */
+  failure: { error: unknown } | null;
+}
 
 /** Compares the database with the providers and repairs the differences. */
 export class Reconciler {
@@ -39,7 +62,7 @@ export class Reconciler {
     }
     for await (const profile of pages((after) => listProviderProfileRefs(db, { after, limit: PAGE }))) {
       await this.#guard({ organizationId: profile.organizationId, profileId: profile.id }, () =>
-        this.#destroyOrphans(profile, profile.id),
+        this.#checkProfile(profile, profile.id),
       );
     }
     await this.#guard({ subject: 'usage' }, async () => {
@@ -49,13 +72,18 @@ export class Reconciler {
     });
   }
 
-  /** One machine or provider in trouble must not keep the others from being checked. */
-  async #guard(subject: Record<string, string>, check: () => Promise<void>): Promise<void> {
+  /** One machine or provider in trouble must not keep the others from being checked. Returns the trouble. */
+  async #guard(
+    subject: Record<string, string>,
+    check: () => Promise<void>,
+  ): Promise<{ error: unknown } | null> {
     try {
       await check();
+      return null;
     } catch (error) {
       reconcileErrors.inc();
       this.#deps.log.error({ err: error, ...subject }, 'could not reconcile');
+      return { error };
     }
   }
 
@@ -138,20 +166,95 @@ export class Reconciler {
     this.#reported.add(ref.id);
   }
 
-  async #destroyOrphans(tenant: TenantScope, profileId: string): Promise<void> {
+  async #checkProfile(tenant: TenantScope, profileId: string): Promise<void> {
     const deps = this.#deps;
-    const profile = await withTenant(deps.db, tenant, (trx) => getProviderProfile(trx, tenant, profileId));
+    const { profile, removing } = await withTenant(deps.db, tenant, async (trx) => ({
+      profile: await getProviderProfile(trx, tenant, profileId),
+      // Read second: a delete between the two is then seen here.
+      removing: await getRemovingProfile(trx, tenant, profileId),
+    }));
+    if (removing) {
+      await this.#cleanUpRemoved(tenant, profileId, removing);
+      return;
+    }
     // One that never passed validation cannot have machines, and asking would only fail.
     if (!profile || profile.validatedAt === null) return;
-    const compute = await computeForProfile(deps, tenant, profile, 'reconcile');
+    await this.#destroyOrphans(
+      tenant,
+      profileId,
+      await computeForProfile(deps, tenant, profile, 'reconcile'),
+    );
+  }
 
-    const candidates: MachineObservation[] = [];
-    for await (const machine of compute.adapter.list(compute.ctx)) {
-      const age = secondsBetween(machine.createdAt, deps.clock.now());
-      // A young machine may belong to a row this process has not seen, or be on its way out.
-      if (MACHINE_KEY.test(machine.ref.machineKey) && age >= deps.settings.reconcileGraceSeconds) {
-        candidates.push(machine);
+  /**
+   * Looks for machines wherever a deleted profile ever pointed, because they can only be found and
+   * destroyed with its credentials. Takes those away once nothing can be left.
+   */
+  async #cleanUpRemoved(
+    tenant: TenantScope,
+    profileId: string,
+    { versions, requestedAt }: { versions: ProviderProfile[]; requestedAt: Date },
+  ): Promise<void> {
+    const deps = this.#deps;
+    // Taken before the providers are asked: what they said earlier than this does not count.
+    const age = secondsBetween(requestedAt, deps.clock.now());
+    const problems: string[] = [];
+    let young = false;
+    for (const version of distinctTargets(versions)) {
+      const found = await this.#cleanUpVersion(tenant, version);
+      if (found.problem !== null) problems.push(found.problem);
+      if (found.young) young = true;
+    }
+    await withTenant(deps.db, tenant, async (trx) => {
+      // Somebody else may have ended the removal meanwhile.
+      if (!(await lockProviderProfileForRemoval(trx, tenant, profileId))) return;
+      const [error = null] = problems;
+      await setRemovalError(trx, tenant, { profileId, error });
+      if (error !== null || young || age < deps.settings.reconcileGraceSeconds) return;
+      // A delete is refused while there are any. If one is there all the same, it needs the credentials.
+      if ((await getRemovalFacts(trx, tenant, profileId)).liveMachines > 0) return;
+
+      const now = deps.clock.now();
+      for (const secretId of await finishProfileRemoval(trx, tenant, { profileId, now })) {
+        await deps.secrets.revoke(trx, tenant, secretId);
       }
+      await appendAudit(trx, tenant, {
+        at: now,
+        actorUserId: null,
+        actorKind: 'system',
+        action: 'provider_profile.removed',
+        targetType: 'provider_profile',
+        targetId: profileId,
+        outcome: 'ok',
+        detail: { kind: versions[0]?.kind, name: versions[0]?.name },
+      });
+    });
+  }
+
+  async #cleanUpVersion(
+    tenant: TenantScope,
+    version: ProviderProfile,
+  ): Promise<{ young: boolean; problem: string | null }> {
+    const { organizationId } = tenant;
+    let credentials: ProviderCredentialValues | undefined;
+    let remains: Remains = { young: false, failure: null };
+    const failure = await this.#guard({ organizationId, profileId: version.id }, async () => {
+      const compute = await computeForProfile(this.#deps, tenant, version, 'reconcile');
+      credentials = compute.ctx.credentials;
+      remains = await this.#destroyOrphans(tenant, version.id, compute);
+    });
+    const trouble = failure ?? remains.failure;
+    return { young: remains.young, problem: trouble && describeProblem(trouble.error, credentials) };
+  }
+
+  async #destroyOrphans(tenant: TenantScope, profileId: string, compute: Compute): Promise<Remains> {
+    const deps = this.#deps;
+    const remains: Remains = { young: false, failure: null };
+    const candidates: (MachineObservation & { young: boolean })[] = [];
+    for await (const machine of compute.adapter.list(compute.ctx)) {
+      if (!MACHINE_KEY.test(machine.ref.machineKey)) continue;
+      const age = secondsBetween(machine.createdAt, deps.clock.now());
+      candidates.push({ ...machine, young: !(age >= deps.settings.reconcileGraceSeconds) });
     }
     for (let start = 0; start < candidates.length; start += PAGE) {
       const batch = candidates.slice(start, start + PAGE);
@@ -161,27 +264,69 @@ export class Reconciler {
         batch.map(({ ref }) => ref.machineKey),
       );
       const live = new Set(rows.filter((row) => isLiveMachine(row.status)).map((row) => row.machineKey));
-      for (const { ref } of batch.filter((machine) => !live.has(machine.ref.machineKey))) {
-        await this.#guard({ organizationId: tenant.organizationId, machineKey: ref.machineKey }, async () => {
-          await destroyAndVerify(compute, ref);
-          await withTenant(deps.db, tenant, (trx) =>
-            appendAudit(trx, tenant, {
-              at: deps.clock.now(),
-              actorUserId: null,
-              actorKind: 'system',
-              action: 'cleanup.orphan_destroyed',
-              targetType: 'machine',
-              targetId: rows.find((row) => row.machineKey === ref.machineKey)?.id ?? null,
-              outcome: 'ok',
-              detail: { machineKey: ref.machineKey, profileId },
-            }),
-          );
-          repairs.inc({ action: 'orphan_destroyed' });
-          deps.log.warn({ ...tenant, machineKey: ref.machineKey }, 'destroyed an orphaned machine');
-        });
+      for (const { ref, young } of batch.filter((machine) => !live.has(machine.ref.machineKey))) {
+        // A young machine may belong to a row this process has not seen, or be on its way out.
+        if (young) {
+          remains.young = true;
+          continue;
+        }
+        const failure = await this.#guard(
+          { organizationId: tenant.organizationId, machineKey: ref.machineKey },
+          async () => {
+            await destroyAndVerify(compute, ref);
+            await withTenant(deps.db, tenant, (trx) =>
+              appendAudit(trx, tenant, {
+                at: deps.clock.now(),
+                actorUserId: null,
+                actorKind: 'system',
+                action: 'cleanup.orphan_destroyed',
+                targetType: 'machine',
+                targetId: rows.find((row) => row.machineKey === ref.machineKey)?.id ?? null,
+                outcome: 'ok',
+                detail: { machineKey: ref.machineKey, profileId },
+              }),
+            );
+            repairs.inc({ action: 'orphan_destroyed' });
+            deps.log.warn({ ...tenant, machineKey: ref.machineKey }, 'destroyed an orphaned machine');
+          },
+        );
+        remains.failure ??= failure;
       }
     }
+    return remains;
   }
+}
+
+/** One version for each place that a profile ever pointed at with success. */
+function distinctTargets(versions: readonly ProviderProfile[]): ProviderProfile[] {
+  const targets = new Map<string, ProviderProfile>();
+  for (const version of versions) {
+    // One that never passed validation cannot have machines, and asking would only fail.
+    if (version.validatedAt === null) continue;
+    const key = JSON.stringify([version.config, version.credentialSecretId]);
+    if (!targets.has(key)) targets.set(key, version);
+  }
+  return [...targets.values()];
+}
+
+/**
+ * For the people who wait for the removal. The text of an error that nobody foresaw is only in the log.
+ * `credentials` is undefined when they could not be resolved.
+ */
+function describeProblem(error: unknown, credentials: ProviderCredentialValues | undefined): string {
+  if (error instanceof SecretUnavailableError) {
+    return `The stored credentials cannot be used: ${error.message}`;
+  }
+  if (!isComputeError(error) && !(error instanceof MachineStillListedError)) {
+    return 'The cleanup failed unexpectedly. It will be tried again.';
+  }
+  // The longest first, in case one contains another.
+  const values = Object.values(credentials ?? {})
+    .filter((value) => value !== '')
+    .sort((a, b) => b.length - a.length);
+  return values
+    .reduce((shown, value) => shown.replaceAll(value, '[redacted]'), error.message)
+    .slice(0, MAX_ERROR_LENGTH);
 }
 
 /** What log lines about a machine name. */

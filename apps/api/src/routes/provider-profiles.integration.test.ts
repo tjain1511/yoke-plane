@@ -1,14 +1,26 @@
 import { type ComputeAdapter, computeAdapters } from '@yoke/compute-adapters';
 import { API_KEY, FakeDaytona } from '@yoke/compute-adapters/testing/daytona';
 import {
+  type CreatedWebhookEndpoint,
+  ProfileDeletion,
   ProviderProfileDetail,
   ProviderProfileList,
   type ProviderProfileView,
   type Session,
+  type SettingsHistoryEntry,
 } from '@yoke/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  beginProfileRemoval,
+  lockProviderProfileForRemoval,
+  lockSettings,
+  type Trx,
+  withTenant,
+} from '@yoke/db';
+import { createTestSession, resetSessions } from '@yoke/db/testing';
+import { sql } from 'kysely';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { machineAddresses } from '../config.ts';
-import { startTestApi, type TestApi, type TestBrowser } from '../testing/api.ts';
+import { type Answer, startTestApi, type TestApi, type TestBrowser, until } from '../testing/api.ts';
 
 const ORG = '/api/v1/orgs/acme';
 const PROFILES = `${ORG}/provider-profiles`;
@@ -339,5 +351,332 @@ describe('provider profiles', () => {
     expect(everything).not.toContain(WRONG_KEY);
     expect(everything).not.toContain(EC2.credentials.secretAccessKey);
     expect(everything).not.toContain(RAILWAY.credentials.token);
+  });
+});
+
+describe('deleting a provider profile', () => {
+  interface Failed {
+    error: { code: string; message: string };
+  }
+  const now = new Date();
+  const remove = (id: string, browser = admin) =>
+    browser.call<ProfileDeletion & Failed>('DELETE', `${PROFILES}/${id}`);
+  const removeNow = (id: string, browser = admin) =>
+    browser.post<ProfileDeletion & Failed>(`${PROFILES}/${id}/remove-now`);
+  const list = async () => ProviderProfileList.strict().parse((await admin.get(PROFILES)).body);
+  const rowOf = (id: string) =>
+    api.db.owner.selectFrom('provider_profiles').selectAll().where('id', '=', id).executeTakeFirst();
+  const secretsRevoked = async (ids: string[]) => {
+    const rows = await api.db.owner
+      .selectFrom('secrets')
+      .select('revoked_at')
+      .where('id', 'in', ids)
+      .execute();
+    expect(rows).toHaveLength(ids.length);
+    return rows.map((row) => row.revoked_at !== null);
+  };
+  const auditOf = (id: string) =>
+    api.db.owner
+      .selectFrom('audit_log')
+      .select(['action', 'actor_kind', 'detail'])
+      .where('target_id', '=', id)
+      .orderBy('at')
+      .orderBy('id')
+      .execute();
+  const start = (providerProfileId: string) =>
+    member.post<Session & Failed>(`${ORG}/sessions`, {
+      projectId: api.acme.projectId,
+      harness: 'fake',
+      providerProfileId,
+      firstMessage: 'hello',
+    });
+  const addWebhook = (providerProfileId: string | null, name = 'Hook', enabled_ = true) =>
+    admin.post<CreatedWebhookEndpoint & Failed>(`${ORG}/webhooks`, {
+      name,
+      projectId: api.acme.projectId,
+      harness: 'fake',
+      providerProfileId,
+      promptTemplate: 'x',
+      enabled: enabled_,
+    });
+  const removeWebhook = (id: string) => admin.call('DELETE', `${ORG}/webhooks/${id}`);
+  const set = (changes: object[], place: object = { scope: 'organization' }) =>
+    admin.call<Failed>('PUT', `${ORG}/settings`, { ...place, changes });
+  /** Leaves the profile with a session whose turn and machine are over. */
+  const use = async (id: string, status: 'destroyed' | 'paused' = 'destroyed') => {
+    const { id: versionId } = await api.db.owner
+      .selectFrom('provider_profile_versions')
+      .select('id')
+      .where('profile_id', '=', id)
+      .orderBy('version')
+      .limit(1)
+      .executeTakeFirstOrThrow();
+    const tenant = { ...api.acme, profileId: id, profileVersionId: versionId };
+    const { sessionId, turnId, machine } = await createTestSession(api.db.app, tenant, now);
+    await api.db.owner.updateTable('turns').set({ status: 'completed' }).where('id', '=', turnId).execute();
+    await api.db.owner
+      .updateTable('session_vms')
+      .set({ status, destroyed_at: status === 'destroyed' ? now : null })
+      .where('id', '=', machine.id)
+      .execute();
+    return { sessionId, turnId, machineId: machine.id };
+  };
+  /** Sends the request while a removal of the profile holds its locks, and removes it before the answer. */
+  const duringRemoval = async <T>(
+    id: string,
+    lock: (trx: Trx) => Promise<unknown>,
+    request: () => Promise<Answer<T>>,
+  ): Promise<Answer<T>> => {
+    const { answer } = await withTenant(api.db.app, api.acme, async (trx) => {
+      await lock(trx);
+      const pending = request();
+      await until(async () => {
+        const { rows } = await sql`select from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`.execute(api.db.owner);
+        return rows.length > 0;
+      }, 'the request to wait for the removal');
+      await beginProfileRemoval(trx, api.acme, { profileId: id, now });
+      return { answer: pending };
+    });
+    return answer;
+  };
+
+  beforeEach(() => resetSessions(api.db.owner));
+
+  it('is refused while a machine, a turn, a webhook or a setting needs it, and says which', async () => {
+    const { id } = await enabled();
+    const refusal = async () => {
+      const { status, body } = await remove(id);
+      expect(status, JSON.stringify(body)).toBe(409);
+      expect(body.error.code).toBe('conflict');
+      return body.error.message;
+    };
+    const { turnId, machineId } = await use(id, 'paused');
+    expect(await refusal()).toMatch(/1 machine\b/);
+    await api.db.owner
+      .updateTable('session_vms')
+      .set({ status: 'destroyed', destroyed_at: now })
+      .where('id', '=', machineId)
+      .execute();
+    const turn = (status: 'running' | 'completed') =>
+      api.db.owner.updateTable('turns').set({ status }).where('id', '=', turnId).execute();
+    await turn('running');
+    expect(await refusal()).toMatch(/1 turn\b/);
+    await turn('completed');
+
+    const hooks = [await addWebhook(id, 'Nightly'), await addWebhook(id, 'Triage', false)];
+    expect(await refusal()).toMatch(/"Nightly", "Triage"/);
+    for (const { body } of hooks) expect((await removeWebhook(body.id)).status).toBe(204);
+
+    const project = { scope: 'project', scopeId: api.acme.projectId };
+    expect((await set([{ key: 'provider.allowedProfileIds', value: [id] }])).status).toBe(200);
+    expect((await set([{ key: 'provider.defaultProfileId', value: id }], project)).status).toBe(200);
+    const message = await refusal();
+    expect(message).toContain('Provider profiles (organization)');
+    expect(message).toMatch(/Default provider profile \(project .+\)/);
+    expect(message).not.toMatch(/machine|turn|webhook/);
+    await set([{ key: 'provider.allowedProfileIds', clear: true }]);
+    await set([{ key: 'provider.defaultProfileId', clear: true }], project);
+    expect((await rowOf(id))?.removing_at).toBeNull();
+    expect((await auditOf(id)).map(({ action }) => action)).not.toContain('provider_profile.delete');
+    expect((await remove(id)).body).toEqual({ state: 'removing' });
+  });
+
+  it('erases one that nothing refers to, with its credentials', async () => {
+    const { id, name } = await enabled();
+    await act(id, 'versions', { credentials: { apiKey: WRONG_KEY } });
+    const secrets = [(await secretOf(id, 1)).id, (await secretOf(id, 2)).id];
+    // The ID in a path may be in capitals. The audit log has it as everywhere else.
+    const { status, body } = await remove(id.toUpperCase());
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(ProfileDeletion.strict().parse(body)).toEqual({ state: 'removed' });
+    expect(await rowOf(id)).toBeUndefined();
+    expect(await secretsRevoked(secrets)).toEqual([true, true]);
+    expect((await auditOf(id)).at(-1)).toEqual({
+      action: 'provider_profile.delete',
+      actor_kind: 'user',
+      detail: { kind: 'daytona', name, state: 'removed' },
+    });
+    expect((await remove(id)).status).toBe(404);
+    expect((await removeNow(id)).status).toBe(404);
+  });
+
+  it('keeps one that only a removed webhook names, and needs no cleanup for it', async () => {
+    const { id, name } = await enabled();
+    const secret = (await secretOf(id, 1)).id;
+    await removeWebhook((await addWebhook(id)).body.id);
+    expect((await remove(id)).body).toEqual({ state: 'removed' });
+    expect((await rowOf(id))?.removed_at).not.toBeNull();
+    expect(await secretsRevoked([secret])).toEqual([true]);
+    const { items, removing } = await list();
+    expect([...items, ...removing].map((profile) => profile.id)).not.toContain(id);
+    // Its name is free again.
+    expect((await create({ name })).name).toBe(name);
+  });
+
+  it('takes one that had a machine away from everything until its provider is cleaned up', async () => {
+    const { id, name } = await enabled();
+    const other = await enabled();
+    const { sessionId } = await use(other.id);
+    const hook = (await addWebhook(null)).body;
+    await use(id);
+    const secret = (await secretOf(id, 1)).id;
+    expect((await remove(id)).body).toEqual({ state: 'removing' });
+
+    const { items, removing } = await list();
+    expect(items.map((profile) => profile.id)).not.toContain(id);
+    expect(removing.filter((profile) => profile.id === id)).toEqual([
+      {
+        ...{ id, kind: 'daytona', name, error: null, credentialsReplaced: false },
+        requestedAt: expect.any(String) as string,
+      },
+    ]);
+    expect(await secretsRevoked([secret])).toEqual([false]);
+
+    const answers = {
+      detail: await admin.get(`${PROFILES}/${id}`),
+      version: await act(id, 'versions', { config: {} }),
+      validate: await act(id, 'validate'),
+      enable: await act(id, 'enable'),
+      disable: await act(id, 'disable'),
+      again: await remove(id),
+      start: await start(id),
+      move: await admin.post(`${ORG}/sessions/${sessionId}/move`, { providerProfileId: id }),
+      webhook: await addWebhook(id),
+      changedWebhook: await admin.call('PATCH', `${ORG}/webhooks/${hook.id}`, { providerProfileId: id }),
+    };
+    for (const [what, { status }] of Object.entries(answers)) expect(status, what).toBe(404);
+    await removeWebhook(hook.id);
+  });
+
+  it('can be finished without the cleanup, but only once it began', async () => {
+    const { id, name } = await enabled();
+    await act(id, 'versions', { credentials: { apiKey: WRONG_KEY } });
+    const secrets = [(await secretOf(id, 1)).id, (await secretOf(id, 2)).id];
+    await use(id);
+    expect((await removeNow(id)).body.error.code).toBe('conflict');
+    expect(await secretsRevoked(secrets)).toEqual([false, false]);
+    await remove(id);
+    expect((await removeNow(id, member)).status).toBe(403);
+    const { status, body } = await removeNow(id);
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(ProfileDeletion.strict().parse(body)).toEqual({ state: 'removed' });
+    expect(await secretsRevoked(secrets)).toEqual([true, true]);
+    expect((await rowOf(id))?.removed_at).not.toBeNull();
+    expect((await list()).removing.map((profile) => profile.id)).not.toContain(id);
+    expect((await auditOf(id)).slice(-2)).toEqual([
+      {
+        action: 'provider_profile.delete',
+        actor_kind: 'user',
+        detail: { kind: 'daytona', name, state: 'removing' },
+      },
+      { action: 'provider_profile.force_remove', actor_kind: 'user', detail: { kind: 'daytona', name } },
+    ]);
+    expect((await removeNow(id)).status).toBe(404);
+  });
+
+  it('is for admins of its organization', async () => {
+    const { id } = await create();
+    const elsewhere = `/api/v1/orgs/globex/provider-profiles/${id}`;
+    expect((await remove(id, member)).status).toBe(403);
+    expect((await admin.call('DELETE', elsewhere)).status).toBe(404);
+    expect((await admin.post(`${elsewhere}/remove-now`)).status).toBe(404);
+    expect(await rowOf(id)).toBeDefined();
+  });
+
+  it('says whether credentials were ever replaced', async () => {
+    const { id, credentialsReplaced } = await enabled();
+    expect(credentialsReplaced).toBe(false);
+    await act(id, 'versions', { credentials: { apiKey: `${API_KEY} ` } });
+    await act(id, 'validate');
+    expect((await act(id, 'enable')).body.credentialsReplaced).toBe(true);
+    expect((await list()).items.find((profile) => profile.id === id)?.credentialsReplaced).toBe(true);
+  });
+
+  it('lets a session start or the removal win, never both', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const { id } = await enabled();
+      const [started, removed] = await Promise.all([start(id), remove(id)]);
+      expect([
+        [201, 409],
+        [404, 200],
+      ]).toContainEqual([started.status, removed.status]);
+    }
+  });
+
+  it('answers two removals at once with one success', async () => {
+    const { id } = await enabled();
+    await use(id);
+    const answers = await Promise.all([remove(id), remove(id)]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 404]);
+  });
+
+  it('keeps out a session, move, webhook or setting that waited for the removal', async () => {
+    const { sessionId } = await use((await enabled()).id);
+    const hook = (await addWebhook(null)).body;
+    const lockProfile = (id: string) => (trx: Trx) => lockProviderProfileForRemoval(trx, api.acme, id);
+    const attempts: [string, (id: string) => Promise<Answer<unknown>>][] = [
+      ['start', start],
+      ['move', (id) => admin.post(`${ORG}/sessions/${sessionId}/move`, { providerProfileId: id })],
+      ['webhook', (id) => addWebhook(id)],
+      [
+        'changed webhook',
+        (id) => admin.call('PATCH', `${ORG}/webhooks/${hook.id}`, { providerProfileId: id }),
+      ],
+    ];
+    for (const [what, attempt] of attempts) {
+      const { id } = await enabled();
+      const { status } = await duringRemoval(id, lockProfile(id), () => attempt(id));
+      expect(status, what).toBe(404);
+    }
+    const { id } = await enabled();
+    const setting = await duringRemoval(id, lockSettings, () =>
+      set([{ key: 'provider.defaultProfileId', value: id }]),
+    );
+    expect(setting.body.error.code).toBe('validation_failed');
+    await removeWebhook(hook.id);
+  });
+
+  it('leaves settings that cannot name it again, but may keep its hourly rate', async () => {
+    const erased = await enabled();
+    const removed = await enabled();
+    await use(removed.id);
+    const RATES = 'usage.hourlyRateMicros';
+    const history = async () =>
+      (await admin.get<{ items: SettingsHistoryEntry[] }>(`${ORG}/settings/history?scope=organization`)).body
+        .items;
+    const rates = { [erased.id]: 1, [removed.id]: 2 };
+    expect((await set([{ key: RATES, value: rates }])).status).toBe(200);
+    const [withRates] = await history();
+    await set([{ key: 'provider.allowedProfileIds', value: [removed.id] }]);
+    const [withAllowed] = await history();
+    await set([{ key: 'provider.allowedProfileIds', clear: true }]);
+    expect((await remove(erased.id)).body).toEqual({ state: 'removed' });
+    expect((await remove(removed.id)).body).toEqual({ state: 'removing' });
+
+    for (const change of [
+      { key: 'provider.defaultProfileId', value: removed.id },
+      { key: 'provider.allowedProfileIds', value: [erased.id] },
+      { key: RATES, value: { ...rates, [crypto.randomUUID()]: 3 } },
+    ]) {
+      expect((await set([change])).body.error.code, change.key).toBe('validation_failed');
+      const preview = { scope: 'organization', changes: [change] };
+      expect((await admin.post(`${ORG}/settings/preview`, preview)).body.error.code).toBe(
+        'validation_failed',
+      );
+    }
+    expect((await set([{ key: RATES, value: { ...rates, [erased.id]: 5 } }])).status).toBe(200);
+
+    const back = { entryId: withAllowed?.id };
+    for (const path of ['rollback', 'rollback/preview']) {
+      expect((await admin.post(`${ORG}/settings/${path}`, back)).body.error.code).toBe('validation_failed');
+    }
+    // The rates that were there before still explain old costs.
+    await set([{ key: RATES, clear: true }]);
+    expect((await set([{ key: RATES, value: rates }])).body.error.code).toBe('validation_failed');
+    const undo = { entryId: withRates?.id };
+    expect((await admin.post(`${ORG}/settings/rollback/preview`, undo)).status).toBe(200);
+    expect((await admin.post(`${ORG}/settings/rollback`, undo)).status).toBe(200);
+    await set([{ key: RATES, clear: true }]);
   });
 });

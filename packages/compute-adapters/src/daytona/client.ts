@@ -66,11 +66,12 @@ export class DaytonaClient {
         throw new ComputeTimeoutError(`${what} did not answer: ${reasonOf(error)}`);
       }
       const json = parse(text);
+      const described = this.#describe(json);
       const expected =
-        options.expect?.includes(response.status) && (options.expectMessage?.test(describe(json)) ?? true);
+        options.expect?.includes(response.status) && (options.expectMessage?.test(described) ?? true);
       if (response.ok || expected) return { status: response.status, json };
 
-      const problem = this.#clean(`${what} answered ${String(response.status)}${describe(json)}`);
+      const problem = this.#clean(`${what} answered ${String(response.status)}${described}`);
       const busy = response.status === 429;
       if (!busy && response.status < 500 && response.status !== 408) throw new ComputeRejectedError(problem);
       // A request that was turned away for load had no effect, so any call may be repeated then.
@@ -107,6 +108,14 @@ export class DaytonaClient {
     });
   }
 
+  #describe(json: unknown): string {
+    const { data } = ErrorBody.safeParse(json);
+    // Cleaned before it is cut: a part of the key would not be found.
+    const message = data?.message === undefined ? undefined : this.#clean(data.message).slice(0, 500);
+    const parts = [data?.code, message].filter((part) => part !== undefined);
+    return parts.length > 0 ? ` (${parts.join(': ')})` : '';
+  }
+
   /** In case Daytona ever repeats the key in a message. */
   #clean(message: string): string {
     return message.replaceAll(this.#options.apiKey, '[redacted]');
@@ -119,12 +128,6 @@ function parse(text: string): unknown {
   } catch {
     return null;
   }
-}
-
-function describe(json: unknown): string {
-  const { data } = ErrorBody.safeParse(json);
-  const parts = [data?.code, data?.message?.slice(0, 500)].filter((part) => part !== undefined);
-  return parts.length > 0 ? ` (${parts.join(': ')})` : '';
 }
 
 /** `fetch` hides the reason in `cause`. Only its code is used: a message may hold anything. */

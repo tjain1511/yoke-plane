@@ -146,7 +146,7 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 - **Without a stored credential.** Choose **Trust this installation**. The page of the connection then shows what to run or paste at AWS or Vault. They fetch the public keys from `<YOKE_PUBLIC_URL>/api/v1/identity`, so that address must be public and https (Vault can also be in the same network).
 - **AWS programs** in the machine find the region and the keys by themselves when the connection is given as "Fetched by AWS programs", also as the profile `yoke`: `aws --profile yoke s3 ls`.
 - **A Vault with a certificate of your own authority:** paste the certificate of that authority into **CA certificate**. Then only it counts, and sessions that get a token find it in `VAULT_CACERT_BYTES`.
-- **A token for Vault** is given as `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` and `VAULT_CACERT_BYTES`, and revoked when the turn ends. With AppRole or the identity of the installation the login has to be as short as the setting `connections.maxCredentialSeconds` allows (one hour by default), or be allowed to create tokens.
+- **A token for Vault** is given as `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` and `VAULT_CACERT_BYTES`, and revoked when the turn ends. With AppRole or the identity of the installation the login has to be as short as the setting `connections.maxCredentialSeconds` allows (one hour by default) and have no policies but those that the connection names, or be allowed to create tokens.
 - **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns fail until you enter another one. Every turn that reads a dynamic path makes new credentials, which are revoked after it. A token that you entered needs `update` on `sys/leases/revoke` for that.
 - **AWS.** Make an IAM user that can do nothing but `sts:AssumeRole` on this role. `durationSeconds` must not be more than the role allows. With `aws_container` AWS SDKs and the AWS CLI get new keys during long turns. Keys that are bound as variables end while the turn runs.
 - **In the machine** a program can read the current values during a turn:
@@ -243,6 +243,8 @@ The local provider does not isolate: the agent runs as a process in the worker c
 ## Provider profiles
 
 An admin adds a provider profile in the web app under **Settings**, **Compute providers**: its kind, its settings, a check that creates nothing, and turning it on. The same over the API: `POST /api/v1/orgs/<org>/provider-profiles`, `POST …/<id>/validate`, `POST …/<id>/enable`. The local provider needs nothing more.
+
+**Delete** on the page of a profile removes it, unless a machine, a turn, a webhook or a setting still needs it. If it had machines, keep its credentials valid at the provider until it is gone from the list ([decision 0046](../architecture/decisions/0046-removing-provider-profiles.md)).
 
 Daytona, EC2 and Railway need two things from the installation. The check of a profile fails and says so when one is missing:
 

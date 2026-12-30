@@ -191,6 +191,13 @@ it.runIf(vault)('gives sessions a token of their own that can be ended', async (
   // Ending it twice is no failure of anything, but Vault says no.
   expect(await endCredentials(given.endings ?? [], DEPS)).toBe(false);
 
+  // A login that has no more than the policies that are named does not have to make another.
+  const named = await open({ ...config, tokenPolicies: [policy] }, login).resolve(wanted);
+  expect(await reads(named.values['@token'] ?? '')).toBe(200);
+  expect(await endCredentials(named.endings ?? [], DEPS)).toBe(true);
+  const narrower = open({ ...config, tokenPolicies: ['another'] }, login).resolve(wanted);
+  expect(await problemOf(narrower)).toContain('have only the policies named here');
+
   // The one that was entered is never handed out.
   const root = process.env['TEST_VAULT_TOKEN'] ?? '';
   const stored = open({ engine: 'none', tokenPolicies: [policy], tokenSeconds: 120 }, { token: root });

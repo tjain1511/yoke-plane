@@ -106,7 +106,7 @@ The budget does not stop a machine that is running. It ends at its own deadlines
 
 ## Known limits
 
-- A machine left in a location that only an older version of a provider profile names may not be found as an orphan.
+- A machine left in a location that only an older version of a provider profile names may not be found as an orphan until the profile is deleted.
 - Without a valid provider credential nothing can be destroyed. It is reported after `YOKE_CLEANUP_ALERT_SECONDS`, once per worker process, and ends when the credential works again.
 - After a long failure the next attempt to destroy may come up to 10 minutes after the provider recovered.
 - `webhook_signatures.delivery_id` and `event_deliveries.redelivery_of` refer to a row by its ID alone. Row-level security keeps other organizations out, the foreign key does not.

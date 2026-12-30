@@ -44,6 +44,8 @@ export class FakeRailway {
   readonly url: string;
   transitionMs = 5;
   pageSize = 100;
+  /** Says that there are more pages, but not where the next one starts. */
+  losesCursor = false;
   /** Status that new sandboxes end up in. */
   startsAs = 'RUNNING';
   /** What Railway does not do: accept a name twice. */
@@ -192,7 +194,10 @@ export class FakeRailway {
       const to = from + this.pageSize;
       const edges = found.slice(from, to).map((node) => ({ node: view(node) }));
       answer({
-        sandboxes: { edges, pageInfo: { hasNextPage: to < found.length, endCursor: String(to) } },
+        sandboxes: {
+          edges,
+          pageInfo: { hasNextPage: to < found.length, endCursor: this.losesCursor ? null : String(to) },
+        },
       });
     } else refuse(`Cannot query field "${operation}"`, 'GRAPHQL_VALIDATION_FAILED');
   }

@@ -60,8 +60,16 @@ export function storedRef(machine: Machine): MachineRef {
   return StoredRef.parse(machine.providerRef);
 }
 
+/** A machine is still there after it was destroyed without an error. */
+export class MachineStillListedError extends Error {
+  override readonly name = 'MachineStillListedError';
+  constructor(ref: MachineRef) {
+    super(`the provider still lists machine ${ref.machineKey}`);
+  }
+}
+
 /** Destroys a machine and checks that it is gone. Throws while the provider still shows it. */
 export async function destroyAndVerify({ adapter, ctx }: Compute, ref: MachineRef): Promise<void> {
   await adapter.destroy(ctx, ref);
-  if (await adapter.get(ctx, ref)) throw new Error(`the provider still lists machine ${ref.machineKey}`);
+  if (await adapter.get(ctx, ref)) throw new MachineStillListedError(ref);
 }

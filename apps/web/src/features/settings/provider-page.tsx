@@ -27,7 +27,7 @@ import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { PROVIDER_NAMES } from '../providers/providers.ts';
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { DisableDialog, EnableDialog } from './provider-change-dialogs.tsx';
+import { DeleteDialog, DisableDialog, EnableDialog } from './provider-change-dialogs.tsx';
 import { INSTALLABLE, PROVIDER_FORMS, toValues } from './provider-form-values.ts';
 import { NewVersionForm } from './provider-form.tsx';
 import {
@@ -69,7 +69,7 @@ export function ProviderPage() {
   );
 }
 
-type Open = { dialog: 'version' | 'disable' } | { dialog: 'enable'; version: number };
+type Open = { dialog: 'version' | 'disable' | 'delete' } | { dialog: 'enable'; version: number };
 
 function Provider({ profile }: { profile: ProviderProfileDetail }) {
   const { slug, access } = useOrg();
@@ -109,6 +109,15 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
                   Disable
                 </Button>
               )}
+              <Button
+                variant="outline"
+                className="text-destructive"
+                onClick={() => {
+                  setOpen({ dialog: 'delete' });
+                }}
+              >
+                Delete
+              </Button>
               {kind !== 'local' && (
                 <Button
                   onClick={() => {
@@ -142,6 +151,7 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
         ))}
       </ul>
       {open?.dialog === 'disable' && <DisableDialog profile={profile} onClose={close} />}
+      {open?.dialog === 'delete' && <DeleteDialog profile={profile} onClose={close} />}
       {open?.dialog === 'enable' && <EnableDialog profile={profile} version={open.version} onClose={close} />}
       {open?.dialog === 'version' && <NewVersionDialog profile={profile} onClose={close} />}
     </>

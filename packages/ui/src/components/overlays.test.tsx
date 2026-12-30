@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../testing/index.ts';
@@ -144,6 +144,35 @@ describe('DropdownMenu', () => {
     expect(onDelete).toHaveBeenCalledOnce();
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.getByRole('button', { name: 'Actions' })).toHaveFocus();
+  });
+
+  it('stays open when it is opened again before the focus of the last time is given back', async () => {
+    const onCloseAutoFocus = vi.fn();
+    render(
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
+        <DropdownMenuContent onCloseAutoFocus={onCloseAutoFocus}>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.pointerDown(trigger, { button: 0 });
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    // Without a pause: what gives the focus back waits for a timer.
+    fireEvent.pointerDown(trigger, { button: 0 });
+    const menu = screen.getByRole('menu');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(menu).toBeInTheDocument();
+    expect(menu).toContainElement(document.activeElement as HTMLElement);
+    expect(onCloseAutoFocus).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(onCloseAutoFocus).toHaveBeenCalledOnce();
   });
 });
 

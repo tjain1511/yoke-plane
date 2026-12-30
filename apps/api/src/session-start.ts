@@ -18,6 +18,7 @@ import {
   postMessage,
   type ProviderProfile,
   raiseEvent,
+  shareProviderProfile,
 } from '@yoke/db';
 import {
   defaultProfile,
@@ -170,6 +171,8 @@ export async function startSession(
   const images = await chooseImages(call, store, settings, {
     ...{ ids, harness: input.harness, model: firstTurn?.model ?? null },
   });
+  // It may have been deleted since it was chosen. From here on it cannot be.
+  if (!(await shareProviderProfile(trx, ctx, profile.id))) throw notFound('provider profile');
   const { session, first } = await createSession(trx, ctx, {
     projectId: input.projectId,
     providerProfileId: profile.id,
