@@ -29,8 +29,8 @@
 #                       and `programs` look at the terminal, `lights` at the words of a status (one turn).
 #                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
 #                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
-#                       `skill` and `connector` (two turns each, the second with HOSTED_CONNECTOR_URL) are the
-#                       same for every harness, each in a session of its own, so run them one by one.
+#                       `skill`, `skill-pause` and `connector` (two turns each, the last with
+#                       HOSTED_CONNECTOR_URL) are the same for every harness, each in its own session.
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
