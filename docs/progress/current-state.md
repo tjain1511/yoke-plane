@@ -4,7 +4,7 @@ _Last updated: 2026-12-31._
 
 ## What exists
 
-- **Architecture:** `docs/architecture/` with forty-two decision records.
+- **Architecture:** `docs/architecture/` with forty-three decision records.
 - **Product code (M0 done):** pnpm workspace; `apps/api`, `apps/worker`, `apps/gateway`, `apps/web` skeletons; `packages/config`, `db` (migration runner, seed), `testing`; Compose stack with PostgreSQL and Dex; containerized quality gate.
 - **Contracts and domain (M1-01, M1-02 done):** `packages/contracts` defines API payloads, session events and runtime frames; `packages/domain` holds the machine and turn state machines, both clocks, permissions and the restore builder, all unit tested.
 - **Database (M1-10, M1-11, M1-20 done):** full M1 schema with row-level security, three roles (`yoke` owner, `yoke_app` for services, `yoke_system` behind `security definer` functions), tenant repositories, the job queue, idempotency keys, monthly partitions for `events` and `audit_log`, development seed (organizations `acme` and `globex`).
