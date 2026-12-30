@@ -26,14 +26,26 @@ export const DropdownMenuShortcut = withClass(
   'DropdownMenuShortcut',
 );
 
+/** The button of a menu, also when its content is no longer on the page. */
+const triggerOf = (content: EventTarget | null) => {
+  const id = content instanceof Element ? content.getAttribute('aria-labelledby') : null;
+  return id === null ? null : document.getElementById(id);
+};
+
 export const DropdownMenuContent = forwardRef<
   ComponentRef<typeof RadixMenu.Content>,
   ComponentPropsWithoutRef<typeof RadixMenu.Content>
->(function DropdownMenuContent({ className, ...props }, ref) {
+>(function DropdownMenuContent({ className, onCloseAutoFocus, ...props }, ref) {
   return (
     <RadixMenu.Portal>
       <RadixMenu.Content
         ref={ref}
+        onCloseAutoFocus={(event) => {
+          // Radix gives the focus back a moment after the menu is gone. If the person has opened it again by
+          // then, the focus would leave the new menu, which closes it.
+          if (triggerOf(event.target)?.dataset['state'] === 'open') event.preventDefault();
+          else onCloseAutoFocus?.(event);
+        }}
         sideOffset={4}
         collisionPadding={8}
         className={cn(
