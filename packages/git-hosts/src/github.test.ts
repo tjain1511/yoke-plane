@@ -268,3 +268,53 @@ describe('pull requests', () => {
     expect(await open({ head: 'feat/two' }, reader)).toBe('no_access');
   });
 });
+
+describe('readFiles', () => {
+  const FILES = {
+    'skills/review/SKILL.md': 'Do it.',
+    'skills/review/run.sh': '#!/bin/sh\n',
+    'skills/review/deep/note.txt': 'x'.repeat(200),
+  };
+  const all = { choose: <T>(entries: readonly T[]) => entries, maxBytes: 10_000 };
+  const text = (files: { path: string; executable: boolean; content: Uint8Array }[]) =>
+    files.map(({ path, executable, content }) => [path, executable, Buffer.from(content).toString()]);
+  beforeAll(async () => {
+    await fixture.addRepository({ fullName: 'acme/skills', files: FILES, branches: ['feat/x'] });
+    await fixture.addRepository({ fullName: 'acme/hidden', files: FILES, private: true, readers: ['ada'] });
+  });
+
+  it('reads a folder of a commit, without a token what everybody can read', async () => {
+    const commit = fixture.git('acme/skills', 'rev-parse', 'main');
+    for (const ref of [null, 'main', commit]) {
+      const read = await github.readFiles(null, 'acme/skills', { ref, path: 'skills/review', ...all });
+      expect(read).toMatchObject({ commit, truncated: false });
+      expect(text(read.files)).toEqual([
+        ['SKILL.md', false, 'Do it.'],
+        ['deep/note.txt', false, 'x'.repeat(200)],
+        ['run.sh', true, '#!/bin/sh\n'],
+      ]);
+    }
+    const branch = await github.readFiles(null, 'acme/skills', { ref: 'feat/x', path: '', ...all });
+    expect(branch.files.map(({ path }) => path)).toContain('BRANCH');
+  });
+
+  it('reads only what was chosen, and not more than allowed', async () => {
+    const input = { ref: null, path: 'skills', maxBytes: 100 };
+    const read = await github.readFiles(null, 'acme/skills', {
+      ...input,
+      choose: (entries) => entries.filter(({ path }) => path.endsWith('SKILL.md')),
+    });
+    expect(text(read.files)).toEqual([['review/SKILL.md', false, 'Do it.']]);
+    const tooMuch = github.readFiles(null, 'acme/skills', { ...all, ...input });
+    expect(await problemOf(tooMuch)).toBe('unexpected');
+  });
+
+  it('says no_access for whatever is not there for the asker', async () => {
+    const ask = (key: string | null, name: string, rest = {}) =>
+      problemOf(github.readFiles(key, name, { ref: null, path: 'skills', ...all, ...rest }));
+    expect(await ask(fixture.addPersonalToken({ login: 'ada' }), 'acme/hidden')).toBeUndefined();
+    expect(await ask(null, 'acme/hidden')).toBe('no_access');
+    expect(await ask(null, 'acme/skills', { ref: 'nope' })).toBe('no_access');
+    expect(await ask(null, 'acme/skills', { path: 'nope' })).toBe('no_access');
+  });
+});
