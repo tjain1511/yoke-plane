@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import type { Readable, Writable } from 'node:stream';
+import { PassThrough, type Readable, type Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export interface Terminal {
@@ -17,6 +17,8 @@ export interface Terminal {
 }
 
 const START_LIMIT_MS = 5_000;
+/** For shells that never edit a line themselves, and profiles that ask something. */
+const PROMPT_LIMIT_MS = 2_000;
 /** What programs in the terminal get after the hang-up, to save their work. */
 const HANG_UP_GRACE_MS = 300;
 
@@ -109,7 +111,7 @@ export async function openTerminal(
   try {
     const { sessionId, device } = await startedShell(helper);
     return {
-      input: stdin,
+      input: command === null ? inputFrom(stdin, whenItReads(device, env)) : stdin,
       output: stdout,
       resize: resizer(device, env),
       ended,
@@ -145,6 +147,35 @@ function startedShell(helper: ChildProcess): Promise<{ sessionId: number; device
   }).finally(() => {
     clearTimeout(limit);
   });
+}
+
+/** Keeps what is written until `ready`. */
+function inputFrom(stdin: Writable, ready: Promise<void>): Writable {
+  const input = new PassThrough();
+  void ready.then(() => input.pipe(stdin));
+  return input;
+}
+
+/**
+ * Resolves when the shell edits a line. The kernel shows what was typed before that, and then the shell
+ * shows it again behind its prompt. A shell that edits lines takes the terminal out of the mode for this.
+ */
+async function whenItReads(device: string, env: Record<string, string>): Promise<void> {
+  const deadline = performance.now() + PROMPT_LIMIT_MS;
+  while (performance.now() < deadline) {
+    const stty = spawn('stty', ['-F', device, '-a'], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+    let modes = '';
+    stty.stdout.on('data', (chunk) => (modes += String(chunk)));
+    const code = await new Promise<number | null>((resolve) => {
+      stty.once('error', () => {
+        resolve(null);
+      });
+      stty.once('close', resolve);
+    });
+    // Without an answer there is no terminal any more.
+    if (code !== 0 || modes.includes('-icanon')) return;
+    await sleep(20);
+  }
 }
 
 /** One change at a time. Of those that arrive meanwhile only the last one matters. */

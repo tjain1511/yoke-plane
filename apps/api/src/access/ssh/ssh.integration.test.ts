@@ -339,7 +339,7 @@ describe('SSH with a name from the product', () => {
   it('is refused, and says why', async () => {
     const { sessionId, machine } = await machines.start(api, member);
     const refusal = async (browser: TestBrowser) => {
-      const { status, body } = await browser.post<ErrorEnvelope>(`${ORG}/sessions/${sessionId}/ssh`);
+      const { status, body } = await browser.post(`${ORG}/sessions/${sessionId}/ssh`);
       return [status, body.error.code];
     };
     expect(await refusal(await api.browser('member2@example.test'))).toEqual([404, 'not_found']);
