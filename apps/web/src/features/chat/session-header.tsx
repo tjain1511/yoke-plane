@@ -39,6 +39,7 @@ import type { SessionAccess } from '../../lib/access.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
+import { WorkspaceButton } from '../workspace/workspace-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
 import { MoveDialog } from './move-dialog.tsx';
 
@@ -56,6 +57,10 @@ export interface SessionHeaderProps {
   isBusy: boolean;
   terminalOpen: boolean;
   onTerminalOpenChange: (open: boolean) => void;
+  workspaceId: string;
+  workspaceOpen: boolean;
+  onWorkspaceOpenChange: (open: boolean) => void;
+  workspaceToggle: RefObject<HTMLButtonElement | null>;
   detailsId: string;
   detailsOpen: boolean;
   onDetailsOpenChange: (open: boolean) => void;
@@ -151,6 +156,12 @@ export function SessionHeader(props: SessionHeaderProps) {
                 session={session}
                 open={terminalOpen}
                 onOpenChange={onTerminalOpenChange}
+              />
+              <WorkspaceButton
+                ref={props.workspaceToggle}
+                panelId={props.workspaceId}
+                open={props.workspaceOpen}
+                onOpenChange={props.onWorkspaceOpenChange}
               />
               <IconButton
                 ref={detailsToggle}

@@ -1,0 +1,277 @@
+import type { Role, Session, SessionOutputs } from '@yoke/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { connectorDetails, listConnectors } from '../../demo/demo-connectors.ts';
+import { listed, machine, ME, SESSION_IDS, sessions } from '../../demo/demo-data.ts';
+import { harnessModels } from '../../demo/demo-models.ts';
+import { repositoryView, workRepository } from '../../demo/demo-repository.ts';
+import { createDemoWorkspace } from '../../demo/demo-workspace.ts';
+import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
+import { renderApp } from '../../testing/render-app.tsx';
+import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
+import { snapshotOf } from '../../testing/snapshot.ts';
+
+const now = Date.now();
+const example = sessions(now).find(({ id }) => id === SESSION_IDS.expiring);
+if (!example) throw new Error('no example session');
+const session: Session = { ...example, machine: machine(now), repository: workRepository() };
+const path = `/api/v1/orgs/acme/sessions/${session.id}`;
+const ASK = `POST ${path}/workspace/query`;
+
+beforeEach(() => {
+  localStorage.clear();
+  setWindowWidth(1440);
+});
+
+/** The app with the files of the demo. */
+async function open(
+  search: string,
+  { shown = session, role = 'member' }: { shown?: Session; role?: Role } = {},
+) {
+  const workspace = createDemoWorkspace(now);
+  const organizations = ME.organizations.map((organization) => ({ ...organization, role }));
+  const server = new FakeServer({ ...ME, activeOrganizationSlug: 'acme', organizations })
+    .on(`GET ${path}`, () => Response.json(shown))
+    .on(`GET ${path}/connectors`, () => page([]))
+    .on(`GET ${path}/access`, () => apiError(403, 'forbidden'))
+    .on(`GET ${path}/usage`, () => apiError(500, 'internal'))
+    .on(`GET ${path}/secret-bindings`, () => page([]))
+    .on('GET /api/v1/orgs/acme/secret-bindings', () => page([]))
+    .on(CONNECTORS, () => Response.json(listConnectors(connectorDetails(now))))
+    .on(MODELS, () => page(harnessModels()))
+    .on('GET /api/v1/orgs/acme/sessions', () => page([listed(shown)]))
+    .on(`GET ${path}/repository`, () => Response.json(repositoryView(now)))
+    .on(`POST ${path}/repository/pull-request/refresh`, () => Response.json(repositoryView(now)))
+    .on(`GET ${path}/outputs`, () => workspace.route(shown, 'GET', ['outputs'], undefined))
+    .on(ASK, ({ body }) => workspace.route(shown, 'POST', ['workspace', 'query'], body));
+  const app = renderApp(`/o/acme/sessions/${shown.id}${search}`, server);
+  await screen.findByRole('heading', { level: 1, name: shown.title });
+  const stream = app.streams.at(-1);
+  stream?.open();
+  stream?.send(snapshotOf([], { session: shown }));
+  return { ...app, server };
+}
+const panel = async () => within(await screen.findByRole('region', { name: 'Workspace' }));
+const asked = (server: FakeServer) => server.callsTo(ASK).map(({ body }) => body);
+
+describe('the workspace', () => {
+  it('opens beside the conversation, and its address leads to the same place', async () => {
+    const { user, router } = await open('');
+    const button = await screen.findByRole('button', { name: 'Workspace' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await user.click(button);
+    const workspace = await panel();
+    await workspace.findByRole('tree', { name: 'Files of the workspace' });
+    expect(router.state.location.search).toEqual({ view: 'files' });
+    expect(screen.getByRole('log', { name: 'Conversation' })).toBeVisible();
+    await user.click(workspace.getByRole('tab', { name: 'Outputs' }));
+    expect(await workspace.findByRole('list', { name: 'Artifacts' })).toBeVisible();
+    expect(router.state.location.search).toMatchObject({ view: 'outputs' });
+    await user.click(workspace.getByRole('button', { name: 'Close the workspace' }));
+    expect(screen.queryByRole('region', { name: 'Workspace' })).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it('is a sheet on a small screen', async () => {
+    setWindowWidth(390);
+    await open('?view=files');
+    const sheet = await screen.findByRole('dialog', { name: 'Workspace' });
+    expect(await within(sheet).findByRole('tree')).toBeInTheDocument();
+  });
+
+  it('opens with nothing when the address makes no sense', async () => {
+    await open('?view=nothing&commit=x');
+    expect(await screen.findByRole('button', { name: 'Workspace' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('says why there are no files, and leads to the outputs', async () => {
+    const paused = { ...session, machine: machine(now, { status: 'paused' }) };
+    const { user, server } = await open('?view=changes', { shown: paused });
+    const workspace = await panel();
+    expect(await workspace.findByText('The machine is paused')).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: 'Show the outputs' }));
+    expect(await workspace.findByText('Summary of the export')).toBeVisible();
+    // What only the machine knows is not a link now.
+    expect(workspace.queryByRole('button', { name: 'main' })).toBeNull();
+    expect(asked(server)).toEqual([]);
+  });
+});
+
+describe('the files', () => {
+  it('reads a folder when it is opened, with the keyboard alone', async () => {
+    const { user, server } = await open('?view=files');
+    const workspace = await panel();
+    const web = await workspace.findByRole('treeitem', { name: /^web, modified, repository/ });
+    const before = asked(server).length;
+    web.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(await workspace.findByRole('treeitem', { name: 'README.md, modified' })).toBeVisible();
+    expect(asked(server)).toHaveLength(before + 1);
+    expect(workspace.queryByText('node_modules')).toBeNull();
+    await user.keyboard('{End}{Enter}');
+    expect(await workspace.findByRole('region', { name: 'web/README.md' })).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: 'Show what git ignores' }));
+    expect(await workspace.findByRole('treeitem', { name: 'node_modules, ignored by git' })).toBeVisible();
+  });
+
+  it('pages a large folder', async () => {
+    const { user } = await open('?view=files&path=web/fixtures/case-001.json');
+    const workspace = await panel();
+    await user.click(await workspace.findByText('Show more (120 left)'));
+    expect(await workspace.findByRole('treeitem', { name: 'case-620.json' })).toBeInTheDocument();
+  });
+
+  it('finds a file by its name and shows it', async () => {
+    const { user } = await open('?view=files');
+    const workspace = await panel();
+    await user.type(await workspace.findByRole('searchbox', { name: 'Find a file' }), 'CSV.TS');
+    const found = await workspace.findByRole('list', { name: 'Files found' });
+    await user.click(await within(found).findByRole('button', { name: /csv\.ts/ }));
+    const text = await workspace.findByRole('group', { name: 'Text of web/src/export/csv.ts' });
+    expect(text).toHaveTextContent(/export function toCsv/);
+    expect(workspace.getByRole('link', { name: 'Download' })).toHaveAttribute(
+      'href',
+      `${path}/workspace/file?path=web%2Fsrc%2Fexport%2Fcsv.ts&download=1`,
+    );
+    expect(await workspace.findByRole('button', { name: 'Write rows as CSV' })).toBeVisible();
+  });
+
+  it('puts the path of a file into the message', async () => {
+    const { user } = await open('?view=files&path=web/README.md');
+    const input = await screen.findByRole('textbox', { name: 'Message' });
+    await user.type(input, 'Look at');
+    const workspace = await panel();
+    await user.click(await workspace.findByRole('button', { name: 'Mention in the message' }));
+    expect(input).toHaveValue('Look at `web/README.md` ');
+  });
+
+  it('shows Markdown as a page or as it is written', async () => {
+    const { user } = await open('?view=files&path=web/README.md');
+    const workspace = await panel();
+    const preview = await workspace.findByRole('group', { name: 'Preview of web/README.md' });
+    expect(await within(preview).findByRole('table')).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: 'Source' }));
+    expect(await workspace.findByRole('group', { name: 'Text of web/README.md' })).toHaveTextContent('# Web');
+  });
+
+  it('never shows what is too large or not for people', async () => {
+    const { router } = await open('?view=files&path=web/data/rows.csv');
+    const workspace = await panel();
+    expect(await workspace.findByText(/^The first .* of 23 MB\./)).toBeVisible();
+    await router.navigate({ to: '.', search: { view: 'files', path: 'web/data/archive.zip' } });
+    expect(await workspace.findByText(/This is a binary file/)).toBeVisible();
+    await router.navigate({ to: '.', search: { view: 'files', path: 'web/gone.ts' } });
+    expect(await workspace.findByText('There is nothing at this place any more.')).toBeVisible();
+  });
+});
+
+describe('changes and history', () => {
+  it('compares the files, the last commit and the base', async () => {
+    const { user, server } = await open('?view=changes&range=head_to_files&path=src/export/report.ts');
+    const workspace = await panel();
+    const diff = await workspace.findByRole('group', { name: 'Changes of src/export/report.ts' });
+    expect(diff).toHaveTextContent(/added:.*return toCsv\(sorted, COLUMNS\)/);
+    expect(workspace.getByRole('button', { name: /^src\/legacy\/dump\.sh, deleted/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await user.click(workspace.getByRole('button', { name: 'Before and after side by side' }));
+    expect(within(diff).getAllByRole('row')[1]?.querySelectorAll('td')).toHaveLength(4);
+    await user.click(workspace.getByRole('combobox', { name: 'What to compare' }));
+    await user.click(await screen.findByRole('option', { name: 'Committed' }));
+    expect(await workspace.findByText('2 files')).toBeVisible();
+    expect(asked(server)).toContainEqual({
+      kind: 'compare',
+      repository: 'web',
+      range: { kind: 'base_to_head' },
+    });
+  });
+
+  it('lists the commits and opens one of them', async () => {
+    const { user, router } = await open('?view=history');
+    const workspace = await panel();
+    const commits = await workspace.findByRole('list', { name: 'Commits' });
+    expect(within(commits).getAllByRole('button')).toHaveLength(30);
+    await user.click(workspace.getByRole('button', { name: 'Show older commits' }));
+    await waitFor(() => {
+      expect(within(commits).getAllByRole('button')).toHaveLength(60);
+    });
+    await user.click(within(commits).getByRole('button', { name: /^Write rows as CSV/ }));
+    expect(await workspace.findByRole('heading', { name: 'Write rows as CSV' })).toBeVisible();
+    // It was called something else before.
+    expect(await workspace.findByText('Was src/main.ts')).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: 'Show the whole file src/index.ts' }));
+    expect(router.state.location.search).toMatchObject({ view: 'files', path: 'web/src/index.ts' });
+    expect(await workspace.findByText(/^As it was in/)).toBeVisible();
+  });
+});
+
+describe('the outputs', () => {
+  it('names the branches, commits and images, and shows and deletes an artifact', async () => {
+    const { user, server } = await open('?view=outputs');
+    const workspace = await panel();
+    const branches = await workspace.findByRole('list', { name: 'Branches' });
+    expect(within(branches).getAllByRole('listitem')[0]).toHaveTextContent(
+      /csv-exportOnly here2 commits ahead of main, 2 not pushed/,
+    );
+    expect(workspace.getByRole('img', { name: 'sign-in-page.png' })).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: /^New logo/ }));
+    const id = '00000000-0000-4000-8041-000000000003';
+    expect(await workspace.findByRole('link', { name: 'Download' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`${path}/artifacts/${id}?download=1`),
+    );
+    server.on(`DELETE ${path}/artifacts/${id}`, () => Response.json(null));
+    await user.click(workspace.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this artifact?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(await workspace.findByRole('list', { name: 'Artifacts' })).toBeVisible();
+    expect(server.callsTo(`DELETE ${path}/artifacts/${id}`)).toHaveLength(1);
+  });
+
+  it('are what an administrator sees of a session of somebody else', async () => {
+    const shown = { ...session, ownerUserId: '00000000-0000-4000-8001-000000000099' };
+    const { user } = await open('?view=files', { shown, role: 'admin' });
+    const workspace = await panel();
+    expect(await workspace.findByText('Only the owner sees the files')).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: 'Show the outputs' }));
+    await user.click(await workspace.findByRole('button', { name: /^Example of a report/ }));
+    expect(workspace.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('have no violations of accessibility rules in any view', async () => {
+    const { router, container } = await open('?view=files&path=web/src/index.ts');
+    const workspace = await panel();
+    await workspace.findByRole('group', { name: 'Text of web/src/index.ts' });
+    expect(await axeViolations(container)).toEqual([]);
+    for (const [view, name] of [
+      ['changes', 'Files that differ'],
+      ['history', 'Commits'],
+      ['outputs', 'Artifacts'],
+    ] as const) {
+      await router.navigate({ to: '.', search: { view } });
+      await workspace.findByRole('list', { name });
+      expect(await axeViolations(container)).toEqual([]);
+    }
+  });
+});
+
+it('reads again when a turn ends', async () => {
+  const { server, streams } = await open('?view=outputs');
+  const workspace = await panel();
+  await workspace.findByRole('list', { name: 'Artifacts' });
+  const count = () => server.callsTo(`GET ${path}/outputs`).length;
+  const before = count();
+  const artifact = (
+    (await createDemoWorkspace(now).route(session, 'GET', ['outputs'], undefined).json()) as SessionOutputs
+  ).artifacts[0];
+  if (!artifact) throw new Error('no artifact');
+  streams.at(-1)?.send({ v: 1, type: 'artifact.saved', turnId: null, artifact });
+  await waitFor(() => {
+    expect(count()).toBeGreaterThan(before);
+  });
+});

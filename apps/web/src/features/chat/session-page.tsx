@@ -2,24 +2,34 @@ import type { Activity, Session } from '@yoke/contracts';
 import { Link, useParams } from '@tanstack/react-router';
 import { Button, cn, EmptyState, ErrorState, TopBar } from '@yoke/ui';
 import { MessageCircleQuestionMark } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import { useSession, useSessionConnectors } from '../../api/queries.ts';
 import { sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { useOrg } from '../shell/org-context.ts';
+import { useFreshWorkspace } from '../../api/workspace-queries.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
+import { useTerminalAccess } from '../terminal/use-terminal-access.ts';
+import { OpenWorkspaceContext } from '../workspace/open-workspace.ts';
+import { changeDirectory, mentionOf } from '../workspace/paths.ts';
+import { usePlace } from '../workspace/use-place.ts';
+import { WorkspaceSkeleton } from '../workspace/workspace-skeleton.tsx';
 import { StopActivityContext } from './activity-stop.tsx';
 import { ConversationSkeleton, HeaderSkeleton } from './chat-skeleton.tsx';
 import { ChatThread } from './chat-thread.tsx';
 import { useDetailsState } from './details-state.ts';
 import { SessionDetails } from './session-details.tsx';
 import { LoseWorkWarning, SessionHeader } from './session-header.tsx';
-import { firstMessageOf, forgetFirstMessage } from './drafts.ts';
+import { addToDraft, firstMessageOf, forgetFirstMessage } from './drafts.ts';
+import { focusComposer } from './focus.ts';
 import { activeTurn, lastFailure, startedTimeline, stateOf } from './timeline.ts';
 import { useFreshLists, useSeen } from './use-session-marks.ts';
 import { useSessionStream } from './use-session-stream.ts';
+
+/** With all of its viewers, which a conversation does without. */
+const WorkspacePanel = lazy(() => import('../workspace/workspace-panel.tsx'));
 
 export function SessionPage() {
   const { slug } = useOrg();
@@ -85,7 +95,11 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   // The conversation names them. Asked for while it loads, so that the names do not change on the screen.
   useSessionConnectors(slug, initial.id);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const details = useDetailsState(me.user.id);
+  const [terminalStart, setTerminalStart] = useState<{ text: string } | null>(null);
+  const { place, wide, go, setWide } = usePlace();
+  const workspaceId = useId();
+  const workspaceToggle = useRef<HTMLButtonElement>(null);
+  const details = useDetailsState(me.user.id, { taken: place !== null });
   const detailsId = useId();
   const detailsToggle = useRef<HTMLButtonElement>(null);
   useDocumentTitle(session.title);
@@ -101,6 +115,19 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   const isBusy = activeTurn(shown) !== null;
   const state = shown.session && stateOf(shown, session.status);
 
+  const { machine } = session;
+  useFreshWorkspace(
+    slug,
+    session.id,
+    [timeline.repositorySeq, timeline.artifactSeq, isBusy, machine?.generation, machine?.status].join(' '),
+  );
+  const terminal = useTerminalAccess(slug, session);
+  const canWrite = access === 'write' && session.status === 'open';
+  /** From the file to where the conversation is, which it can cover. */
+  const toConversation = () => {
+    if (wide) setWide(false);
+  };
+
   const stopActivity =
     access === 'write' && session.status !== 'archived'
       ? (activity: Activity) => api.stopActivity(slug, session.id, activity).then(() => undefined)
@@ -108,77 +135,117 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
 
   return (
     <StopActivityContext value={stopActivity}>
-      <SessionHeader
-        org={slug}
-        session={session}
-        state={state}
-        turnFailure={lastFailure(shown)}
-        access={access}
-        isBusy={isBusy}
-        terminalOpen={terminalOpen}
-        onTerminalOpenChange={setTerminalOpen}
-        detailsId={detailsId}
-        detailsOpen={details.open}
-        onDetailsOpenChange={details.setOpen}
-        detailsToggle={detailsToggle}
-        onChanged={(changed) => {
-          dispatch({ type: 'session', session: changed });
-        }}
-      />
-      <div className="flex min-h-0 flex-1">
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
-          <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
-            <LoseWorkWarning session={session} />
-            {shown.session === null ? (
-              connection === 'closed' ? (
-                <div className="flex flex-1 items-center justify-center p-gutter">
-                  <ErrorState
-                    headingAs="h2"
-                    title="The conversation could not be loaded"
-                    message="The live connection was refused."
-                    onRetry={reconnect}
-                  />
-                </div>
+      <OpenWorkspaceContext value={go}>
+        <SessionHeader
+          org={slug}
+          session={session}
+          state={state}
+          turnFailure={lastFailure(shown)}
+          access={access}
+          isBusy={isBusy}
+          terminalOpen={terminalOpen}
+          onTerminalOpenChange={setTerminalOpen}
+          workspaceId={workspaceId}
+          workspaceOpen={place !== null}
+          onWorkspaceOpenChange={(open) => {
+            go(open ? { view: 'files' } : null);
+          }}
+          workspaceToggle={workspaceToggle}
+          detailsId={detailsId}
+          detailsOpen={details.open}
+          onDetailsOpenChange={details.setOpen}
+          detailsToggle={detailsToggle}
+          onChanged={(changed) => {
+            dispatch({ type: 'session', session: changed });
+          }}
+        />
+        <div className="flex min-h-0 flex-1">
+          <div className={cn('relative flex min-w-0 flex-1 flex-col', wide && place && 'lg:hidden')}>
+            {/* On a phone the terminal covers it, so nothing in it may be reached. It keeps its place. */}
+            <div className={cn('contents', terminalOpen && 'max-md:invisible')}>
+              <LoseWorkWarning session={session} />
+              {shown.session === null ? (
+                connection === 'closed' ? (
+                  <div className="flex flex-1 items-center justify-center p-gutter">
+                    <ErrorState
+                      headingAs="h2"
+                      title="The conversation could not be loaded"
+                      message="The live connection was refused."
+                      onRetry={reconnect}
+                    />
+                  </div>
+                ) : (
+                  <ConversationSkeleton label="Loading the conversation" />
+                )
               ) : (
-                <ConversationSkeleton label="Loading the conversation" />
-              )
-            ) : (
-              <ChatThread
+                <ChatThread
+                  org={slug}
+                  session={session}
+                  access={access}
+                  timeline={shown}
+                  starting={starting}
+                  dispatch={dispatch}
+                  connection={connection}
+                  onReconnect={reconnect}
+                />
+              )}
+            </div>
+            {terminalOpen && (
+              <TerminalPanel
                 org={slug}
                 session={session}
-                access={access}
-                timeline={shown}
-                starting={starting}
-                dispatch={dispatch}
-                connection={connection}
-                onReconnect={reconnect}
+                start={terminalStart}
+                onClose={() => {
+                  setTerminalStart(null);
+                  setTerminalOpen(false);
+                }}
               />
             )}
           </div>
-          {terminalOpen && (
-            <TerminalPanel
-              org={slug}
-              session={session}
-              onClose={() => {
-                setTerminalOpen(false);
-              }}
-            />
+          {place && (
+            <Suspense fallback={<WorkspaceSkeleton />}>
+              <WorkspacePanel
+                {...{ org: slug, session, access, place, wide, go }}
+                id={workspaceId}
+                onWideChange={setWide}
+                toggle={workspaceToggle}
+                mention={
+                  canWrite
+                    ? (path) => {
+                        toConversation();
+                        addToDraft(session.id, mentionOf(path));
+                        // Once the conversation is there to be focused.
+                        requestAnimationFrame(focusComposer);
+                      }
+                    : null
+                }
+                openTerminal={
+                  terminal?.available
+                    ? (directory) => {
+                        toConversation();
+                        const text = changeDirectory(directory);
+                        setTerminalStart(text === null ? null : { text });
+                        setTerminalOpen(true);
+                      }
+                    : null
+                }
+              />
+            </Suspense>
           )}
+          <SessionDetails
+            id={detailsId}
+            org={slug}
+            session={session}
+            sessionState={state}
+            access={access}
+            isBusy={isBusy}
+            repositorySeq={timeline.repositorySeq}
+            timeline={shown}
+            state={details}
+            toggle={detailsToggle}
+          />
         </div>
-        <SessionDetails
-          id={detailsId}
-          org={slug}
-          session={session}
-          sessionState={state}
-          access={access}
-          isBusy={isBusy}
-          repositorySeq={timeline.repositorySeq}
-          timeline={shown}
-          state={details}
-          toggle={detailsToggle}
-        />
-      </div>
+      </OpenWorkspaceContext>
     </StopActivityContext>
   );
 }

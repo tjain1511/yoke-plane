@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import { type ApiClient, createApiClient, sessionPath } from './api/client.ts';
+import { type WorkspaceUrls, workspaceUrls } from './api/workspace.ts';
 
 /** The part of EventSource the event stream uses, so that tests and the demo can stand in for it. */
 export interface EventStream {
@@ -23,6 +24,8 @@ export interface Services {
   openEventStream: (url: string) => EventStream;
   /** Where a page gets an image that was sent in a session. */
   imageUrl: (org: string, sessionId: string, attachmentId: string) => string;
+  /** Where the browser gets a file of the machine or an artifact from. */
+  workspaceUrls: WorkspaceUrls;
   /** `path`: on this site. */
   openAccessSocket: (path: string) => AccessSocket;
   /** Leaves the page for the sign-in, which comes back to `returnTo`, a path on this site. */
@@ -55,6 +58,7 @@ export function createServices(): Services {
       },
     }),
     imageUrl: (org, sessionId, attachmentId) => `${sessionPath(org, sessionId)}/attachments/${attachmentId}`,
+    workspaceUrls,
     openEventStream: (url) => new EventSource(url, { withCredentials: true }),
     openAccessSocket: (path) => {
       const url = new URL(path, location.href);

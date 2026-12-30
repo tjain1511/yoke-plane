@@ -29,6 +29,7 @@ import { providerTitle } from '../providers/providers.ts';
 import { failedSource } from '../secrets/secrets.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { limitName } from '../usage/limits.ts';
+import { useOpenWorkspace } from '../workspace/open-workspace.ts';
 import { useChat } from './chat-context.ts';
 import type { MachinePhase, Notice } from './timeline.ts';
 import { DeniedNote } from './tool-card.tsx';
@@ -105,14 +106,35 @@ export function NoticeView({ notice }: { notice: Notice }) {
     case 'pull_request':
       return <PullRequestNotice {...notice} />;
     case 'artifact':
-      return (
-        <Line
-          icon={PackageCheck}
-        >{`Kept ${notice.artifact.title} (${formatBytes(notice.artifact.bytes)}).`}</Line>
-      );
+      return <ArtifactNotice artifact={notice.artifact} />;
     case 'system':
       return <Line icon={Info}>{notice.text}</Line>;
   }
+}
+
+function ArtifactNotice({
+  artifact: { id, title, bytes },
+}: Pick<Extract<Notice, { type: 'artifact' }>, 'artifact'>) {
+  const open = useOpenWorkspace();
+  return (
+    <Line icon={PackageCheck}>
+      Kept{' '}
+      {open ? (
+        <button
+          type="button"
+          className="touch-target relative rounded-sm underline underline-offset-4 wrap-anywhere hover:text-foreground"
+          onClick={() => {
+            open({ view: 'outputs', artifact: id });
+          }}
+        >
+          {title}
+        </button>
+      ) : (
+        title
+      )}{' '}
+      ({formatBytes(bytes)}).
+    </Line>
+  );
 }
 
 const BUDGETS: Record<BudgetScope, string> = {

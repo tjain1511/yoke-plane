@@ -2,6 +2,7 @@ import type { ChangedFile, FileDiff, RepositoryChanges } from '@yoke/contracts';
 import { Button, cn, Sheet, SheetContent, SheetDescription, SheetTitle, Spinner } from '@yoke/ui';
 import { useEffect, useState } from 'react';
 import { useRepositoryAction } from '../../api/git-queries.ts';
+import { DiffView } from '../workspace/diff-view.tsx';
 import { OutcomeAlert } from './change-dialogs.tsx';
 import { counted } from './repositories.ts';
 
@@ -164,36 +165,7 @@ function DiffSheet({
   );
 }
 
-const LINE_TONES: Record<string, string> = {
-  '+': 'bg-success/10',
-  '-': 'bg-destructive/10',
-  '@': 'bg-muted text-muted-foreground',
-};
-
 function Diff({ diff: { path, text, binary, truncated } }: { diff: FileDiff }) {
   if (binary) return <p className="p-4 text-sm text-muted-foreground">This is a binary file.</p>;
-  const lines = text.replace(/\n$/, '').split('\n');
-  // What git prints before the first change repeats the name of the file.
-  const start = lines.findIndex((line) => line.startsWith('@@'));
-  return (
-    <>
-      <pre
-        role="group"
-        aria-label={`Changes of ${path}`}
-        tabIndex={0}
-        className="min-w-max py-2 font-mono text-xs leading-relaxed focus-visible:-outline-offset-2"
-      >
-        {lines.slice(Math.max(start, 0)).map((line, index) => (
-          <span key={index} className={cn('block px-4 whitespace-pre', LINE_TONES[line.charAt(0)])}>
-            {line === '' ? ' ' : line}
-          </span>
-        ))}
-      </pre>
-      {truncated && (
-        <p className="border-t border-border p-4 text-xs text-muted-foreground">
-          This is only the beginning. The rest is too long to show here.
-        </p>
-      )}
-    </>
-  );
+  return <DiffView path={path} text={text} truncated={truncated} />;
 }
