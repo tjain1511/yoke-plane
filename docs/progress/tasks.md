@@ -103,6 +103,7 @@ Hardening found during M1 (with M1-40)
 - M4-02 · done · After a resume the worker starts the runtime again on providers whose pause keeps only the disk — tested with the local adapter and real runtime processes; not run on a live EC2 instance (M4-01)
 - M4-03 · done · EC2 and Railway in the provider pages of the web app, with what each needs and can do — checked with invented data only, not against either provider (M4-01)
 - M4-04 · done · A session on a machine at EC2 and one at Railway, through the public API of the hosted control plane, and opened in the web app after its end — Claude Code only
+- M4-05 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. Not verified: `latest` on a machine at Daytona, EC2 or Railway (M4-03)
 
 ## M7 · Remote access and rollout gates
 
