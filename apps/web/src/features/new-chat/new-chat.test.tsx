@@ -580,7 +580,7 @@ describe('the secrets', () => {
     expect(await chip('Connections')).toHaveTextContent('No connections');
     await user.click(await chip('Connections'));
     const secrets = await screen.findByRole('dialog', { name: 'Connections' });
-    expect(secrets).toHaveTextContent('Given to every session: DEPLOY_TOKEN.');
+    expect(secrets).toHaveTextContent('Given to every session: DEPLOY_TOKEN, NPM_TOKEN.');
     expect(within(secrets).getByRole('checkbox', { name: /^REGISTRY_KEY/ })).toBeDisabled();
     await user.click(within(secrets).getByRole('checkbox', { name: /^PGPASSWORD, PGUSER/ }));
     expect(await axeViolations(secrets)).toEqual([]);

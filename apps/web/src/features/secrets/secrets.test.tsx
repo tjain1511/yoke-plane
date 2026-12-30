@@ -21,7 +21,8 @@ const signedInAs = (role: Role): Me => ({
 });
 const examples = secretSources(Date.now());
 const [deploy, database, reports, registry] = examples;
-if (!deploy || !database || !reports || !registry) throw new Error('no examples');
+const own = examples.find(({ scope }) => scope === 'personal');
+if (!deploy || !database || !reports || !registry || !own) throw new Error('no examples');
 
 function open(
   path = '',
@@ -65,6 +66,7 @@ describe('the overview', () => {
       ),
       expect.stringMatching(/^Keys for AWS programsFrom Reports bucket.*Platform: sessions/),
       expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
+      expect.stringMatching(/^NPM_TOKENFrom My package registry.*all your sessions\.Only yoursAlwaysRemove/),
       expect.stringMatching(/^A private networkFrom Office network \(Private network\)/),
     ]);
     expect(items('Connections')).toEqual([
@@ -76,6 +78,7 @@ describe('the overview', () => {
       expect.stringMatching(/^Old registry key.*Disabled/),
       expect.stringMatching(/^Staging accountAWS roleWorksEnabled/),
       expect.stringMatching(/^Office networkPrivate networkWorksEnabled.*vpn\.example\.test:51820/),
+      expect.stringMatching(/^My package registryOnly yoursFixed valueWorksEnabledForYour sessions/),
     ]);
     // What everybody has to know who gives a value away.
     expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();
@@ -100,24 +103,36 @@ describe('the overview', () => {
     expect(await screen.findByRole('list', { name: 'Connections' })).toBeInTheDocument();
   });
 
-  it('shows members only what their sessions get', async () => {
-    const { server, container } = open('', { role: 'member' });
+  it('lets members change only their own', async () => {
+    const { container } = open('', { role: 'member', sources: [own] });
     await screen.findByRole('list', { name: 'What sessions get' });
-    expect(items('What sessions get')).toHaveLength(5);
-    expect(screen.queryByRole('button', { name: /Remove|Give/ })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Add connection' })).toBeNull();
-    expect(server.callsTo(`GET ${SOURCES}`)).toEqual([]);
+    expect(items('What sessions get')).toHaveLength(6);
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
+    expect(button('Remove NPM_TOKEN from My package registry')).toBeInTheDocument();
+    expect(items('Your connections')).toEqual([expect.stringMatching(/^My package registryOnly yours/)]);
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('tells members without one what theirs would be', async () => {
+    open('', { role: 'member', sources: [] });
+    expect(await screen.findByText(/^You have none of your own\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Give sessions a secret' })).toBeNull();
   });
 
   it.each([
     ['', 'viewer'],
-    ['/new', 'member'],
-    [`/${deploy.id}`, 'member'],
+    ['/new', 'viewer'],
+    [`/${deploy.id}`, 'viewer'],
   ] as const)('is closed at %s to a %s', async (path, role) => {
     const { server } = open(path, { role });
     expect(await heading("You don't have permission")).toBeInTheDocument();
     expect(server.calls.filter(({ route }) => route.includes('secret'))).toEqual([]);
+  });
+
+  it('keeps members from those of the organization', async () => {
+    const { server } = open(`/${deploy.id}`, { role: 'member' });
+    server.on(`GET ${SOURCES}/${deploy.id}`, () => apiError(403, 'forbidden'));
+    expect(await heading("You don't have permission")).toBeInTheDocument();
   });
 });
 
@@ -153,11 +168,30 @@ describe('a new source', () => {
     expect(router.state.location.pathname).toBe(`${PAGES}/${deploy.id}`);
     expect(server.callsTo(`POST ${SOURCES}`).at(-1)?.body).toEqual({
       name: 'Deploy token',
+      scope: 'organization',
       config: { kind: 'static' },
       credential: { value: SECRET },
     });
     expect(kept(queryClient)).not.toContain(SECRET);
     expect(router.state.location.href).not.toContain(SECRET);
+  });
+
+  it('of a member is only for them, and of a kind that they may add', async () => {
+    const { server, user, container } = open('/new', { role: 'member', sources: [own] });
+    await heading('Add a connection');
+    expect(screen.queryByRole('combobox', { name: 'Can be used by' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'AWS role' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'HashiCorp Vault' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Private network' })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+    server.on(`POST ${SOURCES}`, () => Response.json(own, { status: 201 }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'My package registry');
+    await user.type(screen.getByLabelText(/^Value/), SECRET);
+    await user.click(button('Add connection'));
+    await heading(/^My package registry/);
+    expect(server.callsTo(`POST ${SOURCES}`)[0]?.body).toMatchObject({ scope: 'personal' });
+    await user.click(button('Give it to sessions'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/Programs in your sessions can read/);
   });
 
   it('asks for what the kind needs, and shows a refusal of the API', async () => {
@@ -221,6 +255,7 @@ describe('a private network', () => {
     const body = server.callsTo(`POST ${SOURCES}`).at(-1)?.body as { config: object };
     expect(body).toEqual({
       name: 'Office',
+      scope: 'organization',
       config: {
         kind: 'vpn_wireguard',
         endpoint: 'vpn.example.test:51820',

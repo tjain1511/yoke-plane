@@ -1,4 +1,4 @@
-import type { PutSecretSourceConfiguration } from '@yoke/contracts';
+import { type PutSecretSourceConfiguration, SecretSourceKind } from '@yoke/contracts';
 import {
   Alert,
   Button,
@@ -31,6 +31,8 @@ export interface SourceFormProps {
   initial: SourceValues;
   /** The kind stays as it is once there is a source. */
   exists: boolean;
+  /** Those to choose from. */
+  kinds?: readonly SecretSourceKind[];
   /** Fields above these ones, which the caller checks in `accept`. */
   children?: ReactNode;
   submitLabel: string;
@@ -50,6 +52,7 @@ export interface SourceFormProps {
 export function SourceForm({
   initial,
   exists,
+  kinds = SecretSourceKind.options,
   children,
   submitLabel,
   failure,
@@ -60,7 +63,9 @@ export function SourceForm({
   onSubmit,
   accept = () => true,
 }: SourceFormProps) {
-  const [values, setValues] = useState(initial);
+  const [entered, setValues] = useState(initial);
+  // Who can use it is chosen above, and decides which kinds there are.
+  const values = kinds.includes(entered.kind) ? entered : { ...entered, kind: kinds[0] ?? entered.kind };
   const [credential, setCredential] = useState(NO_CREDENTIAL);
   const [found, setFound] = useState<SourceProblems>({});
   const [attempt, setAttempt] = useState<unknown>(null);
@@ -117,7 +122,7 @@ export function SourceForm({
               change({ kind: kind as SourceValues['kind'] });
             }}
           >
-            {(['static', 'vault', 'aws_role', 'vpn_wireguard'] as const).map((kind) => (
+            {kinds.map((kind) => (
               <RadioGroupItem
                 key={kind}
                 value={kind}

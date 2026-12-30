@@ -1,5 +1,6 @@
 import { AddressNotAllowedError, checkPublicUrl } from '@yoke/config';
 import {
+  type ConnectionScope,
   CreateSecretBinding,
   CreateSecretSource,
   deliveredVariables,
@@ -32,7 +33,7 @@ import {
   type SecretSourceRecord,
   updateSecretSource,
 } from '@yoke/db';
-import { bindingConflict } from '@yoke/domain';
+import { allows, bindingConflict, type Permission } from '@yoke/domain';
 import { identitySubject, SecretUnavailableError } from '@yoke/secrets';
 import { AWS_FIELDS, greetWireGuardServer, SourceError } from '@yoke/secrets/sources';
 import type { FastifyInstance } from 'fastify';
@@ -60,7 +61,7 @@ import {
 import { bindingView, chooseSecretBindings, sessionBindings } from '../secret-bindings.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import { unavailable } from '../session-secrets.ts';
-import { loadSettings } from '../settings.ts';
+import { loadSettings, refusedBy } from '../settings.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { identityIssuerUrl } from './identity.ts';
 
@@ -95,6 +96,7 @@ export function registerSecretSourceRoutes(
     return {
       id: source.id,
       name: source.name,
+      scope: scopeOf(source),
       projectId: source.projectId,
       status: source.disabledAt ? 'disabled' : 'active',
       config: settings,
@@ -111,7 +113,7 @@ export function registerSecretSourceRoutes(
     };
   };
   const detailOf = async (call: TenantCall, id: string): Promise<SecretSourceView> =>
-    viewOf(call, await sourceOf(call, id), await listSecretBindings(call.trx, call.ctx));
+    viewOf(call, await sourceOf(call, id), await listSecretBindings(call.trx, call.ctx, call.ctx));
 
   /** The address is checked again when a request is made, by where its name leads then. */
   const requireAddress = (settings: SecretSourceConfig): void => {
@@ -138,7 +140,12 @@ export function registerSecretSourceRoutes(
     projectId: string | null,
   ) => {
     const settings = await loadSettings(trx, ctx, config, projectId === null ? {} : { projectId });
-    const problem = unavailable(source, settings['connections.enabledKinds'].value);
+    const personal = settings['connections.allowPersonal'];
+    if (source.ownerUserId !== null && !personal.value) {
+      const message = 'personal connections are turned off here';
+      throw refusedBy('not_allowed_by_policy', message, 'connections.allowPersonal', personal);
+    }
+    const problem = unavailable(source, settings);
     if (problem !== null) throw new ApiError('conflict', `the connection cannot be used: ${problem}`);
   };
 
@@ -173,10 +180,11 @@ export function registerSecretSourceRoutes(
   app.get(
     '/secret-sources',
     tenant(async (call): Promise<SecretSourceList> => {
-      requirePermission(call, 'secret_source.manage');
-      const bindings = await listSecretBindings(call.trx, call.ctx);
+      requireAnyManager(call);
+      const bindings = await listSecretBindings(call.trx, call.ctx, call.ctx);
       const items: SecretSourceView[] = [];
-      for (const source of await listSecretSources(call.trx, call.ctx)) {
+      for (const source of await listSecretSources(call.trx, call.ctx, call.ctx)) {
+        if (!allows(call.ctx, managing(source))) continue;
         items.push(await viewOf(call, source, bindings));
       }
       return { items, nextCursor: null };
@@ -187,14 +195,18 @@ export function registerSecretSourceRoutes(
     '/secret-sources',
     tenant(async (call) => {
       const { trx, ctx, now } = call;
-      requirePermission(call, 'secret_source.manage');
+      requireAnyManager(call);
       const input = parse(CreateSecretSource, call.request.body);
       const projectId = input.projectId ?? null;
+      const personal = input.scope === 'personal';
+      const ownerUserId = personal ? ctx.userId : null;
+      requirePermission(call, managing({ ownerUserId }));
       await requireProject(call, projectId);
       requireAddress(input.config);
-      await requireKind(call, { config: input.config, disabledAt: null }, projectId);
+      await requireKind(call, { config: input.config, disabledAt: null, ownerUserId }, projectId);
       await lockSecretSources(trx, ctx);
       const created = await createSecretSource(trx, ctx, {
+        personal,
         projectId,
         name: input.name,
         config: input.config,
@@ -204,7 +216,7 @@ export function registerSecretSourceRoutes(
       if (!created.ok) throw nameTaken();
       const added = { id: created.value, name: input.name, config: input.config };
       await setNetworkPeers(trx, ctx, secrets, added, now);
-      await audit(call, 'create', created.value, { kind: input.config.kind, projectId });
+      await audit(call, 'create', created.value, { kind: input.config.kind, scope: input.scope, projectId });
       call.reply.code(201);
       return detailOf(call, created.value);
     }),
@@ -212,20 +224,17 @@ export function registerSecretSourceRoutes(
 
   app.get(
     '/secret-sources/:sourceId',
-    tenant((call) => {
-      requirePermission(call, 'secret_source.manage');
-      return detailOf(call, sourceIdOf(call));
-    }),
+    tenant(async (call) => detailOf(call, (await managedSource(call)).id)),
   );
 
   app.patch(
     '/secret-sources/:sourceId',
     tenant(async (call) => {
       const { trx, ctx, now } = call;
-      requirePermission(call, 'secret_source.manage');
+      requireAnyManager(call);
       const { name, status } = parse(UpdateSecretSource, call.request.body);
       await lockSecretSources(trx, ctx);
-      const source = await sourceOf(call, sourceIdOf(call));
+      const source = await managedSource(call);
       const disabledAt =
         status === undefined ? undefined : status === 'active' ? null : (source.disabledAt ?? now);
       const updated = await updateSecretSource(trx, ctx, source, { name, disabledAt });
@@ -246,11 +255,11 @@ export function registerSecretSourceRoutes(
     '/secret-sources/:sourceId/configuration',
     tenant(async (call) => {
       const { trx, ctx, now } = call;
-      requirePermission(call, 'secret_source.manage');
+      await managedSource(call);
       const input = parse(PutSecretSourceConfiguration, call.request.body);
       requireAddress(input.config);
       await lockSecretSources(trx, ctx);
-      const source = await sourceOf(call, sourceIdOf(call));
+      const source = await managedSource(call);
       if (input.config.kind !== source.config.kind) {
         throw new ApiError('conflict', 'a source cannot become one of another kind; add another one');
       }
@@ -267,9 +276,8 @@ export function registerSecretSourceRoutes(
   // No transaction stays open while the source answers, so this runs one before and one after.
   app.post('/secret-sources/:sourceId/validate', async (request, reply) => {
     const { source, credential, use, peer } = await runInTenant(deps, request, reply, async (call) => {
-      requirePermission(call, 'secret_source.manage');
-      const chosen = await sourceOf(call, sourceIdOf(call));
-      await requireKind(call, { config: chosen.config, disabledAt: null }, chosen.projectId);
+      const chosen = await managedSource(call);
+      await requireKind(call, { ...chosen, disabledAt: null }, chosen.projectId);
       const { userId, organizationId } = call.ctx;
       // There is no session, so the other side is shown the source in its place.
       const { id: sourceId } = chosen;
@@ -317,7 +325,7 @@ export function registerSecretSourceRoutes(
           ? await checkNetwork(source, credential, peer)
           : await reader.check(source, credential, use);
     return runInTenant(deps, request, reply, async (call) => {
-      requirePermission(call, 'secret_source.manage');
+      requirePermission(call, managing(source));
       const { trx, ctx, now } = call;
       const { id, version } = source;
       await recordSecretSourceCheck(trx, ctx, { id, version, problem, now });
@@ -330,9 +338,9 @@ export function registerSecretSourceRoutes(
     '/secret-sources/:sourceId',
     tenant(async (call) => {
       const { trx, ctx, now } = call;
-      requirePermission(call, 'secret_source.manage');
+      requireAnyManager(call);
       await lockSecretSources(trx, ctx);
-      const source = await sourceOf(call, sourceIdOf(call));
+      const source = await managedSource(call);
       await updateMachinesOf(trx, ctx, source.id, now);
       await setNetworkPeers(trx, ctx, secrets, { ...source, config: null }, now);
       await removeSecretSource(trx, ctx, { id: source.id, now });
@@ -347,8 +355,7 @@ export function registerSecretSourceRoutes(
   app.get(
     '/secret-sources/:sourceId/peers',
     tenant(async (call): Promise<NetworkPeerList> => {
-      requirePermission(call, 'secret_source.manage');
-      const { id } = await sourceOf(call, sourceIdOf(call));
+      const { id } = await managedSource(call);
       const peers = await listNetworkPeers(call.trx, call.ctx, id);
       return {
         items: peers.map(({ address, publicKey, inUse }) => ({ address, publicKey, inUse })),
@@ -362,11 +369,10 @@ export function registerSecretSourceRoutes(
     tenant(async (call): Promise<SecretBindingList> => {
       requirePermission(call, 'secret_source.use');
       const { projectId } = parse(SecretBindingQuery, call.request.query);
-      const bindings = await listSecretBindings(
-        call.trx,
-        call.ctx,
-        projectId === undefined ? {} : { projectId },
-      );
+      const bindings = await listSecretBindings(call.trx, call.ctx, {
+        userId: call.ctx.userId,
+        ...(projectId !== undefined && { projectId }),
+      });
       return { items: bindings.map(bindingView), nextCursor: null };
     }),
   );
@@ -375,18 +381,19 @@ export function registerSecretSourceRoutes(
     '/secret-bindings',
     tenant(async (call) => {
       const { trx, ctx, now } = call;
-      requirePermission(call, 'secret_source.manage');
+      requireAnyManager(call);
       const { sourceId, mode, delivery, ...input } = parse(CreateSecretBinding, call.request.body);
       await lockSecretSources(trx, ctx);
-      const source = await sourceOf(call, sourceId);
+      const source = await managedSource(call, sourceId);
       const projectId = input.projectId ?? source.projectId;
       await requireProject(call, projectId);
       if (source.projectId !== null && projectId !== source.projectId) {
         throw new ApiError('validation_failed', 'the source belongs to another project');
       }
       requireFields(source.config, delivery);
-      const others = await listSecretBindings(trx, ctx);
-      const candidate = { id: '', sourceId, projectId, mode, delivery };
+      const others = await listSecretBindings(trx, ctx, ctx);
+      const { ownerUserId } = source;
+      const candidate = { id: '', sourceId, ownerUserId, projectId, mode, delivery };
       // Optional ones may overlap: whoever chooses for a session cannot choose both.
       for (const other of mode === 'always' ? others : []) {
         const both = bindingConflict(other, candidate);
@@ -398,7 +405,7 @@ export function registerSecretSourceRoutes(
       const detail = { bindingId: id, projectId, mode, delivery: delivery.type, variables };
       await audit(call, 'bind', sourceId, detail);
       call.reply.code(201);
-      const created = (await listSecretBindings(trx, ctx)).find((binding) => binding.id === id);
+      const created = (await listSecretBindings(trx, ctx, ctx)).find((binding) => binding.id === id);
       if (!created) throw new Error(`binding ${id} was not stored`);
       return bindingView(created);
     }),
@@ -408,10 +415,11 @@ export function registerSecretSourceRoutes(
     '/secret-bindings/:bindingId',
     tenant(async (call) => {
       const { trx, ctx, now } = call;
-      requirePermission(call, 'secret_source.manage');
+      requireAnyManager(call);
       const { bindingId } = parse(BindingParams, call.request.params);
       await lockSecretSources(trx, ctx);
-      const binding = (await listSecretBindings(trx, ctx)).find(({ id }) => id === bindingId);
+      const binding = (await listSecretBindings(trx, ctx, ctx)).find(({ id }) => id === bindingId);
+      if (binding) requirePermission(call, managing(binding));
       if (!binding || !(await removeSecretBinding(trx, ctx, { id: bindingId, now }))) {
         throw notFound('secret binding');
       }
@@ -475,8 +483,24 @@ function isPublicHttps(url: string): boolean {
 const sourceIdOf = (call: TenantCall): string => parse(SourceParams, call.request.params).sourceId;
 
 async function sourceOf({ trx, ctx }: TenantCall, id: string): Promise<SecretSourceRecord> {
-  const [source] = await listSecretSources(trx, ctx, { id });
+  const [source] = await listSecretSources(trx, ctx, { id, userId: ctx.userId });
   if (!source) throw notFound('secret source');
+  return source;
+}
+
+const scopeOf = ({ ownerUserId }: Pick<SecretSourceRecord, 'ownerUserId'>): ConnectionScope =>
+  ownerUserId === null ? 'organization' : 'personal';
+/** What it takes to change a source. The personal ones of others are never found. */
+const managing = ({ ownerUserId }: Pick<SecretSourceRecord, 'ownerUserId'>): Permission =>
+  ownerUserId === null ? 'secret_source.manage' : 'secret_source.manage_own';
+/** Asked before a source is looked for, so that nobody else learns which ones there are. */
+function requireAnyManager(call: TenantCall): void {
+  if (!allows(call.ctx, 'secret_source.manage')) requirePermission(call, 'secret_source.manage_own');
+}
+async function managedSource(call: TenantCall, id = sourceIdOf(call)): Promise<SecretSourceRecord> {
+  requireAnyManager(call);
+  const source = await sourceOf(call, id);
+  requirePermission(call, managing(source));
   return source;
 }
 

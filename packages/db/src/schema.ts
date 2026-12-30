@@ -575,6 +575,7 @@ export interface Database {
     id: string;
     organization_id: string;
     project_id: string | null;
+    owner_user_id: string | null;
     name: string;
     kind: SecretSourceKind;
     config: Json<SecretSourceConfig>;

@@ -2,6 +2,7 @@ import type { MachineNetworkList, SecretSourceConfig } from '@yoke/contracts';
 import { machineAddresses } from '@yoke/contracts';
 import {
   addNetworkPeer,
+  type BindingSession,
   enqueueJob,
   getCurrentMachine,
   listMachineNetworks,
@@ -75,7 +76,7 @@ export async function updateMachinesOf(
 export async function updateSessionNetworks(
   trx: Trx,
   tenant: TenantScope,
-  session: { id: string; projectId: string },
+  session: BindingSession,
   now: Date,
 ): Promise<void> {
   const machine = await getCurrentMachine(trx, tenant, session.id);
@@ -89,7 +90,7 @@ export async function updateSessionNetworks(
 export async function sessionNetworks(
   trx: Trx,
   tenant: TenantScope,
-  session: { id: string; projectId: string },
+  session: BindingSession,
 ): Promise<MachineNetworkList> {
   const machine = await getCurrentMachine(trx, tenant, session.id);
   if (!machine || !AWAKE.includes(machine.status)) return { items: [], nextCursor: null };
@@ -109,7 +110,7 @@ export async function sessionNetworks(
 export async function networksForTurn(
   trx: Trx,
   tenant: TenantScope,
-  session: { id: string; projectId: string },
+  session: BindingSession,
   machineId: string,
   now: Date,
 ): Promise<{ ok: true } | { ok: false; error: string } | { wait: true }> {

@@ -26,7 +26,7 @@ export const accessOf = (role: Role) => ({
   manageOwnTokens: atLeast(role, 'member'), // token.manage_own
   manageTokens: atLeast(role, 'admin'), // token.manage
   manageAutomation: atLeast(role, 'admin'), // automation.manage
-  useSecrets: atLeast(role, 'member'), // secret_source.use
+  useSecrets: atLeast(role, 'member'), // secret_source.use, secret_source.manage_own
   manageSecrets: atLeast(role, 'admin'), // secret_source.manage
   useGitAccounts: atLeast(role, 'member'), // git_account.use, git_account.manage_own
   readAllGitAccounts: atLeast(role, 'admin'), // git_account.read_all

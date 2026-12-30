@@ -13,6 +13,15 @@ export type SecretSourceKind = z.infer<typeof SecretSourceKind>;
 export const ConnectionKind = SecretSourceKind.exclude(['static']);
 export type ConnectionKind = z.infer<typeof ConnectionKind>;
 
+/** `organization`: administrators set it up for everybody. `personal`: one member's own, for their sessions. */
+export const ConnectionScope = z.enum(['organization', 'personal']);
+export type ConnectionScope = z.infer<typeof ConnectionScope>;
+/**
+ * What a member may set up alone. Those that lead to an address somebody enters are for administrators: the
+ * address is reached from where this installation runs.
+ */
+export const PERSONAL_KINDS: readonly SecretSourceKind[] = ['static', 'aws_role'];
+
 const line = (max: number) =>
   z
     .string()
@@ -187,9 +196,19 @@ export type PutSecretSourceConfiguration = z.infer<typeof PutSecretSourceConfigu
 const SourceName = line(100);
 export const CreateSecretSource = Configuration.extend({
   name: SourceName,
-  /** Leave it out for one that every project of the organization can use. */
+  scope: ConnectionScope.default('organization'),
+  /** Leave it out for one that every project of the organization can use, and for a personal one. */
   projectId: Id.optional(),
-}).refine(fits, FITS);
+})
+  .refine(fits, FITS)
+  .refine(({ scope, projectId }) => scope !== 'personal' || projectId === undefined, {
+    path: ['projectId'],
+    error: 'a personal connection belongs to no project',
+  })
+  .refine(({ scope, config }) => scope !== 'personal' || PERSONAL_KINDS.includes(config.kind), {
+    path: ['config', 'kind'],
+    error: 'only administrators can add a connection of this kind',
+  });
 export type CreateSecretSource = z.infer<typeof CreateSecretSource>;
 
 export const UpdateSecretSource = z.strictObject({
@@ -213,6 +232,8 @@ export type SourceIdentity = z.infer<typeof SourceIdentity>;
 export const SecretSourceView = z.object({
   id: Id,
   name: z.string(),
+  /** `personal` only ever for the one who asks: nobody is shown somebody else's. */
+  scope: ConnectionScope,
   projectId: Id.nullable(),
   status: z.enum(['active', 'disabled']),
   config: SecretSourceConfig,
@@ -318,6 +339,7 @@ export const SecretBindingView = z.object({
     name: z.string(),
     kind: SecretSourceKind,
     status: z.enum(['active', 'disabled']),
+    scope: ConnectionScope,
   }),
   projectId: Id.nullable(),
   mode: SecretBindingMode,

@@ -615,6 +615,14 @@ export const SETTINGS: SettingRegistry = {
     type: 'boolean',
     default: true,
   },
+  'connections.allowPersonal': {
+    ...access,
+    title: 'Personal connections',
+    description:
+      'Whether members may add connections of their own, which only their sessions get. Turned off, turns that need one fail.',
+    default: true,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
   'connections.enabledKinds': {
     ...git,
     title: 'Kinds of connections',

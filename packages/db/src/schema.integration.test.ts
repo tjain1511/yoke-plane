@@ -552,6 +552,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     id: 'uuid',
     organization_id: 'uuid',
     project_id: 'uuid?',
+    owner_user_id: 'uuid?',
     name: 'text',
     kind: 'text',
     config: 'jsonb',

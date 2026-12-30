@@ -25,6 +25,7 @@ export const SOURCE_IDS = {
   registry: demoId('020', 4),
   cloud: demoId('020', 5),
   office: demoId('020', 6),
+  own: demoId('020', 7),
 } as const;
 export const BINDING_IDS = {
   deploy: demoId('021', 1),
@@ -32,6 +33,7 @@ export const BINDING_IDS = {
   reports: demoId('021', 3),
   registry: demoId('021', 4),
   office: demoId('021', 5),
+  own: demoId('021', 6),
 } as const;
 
 const CLOUD: SecretSourceConfig = {
@@ -82,6 +84,7 @@ export function secretSources(now: number): SecretSourceView[] {
     fingerprint: string,
     usedMs: number | null,
   ): SecretSourceView => ({
+    scope: 'organization',
     projectId: null,
     status: 'active',
     version: 1,
@@ -166,14 +169,20 @@ export function secretSources(now: number): SecretSourceView[] {
       ...source({ id: SOURCE_IDS.office, name: 'Office network', config: OFFICE }, '', -8 * MINUTE),
       credential: null,
     },
+    source(
+      { id: SOURCE_IDS.own, name: 'My package registry', scope: 'personal', config: { kind: 'static' } },
+      '71fe02bd',
+      -4 * 60 * MINUTE,
+    ),
   ];
 }
 
-const refOf = ({ id, name, config, status }: SecretSourceView): SecretBindingView['source'] => ({
+const refOf = ({ id, name, config, status, scope }: SecretSourceView): SecretBindingView['source'] => ({
   id,
   name,
   kind: config.kind,
   status,
+  scope,
 });
 
 export function secretBindings(now: number): SecretBindingView[] {
@@ -207,6 +216,10 @@ export function secretBindings(now: number): SecretBindingView[] {
     ...binding('registry', {
       mode: 'optional',
       delivery: { type: 'environment', variables: { REGISTRY_KEY: 'value' } },
+    }),
+    ...binding('own', {
+      mode: 'always',
+      delivery: { type: 'environment', variables: { NPM_TOKEN: 'value' } },
     }),
     ...binding('office', { mode: 'optional', delivery: { type: 'private_network', required: false } }),
   ];
@@ -248,16 +261,17 @@ export function createDemoSecrets(now: number) {
   });
 
   function createSource(body: unknown) {
-    const { name, projectId, config } = CreateSecretSource.parse(body);
+    const { name, scope, projectId, config } = CreateSecretSource.parse(body);
     const id = crypto.randomUUID();
     const identity = identityOf(id, config);
-    if (sources.some((source) => source.name === name)) {
+    if (sources.some((source) => source.name === name && source.scope === scope)) {
       return refuse(409, 'conflict', 'a connection with this name already exists here');
     }
     return save(
       {
         id,
         name,
+        scope,
         projectId: projectId ?? null,
         status: 'active',
         config,
@@ -328,7 +342,13 @@ export function createDemoSecrets(now: number) {
     bindings.filter((item) => projectId === null || item.projectId === null || item.projectId === projectId);
 
   /** `null` for a resource that is not about secrets. */
-  function route(method: string, path: string[], url: URL, body: unknown): Response | null {
+  function route(
+    method: string,
+    path: string[],
+    url: URL,
+    body: unknown,
+    { admin }: { admin: boolean },
+  ): Response | null {
     const [resource, id, action] = path;
     if (resource === 'secret-bindings') {
       if (method === 'GET') return page(inProject(url.searchParams.get('projectId')));
@@ -337,7 +357,10 @@ export function createDemoSecrets(now: number) {
       return gone();
     }
     if (resource !== 'secret-sources') return null;
-    if (id === undefined) return method === 'GET' ? page(sources.map(viewOf)) : createSource(body);
+    if (id === undefined) {
+      if (method !== 'GET') return createSource(body);
+      return page(sources.filter(({ scope }) => admin || scope === 'personal').map(viewOf));
+    }
     const source = sources.find((item) => item.id === id);
     if (!source) return refuse(404, 'not_found', 'secret source not found');
     if (action === 'peers') return page(peersOf(source.config));

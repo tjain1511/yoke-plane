@@ -94,6 +94,8 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const images = createDemoImages();
   const me: Me = structuredClone(data.ME);
   const governance = createDemoGovernance(now, me);
+  const isAdmin = (org: string) =>
+    me.organizations.some(({ slug, role }) => slug === org && role === 'admin');
   const projects: Record<string, Project[]> = { acme: data.projects(now), globex: data.projects(now) };
   const repositories = createDemoRepositories(now);
   const conversations = new Map<string, Conversation>();
@@ -575,7 +577,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       connectors.route(method, path, body) ??
       skills.route(method, path, body) ??
       automation.route(method, path, body) ??
-      secrets.route(method, path, url, body) ??
+      secrets.route(method, path, url, body, { admin: isAdmin(org) }) ??
       git.route(method, path, url, body);
     if (answer) return answer;
     if (resource === 'audit') return page(data.audit(now));

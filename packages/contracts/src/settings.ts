@@ -137,6 +137,7 @@ export const SETTING_VALUES = {
   'git.commitName': CommitName.nullable(),
   'git.commitEmail': CommitEmail.nullable(),
   'git.draftPullRequests': z.boolean(),
+  'connections.allowPersonal': z.boolean(),
   'connections.enabledKinds': z
     .array(ConnectionKind)
     .max(ConnectionKind.options.length)

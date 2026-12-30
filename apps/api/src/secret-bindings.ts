@@ -1,5 +1,6 @@
 import type { SecretBindingView, SessionSecretBindingList } from '@yoke/contracts';
 import {
+  type BindingSession,
   listSecretBindings,
   listSessionSecretBindings,
   type SecretBinding,
@@ -26,6 +27,7 @@ export const bindingView = ({
     name: source.name,
     kind: source.config.kind,
     status: source.disabledAt ? 'disabled' : 'active',
+    scope: source.ownerUserId === null ? 'organization' : 'personal',
   },
   projectId,
   mode,
@@ -36,7 +38,7 @@ export const bindingView = ({
 export async function sessionBindings(
   trx: Trx,
   tenant: TenantScope,
-  session: { id: string; projectId: string },
+  session: BindingSession,
 ): Promise<SessionSecretBindingList> {
   const bindings = await listSessionSecretBindings(trx, tenant, session);
   const items = bindings.map((binding) => ({ ...bindingView(binding), chosen: binding.chosen }));
@@ -49,15 +51,15 @@ export async function sessionBindings(
  */
 export async function chooseSecretBindings(
   call: Action,
-  session: { id: string; projectId: string },
+  session: BindingSession,
   bindingIds: readonly string[],
 ): Promise<void> {
   const { trx, ctx, now } = call;
   const target = { type: 'session', id: session.id };
   requirePermission(call, 'secret_source.use', target);
-  const offered = new Map(
-    (await listSecretBindings(trx, ctx, { projectId: session.projectId })).map((one) => [one.id, one]),
-  );
+  const { projectId, ownerUserId: userId } = session;
+  const bindings = await listSecretBindings(trx, ctx, { projectId, userId });
+  const offered = new Map(bindings.map((one) => [one.id, one]));
   const before = (await listSessionSecretBindings(trx, ctx, session)).filter(({ chosen }) => chosen);
   const kept = new Set(before.map(({ id }) => id));
   const chosen: SecretBinding[] = [];

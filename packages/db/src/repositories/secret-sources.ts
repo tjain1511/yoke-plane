@@ -8,6 +8,8 @@ import { newId, storableText, toJson } from '../values.ts';
 /** Where secrets of sessions come from. */
 export interface SecretSourceRecord {
   id: string;
+  /** The member whose own it is. Null when administrators set it up. */
+  ownerUserId: string | null;
   /** Null when every project can use it. */
   projectId: string | null;
   name: string;
@@ -26,6 +28,7 @@ export interface SecretSourceRecord {
 
 const toSource = (row: Selectable<Database['secret_sources']>): SecretSourceRecord => ({
   id: row.id,
+  ownerUserId: row.owner_user_id,
   projectId: row.project_id,
   name: row.name,
   config: row.config,
@@ -49,6 +52,8 @@ export async function createSecretSource(
   trx: Trx,
   ctx: TenantContext,
   input: {
+    /** For the caller alone. */
+    personal?: boolean;
     projectId: string | null;
     name: string;
     config: SecretSourceConfig;
@@ -62,6 +67,7 @@ export async function createSecretSource(
       id: newId(),
       organization_id: ctx.organizationId,
       project_id: input.projectId,
+      owner_user_id: input.personal ? ctx.userId : null,
       name: storableText(input.name),
       kind: input.config.kind,
       config: toJson(input.config),
@@ -75,17 +81,23 @@ export async function createSecretSource(
   return row ? ok(row.id) : err('name_taken');
 }
 
-/** Those that were not removed, by name. */
+/** Those of the organization that were not removed, and the personal ones of one user, by name. */
 export async function listSecretSources(
   trx: Trx,
   tenant: TenantScope,
-  { id }: { id?: string } = {},
+  { id, userId }: { id?: string; userId: string | null },
 ): Promise<SecretSourceRecord[]> {
   const rows = await trx
     .selectFrom('secret_sources')
     .selectAll()
     .where('organization_id', '=', tenant.organizationId)
     .where('removed_at', 'is', null)
+    .where((eb) =>
+      eb.or([
+        eb('owner_user_id', 'is', null),
+        ...(userId === null ? [] : [eb('owner_user_id', '=', userId)]),
+      ]),
+    )
     .$if(id !== undefined, (query) => query.where('id', '=', id ?? ''))
     .orderBy('name')
     .orderBy('id')
@@ -97,7 +109,7 @@ export async function listSecretSources(
 export async function updateSecretSource(
   trx: Trx,
   tenant: TenantScope,
-  source: Pick<SecretSourceRecord, 'id' | 'projectId'>,
+  source: Pick<SecretSourceRecord, 'id' | 'projectId' | 'ownerUserId'>,
   { name, disabledAt }: { name?: string | undefined; disabledAt?: Date | null | undefined },
 ): Promise<Result<undefined, 'name_taken'>> {
   if (name !== undefined) {
@@ -105,7 +117,8 @@ export async function updateSecretSource(
       .selectFrom('secret_sources')
       .select('id')
       .where('organization_id', '=', tenant.organizationId)
-      .where('project_id', source.projectId === null ? 'is' : '=', source.projectId)
+      .where('project_id', 'is not distinct from', source.projectId)
+      .where('owner_user_id', 'is not distinct from', source.ownerUserId)
       .where('name', '=', storableText(name))
       .where('id', '<>', source.id)
       .where('removed_at', 'is', null)
@@ -176,6 +189,18 @@ export async function recordSecretSourceUse(
     .execute();
 }
 
+/** The personal sources of a member who leaves. Returns the secrets to revoke. */
+export async function removePersonalSecretSources(
+  trx: Trx,
+  tenant: TenantScope,
+  { userId, now }: { userId: string; now: Date },
+): Promise<string[]> {
+  const sources = await listSecretSources(trx, tenant, { userId });
+  const own = sources.filter(({ ownerUserId }) => ownerUserId === userId);
+  for (const { id } of own) await removeSecretSource(trx, tenant, { id, now });
+  return own.flatMap(({ credentialSecretId }) => credentialSecretId ?? []);
+}
+
 /** Ends its bindings too. Revoke its credential in the same transaction. */
 export async function removeSecretSource(
   trx: Trx,
@@ -197,6 +222,13 @@ export async function removeSecretSource(
 export interface SecretBinding extends BindingRule {
   createdAt: Date;
   source: SecretSourceRecord;
+}
+
+/** What decides which bindings a session can have. */
+export interface BindingSession {
+  id: string;
+  projectId: string;
+  ownerUserId: string;
 }
 
 export async function createSecretBinding(
@@ -227,11 +259,14 @@ export async function createSecretBinding(
   return id;
 }
 
-/** Those that were not removed, oldest first. With `projectId`, those that count in that project. */
+/**
+ * Those that were not removed, oldest first. With `projectId`, those that count in that project. Of personal
+ * sources only those of `userId`.
+ */
 export async function listSecretBindings(
   trx: Trx,
   tenant: TenantScope,
-  { projectId }: { projectId?: string } = {},
+  { projectId, userId }: { projectId?: string; userId: string | null },
 ): Promise<SecretBinding[]> {
   const rows = await trx
     .selectFrom('secret_bindings')
@@ -244,13 +279,16 @@ export async function listSecretBindings(
     .orderBy('created_at')
     .orderBy('id')
     .execute();
-  const sources = new Map((await listSecretSources(trx, tenant)).map((source) => [source.id, source]));
+  const sources = new Map(
+    (await listSecretSources(trx, tenant, { userId })).map((source) => [source.id, source]),
+  );
   return rows.flatMap((row) => {
     const source = sources.get(row.source_id);
     if (!source) return [];
     return {
       id: row.id,
       sourceId: row.source_id,
+      ownerUserId: source.ownerUserId,
       projectId: row.project_id,
       mode: row.mode,
       delivery: row.delivery,
@@ -277,13 +315,17 @@ export async function removeSecretBinding(
   return row !== undefined;
 }
 
-/** The bindings that count for a session now: all of its scope, and the optional ones that it chose. */
+/**
+ * The bindings that count for a session now: all of its scope, and the optional ones that it chose. Personal
+ * ones only if they are of the owner of the session.
+ */
 export async function listSessionSecretBindings(
   trx: Trx,
   tenant: TenantScope,
-  session: { id: string; projectId: string },
+  session: BindingSession,
 ): Promise<(SecretBinding & { chosen: boolean })[]> {
-  const bindings = await listSecretBindings(trx, tenant, { projectId: session.projectId });
+  const { projectId, ownerUserId: userId } = session;
+  const bindings = await listSecretBindings(trx, tenant, { projectId, userId });
   if (bindings.length === 0) return [];
   const rows = await trx
     .selectFrom('session_secret_bindings')

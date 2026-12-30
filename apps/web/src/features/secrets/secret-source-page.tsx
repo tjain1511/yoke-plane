@@ -54,7 +54,7 @@ import { sourceValues } from './source-values.ts';
 export function SecretSourcePage() {
   useDocumentTitle('Connection');
   const { access } = useOrg();
-  if (!access.manageSecrets) return <NoPermission need="the admin role to manage connections" />;
+  if (!access.useSecrets) return <NoPermission need="the member role to manage connections" />;
   return <LoadSource />;
 }
 
@@ -62,6 +62,9 @@ function LoadSource() {
   const { sourceId } = useParams({ from: '/o/$orgSlug/settings/secrets/$sourceId' });
   const { slug } = useOrg();
   const source = useSecretSource(slug, sourceId);
+  if (hasCode(source.error, 'forbidden')) {
+    return <NoPermission need="the admin role to manage this connection" />;
+  }
   if (hasCode(source.error, 'not_found') || hasCode(source.error, 'validation_failed')) {
     return (
       <EmptyState
@@ -304,10 +307,12 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
             {
               name: 'Can be used by',
               value:
-                projectId === null
-                  ? 'Every project'
-                  : (projects.data?.items.find(({ id }) => id === projectId)?.name ??
-                    (projects.data ? 'A removed project' : '…')),
+                source.scope === 'personal'
+                  ? 'Your sessions, and nobody else'
+                  : projectId === null
+                    ? 'Every project'
+                    : (projects.data?.items.find(({ id }) => id === projectId)?.name ??
+                      (projects.data ? 'A removed project' : '…')),
             },
             {
               // Of the record that is stored, so for a fixed value it is not the hash of the value.
@@ -454,7 +459,7 @@ function GivenTo({ source }: { source: SecretSourceView }) {
                   : 'Nothing yet. Say which sessions get it, and under which name.'}
               </p>
             ) : (
-              <BindingList label="What sessions get from it" bindings={own} manage showSource={false} />
+              <BindingList label="What sessions get from it" bindings={own} showSource={false} />
             );
           }}
         </Loaded>
