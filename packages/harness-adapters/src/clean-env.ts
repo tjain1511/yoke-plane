@@ -13,3 +13,7 @@ export function cleanEnv(
   }
   return { ...env, ...declared };
 }
+
+/** `path` with the platform's own commands in front. */
+export const pathWith = (toolPath: readonly string[] = [], path = '/usr/local/bin:/usr/bin:/bin'): string =>
+  [...toolPath, path].join(':');

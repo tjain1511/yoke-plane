@@ -100,17 +100,27 @@ export async function repositoryView(
     suggestion: {
       commitMessage: session.title,
       pullRequest: {
-        title: session.title,
-        body: pullRequestBody(
-          session,
-          report?.changes,
-          new URL(`/o/${orgSlug}/sessions/${session.id}`, config.YOKE_PUBLIC_URL),
-        ),
+        ...suggestedText(config, session, report?.changes, orgSlug),
         draft: settings['git.draftPullRequests'].value,
       },
     },
   };
 }
+
+/** What a pull request says unless somebody says something else. */
+export const suggestedText = (
+  config: Pick<ApiConfig, 'YOKE_PUBLIC_URL'>,
+  session: Session,
+  changes: RepositoryChanges | undefined,
+  orgSlug: string,
+): Pick<PullRequestText, 'title' | 'body'> => ({
+  title: session.title,
+  body: pullRequestBody(
+    session,
+    changes,
+    new URL(`/o/${orgSlug}/sessions/${session.id}`, config.YOKE_PUBLIC_URL),
+  ),
+});
 
 /** Text of others, so that it cannot be more than text. */
 const plain = (text: string) => text.replaceAll(/[\\`*_[\]<>@#|]/g, (character) => `\\${character}`);
@@ -311,7 +321,9 @@ export async function openPullRequest(
   { config, git }: Pick<Deps, 'config' | 'git'>,
   inSession: InSession,
   { title, body, draft }: PullRequestText,
-): Promise<void> {
+  /** `base`: another one than that of the session. `detail`: more for the audit log. */
+  { base: otherBase, detail = {} }: { base?: string | null; detail?: Record<string, unknown> } = {},
+): Promise<{ created: boolean }> {
   const planned = await inSession(async ({ trx, ctx, now }, session) => {
     const held = await repositoryOf(trx, ctx, session.id);
     if (held.pullRequest?.state === 'open' && held.pullRequest.head === held.branch) return undefined;
@@ -319,14 +331,15 @@ export async function openPullRequest(
     const account = await requireAccount(trx, ctx, settings, held, now);
     const changes = (await getRepositoryChanges(trx, ctx, session.id))?.changes;
     const { branch: head } = held;
-    const base = held.baseBranch ?? null;
+    const base = otherBase ?? held.baseBranch ?? null;
     if (head === null || base === null || head === base) {
       throw notReady('no_work_branch', 'the session is not on a branch of its own');
     }
     if (!changes?.published || changes.branch !== head) {
       throw notReady('nothing_to_push', `push the branch ${head} first`);
     }
-    if (changes.counts.ahead === 0) {
+    // They are counted from the base branch of the session.
+    if (base === held.baseBranch && changes.counts.ahead === 0) {
       throw notReady('nothing_to_push', `the branch ${head} has no commits that ${base} does not have`);
     }
     const since = new Date(now.getTime() - PULL_REQUEST_MS);
@@ -336,7 +349,7 @@ export async function openPullRequest(
     const input = { head, base, title, body, draft: draft ?? settings['git.draftPullRequests'].value };
     return { account, input, fullName: held.fullName, tenant: ctx };
   });
-  if (!planned) return;
+  if (!planned) return { created: false };
   const { account, input, fullName, tenant } = planned;
   const audit = (
     ctx: Caller,
@@ -351,6 +364,7 @@ export async function openPullRequest(
       repository: `${account.host}/${fullName}`,
       head: input.head,
       base: input.base,
+      ...detail,
       ...more.detail,
     },
   });
@@ -373,6 +387,7 @@ export async function openPullRequest(
     const { number, draft: isDraft } = pullRequest;
     await appendUserAction(trx, audit(ctx, session, { detail: { number, draft: isDraft, created } }), now);
   });
+  return { created };
 }
 
 /**

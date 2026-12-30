@@ -146,6 +146,7 @@ Write one directive per line. They run in order. Any other text, including an un
 | --- | --- |
 | plain text | Reply `Echo: <text>`, streamed as one `message.delta` per word |
 | `/tool <server> <tool> <json-args>` | `tool.requested`, then what the tool rules say (below). Arguments default to `{}` |
+| `/shell <command>` | Runs it where the turn works, as the tool `fake/shell`, which the tool rules decide about. Reply is what it printed, with `exit code <n>` when it failed |
 | `/slow <seconds>` | One `message.delta` every 100 ms for that long |
 | `/fail <message>` | `turn.failed` with that message; later lines do not run |
 | `/remember <key>=<value>` | Stores the fact in the harness's own session file on the machine. Reply `Remembered <key>` |

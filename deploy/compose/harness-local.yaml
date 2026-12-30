@@ -22,4 +22,4 @@ services:
     environment:
       YOKE_MACHINES_DIR: /machines
     # Not below /tmp, where Codex refuses to put its helper programs.
-    tmpfs: [/tmp, "/machines:mode=1777"]
+    tmpfs: [/tmp, "/machines:exec,mode=1777"]

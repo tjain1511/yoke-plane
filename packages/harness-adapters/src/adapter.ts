@@ -52,6 +52,8 @@ export interface TurnContext
    * they would be in the way.
    */
   stateDir?: string;
+  /** Directories with commands of the platform. They go in front of the PATH of all that the agent runs. */
+  toolPath?: readonly string[];
   /** All skills of the turn. Those of an earlier turn that are missing here must be gone from the machine. */
   skills?: readonly SkillPackage[];
 }
@@ -59,6 +61,8 @@ export interface TurnContext
 export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'restore'> {
   /** In the order of the message. With images, `input` may be empty. */
   images?: readonly TurnImage[];
+  /** What the agent should know about its machine. Goes in front of the message, for every harness alike. */
+  note?: string;
   /** How long commands may keep the turn open once nothing else in it runs. */
   backgroundMs?: number;
 }
