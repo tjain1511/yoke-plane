@@ -88,7 +88,7 @@ export class RailwayClient {
     const answer = GraphqlAnswer.parse(JSON.parse(text));
     const [problem] = answer.errors ?? [];
     if (!problem) return schema.parse(answer.data);
-    const message = this.#clean(`${what}: ${problem.message.slice(0, 500)}`);
+    const message = `${what}: ${this.#clean(problem.message).slice(0, 500)}`;
     // Railway gives the code of an internal error to a missing permission too.
     const unknown = problem.extensions?.code === 'INTERNAL_SERVER_ERROR' && !/not authorized/i.test(message);
     throw unknown ? new ComputeTimeoutError(message) : new ComputeRejectedError(message);
@@ -217,7 +217,7 @@ export class RailwayClient {
       if (status < 300) return { status, text };
       const { data } = GraphqlAnswer.safeParse(parse(text));
       const detail = data?.errors?.[0]?.message ?? text;
-      const message = this.#clean(`${what} answered ${String(status)}: ${detail.slice(0, 300)}`, token);
+      const message = `${what} answered ${String(status)}: ${this.#clean(detail, token).slice(0, 300)}`;
       const busy = status === 429;
       if (!busy && status < 500 && status !== 408) throw new ComputeRejectedError(message);
       if (last || !(busy || idempotent)) throw new ComputeTimeoutError(message);
@@ -225,6 +225,7 @@ export class RailwayClient {
     }
   }
 
+  /** Call it before a message is cut: a part of a token would not be found. */
   #clean(message: string, other = this.#options.token): string {
     return message.replaceAll(this.#options.token, '[redacted]').replaceAll(other, '[redacted]');
   }

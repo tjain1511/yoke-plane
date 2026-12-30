@@ -17,7 +17,13 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Reconciler } from './controller/reconciler.ts';
 import { clockTick } from './controller/clock.ts';
-import { ALERT_SECONDS, GRACE_SECONDS, Harness, LIFETIME_SECONDS } from './test-support.ts';
+import {
+  ALERT_SECONDS,
+  GRACE_SECONDS,
+  Harness,
+  type HarnessOptions,
+  LIFETIME_SECONDS,
+} from './test-support.ts';
 
 let db: MigratedDatabase;
 let acme: TestTenant;
@@ -157,7 +163,12 @@ describe('cleanup of a deleted provider profile', () => {
     readonly regions = new Map<string, unknown>();
     readonly lists: ProviderContext[] = [];
     readonly refusing = new Set<unknown>();
+    keepsMachines = false;
     onList: (ctx: ProviderContext) => Promise<void> = () => Promise.resolve();
+
+    override async destroy(ctx: ProviderContext, ref: MachineRef): Promise<void> {
+      if (!this.keepsMachines) await super.destroy(ctx, ref);
+    }
 
     override async *list(ctx: ProviderContext): AsyncGenerator<MachineObservation> {
       const { region } = ctx.profile.config;
@@ -172,9 +183,9 @@ describe('cleanup of a deleted provider profile', () => {
     }
   }
 
-  const setUp = () => {
+  const setUp = (options: Pick<HarnessOptions, 'credentials'> = {}) => {
     const account = new Account({ now: () => h.clock.now() });
-    const h: Harness = new Harness(db.app, acme, { adapter: () => account });
+    const h: Harness = new Harness(db.app, acme, { ...options, adapter: () => account });
     const reconciler = new Reconciler(h.deps);
     const add = async (region: string, machineKey = `${randomUUID()}:1`) => {
       await create(h, machineKey);
@@ -297,6 +308,37 @@ describe('cleanup of a deleted provider profile', () => {
     await reconciler.tick();
     expect(keys(h)).toEqual([]);
     expect(await stateOf(profileId)).toEqual({ removed: true, error: null, revoked: [true] });
+  });
+
+  it('names the machine that the provider still lists', async () => {
+    const { h, account, reconciler, add, remove } = setUp();
+    const orphan = await add('a');
+    const profileId = await remove([{ config: { region: 'a' }, apiKey: 'key' }]);
+    h.clock.advance(GRACE_SECONDS);
+    account.keepsMachines = true;
+    await reconciler.tick();
+    const error = `the provider still lists machine ${orphan}`;
+    expect(await stateOf(profileId)).toEqual({ removed: false, error, revoked: [false] });
+  });
+
+  const UNEXPECTED = 'The cleanup failed unexpectedly. It will be tried again.';
+
+  it('does not blame the credentials when the database fails', async () => {
+    const resolve = () => Promise.reject(new Error('the connection to the database ended'));
+    const { h, reconciler, remove } = setUp({ credentials: { resolve } });
+    const profileId = await remove([{ config: { region: 'a' }, apiKey: 'key' }]);
+    h.clock.advance(GRACE_SECONDS);
+    await reconciler.tick();
+    expect(await stateOf(profileId)).toEqual({ removed: false, error: UNEXPECTED, revoked: [false] });
+  });
+
+  it('keeps the text of an error that nobody foresaw to the log', async () => {
+    const { h, account, reconciler, remove } = setUp();
+    const profileId = await remove([{ config: { region: 'a' }, apiKey: 'key' }]);
+    h.clock.advance(GRACE_SECONDS);
+    account.onList = () => Promise.reject(new TypeError('internal detail'));
+    await reconciler.tick();
+    expect(await stateOf(profileId)).toEqual({ removed: false, error: UNEXPECTED, revoked: [false] });
   });
 
   it('waits for a machine that is too young to judge', async () => {

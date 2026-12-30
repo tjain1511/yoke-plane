@@ -1,8 +1,4 @@
-import {
-  ComputeNotAllowedError,
-  type MachineObservation,
-  UnknownComputeAdapterError,
-} from '@yoke/compute-adapters';
+import { isComputeError, type MachineObservation } from '@yoke/compute-adapters';
 import {
   appendAudit,
   closeFinishedUsage,
@@ -25,7 +21,14 @@ import { isLiveMachine } from '@yoke/domain';
 import { type ProviderCredentialValues, SecretUnavailableError } from '@yoke/secrets';
 import { enqueue, type JobKind } from '../jobs/kinds.ts';
 import { cleanupAlerts, reconcileErrors, repairs } from '../metrics.ts';
-import { type Compute, computeFor, computeForProfile, destroyAndVerify, observe } from './compute.ts';
+import {
+  type Compute,
+  computeFor,
+  computeForProfile,
+  destroyAndVerify,
+  MachineStillListedError,
+  observe,
+} from './compute.ts';
 import { type ControllerDeps, secondsBetween } from './deps.ts';
 import { auditMachine, beginDestroy, markLost, withMachine } from './transitions.ts';
 
@@ -306,21 +309,23 @@ function distinctTargets(versions: readonly ProviderProfile[]): ProviderProfile[
   return [...targets.values()];
 }
 
-/** For the people who wait for the removal. `credentials` is undefined when they could not be resolved. */
+/**
+ * For the people who wait for the removal. The text of an error that nobody foresaw is only in the log.
+ * `credentials` is undefined when they could not be resolved.
+ */
 function describeProblem(error: unknown, credentials: ProviderCredentialValues | undefined): string {
   if (error instanceof SecretUnavailableError) {
     return `The stored credentials cannot be used: ${error.message}`;
   }
-  const known = error instanceof ComputeNotAllowedError || error instanceof UnknownComputeAdapterError;
-  // The message may quote a value that nobody can take out of it.
-  if (!credentials && !known) return 'The stored credentials cannot be used';
-  const text = error instanceof Error ? error.message : 'The provider could not be asked';
+  if (!isComputeError(error) && !(error instanceof MachineStillListedError)) {
+    return 'The cleanup failed unexpectedly. It will be tried again.';
+  }
   // The longest first, in case one contains another.
   const values = Object.values(credentials ?? {})
     .filter((value) => value !== '')
     .sort((a, b) => b.length - a.length);
   return values
-    .reduce((shown, value) => shown.replaceAll(value, '[redacted]'), text)
+    .reduce((shown, value) => shown.replaceAll(value, '[redacted]'), error.message)
     .slice(0, MAX_ERROR_LENGTH);
 }
 
