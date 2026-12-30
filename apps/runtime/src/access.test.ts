@@ -170,6 +170,21 @@ describe('a terminal', () => {
     await until(() => side.closed, 'the end of the shell');
   });
 
+  it('loses no key when the window changes while the shell asks for the cursor', async () => {
+    const { open } = await setUp();
+    const side = await open();
+    // Bash does not ask.
+    await until(() => side.text.includes('$ ') || side.text.includes('\x1b[6n'), 'the prompt');
+    side.socket.send(JSON.stringify({ type: 'resize', cols: 101, rows: 20 }));
+    await sleep(10);
+    side.type('\x1b[1;5R');
+    for (const key of 'echo "every-$((40 + 2))"\r') {
+      side.type(key);
+      await sleep(1);
+    }
+    await until(() => side.text.includes('every-42'), 'the whole command');
+  });
+
   it('knows no credentials, not even while a turn has some', async () => {
     const leaked = { YOKE_RUNTIME_TOKEN: 'leak-runtime-1', CLAUDE_CODE_OAUTH_TOKEN: 'leak-login-1' };
     Object.assign(process.env, leaked);

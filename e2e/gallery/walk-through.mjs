@@ -423,7 +423,7 @@ async function chat(browser, admin, member) {
   await terminal.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
   const site =
     '<!doctype html><html lang=en><title>Preview</title><h1>Made on the machine</h1><p id=live></p><script>fetch("/live").then(r=>r.text()).then(t=>live.textContent=t)</script>';
-  const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.error("up-"+6*7))`;
+  const program = `require("http").createServer((q,s)=>{s.setHeader("content-type","text/html");s.end(q.url=="/live"?"fetched by the page":${JSON.stringify(site)})}).listen(8123,"127.0.0.1",()=>console.log("up-"+6*7))`;
   await member.keyboard.type(`node -e '${program}'`);
   await member.keyboard.press('Enter');
   await printed.getByText('up-42', { exact: true }).waitFor();

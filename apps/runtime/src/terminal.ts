@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { PassThrough, type Readable, type Writable } from 'node:stream';
+import { type Readable, Transform, type Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export interface Terminal {
@@ -19,6 +19,9 @@ export interface Terminal {
 const START_LIMIT_MS = 5_000;
 /** For shells that never edit a line themselves, and profiles that ask something. */
 const PROMPT_LIMIT_MS = 2_000;
+// eslint-disable-next-line no-control-regex
+const CURSOR_ANSWER = /\x1b\[\d+;\d+R/;
+const AFTER_ANSWER_MS = 100;
 /** What programs in the terminal get after the hang-up, to save their work. */
 const HANG_UP_GRACE_MS = 300;
 
@@ -111,7 +114,7 @@ export async function openTerminal(
   try {
     const { sessionId, device } = await startedShell(helper);
     return {
-      input: command === null ? inputFrom(stdin, whenItReads(device, env)) : stdin,
+      input: command === null ? inputFrom(stdin, whenItReads(device, env), shell === '/bin/sh') : stdin,
       output: stdout,
       resize: resizer(device, env),
       ended,
@@ -149,10 +152,29 @@ function startedShell(helper: ChildProcess): Promise<{ sessionId: number; device
   });
 }
 
-/** Keeps what is written until `ready`. */
-function inputFrom(stdin: Writable, ready: Promise<void>): Writable {
-  const input = new PassThrough();
-  void ready.then(() => input.pipe(stdin));
+/**
+ * Keeps what is written until `ready`. The shell of BusyBox asks the terminal where the cursor is. When the
+ * window changes before the answer, it takes ten keys that follow the answer for a part of it, and drops them.
+ * It waits 50 ms for each, so the keys wait a little longer.
+ */
+function inputFrom(stdin: Writable, ready: Promise<void>, isSimple: boolean): Writable {
+  const input = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      void ready.then(() => {
+        const answer = isSimple ? CURSOR_ANSWER.exec(chunk.toString('latin1')) : null;
+        if (!answer) {
+          done(null, chunk);
+          return;
+        }
+        const end = answer.index + answer[0].length;
+        this.push(chunk.subarray(0, end));
+        setTimeout(() => {
+          done(null, chunk.subarray(end));
+        }, AFTER_ANSWER_MS);
+      });
+    },
+  });
+  input.pipe(stdin);
   return input;
 }
 
