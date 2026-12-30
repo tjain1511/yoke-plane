@@ -170,6 +170,12 @@ it('explains how the other side lets in this connection and no other', () => {
   const steps = setupSteps({ config: stored.input.config, identity });
   expect(steps[1]?.code).toContain("vault write 'auth/jwt/role/it'\\''s'");
   expect(steps[1]?.code).toContain("bound_subject='organization:a:connection:b'");
+  // As long as sessions may have it, or Vault would have to let the login make shorter ones.
+  const short = setupSteps({
+    config: { ...stored.input.config, tokenSeconds: 900 } as typeof config.input.config,
+    identity,
+  });
+  expect(short[1]?.code).toContain('token_ttl=900s');
   expect(setupSteps({ config: { kind: 'static' }, identity: null })).toEqual([]);
 });
 
