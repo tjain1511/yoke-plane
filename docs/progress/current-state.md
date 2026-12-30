@@ -23,6 +23,7 @@ _Last updated: 2026-12-31._
 **Known defects:**
 
 - Corrected on `test/hosted-final`, not yet on the installation: `gh pr list` and `gh pr view` said "There is no pull request yet" in a public repository that has open ones, and now say that they are about the session's own; and the logo was marked as the current page in every session, beside the session itself.
+- Corrected there too, and older than this pass: `ssh` with a command that writes more than 2 MiB could end early when the client read slowly. It got the first 2 MiB and exit code 0. Found by an integration test in CI, not on the installation.
 - A session that ends while its desktop is open asks for the machine once more, which is refused (409) and only seen in the console of the browser.
 - After a profile was deleted, the message about it covers the button **Add provider** for some seconds.
 - A letter typed within a few hundredths of a second after the first click into a new window of the desktop can be lost.
