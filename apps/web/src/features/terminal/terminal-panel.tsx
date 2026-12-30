@@ -31,11 +31,13 @@ const inRange = (height: number) => Math.min(HEIGHT.largest, Math.max(HEIGHT.sma
 interface TerminalPanelProps {
   org: string;
   session: Session;
+  /** Typed as soon as there is a shell. Another object is typed again, also when it says the same. */
+  start?: { text: string } | null;
   onClose: () => void;
 }
 
 /** A shell on the machine of the session, under the conversation. On a phone it takes the place of it. */
-export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
+export function TerminalPanel({ org, session, start = null, onClose }: TerminalPanelProps) {
   const queryClient = useQueryClient();
   const [height, setHeight] = useState(HEIGHT.usual);
   const panel = useRef<HTMLElement>(null);
@@ -63,6 +65,13 @@ export function TerminalPanel({ org, session, onClose }: TerminalPanelProps) {
   useEffect(() => {
     screen.current?.stall(state.status !== 'connected');
   }, [state.status]);
+  const typed = useRef<{ text: string } | null>(null);
+  useEffect(() => {
+    if (state.status !== 'connected' || !start || typed.current === start) return;
+    typed.current = start;
+    type(start.text);
+    screen.current?.focus();
+  }, [start, state.status, type]);
   const holdControl = (held: boolean) => {
     setControl(held);
     screen.current?.holdControl(held);

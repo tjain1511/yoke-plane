@@ -1,13 +1,9 @@
 import type { Session } from '@yoke/contracts';
 import { Button } from '@yoke/ui';
-import { useQuery } from '@tanstack/react-query';
 import { SquareTerminal } from 'lucide-react';
 import { useId } from 'react';
-import { queryKeys } from '../../api/queries.ts';
-import { accessOf } from '../../lib/access.ts';
-import { useServices } from '../../services.tsx';
-import { useOrg } from '../shell/org-context.ts';
 import { REFUSAL_TEXTS } from './end-texts.ts';
+import { useTerminalAccess } from './use-terminal-access.ts';
 
 interface TerminalButtonProps {
   org: string;
@@ -18,17 +14,8 @@ interface TerminalButtonProps {
 
 /** Shows and hides the terminal. Only there for people who may have one in this session. */
 export function TerminalButton({ org, session, open, onOpenChange }: TerminalButtonProps) {
-  const { api } = useServices();
-  const { organization } = useOrg();
   const reasonId = useId();
-  const access = useQuery({
-    // Another state of the machine is another answer.
-    queryKey: [...queryKeys.access(org, session.id), session.status, session.machine?.status],
-    queryFn: ({ signal }) => api.access(org, session.id, signal),
-    enabled: accessOf(organization.role).openAccess,
-    placeholderData: (before) => before,
-  });
-  const terminal = access.data?.terminal;
+  const terminal = useTerminalAccess(org, session);
   if (!terminal) return null;
   const reason = terminal.refusal && REFUSAL_TEXTS[terminal.refusal];
   if (!terminal.available && reason === null && !open) return null;
