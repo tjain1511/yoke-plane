@@ -442,7 +442,9 @@ async function chat(browser, admin, member) {
       await printed.getByText('abcdefghijklmnopqrstuvwxyz-42', { exact: true }).waitFor({ timeout: 3000 });
     } catch {
       lostTimes++;
-      console.log(`DIAG round ${round} ${JSON.stringify(sentFrames.slice(0, 60))} SCREEN ${JSON.stringify(await printed.innerText())}`);
+      console.log(
+        `DIAG round ${round} ${JSON.stringify(sentFrames.slice(0, 60))} SCREEN ${JSON.stringify(await printed.innerText())}`,
+      );
     }
     await member.keyboard.press('F6');
     await button(member, 'Close the terminal').click();
