@@ -1,0 +1,63 @@
+name: Checks
+description: Runs checks one after the other with scripts/ci/run.sh, and keeps their logs and pictures
+inputs:
+  name:
+    description: The name of the artefact
+    required: true
+  checks:
+    description: The names of the checks, with spaces between them
+    required: true
+  arguments:
+    description: What the plan chose for each check, as JSON
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Run
+      shell: bash
+      env:
+        CHECKS: ${{ inputs.checks }}
+        ARGUMENTS: ${{ inputs.arguments }}
+      # One that fails does not keep the next from running. `bash -e` would end the script there.
+      run: |
+        set +e -uo pipefail
+        result=0
+        oom() { awk '$1 == "oom_kill" {print $2}' /proc/vmstat; }
+        echo "$(nproc) processors"; free -m; df -h /
+        for check in $CHECKS; do
+          export YOKE_CI_PICTURES="$RUNNER_TEMP/result/$check"
+          mkdir -p "$YOKE_CI_PICTURES"
+          log="$RUNNER_TEMP/result/$check.log"
+          started=$SECONDS killed=$(oom)
+          scripts/ci/memory.sh "$RUNNER_TEMP/result/$check.memory" &
+          watcher=$!
+          if [ "$check" = hosted ] && ! command -v htpasswd >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends apache2-utils
+          fi
+          echo "::group::$check"
+          scripts/ci/run.sh "$check" "$(jq -r --arg check "$check" '.[$check]' <<<"$ARGUMENTS")" 2>&1 | tee "$log"
+          code=$?
+          kill "$watcher"
+          echo "::endgroup::"
+          if [ "$code" -eq 0 ]; then ended=passed; else ended="FAILED ($code)" result=1; fi
+          echo "$check: $ended after $((SECONDS - started)) s"
+          echo "processes killed for lack of memory: $(($(oom) - killed))" >>"$RUNNER_TEMP/result/$check.memory"
+          cat "$RUNNER_TEMP/result/$check.memory"; free -m; df -h /
+          {
+            echo "**$check**: $ended after $((SECONDS - started)) s"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' "$log" |
+              grep -E '^ *(Tests|Test Files) |problems? found|^== passed|^(tests|secret): |^ *(×|FAIL) |^ *[0-9]+:[0-9]+ +error|error TS|^\[warn\]' |
+              tail -n 40
+            grep -E '^(peak|processes)' "$RUNNER_TEMP/result/$check.memory"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+        done
+        exit "$result"
+    - name: Keep the logs and the pictures
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ runner.temp }}/result
+        retention-days: 7

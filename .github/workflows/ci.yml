@@ -1,0 +1,158 @@
+name: CI
+
+# The policy, how to force a tier and what it costs: docs/development/testing.md, "Checks in GitHub Actions".
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: What the change needs, the affected checks only, or the full set
+        type: choice
+        options: [auto, affected, full]
+        default: auto
+
+# These checks are the offline path: no secret is used here, and none may be added.
+permissions:
+  contents: read
+
+# A new push to a pull request ends the run of the one before. Every push to develop is checked to the end,
+# because the next one is compared with it. A label other than `full-checks` starts nothing and ends nothing.
+concurrency:
+  group: >-
+    ci-${{ github.event_name == 'pull_request'
+    && (github.event.action != 'labeled' || github.event.label.name == 'full-checks')
+    && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  YOKE_CONTAINER_ENGINE: docker
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-checks'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.plan.outputs.runner_code }}
+      tests: ${{ steps.plan.outputs.runner_tests }}
+      stack: ${{ steps.plan.outputs.runner_stack }}
+      pages: ${{ steps.plan.outputs.runner_pages }}
+      hosted: ${{ steps.plan.outputs.runner_hosted }}
+      arguments: ${{ steps.plan.outputs.arguments }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history is needed to compare, the files of old commits are not.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Choose the checks
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          TIER: >-
+            ${{ inputs.tier
+            || (contains(github.event.pull_request.labels.*.name, 'full-checks') && 'full')
+            || 'auto' }}
+        run: |
+          set -eu
+          base=$(git merge-base origin/develop HEAD)
+          head=HEAD
+          if [ "$EVENT" = pull_request ]; then
+            # HEAD is the merge of the pull request into its base.
+            base=$(git merge-base HEAD^1 HEAD^2)
+            head=HEAD^2
+          elif [ "$GITHUB_REF_NAME" = develop ]; then
+            base=HEAD^1
+            # What was there before this push, unless it is gone or this was started by hand.
+            if git cat-file -e "${BEFORE:-none}^{commit}" 2>/dev/null; then base=$BEFORE; fi
+          fi
+          scripts/ci/changes.sh "$base" "$head" --tier "$TIER" --format github >>"$GITHUB_OUTPUT"
+          scripts/ci/changes.sh "$base" "$head" --tier "$TIER" --format text | tee "$GITHUB_STEP_SUMMARY"
+          # All that documents need: no conflict markers and no stray white space.
+          git diff --check "$base" "$head" -- '*.md'
+
+  code:
+    name: Code
+    needs: plan
+    if: needs.plan.outputs.code != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: code
+          checks: ${{ needs.plan.outputs.code }}
+          arguments: ${{ needs.plan.outputs.arguments }}
+
+  tests:
+    name: Tests
+    needs: plan
+    if: needs.plan.outputs.tests != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: tests
+          checks: ${{ needs.plan.outputs.tests }}
+          arguments: ${{ needs.plan.outputs.arguments }}
+
+  stack:
+    name: Real stack
+    needs: plan
+    if: needs.plan.outputs.stack != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: stack
+          checks: ${{ needs.plan.outputs.stack }}
+          arguments: ${{ needs.plan.outputs.arguments }}
+
+  pages:
+    name: Pages in a browser
+    needs: plan
+    if: needs.plan.outputs.pages != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: pages
+          checks: ${{ needs.plan.outputs.pages }}
+          arguments: ${{ needs.plan.outputs.arguments }}
+
+  hosted:
+    name: Hosted stack
+    needs: plan
+    if: needs.plan.outputs.hosted != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          name: hosted
+          checks: ${{ needs.plan.outputs.hosted }}
+          arguments: ${{ needs.plan.outputs.arguments }}
