@@ -40,6 +40,7 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0034](0034-antigravity-over-acp.md) | Antigravity runs over the Agent Client Protocol: images, approvals, subagents, limits |
 | [0035](0035-commands-for-the-agent.md) | `gh pr create` works in a machine without the program: the control plane opens the pull request |
 | [0036](0036-several-repositories.md) | A session has a list of repositories, and a setting says whether git reaches only those |
+| [0037](0037-workspace-viewers.md) | Files, history and outputs: bounded questions to the machine, copies of artifacts in the control plane |
 | [0038](0038-ports-in-one-click.md) | Ports are found by the runtime, opened in one click, and shared by a name; certificates at the first visit |
 | [0039](0039-ssh-through-the-control-plane.md) | SSH ends at the control plane; the runtime runs the processes, files and ports |
 | [0040](0040-desktop-of-a-machine.md) | The desktop of a machine: VNC over the runtime's own connection, installed when somebody opens it |

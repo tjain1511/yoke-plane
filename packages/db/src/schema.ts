@@ -56,6 +56,9 @@ import type {
   ToolEffect,
   TurnStatus,
   StoredSessionEvent,
+  FileKind,
+  WorkspaceOverview,
+  WorkspaceTask,
 } from '@yoke/contracts';
 import type { ColumnType, Generated, JSONColumnType } from 'kysely';
 
@@ -279,6 +282,7 @@ export interface Database {
     created_at: Date;
     destroyed_at: Date | null;
     runtime_access: AccessKind[] | null;
+    runtime_workspace: number | null;
     superseded_at: Date | null;
     listening_ports: ColumnType<ListeningPort[], string | undefined, string>;
     announced_ports: Generated<number[]>;
@@ -579,6 +583,42 @@ export interface Database {
     sent_at: Date | null;
     outcome: Json<RepositoryOutcome | null>;
     ended_at: Date | null;
+  };
+  workspace_requests: {
+    id: string;
+    organization_id: string;
+    session_id: string;
+    session_vm_id: string;
+    task: Json<WorkspaceTask>;
+    created_at: Date;
+    expires_at: Date;
+    sent_at: Date | null;
+    outcome: string | null;
+  };
+  workspace_overviews: {
+    session_id: string;
+    organization_id: string;
+    overview: Json<WorkspaceOverview>;
+    reported_at: Date;
+  };
+  artifacts: {
+    id: string;
+    organization_id: string;
+    session_id: string;
+    path: string;
+    title: string;
+    file_kind: FileKind;
+    media_type: string;
+    bytes: number;
+    sha256: string;
+    created_at: Date;
+    updated_at: Date;
+    deleted_at: Date | null;
+  };
+  artifact_contents: {
+    artifact_id: string;
+    organization_id: string;
+    content: Buffer;
   };
   secret_sources: {
     id: string;

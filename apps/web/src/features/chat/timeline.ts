@@ -1,6 +1,7 @@
 import {
   type Activity,
   type Approval,
+  type Artifact,
   type Attachment,
   type ConnectorDenialCode,
   type BudgetLevel,
@@ -59,6 +60,8 @@ export interface Timeline {
   limitsSeq: number;
   /** The last event about the repository. */
   repositorySeq: number;
+  /** The last event about an artifact. */
+  artifactSeq: number;
   /** The last event about what listens on the machine. */
   portsSeq: number;
   /** The newest event seen. An event at or below it is a repeat. */
@@ -195,6 +198,7 @@ export type Notice =
   | { type: 'committed'; subject: string; branch: string | null }
   | { type: 'pushed'; branch: string; commits: number }
   | { type: 'pull_request'; before: PullRequest['state'] | null; pullRequest: PullRequest }
+  | { type: 'artifact'; artifact: Artifact }
   /** Servers on the machine that were not there before. */
   | { type: 'ports_opened'; ports: readonly ListeningPort[] }
   | { type: 'system'; messageId: string; text: string };
@@ -227,6 +231,7 @@ export const EMPTY_TIMELINE: Timeline = {
   turns: [],
   limitsSeq: 0,
   repositorySeq: 0,
+  artifactSeq: 0,
   portsSeq: 0,
   lastSeq: 0,
 };
@@ -509,6 +514,11 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       if (!pullRequest || pullRequest.state === before) return next;
       return addNotice(next, `pull_request:${String(seq)}`, { type: 'pull_request', before, pullRequest });
     }
+    case 'artifact.saved':
+      return addNotice({ ...timeline, artifactSeq: seq }, `artifact:${String(seq)}`, {
+        type: 'artifact',
+        artifact: event.artifact,
+      });
     case 'session.updated':
       return { ...timeline, session: event.session };
     case 'connector.denied': {

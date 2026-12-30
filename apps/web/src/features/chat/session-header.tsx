@@ -39,6 +39,7 @@ import type { SessionAccess } from '../../lib/access.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
+import { WorkspaceButton } from '../workspace/workspace-button.tsx';
 import { EditorButton } from '../connect/editor-button.tsx';
 import { DesktopButton } from '../desktop/desktop-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
@@ -58,6 +59,10 @@ export interface SessionHeaderProps {
   isBusy: boolean;
   terminalOpen: boolean;
   onTerminalOpenChange: (open: boolean) => void;
+  workspaceId: string;
+  workspaceOpen: boolean;
+  onWorkspaceOpenChange: (open: boolean) => void;
+  workspaceToggle: RefObject<HTMLButtonElement | null>;
   desktopOpen: boolean;
   onDesktopOpenChange: (open: boolean) => void;
   detailsId: string;
@@ -73,6 +78,7 @@ export function SessionHeader(props: SessionHeaderProps) {
     props;
   const { desktopOpen, onDesktopOpenChange } = props;
   const { detailsId, detailsOpen, onDetailsOpenChange, detailsToggle } = props;
+  const { workspaceId, workspaceOpen, onWorkspaceOpenChange, workspaceToggle } = props;
   const { machine, status } = session;
   const update = useUpdateSession(org, session.id);
   const [renaming, setRenaming] = useState(false);
@@ -156,6 +162,12 @@ export function SessionHeader(props: SessionHeaderProps) {
                 session={session}
                 open={terminalOpen}
                 onOpenChange={onTerminalOpenChange}
+              />
+              <WorkspaceButton
+                ref={workspaceToggle}
+                panelId={workspaceId}
+                open={workspaceOpen}
+                onOpenChange={onWorkspaceOpenChange}
               />
               <EditorButton />
               <DesktopButton

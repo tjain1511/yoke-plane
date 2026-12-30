@@ -15,8 +15,8 @@ export interface Operation {
   query?: z.ZodObject;
   /** A schema, or the bytes of an image. */
   body?: z.ZodType | 'image';
-  /** What a success answers: a schema, a list of one, an event stream, an image, the way to a page, or nothing. */
-  answer: z.ZodType | { listOf: z.ZodType } | 'events' | 'image' | 'redirect' | null;
+  /** What a success answers: a schema, a list of one, an event stream, an image, a file, the way to a page, or nothing. */
+  answer: z.ZodType | { listOf: z.ZodType } | 'events' | 'image' | 'file' | 'redirect' | null;
   status?: number;
   /** `required`: refused without an `Idempotency-Key` header. */
   idempotencyKey?: 'required';
@@ -369,6 +369,45 @@ export const OPERATIONS: readonly Operation[] = [
     scope: 'repository.change',
     query: c.SessionRepositoryQuery,
     answer: c.SessionRepositoryView,
+  },
+  {
+    method: 'post',
+    path: `${SESSION}/workspace/query`,
+    summary: 'Ask the running machine about its files or its history, and wait for the answer',
+    scope: null,
+    body: c.WorkspaceQuery,
+    answer: c.WorkspaceAnswer,
+  },
+  {
+    method: 'get',
+    path: `${SESSION}/workspace/file`,
+    summary: 'Get a file from the running machine',
+    scope: null,
+    query: c.FileContentQuery,
+    answer: 'file',
+  },
+  {
+    method: 'get',
+    path: `${SESSION}/outputs`,
+    summary: 'What a session produced: branches, commits, artifacts and images. Also after its machine',
+    scope: 'session.read_own',
+    answer: c.SessionOutputs,
+  },
+  {
+    method: 'get',
+    path: `${SESSION}/artifacts/{artifactId}`,
+    summary: 'Get a file that the session produced',
+    scope: 'session.read_own',
+    query: c.ArtifactContentQuery,
+    answer: 'file',
+  },
+  {
+    method: 'delete',
+    path: `${SESSION}/artifacts/{artifactId}`,
+    summary: 'Delete a file that the session produced',
+    scope: null,
+    answer: null,
+    status: 204,
   },
   {
     method: 'get',
@@ -762,8 +801,10 @@ function build(): JsonSchema {
         ? undefined
         : answer === 'events'
           ? { 'text/event-stream': { schema: use(c.SessionEvent, 'output') } }
-          : answer === 'image'
-            ? image
+          : answer === 'image' || answer === 'file'
+            ? answer === 'image'
+              ? image
+              : { 'application/octet-stream': {} }
             : answer instanceof z.ZodType
               ? json(use(answer, 'output'))
               : json({

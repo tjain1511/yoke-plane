@@ -28,6 +28,8 @@ export interface Machine {
   failure: string | null;
   /** What interactive access its runtime offers. Null when it never said so. */
   access: AccessKind[] | null;
+  /** Which questions about its files its runtime answers (`WORKSPACE_VERSION`). Null: none. */
+  workspace: number | null;
   /** What listens on it, as of its last report. */
   listening: ListeningPort[];
   /** Ports that the conversation has heard of. */
@@ -73,6 +75,7 @@ const toMachine = (row: Row): Machine => ({
   harnessSessionRef: row.harness_session_ref,
   failure: row.failure,
   access: row.runtime_access,
+  workspace: row.runtime_workspace,
   listening: row.listening_ports,
   announcedPorts: row.announced_ports,
   directory: row.work_directory,
@@ -254,6 +257,7 @@ export async function updateMachine(
     providerRef?: JsonObject;
     harnessSessionRef?: string;
     access?: AccessKind[] | null;
+    workspace?: number | null;
     listening?: ListeningPort[];
     announcedPorts?: number[];
     directory?: string;
@@ -271,6 +275,7 @@ export async function updateMachine(
       provider_ref: patch.providerRef && toJson(patch.providerRef),
       harness_session_ref: patch.harnessSessionRef,
       runtime_access: patch.access,
+      runtime_workspace: patch.workspace,
       listening_ports: patch.listening && JSON.stringify(patch.listening),
       announced_ports: patch.announcedPorts,
       work_directory: patch.directory,

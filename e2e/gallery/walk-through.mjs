@@ -825,6 +825,32 @@ async function repositories(admin, member) {
   await look(member, 'm10-real-changes');
   done('they saw what the agent changed, committed and pushed it, and opened a pull request');
 
+  await send(member, '/write $YOKE_OUTPUTS/summary.md # What was done');
+  await member
+    .getByText(/summary\.md/)
+    .first()
+    .waitFor({ timeout: START });
+  await button(member, 'Send').waitFor();
+  await button(member, 'Workspace').click();
+  const workspace = member.getByRole('region', { name: 'Workspace' });
+  const tree = workspace.getByRole('tree', { name: 'Files of the workspace' });
+  await tree.getByText('web', { exact: true }).click();
+  await tree.getByText('notes', { exact: true }).click();
+  await tree.getByText('today.md', { exact: true }).click();
+  await workspace.getByText('Written by the agent').waitFor();
+  await look(member, 'm14-real-file');
+  await workspace.getByRole('tab', { name: 'History' }).click();
+  await workspace.getByRole('button', { name: /^Add notes/ }).click();
+  await workspace.getByText('Written by the agent').waitFor();
+  await look(member, 'm14-real-commit');
+  await workspace.getByRole('tab', { name: 'Outputs' }).click();
+  await workspace.getByRole('list', { name: 'Artifacts' }).getByRole('button').first().click();
+  await workspace.getByText('What was done').waitFor();
+  await look(member, 'm14-real-artifact');
+  await button(member, 'Workspace').click();
+  await workspace.waitFor({ state: 'hidden' });
+  done('they read a file, a commit and an artifact beside the conversation');
+
   const { id } = await call(admin, 'POST', '/provider-profiles', {
     kind: 'local',
     name: 'second',

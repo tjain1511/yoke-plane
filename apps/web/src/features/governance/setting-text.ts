@@ -254,6 +254,7 @@ const GROUP_OF: Record<Area, string> = {
   tools: 'Sessions',
   restore: 'Sessions',
   chat: 'Sessions',
+  workspace: 'Files and artifacts',
   harness: 'Harnesses and providers',
   provider: 'Harnesses and providers',
   model: 'Models',

@@ -25,6 +25,8 @@ export type PullRequestRequestFrame = Extract<RuntimeFrame, { type: 'pull_reques
 export type SkillRequestFrame = Extract<RuntimeFrame, { type: 'skill.request' }>;
 export type ImageRequestFrame = Extract<RuntimeFrame, { type: 'image.request' }>;
 
+export type ArtifactFrame = Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>;
+
 export interface FakeControlPlaneOptions {
   /** Any free one by default. */
   port?: number;
@@ -38,6 +40,8 @@ export interface FakeControlPlaneOptions {
   onPullRequest?: (frame: PullRequestRequestFrame, plane: FakeControlPlane) => void;
   /** Called when the machine wants a part of an image. No answer by default. */
   onImage?: (frame: ImageRequestFrame, plane: FakeControlPlane) => void;
+  /** Called when the machine hands over a file, or a part of one. No answer by default. */
+  onArtifact?: (frame: ArtifactFrame, plane: FakeControlPlane) => void;
   /** The same for a part of a skill. */
   onSkill?: (frame: SkillRequestFrame, plane: FakeControlPlane) => void;
 }
@@ -55,6 +59,7 @@ export class FakeControlPlane {
   readonly #onGitCredentials: FakeControlPlaneOptions['onGitCredentials'];
   readonly #onPullRequest: FakeControlPlaneOptions['onPullRequest'];
   readonly #onImage: FakeControlPlaneOptions['onImage'];
+  readonly #onArtifact: FakeControlPlaneOptions['onArtifact'];
   readonly #onSkill: FakeControlPlaneOptions['onSkill'];
   #socket: WebSocket | undefined;
   #connections = 0;
@@ -71,6 +76,7 @@ export class FakeControlPlane {
     this.#onGitCredentials = options.onGitCredentials;
     this.#onPullRequest = options.onPullRequest;
     this.#onImage = options.onImage;
+    this.#onArtifact = options.onArtifact;
     this.#onSkill = options.onSkill;
     server.on('connection', (socket) => {
       this.#accept(socket);
@@ -213,6 +219,8 @@ export class FakeControlPlane {
         this.#onPullRequest?.(frame, this);
       } else if (frame.type === 'image.request') {
         this.#onImage?.(frame, this);
+      } else if (frame.type === 'artifact.offer' || frame.type === 'artifact.part') {
+        this.#onArtifact?.(frame, this);
       } else if (frame.type === 'skill.request') {
         this.#onSkill?.(frame, this);
       }

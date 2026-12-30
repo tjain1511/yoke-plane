@@ -22,3 +22,4 @@ export * from './settings.ts';
 export * from './skills.ts';
 export * from './turn-usage.ts';
 export * from './usage.ts';
+export * from './workspace.ts';

@@ -4,6 +4,7 @@ import { configure, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { createApiClient } from '../api/client.ts';
+import { workspaceUrls } from '../api/workspace.ts';
 import { App } from '../app.tsx';
 import { clearDrafts } from '../features/chat/drafts.ts';
 import { createAppRouter } from '../router.tsx';
@@ -41,6 +42,7 @@ export function renderApp(path: string, server: FakeServer) {
           },
         }),
         imageUrl: (org, sessionId, id) => `/images/${org}/${sessionId}/${id}`,
+        workspaceUrls,
         openEventStream: (url) => {
           const stream = new FakeEventStream(url);
           streams.push(stream);

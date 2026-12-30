@@ -41,6 +41,8 @@
 #                       HOSTED_VAULT_FIELD, a field of what the connection reads), `conn-leak` (one),
 #                       `conn-vpn` (four, with HOSTED_VPN_PAGE, an http address that only the network leads
 #                       to, and a provider whose machines can join), and one turn to begin with
+#                       `files-view` (two turns), `history-view` and `outputs-view` (one between them) look
+#                       at a public repository, in this order: the last one ends the session
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
 #                       two public ones), `repo-scope` (one: git may not sign in for a repository that nobody
@@ -80,6 +82,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-repositories.mjs:/visual/hosted-repositories.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-workspace.mjs:/visual/hosted-workspace.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
     sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \

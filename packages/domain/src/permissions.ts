@@ -12,6 +12,8 @@ export const PERMISSIONS = [
   'session.end',
   /** A terminal or a port of the session's machine (ADR 0018). */
   'session.access',
+  /** The files and the history on the machine of a session of the caller's own, and deleting its artifacts. */
+  'workspace.read',
   /** Committing, pushing and pull requests in the repository of a session of the caller's own. */
   'repository.change',
   /** Ending the access that somebody else has. */
@@ -68,6 +70,7 @@ const MEMBER: readonly Permission[] = [
   'session.message',
   'session.end',
   'session.access',
+  'workspace.read',
   'repository.change',
   'approval.answer',
   'harness_account.use',

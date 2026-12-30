@@ -137,7 +137,7 @@ export async function* runCliTurn(
 
     const [command, ...leading] = options.command ?? [cli.name.binary];
     const env: Record<string, string> = {
-      ...cleanEnv(options.baseEnv ?? process.env, cli.login.env),
+      ...cleanEnv(options.baseEnv ?? process.env, { ...turn.env, ...cli.login.env }),
       HOME: home,
     };
     if (toolPath.length > 0) env['PATH'] = pathWith(toolPath, env['PATH']);

@@ -144,6 +144,15 @@ const WORK: StoredSessionEvent[] = [
   { v: 1, type: 'repository.pull_request', before: null, repository: withPullRequest },
 ];
 
+const artifactSaved: StoredSessionEvent = {
+  ...{ v: 1, type: 'artifact.saved', turnId: TURN },
+  artifact: {
+    ...{ id: uuid(70), title: 'Report', path: 'outputs/report.md', bytes: 12, sha256: 'a'.repeat(64) },
+    ...{ fileKind: 'markdown', mediaType: 'text/markdown' },
+    ...{ createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() },
+  },
+};
+
 const modeChanged: StoredSessionEvent = {
   ...{ v: 1, type: 'session.mode_changed', permissionMode: 'plan', previous: null, reason: 'user' },
 };
@@ -253,6 +262,7 @@ it('has a rule for every event type of the contract', () => {
     moved,
     repositoryStatus('cloning'),
     ...WORK,
+    artifactSaved,
     portOpened,
     { v: 1, type: 'session.updated', session: { ...session, title: 'Renamed' } },
   ];
@@ -662,6 +672,7 @@ describe('live and after a reload', () => {
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
     { v: 1, type: 'connector.denied', turnId: null, connector: 'github', tool: null, reason: 'policy' },
     ...WORK,
+    artifactSaved,
     modelChanged,
     modeChanged,
     { v: 1, type: 'turn.started', turnId: OTHER_TURN, model: 'sonnet', reasoningEffort: 'high' },

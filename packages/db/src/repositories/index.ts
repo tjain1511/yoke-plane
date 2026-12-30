@@ -45,3 +45,4 @@ export * from './usage.ts';
 export * from './ssh-keys.ts';
 export * from './web-sessions.ts';
 export * from './webhooks.ts';
+export * from './workspace.ts';
