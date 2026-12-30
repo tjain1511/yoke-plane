@@ -6,6 +6,8 @@ import {
   RIGHTS_CHANGES_CHANNEL,
   SESSION_EVENTS_CHANNEL,
   startListener,
+  WORKSPACE_ANSWERS_CHANNEL,
+  WorkspaceAnswers,
 } from '@yoke/db';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { z } from 'zod';
@@ -43,7 +45,8 @@ export function buildServer(deps: GatewayDependencies): FastifyInstance {
     allowPrivateAddresses: config.YOKE_ALLOW_PRIVATE_CONNECTORS,
   });
   const signals = new SessionSignals();
-  const gateway: Gateway = { ...deps, pool, signals, renewals: new Renewals(), log: app.log };
+  const answers = new WorkspaceAnswers();
+  const gateway: Gateway = { ...deps, pool, signals, renewals: new Renewals(), answers, log: app.log };
   const endpoint = new McpEndpoint(gateway);
 
   app.setErrorHandler((error, request, reply) => {
@@ -115,6 +118,9 @@ export function buildServer(deps: GatewayDependencies): FastifyInstance {
       channels: {
         [SESSION_EVENTS_CHANNEL]: (payload) => {
           signals.notified(payload);
+        },
+        [WORKSPACE_ANSWERS_CHANNEL]: (payload) => {
+          answers.notified(payload);
         },
         [CONNECTOR_CHANGES_CHANNEL]: (organizationId) => {
           endpoint.accessChanged(organizationId);
