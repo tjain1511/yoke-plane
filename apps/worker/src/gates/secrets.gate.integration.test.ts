@@ -50,6 +50,11 @@ import { startWorker, type Worker } from '../worker.ts';
 // is stored and used. Then nothing that any of them wrote down or answers may hold one.
 
 const ORG = '/api/v1/orgs/acme';
+/** What the routes with these endings cannot do without. */
+const QUERIES = [
+  ['/branches', '?repository=acme/web'],
+  ['/workspace/file', '?path=outputs/report.md'],
+] as const;
 /** With characters that every encoding writes in another way. */
 const synthetic = (what: string) => `synthetic-${what}-${randomUUID()}-"&+/=%\\`;
 
@@ -289,6 +294,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       '/fingerprint DB_PASSWORD',
       '/env FAKE_API_KEY',
       '/refresh DB_PASSWORD',
+      '/write $YOKE_OUTPUTS/report.md Done',
       '/tool yoke team__whoami_marker {"marker":"a"}',
       '/tool yoke own__whoami_marker {"marker":"b"}',
       '/tool yoke own__no_such_tool {}',
@@ -547,14 +553,19 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       if (method !== 'GET' || url.endsWith('/events') || url.startsWith('/auth/')) continue;
       if (url.startsWith('/oauth/')) continue;
       for (const [who, browser] of Object.entries(callers)) {
-        const query = url.endsWith('/branches') ? '?repository=acme/web' : '';
+        const query = QUERIES.find(([end]) => url.endsWith(end))?.[1] ?? '';
         // Only one of the sessions has a repository.
         const ids = url.includes('/repository') ? { ...known, sessionId: repositorySession } : known;
         const response = await browser.fetch('GET', pathOf(url, ids) + query);
         const text = (await response.text()) + JSON.stringify([...response.headers]);
         if (who === 'owner' && url.startsWith('/api/v1/orgs/')) {
           // The link to a page answers people: with the way there, or that it is not open here.
-          const right = url.endsWith('/pages/:grantId/open') ? [303, 410] : [200];
+          // A file is only there while the machine of its session is.
+          const right = url.endsWith('/pages/:grantId/open')
+            ? [303, 410]
+            : url.endsWith('/workspace/file')
+              ? [200, 422]
+              : [200];
           expect(right, url).toContain(response.status);
         }
         if (response.status === 200) read++;

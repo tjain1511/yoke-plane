@@ -96,7 +96,7 @@ const git = (directory: string, ...args: string[]) =>
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...{ PATH: process.env.PATH, HOME: around, GIT_CONFIG_NOSYSTEM: '1' },
+      ...{ PATH: process.env['PATH'], HOME: around, GIT_CONFIG_NOSYSTEM: '1' },
       ...{ GIT_AUTHOR_NAME: 'Ada', GIT_AUTHOR_EMAIL: 'ada@example.test' },
       ...{ GIT_COMMITTER_NAME: 'Ada', GIT_COMMITTER_EMAIL: 'ada@example.test' },
     },

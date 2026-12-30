@@ -253,6 +253,7 @@ it('has a rule for every event type of the contract', () => {
     moved,
     repositoryStatus('cloning'),
     ...WORK,
+    artifactSaved,
     { v: 1, type: 'session.updated', session: { ...session, title: 'Renamed' } },
   ];
   let timeline = EMPTY_TIMELINE;
@@ -636,8 +637,8 @@ describe('live and after a reload', () => {
     repositoryStatus('moved', { branch: 'feature' }),
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
     { v: 1, type: 'connector.denied', turnId: null, connector: 'github', tool: null, reason: 'policy' },
-    artifactSaved,
     ...WORK,
+    artifactSaved,
     modelChanged,
     modeChanged,
     { v: 1, type: 'turn.started', turnId: OTHER_TURN, model: 'sonnet', reasoningEffort: 'high' },

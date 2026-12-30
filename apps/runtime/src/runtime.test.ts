@@ -534,13 +534,14 @@ describe('shutdown', () => {
 
 describe('the workspace', () => {
   const leavesReport = scripted(async function* ({ workdir, env }) {
-    const outputs = env?.YOKE_OUTPUTS ?? '';
-    if (outputs !== '') {
+    await Promise.resolve();
+    const outputs = env?.['YOKE_OUTPUTS'];
+    if (outputs !== undefined) {
       await mkdir(outputs, { recursive: true });
       await writeFile(join(outputs, 'report.md'), '# Report');
     }
-    yield { type: 'message.completed', text: relative(workdir, outputs), final: true };
-    yield { type: 'turn.completed', denied: [] };
+    yield { type: 'message.completed', text: outputs ? relative(workdir, outputs) : 'nowhere', final: true };
+    yield { type: 'turn.completed', ok: true, denied: [] };
   });
   const reports = (plane: FakeControlPlane) =>
     plane.received.filter(({ frame }) => frame.type === 'workspace.report').length;
@@ -575,7 +576,7 @@ describe('the workspace', () => {
     const plane = await startPlane();
     await startRuntime(plane, leavesReport);
     plane.startTurn(T1, 'go');
-    expect(reply(await plane.turnEnd(T1))).toEqual(['']);
+    expect(reply(await plane.turnEnd(T1))).toEqual(['nowhere']);
     expect(reports(plane)).toBe(0);
     plane.startTurn(T2, 'go', { workspace: { maxArtifactBytes: null } });
     await plane.turnEnd(T2);

@@ -14,7 +14,7 @@ import type {
 import { FILE_CHUNK_BYTES } from '@yoke/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestApi, type TestApi, type TestBrowser, until } from '../testing/api.ts';
-import { bootMachine, moveMachine, RawRuntime, startRuntime } from '../testing/runtime.ts';
+import { bootMachine, moveMachine, notifyMachine, RawRuntime, startRuntime } from '../testing/runtime.ts';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -55,10 +55,11 @@ async function start(through: TestApi = api) {
     await writeFile(join(workdir, path), content);
   };
   const turn = async (text: string) => {
-    const { turn: started } = await api.post(member, session.id, text);
+    const { turnId } = await api.post(member, session.id, text);
+    await notifyMachine(api, machine);
     await until(async () => {
-      const path = `${ORG}/sessions/${session.id}/turns/${started.id}`;
-      return (await member.get<{ status: string }>(path)).body.status === 'completed';
+      const turns = api.db.owner.selectFrom('turns').select('status').where('id', '=', turnId);
+      return (await turns.executeTakeFirst())?.status === 'completed';
     }, 'the end of the turn');
   };
   return { session, machine, put, turn, workdir };
@@ -87,7 +88,7 @@ describe('questions about the files', () => {
     const file = await ask<{ data: string }>(session, { kind: 'file', path: 'src/app.ts' });
     expect(Buffer.from(file.body.data, 'base64').toString()).toBe('export {};\n');
     expect(await refused(session, { kind: 'file', path: 'gone' })).toBe('422 workspace_failed not_found');
-    expect(await refused(session, { kind: 'file', path: '../x' })).toBe('422 validation_failed');
+    expect(await refused(session, { kind: 'file', path: '../x' })).toBe('400 validation_failed');
     expect(await refused(session, { kind: 'list', path: '.yoke' })).toBe('422 workspace_failed not_allowed');
     // Nothing of an answer stays behind.
     const left = await api.db.owner.selectFrom('workspace_requests').select('id').execute();
@@ -117,7 +118,7 @@ describe('questions about the files', () => {
     const download = await member.fetch('GET', at(session, 'workspace/file?path=large.txt&download=1'));
     expect(download.status).toBe(422);
     await set({ key: 'workspace.filesEnabled', value: false });
-    expect(await refused(session, { kind: 'overview' })).toBe('403 not_allowed_by_policy');
+    expect(await refused(session, { kind: 'overview' })).toBe('422 not_allowed_by_policy');
     expect((await outputs(session)).files.reason).toBe('turned_off');
   });
 
@@ -148,10 +149,13 @@ describe('questions about the files', () => {
     const { machine, token } = await bootMachine(api, session.id);
     // A runtime from before there were such questions.
     const old = await RawRuntime.connect(api, token);
-    cleanups.push(() => Promise.resolve(old.drop()));
+    cleanups.push(async () => {
+      old.drop();
+      await Promise.resolve();
+    });
     await until(async () => (await outputs(session)).files.reason === 'machine_too_old', 'the old runtime');
     expect(await refused(session, { kind: 'overview' })).toBe('422 workspace_failed too_old');
-    await moveMachine(api, { ...machine, status: 'running' }, ['idle_expired']);
+    await moveMachine(api, { ...machine, status: 'running' }, ['idle_deadline']);
     expect((await outputs(session)).files.reason).toBe('machine_paused');
   });
 });
@@ -167,7 +171,7 @@ describe('outputs', () => {
     expect(known.artifacts).toHaveLength(1);
     expect(report).toMatchObject({ title: 'report.md', path: 'outputs/report.md', fileKind: 'markdown' });
     expect(known.usedBytes).toBe(report?.bytes);
-    await moveMachine(api, { ...machine, status: 'running' }, ['idle_expired']);
+    await moveMachine(api, { ...machine, status: 'running' }, ['idle_deadline']);
     const answer = await member.fetch('GET', at(session, `artifacts/${report?.id ?? ''}?download=1`));
     expect(await answer.text()).toContain('# Report');
     expect(answer.headers.get('content-disposition')).toContain("filename*=UTF-8''report.md");
@@ -220,7 +224,10 @@ describe('a machine that hands over files', () => {
     const { token } = await bootMachine(api, session.id);
     const runtime = await RawRuntime.connect(api, token, { workspace: 1 });
     await runtime.next('welcome');
-    cleanups.push(() => Promise.resolve(runtime.drop()));
+    cleanups.push(async () => {
+      runtime.drop();
+      await Promise.resolve();
+    });
     let replies = 0;
     const say = async (frame: Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>) => {
       runtime.send(frame);
