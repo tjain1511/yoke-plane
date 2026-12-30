@@ -929,6 +929,7 @@ export async function steps(names, context) {
     'conn-leak': connected.leak,
     'files-view': workspace.files,
     'history-view': workspace.history,
+    'outputs-asked': workspace.saved,
     'outputs-view': workspace.outputs,
   };
   for (const name of names) {

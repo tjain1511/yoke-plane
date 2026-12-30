@@ -1,4 +1,4 @@
-import type { Role, Session, SessionOutputs } from '@yoke/contracts';
+import { type Role, type Session, SessionOutputs, type WorkspaceQuery } from '@yoke/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -230,6 +230,37 @@ describe('the outputs', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(await workspace.findByRole('list', { name: 'Artifacts' })).toBeVisible();
     expect(server.callsTo(`DELETE ${path}/artifacts/${id}`)).toHaveLength(1);
+  });
+
+  it('say of work on the base branch itself that it is not all pushed', async () => {
+    const { router, server } = await open('');
+    const outputs = SessionOutputs.parse(
+      await createDemoWorkspace(now).route(session, 'GET', ['outputs'], undefined).json(),
+    );
+    const { directory = '', repositories = [] } = outputs.overview ?? {};
+    const overview = {
+      directory,
+      repositories: repositories.map((one) => ({
+        ...one,
+        branch: 'main',
+        branches: one.branches.slice(1).map((main) => ({ ...main, ahead: 1, unpushed: 1 })),
+      })),
+    };
+    server
+      .on(`GET ${path}/outputs`, () => Response.json({ ...outputs, overview }))
+      .on(ASK, ({ body }) =>
+        Response.json(
+          (body as WorkspaceQuery).kind === 'overview'
+            ? { kind: 'overview', ...overview }
+            : { kind: 'compare', files: [], total: 0 },
+        ),
+      );
+    await router.navigate({ to: '.', search: { view: 'outputs' } });
+    const workspace = await panel();
+    const shown = await workspace.findByRole('list', { name: 'Branches' });
+    expect(within(shown).getByRole('listitem')).toHaveTextContent(/^mainPartly pushed1 not pushed$/);
+    await router.navigate({ to: '.', search: { view: 'changes' } });
+    expect(await workspace.findByText('main compared with the pushed main')).toBeVisible();
   });
 
   it('are what an administrator sees of a session of somebody else', async () => {

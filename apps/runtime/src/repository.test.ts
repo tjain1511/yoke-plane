@@ -629,13 +629,18 @@ it('tells the agent once where it is, and again when that changed', async () => 
     change: Partial<TurnRepository> = {},
   ) => {
     const id = turnId(++count);
-    plane.startTurn(id, input, { harnessSessionId, repository: own({ agentPullRequests: true, ...change }) });
+    plane.startTurn(id, input, {
+      harnessSessionId,
+      repository: own({ agentPullRequests: true, ...change }),
+      workspace: { maxArtifactBytes: 1_000 },
+    });
     await plane.turnEnd(id);
     return inputs.at(-1);
   };
   const first = await say('hello', null);
   expect(first).toContain(`acme/web is cloned at ${join(workdir, 'web')}`);
   expect(first).toContain('gh pr create');
+  expect(first).toContain(`go into ${join(workdir, 'outputs')};`);
   expect(first).not.toContain(token);
   expect(await say('hello', 'fake-1')).toBeUndefined();
   // A command of the harness has to be the start of the message.

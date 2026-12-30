@@ -197,7 +197,7 @@ export class SessionRepositories {
   /** Whether a turn had a repository here. The harness session may still depend on where that was. */
   get isUsed(): boolean {
     const { clones, home, told } = this.#state;
-    return clones.length > 0 || told !== null || (home !== null && home !== '');
+    return clones.length > 0 || Boolean(told) || (home !== null && home !== '');
   }
 
   /** The branch that the work in a directory is compared with. Undefined: it is none of the session's. */
@@ -445,7 +445,7 @@ export class SessionRepositories {
    * something about it changed. Undefined when it knows.
    */
   async noteFor(
-    { repositories, gitHosts, missing }: Omit<NoteInput, 'directory' | 'clones'>,
+    { repositories, gitHosts, missing, outputs }: Omit<NoteInput, 'directory' | 'clones'>,
     { harnessSessionId, input }: { harnessSessionId: string | null; input: string },
   ): Promise<string | undefined> {
     // A harness only takes its own commands at the start of a message. The next one is as good.
@@ -454,15 +454,16 @@ export class SessionRepositories {
       const cloned = this.#find(repository);
       return cloned ? [{ repository, base: cloned.base, directory: this.#pathOf(cloned) }] : [];
     });
-    const lines = repositoryNote({ clones, gitHosts, missing, directory: this.directory });
-    const goesOn = harnessSessionId !== null && this.#state.told !== null;
-    const note = lines.join(' ');
-    if (goesOn ? this.#state.told === note : note === '') return undefined;
-    await this.#remember({ told: note });
-    const about = goesOn
-      ? ['The repositories of this session changed. Only this counts now:', note || 'It has none any more.']
-      : [note];
-    return `[Environment of this session, not written by the person: ${about.join(' ')}]`;
+    const about = repositoryNote({ clones, gitHosts, missing, directory: this.directory }).join(' ');
+    const isFirst = harnessSessionId === null || this.#state.told === null;
+    if (!isFirst && this.#state.told === about) return undefined;
+    await this.#remember({ told: about });
+    const lines = isFirst
+      ? [about, outputs === undefined ? '' : outputsNote(outputs)].filter((line) => line !== '')
+      : ['The repositories of this session changed. Only this counts now:', about || 'It has none any more.'];
+    return lines.length === 0
+      ? undefined
+      : `[Environment of this session, not written by the person: ${lines.join(' ')}]`;
   }
 
   /** What the turn did to the repositories that the control plane does not know of yet. */
@@ -654,10 +655,17 @@ interface NoteInput {
   clones: readonly { repository: TurnRepository; base: string | null; directory: string }[];
   /** Where the harness works. */
   directory: string;
+  /** The directory whose files are kept for the person. Undefined: nothing is kept. */
+  outputs?: string | undefined;
 }
 
 /** Short, and without anything that depends on the harness. */
-function repositoryNote({ clones, gitHosts, missing, directory }: Omit<NoteInput, 'repositories'>): string[] {
+function repositoryNote({
+  clones,
+  gitHosts,
+  missing,
+  directory,
+}: Omit<NoteInput, 'repositories' | 'outputs'>): string[] {
   const [first] = clones;
   const lines: string[] = [];
   if (first && clones.length === 1 && first.directory === directory) {
@@ -705,6 +713,9 @@ function repositoryNote({ clones, gitHosts, missing, directory }: Omit<NoteInput
   }
   return lines;
 }
+
+const outputsNote = (directory: string) =>
+  `Files made for the person, such as a report, a chart or a result to save, go into ${directory}; create it if it is missing. They are kept for the person after this machine is gone. What belongs in a repository, or where the person names another place, goes there instead.`;
 
 const nameAll = (clones: NoteInput['clones']) =>
   clones.map(({ repository }) => repository.fullName).join(' and ');
