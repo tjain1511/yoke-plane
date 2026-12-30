@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { type Approval, type Artifact, ConnectorDetail, type PermissionMode } from '@yoke/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -854,6 +856,25 @@ it('settles open calls when it shuts down', async () => {
   });
   running.runtime.drop();
   await client.close();
+  await other.api.close();
+});
+
+it('does not wait for clients that left before they were let in', async () => {
+  const other = await startTestGateway();
+  const boss = await other.api.browser('admin@example.test');
+  const running = await other.startTurn(boss, [], 'plan', { workspace: 1 });
+  const { port, host, pathname, search } = new URL(gatewayUrlOf(running));
+  for (let wait = 0; wait < 20; wait += 1) {
+    const socket = connect(Number(port), '127.0.0.1');
+    await once(socket, 'connect');
+    socket.write(`GET ${pathname}${search} HTTP/1.1\r\nHost: ${host}\r\nAccept: text/event-stream\r\n\r\n`);
+    await sleep(wait / 4);
+    socket.destroy();
+  }
+  const started = performance.now();
+  await other.app.close();
+  expect(performance.now() - started).toBeLessThan(3_000);
+  running.runtime.drop();
   await other.api.close();
 });
 

@@ -83,6 +83,8 @@ export class McpEndpoint {
   async #exchange(caller: Caller, token: string, exchange: HttpExchange): Promise<void> {
     const { request, response, body } = exchange;
     const { log } = this.#gateway;
+    // The caller left while the token was looked up. No event would ever say that it is over.
+    if (response.destroyed) return;
     const server = this.#createServer(caller, response);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: !isToolCall(body) });
     transport.onerror = (error) => {
