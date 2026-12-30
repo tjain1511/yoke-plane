@@ -204,7 +204,6 @@ const eachInstallable = <Value>(valueOf: (harness: Installable) => Value) =>
 
 const Texts = z.record(z.string(), z.string());
 const CREDENTIAL_LIMIT = 10_000;
-const EXACT = 'Enter an exact version, for example 1.2.3.';
 
 /** `isVersion`: credentials are only needed when some are entered, since the current ones can stay. */
 export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion: boolean }) =>
@@ -233,7 +232,7 @@ export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion
         const [name, index] = path;
         if (name === 'harnesses') {
           const harness = toInstalled(values)[Number(index)]?.kind;
-          if (harness) problem(['harnesses', harness], EXACT);
+          if (harness) problem(['harnesses', harness], 'Enter an exact version, for example 1.2.3.');
         } else {
           const field = settings.find((item) => item.name === name);
           if (field) problem(['settings', field.name], field.problem);
@@ -242,7 +241,7 @@ export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion
       // The contract takes it, but only the switch says what it means.
       for (const harness of INSTALLABLE) {
         const typed = !values.latest[harness] && values.harnesses[harness].trim() === LATEST_VERSION;
-        if (typed) problem(['harnesses', harness], EXACT);
+        if (typed) problem(['harnesses', harness], 'Turn on Always latest instead.');
       }
     });
 

@@ -338,7 +338,7 @@ describe('compute providers', () => {
     await user.clear(codex);
     await user.type(codex, LATEST_VERSION);
     await user.click(screen.getByRole('button', { name: 'Create' }));
-    expect(await screen.findByText('Enter an exact version, for example 1.2.3.')).toBeInTheDocument();
+    expect(await screen.findByText('Turn on Always latest instead.')).toBeInTheDocument();
     expect(codex).toBeInvalid();
     await user.click(screen.getByRole('switch', { name: 'Always latest: Codex' }));
     await waitFor(() => {

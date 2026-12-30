@@ -16,9 +16,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  useFieldProps,
+  Switch,
 } from '@yoke/ui';
-import { type ComponentPropsWithRef, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Controller, type UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
 import { useAddProviderProfileVersion, useCreateProviderProfile } from '../../api/queries.ts';
@@ -331,35 +331,17 @@ function HarnessVersionFields({
         label="Always latest"
         hint={latest && 'New releases are not tested with the platform.'}
       >
-        <NativeSwitch
+        <Switch
           aria-label={`Always latest: ${name}`}
-          {...form.register(`latest.${harness}`, {
-            onChange: ({ target }: { target: HTMLInputElement }) => {
-              // Never empty after switching off: that would install nothing.
-              const version = target.checked ? '' : SUPPORTED_HARNESS_VERSIONS[harness];
-              form.setValue(`harnesses.${harness}`, version, { shouldValidate: isSubmitted });
-            },
-          })}
+          checked={latest}
+          onCheckedChange={(checked) => {
+            form.setValue(`latest.${harness}`, checked);
+            // Never empty after switching off: that would install nothing.
+            const version = checked ? '' : SUPPORTED_HARNESS_VERSIONS[harness];
+            form.setValue(`harnesses.${harness}`, version, { shouldValidate: isSubmitted });
+          }}
         />
       </Field>
     </div>
-  );
-}
-
-/** Looks like `Switch`, and is a checkbox that the form can register. */
-function NativeSwitch(props: ComponentPropsWithRef<'input'>) {
-  return (
-    <input
-      {...useFieldProps(props)}
-      type="checkbox"
-      role="switch"
-      className={[
-        'touch-target relative inline-flex h-5 w-9 shrink-0 appearance-none items-center rounded-full p-0.5',
-        'border border-input bg-background shadow-xs transition-colors',
-        'checked:border-primary checked:bg-primary',
-        'after:size-3.5 after:rounded-full after:bg-muted-foreground after:transition-[translate]',
-        'checked:after:translate-x-4 checked:after:bg-primary-foreground',
-      ].join(' ')}
-    />
   );
 }
