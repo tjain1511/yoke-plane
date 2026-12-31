@@ -1,6 +1,5 @@
 import { type SessionListItem, UpdateSession } from '@yoke/contracts';
 import {
-  Alert,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -19,39 +18,32 @@ import {
   Input,
 } from '@yoke/ui';
 import { type SubmitEvent, useState } from 'react';
-import { errorMessage } from '../../../api/api-error.ts';
-import { useUpdateSession } from '../../../api/queries.ts';
-import { useOrg } from '../org-context.ts';
 
 const TITLE_LIMIT = UpdateSession.shape.title.unwrap().maxLength ?? undefined;
 
 interface SessionDialogProps {
   session: SessionListItem;
-  onClose: (isChanged?: boolean) => void;
+  onClose: () => void;
   /** Called once the dialog is gone, to put the focus where it belongs. */
   onFocusBack: () => void;
 }
 
-export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDialogProps) {
-  const { slug } = useOrg();
-  const update = useUpdateSession(slug, session.id);
+/** The list shows the new title at once, so the dialog does not wait for the server. */
+export function RenameSessionDialog({
+  session,
+  onClose,
+  onFocusBack,
+  onSave,
+}: SessionDialogProps & { onSave: (title: string) => void }) {
   const [value, setValue] = useState(session.title);
   const title = value.trim();
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     // React passes events of a dialog on to where it was opened from.
     event.stopPropagation();
-    if (title === '' || update.isPending) return;
-    if (title === session.title) onClose();
-    else
-      update.mutate(
-        { title },
-        {
-          onSuccess: () => {
-            onClose(true);
-          },
-        },
-      );
+    if (title === '') return;
+    if (title !== session.title) onSave(title);
+    onClose();
   };
   return (
     <Dialog
@@ -71,11 +63,6 @@ export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDi
           <DialogTitle>Rename session</DialogTitle>
         </DialogHeader>
         <form className="grid gap-5" onSubmit={submit}>
-          {update.isError && (
-            <Alert variant="destructive" title="The session was not renamed">
-              {errorMessage(update.error)}
-            </Alert>
-          )}
           <Input
             aria-label="Title"
             value={value}
@@ -91,7 +78,7 @@ export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDi
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button type="submit" loading={update.isPending} disabled={title === ''}>
+            <Button type="submit" disabled={title === ''}>
               Save
             </Button>
           </DialogFooter>
@@ -101,9 +88,12 @@ export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDi
   );
 }
 
-export function ArchiveSessionDialog({ session, onClose, onFocusBack }: SessionDialogProps) {
-  const { slug } = useOrg();
-  const update = useUpdateSession(slug, session.id);
+export function ArchiveSessionDialog({
+  session,
+  onClose,
+  onFocusBack,
+  onArchive,
+}: SessionDialogProps & { onArchive: () => void }) {
   return (
     <AlertDialog
       open
@@ -124,26 +114,14 @@ export function ArchiveSessionDialog({ session, onClose, onFocusBack }: SessionD
             can reopen it there.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {update.isError && (
-          <Alert variant="destructive" title="The session was not archived">
-            {errorMessage(update.error)}
-          </Alert>
-        )}
         <AlertDialogFooter>
           <AlertDialogCancel>Keep it</AlertDialogCancel>
           <AlertDialogAction
             variant="default"
-            loading={update.isPending}
             onClick={(event) => {
+              // Whoever archives closes it, because the focus then goes to another row.
               event.preventDefault();
-              update.mutate(
-                { status: 'archived' },
-                {
-                  onSuccess: () => {
-                    onClose(true);
-                  },
-                },
-              );
+              onArchive();
             }}
           >
             Archive

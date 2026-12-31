@@ -14,6 +14,7 @@ import type {
   PutConnectorOAuth,
   PutConnectorToolRule,
   Session,
+  SessionListItem,
   UpdateConnector,
   UpdateSession,
 } from '@yoke/contracts';
@@ -177,11 +178,61 @@ export function useRefreshSessionLists(org: string) {
   );
 }
 
+type SessionLists = SessionPage | InfiniteData<SessionPage>;
+
+const onEachPage = (data: SessionLists, change: (page: SessionPage, index: number) => SessionPage) =>
+  'pages' in data ? { ...data, pages: data.pages.map(change) } : change(data, 0);
+
+/**
+ * Shows a change in every loaded list before the server has answered, where there is no doubt about the
+ * outcome. Returns how to take it back.
+ */
+function useExpectInLists(org: string) {
+  const queryClient = useQueryClient();
+  return async (change: (page: SessionPage, query: SessionFilter, index: number) => SessionPage) => {
+    const filter = { queryKey: queryKeys.sessions(org) };
+    // An answer from before the change would undo it.
+    await queryClient.cancelQueries(filter);
+    const before = queryClient.getQueriesData<SessionLists>(filter);
+    for (const [key, data] of before) {
+      const query = key.at(-1) as SessionFilter;
+      if (data)
+        queryClient.setQueryData(
+          key,
+          onEachPage(data, (page, index) => change(page, query, index)),
+        );
+    }
+    return () => {
+      for (const [key, data] of before) queryClient.setQueryData(key, data);
+    };
+  };
+}
+
+/** Rows are sorted by their activity, the newest first. */
+const withSession = (items: SessionListItem[], session: SessionListItem) =>
+  [...items.filter(({ id }) => id !== session.id), session].sort((a, b) =>
+    b.lastActivityAt.localeCompare(a.lastActivityAt),
+  );
+
 export function usePinSession(org: string) {
   const { api } = useServices();
+  const expect = useExpectInLists(org);
   return useMutation({
-    mutationFn: ({ sessionId, pinned }: { sessionId: string; pinned: boolean }) =>
-      api.setSessionPinned(org, sessionId, pinned),
+    mutationFn: ({ session, pinned }: { session: SessionListItem; pinned: boolean }) =>
+      api.setSessionPinned(org, session.id, pinned),
+    onMutate: ({ session, pinned }) =>
+      expect((page, query, index) => {
+        const changed = { ...session, pinned };
+        const others = page.items.filter(({ id }) => id !== session.id);
+        if (query.pinned === undefined) {
+          return { ...page, items: page.items.map((item) => (item.id === session.id ? changed : item)) };
+        }
+        const isHere = (query.pinned === 'only') === pinned && index === 0;
+        return { ...page, items: isHere ? withSession(others, changed) : others };
+      }),
+    onError: (_error, _change, takeBack) => {
+      takeBack?.();
+    },
     onSettled: useRefreshSessionLists(org),
   });
 }
@@ -197,9 +248,9 @@ export function useMarkSessionSeen(org: string, sessionId: string) {
         ...page,
         items: page.items.map((item) => (item.id === sessionId ? { ...item, unread: false } : item)),
       });
-      queryClient.setQueriesData<SessionPage | InfiniteData<SessionPage>>(
+      queryClient.setQueriesData<SessionLists>(
         { queryKey: queryKeys.sessions(org) },
-        (data) => data && ('pages' in data ? { ...data, pages: data.pages.map(read) } : read(data)),
+        (data) => data && onEachPage(data, read),
       );
     },
   });
@@ -242,12 +293,29 @@ export function useCreateSession(org: string) {
   });
 }
 
-export function useUpdateSession(org: string, sessionId: string) {
+/** Another title, or open or archived. The lists show it at once. */
+export function useUpdateSession(org: string) {
   const { api } = useServices();
   const store = useStoreSession(org);
+  const expect = useExpectInLists(org);
+  const refresh = useRefreshSessionLists(org);
   return useMutation({
-    mutationFn: (change: UpdateSession) => api.updateSession(org, sessionId, change),
+    mutationFn: ({ sessionId, change }: { sessionId: string; change: UpdateSession }) =>
+      api.updateSession(org, sessionId, change),
+    onMutate: ({ sessionId, change: { title, status } }) =>
+      expect((page, query) => ({
+        ...page,
+        items: page.items.flatMap((item) => {
+          if (item.id !== sessionId) return item;
+          const leaves = status !== undefined && query.status !== undefined && query.status !== status;
+          return leaves ? [] : { ...item, ...(title !== undefined && { title }), ...(status && { status }) };
+        }),
+      })),
     onSuccess: store,
+    onError: (_error, _change, takeBack) => {
+      takeBack?.();
+      void refresh();
+    },
   });
 }
 

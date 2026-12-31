@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
   SessionStatusGlyph,
+  useChange,
 } from '@yoke/ui';
 import { Archive, Ellipsis, Pencil, Pin, PinOff } from 'lucide-react';
 import { memo, useId } from 'react';
@@ -41,9 +42,13 @@ export const SessionRow = memo(function SessionRow({
   // Only once nothing goes on, and who has it open is reading it.
   const unread = session.unread && state === 'idle' && !isOpen;
   const detail = unread ? `New answer · ${status.detail}` : status.detail;
+  const change = useChange(`${status.label} ${String(unread)}`);
   const tabIndex = isTabStop ? 0 : -1;
   return (
-    <li className="arrive group/row relative rounded-md hover:bg-accent has-aria-[current=page]:bg-accent">
+    <li
+      {...change}
+      className="arrive highlight group/row rounded-md hover:bg-accent has-aria-[current=page]:bg-accent has-[a:active]:bg-accent"
+    >
       <Link
         id={rowLinkId(id)}
         data-session-row={id}
@@ -55,7 +60,7 @@ export const SessionRow = memo(function SessionRow({
         aria-describedby={markId}
         className={cn(
           'flex h-8 items-center rounded-md pr-9 pl-2.5 text-sm text-foreground focus-visible:-outline-offset-2',
-          'pointer-coarse:h-10 pointer-coarse:pr-18',
+          'pointer-coarse:h-11 pointer-coarse:pr-18',
         )}
       >
         <span className={cn('truncate', unread && 'font-medium')}>{title}</span>

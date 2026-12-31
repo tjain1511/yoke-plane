@@ -131,7 +131,8 @@ function Change({
           label="Connectors"
           layout="rows"
           choices={choices}
-          selected={granted.map(({ id }) => id)}
+          // The choice counts at once. When the server refuses it, what was there comes back.
+          selected={put.isPending ? put.variables : granted.map(({ id }) => id)}
           busy={put.isPending}
           onChange={(selected) => {
             put.mutate(selected);

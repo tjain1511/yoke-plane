@@ -223,6 +223,72 @@ describe('the menu of a session', () => {
     });
   });
 
+  it('shows another title at once, and the old one again when the server refuses it', async () => {
+    const answer = deferred<Response>();
+    const change = `PATCH /api/v1/orgs/acme/sessions/${busy.id}`;
+    const { user } = open(serverWith([busy, old]).on(change, () => answer.promise));
+    await user.click(await actions('Busy'));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+    await user.clear(await screen.findByRole('textbox', { name: 'Title' }));
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Better{Enter}');
+    expect(await session('Better')).toHaveFocus();
+    answer.resolve(apiError(500, 'internal', 'Not now.'));
+    expect(await screen.findByText('The session was not renamed')).toBeInTheDocument();
+    expect(await session('Busy')).toBeInTheDocument();
+  });
+
+  it('moves a pinned one at once, and back when the server refuses it', async () => {
+    const answer = deferred<Response>();
+    const pin = `PUT /api/v1/orgs/acme/sessions/${busy.id}/pin`;
+    const { user } = open(serverWith([busy, old], [kept]).on(pin, () => answer.promise));
+    await user.click(await actions('Busy'));
+    await user.click(screen.getByRole('menuitem', { name: 'Pin' }));
+    const list = async (name: string) => titlesOf(await (await sidebar()).findByRole('list', { name }));
+    await waitFor(async () => {
+      expect((await list('Pinned')).sort()).toEqual(['Busy', 'Kept']);
+    });
+    expect((await sidebar()).queryByRole('list', { name: 'Today' })).toBeNull();
+    answer.resolve(apiError(500, 'internal', 'Not now.'));
+    expect(await screen.findByText('The session was not pinned')).toBeInTheDocument();
+    expect(await list('Today')).toEqual(['Busy']);
+    expect(await list('Pinned')).toEqual(['Kept']);
+  });
+
+  it('takes an archived one away at once, and brings it back with Undo', async () => {
+    const change = `PATCH /api/v1/orgs/acme/sessions/${busy.id}`;
+    const first = deferred<Response>();
+    let isArchived = false;
+    const server = serverWith([])
+      .on(OTHERS, () => page(isArchived ? [old] : [busy, old]))
+      .on(change, ({ body }) => {
+        isArchived = (body as { status: string }).status === 'archived';
+        return isArchived ? first.promise : Response.json(busy);
+      });
+    const { user } = open(server);
+    // Messages outlive a page, so those of another test may still be there.
+    for (const button of screen.queryAllByRole('button', { name: 'Dismiss' })) fireEvent.click(button);
+    await user.click(await actions('Busy'));
+    await user.click(screen.getByRole('menuitem', { name: 'Archive…' }));
+    await user.click(await screen.findByRole('button', { name: 'Archive' }));
+    await waitFor(async () => {
+      expect((await sidebar()).queryByRole('link', { name: 'Busy' })).toBeNull();
+    });
+    // The server has not answered, so nothing says yet that it is done.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    first.resolve(Response.json({ ...busy, status: 'archived' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    // The dialog lets go of the page a moment after it has closed.
+    await waitFor(() => {
+      expect(document.body.style.pointerEvents).not.toBe('none');
+    });
+    await user.click(undo);
+    expect(await session('Busy')).toBeInTheDocument();
+    expect(server.callsTo(change).map(({ body }) => body)).toEqual([
+      { status: 'archived' },
+      { status: 'open' },
+    ]);
+  });
+
   it('offers a viewer to pin only', async () => {
     const [acme] = ME.organizations;
     if (!acme) throw new Error('no organization');
