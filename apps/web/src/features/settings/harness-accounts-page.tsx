@@ -5,6 +5,7 @@ import {
   Button,
   EmptyState,
   PageHeader,
+  Section,
   Table,
   TableBody,
   TableCell,
@@ -62,7 +63,7 @@ function HarnessAccounts() {
       <PageHeader
         title="Harness accounts"
         description="The logins that agents use to reach their model. A session uses your own account first, then the organization’s."
-        actions={add}
+        action={accounts.data?.items.length === 0 ? undefined : add}
       />
       <Loaded query={accounts} failure="The harness accounts could not be loaded">
         {({ items }) =>
@@ -124,11 +125,7 @@ const COLUMNS = ['Label', 'Harness', 'Signs in with', 'Credential', 'Last used',
 
 function AccountTable({ title, description, empty, accounts, canChange, onOpen }: AccountTableProps) {
   return (
-    <div className="grid grid-cols-1 gap-3">
-      <div className="grid gap-1">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
+    <Section title={title} description={description}>
       <Table label={title}>
         <TableHeader>
           <TableRow>
@@ -197,7 +194,7 @@ function AccountTable({ title, description, empty, accounts, canChange, onOpen }
           ))}
         </TableBody>
       </Table>
-    </div>
+    </Section>
   );
 }
 

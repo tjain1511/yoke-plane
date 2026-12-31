@@ -3,19 +3,19 @@ import { Link, useParams } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
   EmptyState,
+  type Fact,
+  Facts,
   PageHeader,
+  Panel,
   RelativeTime,
+  Section,
   toast,
 } from '@yoke/ui';
 import { Server } from 'lucide-react';
@@ -33,17 +33,10 @@ import {
   EnableDialog,
   RenameProviderDialog,
 } from './provider-change-dialogs.tsx';
+import { EndingActions } from './ending-actions.tsx';
 import { INSTALLABLE, PROVIDER_FORMS, toValues } from './provider-form-values.ts';
 import { NewVersionForm } from './provider-form.tsx';
-import {
-  EnabledBadge,
-  type Fact,
-  Facts,
-  Fingerprint,
-  LastUsed,
-  ValidationBadge,
-  VersionCheck,
-} from './provider-status.tsx';
+import { EnabledBadge, Fingerprint, LastUsed, ValidationBadge, VersionCheck } from './provider-status.tsx';
 
 export function ProviderPage() {
   useDocumentTitle('Compute provider');
@@ -77,7 +70,7 @@ export function ProviderPage() {
 type Open = { dialog: 'version' | 'rename' | 'disable' | 'delete' } | { dialog: 'enable'; version: number };
 
 function Provider({ profile }: { profile: ProviderProfileDetail }) {
-  const { slug, access } = useOrg();
+  const { access } = useOrg();
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => {
     setOpen(null);
@@ -85,84 +78,75 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
   const { name, kind, disabled, versions } = profile;
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/providers" params={{ orgSlug: slug }}>
-            Compute providers
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{name}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 break-words">
-            {name}
-            <EnabledBadge disabled={disabled} />
-          </span>
-        }
+        title={name}
+        status={<EnabledBadge disabled={disabled} />}
         description={`${PROVIDER_NAMES[kind]}. A version never changes: to change a setting, add another one.`}
         actions={
           access.manageProviders && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setOpen({ dialog: 'rename' });
-                }}
-              >
-                Rename
-              </Button>
-              {!disabled && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setOpen({ dialog: 'disable' });
-                  }}
-                >
-                  Disable
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen({ dialog: 'delete' });
-                }}
-              >
-                Delete
-              </Button>
-              {kind !== 'local' && (
-                <Button
-                  onClick={() => {
-                    setOpen({ dialog: 'version' });
-                  }}
-                >
-                  New version
-                </Button>
-              )}
-            </>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setOpen({ dialog: 'rename' });
+              }}
+            >
+              Rename
+            </Button>
+          )
+        }
+        action={
+          access.manageProviders &&
+          kind !== 'local' && (
+            <Button
+              onClick={() => {
+                setOpen({ dialog: 'version' });
+              }}
+            >
+              New version
+            </Button>
           )
         }
       />
-      {disabled && (
-        <Alert className="mb-6" title="New sessions cannot use this provider">
-          {access.manageProviders
-            ? 'Validate a version and enable it.'
-            : 'An administrator can enable a version that passed validation.'}
-        </Alert>
-      )}
-      <ul aria-label="Versions" className="grid gap-4">
-        {versions.map((version) => (
-          <Version
-            key={version.version}
-            profile={profile}
-            version={version}
-            onEnable={() => {
-              setOpen({ dialog: 'enable', version: version.version });
+      <div className="grid grid-cols-1 gap-8">
+        {disabled && (
+          <Alert title="New sessions cannot use this provider">
+            {access.manageProviders
+              ? 'Validate a version and enable it.'
+              : 'An administrator can enable a version that passed validation.'}
+          </Alert>
+        )}
+        <ul aria-label="Versions" className="grid grid-cols-1 gap-8">
+          {versions.map((version) => (
+            <Version
+              key={version.version}
+              profile={profile}
+              version={version}
+              onEnable={() => {
+                setOpen({ dialog: 'enable', version: version.version });
+              }}
+            />
+          ))}
+        </ul>
+        {access.manageProviders && (
+          <EndingActions
+            what="this provider"
+            disable={
+              !disabled && {
+                description: 'New sessions cannot use it until a version is enabled again.',
+                onClick: () => {
+                  setOpen({ dialog: 'disable' });
+                },
+              }
+            }
+            remove={{
+              description: 'Its machines are cleaned up first. Its credentials are deleted after that.',
+              onClick: () => {
+                setOpen({ dialog: 'delete' });
+              },
             }}
           />
-        ))}
-      </ul>
+        )}
+      </div>
       {open?.dialog === 'rename' && <RenameProviderDialog profile={profile} onClose={close} />}
       {open?.dialog === 'disable' && <DisableDialog profile={profile} onClose={close} />}
       {open?.dialog === 'delete' && <DeleteDialog profile={profile} onClose={close} />}
@@ -188,42 +172,41 @@ function Version({
   const canEnable = access.manageProviders && validation.state === 'valid' && !inUse;
   return (
     <li>
-      <Card>
-        <CardContent className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 className="text-base font-semibold">Version {version.version}</h2>
-            <span className="text-xs text-muted-foreground">
-              Created <RelativeTime value={createdAt} />
-            </span>
-            <span className="flex gap-2 sm:ml-auto">
-              {inUse && <Badge variant="info">Used by new sessions</Badge>}
-              <ValidationBadge state={validation.state} />
-            </span>
-          </div>
-          <div className="grid items-start gap-x-8 gap-y-4 lg:grid-cols-2">
-            {profile.kind !== 'local' && (
-              <Facts
-                label={`Settings of version ${String(version.version)}`}
-                facts={[
-                  ...settingFacts(profile, version),
-                  { name: credentialName, value: <Fingerprint credential={credential} /> },
-                  { name: `${credentialName} last used`, value: <LastUsed at={credential?.lastUsedAt} /> },
-                ]}
-              />
-            )}
-            <VersionCheck profile={profile} version={version} />
-          </div>
-          {canEnable && (
-            <Button
-              className="justify-self-start"
-              aria-label={`Enable: version ${String(version.version)}`}
-              onClick={onEnable}
-            >
+      <Section
+        title={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            Version {version.version}
+            {inUse && <Badge variant="info">Used by new sessions</Badge>}
+            <ValidationBadge state={validation.state} />
+          </span>
+        }
+        description={
+          <>
+            Created <RelativeTime value={createdAt} />
+          </>
+        }
+        action={
+          canEnable && (
+            <Button size="sm" aria-label={`Enable: version ${String(version.version)}`} onClick={onEnable}>
               Enable
             </Button>
+          )
+        }
+      >
+        <Panel className="items-start gap-x-8 lg:grid-cols-2">
+          {profile.kind !== 'local' && (
+            <Facts
+              label={`Settings of version ${String(version.version)}`}
+              facts={[
+                ...settingFacts(profile, version),
+                { name: credentialName, value: <Fingerprint credential={credential} /> },
+                { name: `${credentialName} last used`, value: <LastUsed at={credential?.lastUsedAt} /> },
+              ]}
+            />
           )}
-        </CardContent>
-      </Card>
+          <VersionCheck profile={profile} version={version} />
+        </Panel>
+      </Section>
     </li>
   );
 }

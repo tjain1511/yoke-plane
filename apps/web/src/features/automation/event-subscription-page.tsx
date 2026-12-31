@@ -1,18 +1,6 @@
 import type { EventSubscriptionView } from '@yoke/contracts';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import {
-  Alert,
-  Breadcrumb,
-  BreadcrumbItem,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  PageHeader,
-  toast,
-} from '@yoke/ui';
+import { Alert, Button, EmptyState, Facts, PageHeader, Panel, Section, toast } from '@yoke/ui';
 import { BellRing } from 'lucide-react';
 import { useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
@@ -24,7 +12,8 @@ import {
 import { useProjects } from '../../api/queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { EnabledBadge, Facts } from '../settings/provider-status.tsx';
+import { EndingActions } from '../settings/ending-actions.tsx';
+import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -96,53 +85,28 @@ function Details({ subscription }: { subscription: EventSubscriptionView }) {
   };
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/automation/events" params={{ orgSlug: slug }}>
-            Events
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{name}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-            {name}
-            <EnabledBadge disabled={!enabled} />
-          </span>
-        }
+        title={name}
+        status={<EnabledBadge disabled={!enabled} />}
         actions={
           !editing && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  update.reset();
-                  setEditing(true);
-                }}
-              >
-                Edit
-              </Button>
-              <Button
-                variant="outline"
-                loading={update.isPending && update.variables.enabled === true}
-                onClick={() => {
-                  if (enabled) setOpen('disable');
-                  else enable();
-                }}
-              >
-                {enabled ? 'Disable' : 'Enable'}
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen('delete');
-                }}
-              >
-                Delete
-              </Button>
-            </>
+            <Button
+              variant="outline"
+              onClick={() => {
+                update.reset();
+                setEditing(true);
+              }}
+            >
+              Edit
+            </Button>
+          )
+        }
+        action={
+          !editing &&
+          !enabled && (
+            <Button loading={update.isPending && update.variables.enabled === true} onClick={enable}>
+              Enable
+            </Button>
           )
         }
       />
@@ -171,10 +135,27 @@ function Details({ subscription }: { subscription: EventSubscriptionView }) {
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6">
+        <div className="grid grid-cols-1 gap-8">
           <Health subscription={subscription} />
           <About subscription={subscription} />
           <EventDeliveries subscription={subscription} />
+          <EndingActions
+            what="this subscription"
+            disable={
+              enabled && {
+                description: 'Nothing is sent until it is enabled again, and not later either.',
+                onClick: () => {
+                  setOpen('disable');
+                },
+              }
+            }
+            remove={{
+              description: 'Nothing is sent to its URL any more, and its deliveries are no longer shown.',
+              onClick: () => {
+                setOpen('delete');
+              },
+            }}
+          />
         </div>
       )}
       {open === 'disable' && (
@@ -231,11 +212,8 @@ function About({ subscription }: { subscription: EventSubscriptionView }) {
   const projects = useProjects(slug);
   const { url, eventTypes, projectId, includeContent } = subscription;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">What it sends</CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
+    <Section title="What it sends">
+      <Panel>
         <Facts
           label="What it sends"
           facts={[
@@ -262,8 +240,8 @@ function About({ subscription }: { subscription: EventSubscriptionView }) {
           The same event can come twice, with the same ID in{' '}
           <code className="font-mono text-xs">Yoke-Event-Id</code>.
         </p>
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 

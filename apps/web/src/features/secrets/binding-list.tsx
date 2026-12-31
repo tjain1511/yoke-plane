@@ -1,5 +1,5 @@
 import type { SecretBindingView } from '@yoke/contracts';
-import { Badge, Button, toast } from '@yoke/ui';
+import { Badge, Button, List, ListRow, toast } from '@yoke/ui';
 import { useState } from 'react';
 import { useProjects } from '../../api/queries.ts';
 import { useRemoveSecretBinding } from '../../api/secrets-queries.ts';
@@ -16,7 +16,7 @@ export function Delivered({ delivery }: Pick<SecretBindingView, 'delivery'>) {
       {variables.map((name) => (
         <code
           key={name}
-          className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs wrap-anywhere"
+          className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs font-normal wrap-anywhere"
         >
           {name}
         </code>
@@ -50,25 +50,28 @@ export function BindingList({
         (projects.data ? 'A removed project' : '…'));
   return (
     <>
-      <ul aria-label={label} className="divide-y divide-border">
+      <List label={label}>
         {bindings.map((binding) => {
           const { id, source, projectId, mode, delivery } = binding;
-          const problem = bindingProblem(binding);
           const personal = source.scope === 'personal';
           return (
-            <li key={id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
-              <div className="grid min-w-0 flex-1 basis-64 gap-1.5">
-                <Delivered delivery={delivery} />
-                <span className="text-xs text-muted-foreground wrap-anywhere">
-                  {showSource && `From ${source.name} (${SOURCE_NAMES[source.kind]}). `}
-                  {nameOf(projectId)}: {sessionsOf(mode, personal)}.
-                </span>
-              </div>
-              <span className="flex flex-wrap items-center gap-2">
-                {problem !== null && <Badge variant="warning">Source disabled</Badge>}
-                {personal && <Badge variant="secondary">Only yours</Badge>}
-                <Badge variant="outline">{mode === 'always' ? 'Always' : 'Optional'}</Badge>
-                {(personal || access.manageSecrets) && (
+            <ListRow
+              key={id}
+              headingAs="p"
+              title={<Delivered delivery={delivery} />}
+              status={
+                <>
+                  <Badge variant="outline">{mode === 'always' ? 'Always' : 'Optional'}</Badge>
+                  {personal && <Badge variant="outline">Only yours</Badge>}
+                  {bindingProblem(binding) !== null && <Badge variant="warning">Source disabled</Badge>}
+                </>
+              }
+              meta={[
+                showSource && `From ${source.name} (${SOURCE_NAMES[source.kind]})`,
+                `${nameOf(projectId)}: ${sessionsOf(mode, personal)}`,
+              ]}
+              actions={
+                (personal || access.manageSecrets) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -80,12 +83,12 @@ export function BindingList({
                   >
                     Remove
                   </Button>
-                )}
-              </span>
-            </li>
+                )
+              }
+            />
           );
         })}
-      </ul>
+      </List>
       {removing && (
         <RemoveDialog
           binding={removing}

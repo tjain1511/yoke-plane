@@ -2,8 +2,6 @@ import { PERSONAL_KINDS, SecretSourceKind } from '@yoke/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Alert,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
   Field,
   Input,
@@ -50,15 +48,7 @@ function NewSource() {
   // The API says only by its code that a name is taken.
   const taken = hasCode(create.error, 'conflict') ? sentence(errorMessage(create.error)) : null;
   return (
-    <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
-            Connections
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Add a connection</BreadcrumbItem>
-      </Breadcrumb>
+    <div className="max-w-3xl">
       <PageHeader
         title="Add a connection"
         description={
@@ -67,7 +57,7 @@ function NewSource() {
             : 'Only your own sessions get anything from it, and nobody else sees it. Which of them is the next step.'
         }
       />
-      <div className="grid max-w-2xl grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <Alert title="Sessions can read what you give them">{EXPOSURE}</Alert>
         <SourceForm
           initial={NEW_SOURCE}
@@ -150,6 +140,6 @@ function NewSource() {
           )}
         </SourceForm>
       </div>
-    </>
+    </div>
   );
 }

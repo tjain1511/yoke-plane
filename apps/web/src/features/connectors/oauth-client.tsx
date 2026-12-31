@@ -3,29 +3,30 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   CodeBlock,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  type Fact,
+  Facts,
   Field,
+  FormSection,
   Input,
+  Panel,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
   SecretInput,
+  Section,
   toast,
 } from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
 import { errorMessage, invalidFields } from '../../api/api-error.ts';
 import { usePutConnectorOAuth } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
-import { type Fact, Facts } from '../settings/provider-status.tsx';
+
 import { useOrg } from '../shell/org-context.ts';
 
 type Source = 'automatic' | 'entered';
@@ -104,96 +105,98 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   return (
     <form
       noValidate
-      className="grid grid-cols-1 gap-5"
+      className="grid grid-cols-1 gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         if (!put.isPending) submit();
       }}
     >
-      {!mustEnter && (
-        <Field label="Client">
-          <RadioGroup
-            value={source}
-            onValueChange={(value) => {
-              setSource(value as Source);
-              setProblems({});
+      <FormSection>
+        {!mustEnter && (
+          <Field label="Client">
+            <RadioGroup
+              value={source}
+              onValueChange={(value) => {
+                setSource(value as Source);
+                setProblems({});
+              }}
+            >
+              <RadioGroupItem
+                value="automatic"
+                label="Register automatically"
+                description="At the first sign-in, if the server allows it."
+              />
+              <RadioGroupItem
+                value="entered"
+                label="Enter a client"
+                description="One that you made at the server."
+              />
+            </RadioGroup>
+          </Field>
+        )}
+        {source === 'entered' && (
+          <>
+            <div className="grid grid-cols-1 gap-2">
+              <p className="text-sm text-muted-foreground">
+                Make a client at the server with exactly this redirect address:
+              </p>
+              <CodeBlock title="Redirect address" code={redirectAddress()} wrap />
+            </div>
+            <Field label="Client ID" required error={problems.clientId}>
+              <Input
+                autoComplete="off"
+                spellCheck={false}
+                value={clientId}
+                onChange={(event) => {
+                  setClientId(event.target.value);
+                }}
+              />
+            </Field>
+            <Field
+              label="Client secret"
+              hint={
+                keepsSecret
+                  ? 'Leave it empty to keep the stored one.'
+                  : 'Only if the server gave you one. It is stored encrypted and never shown again.'
+              }
+              error={problems.clientSecret}
+            >
+              <SecretInput
+                value={clientSecret}
+                onChange={(event) => {
+                  setClientSecret(event.target.value);
+                }}
+              />
+            </Field>
+          </>
+        )}
+        <Field
+          label="Scopes"
+          hint="What to ask for, separated by spaces. Leave it empty for what the server names itself."
+          error={problems.scopes}
+        >
+          <Input
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono"
+            value={scopes}
+            onChange={(event) => {
+              setScopes(event.target.value);
             }}
-          >
-            <RadioGroupItem
-              value="automatic"
-              label="Register automatically"
-              description="At the first sign-in, if the server allows it."
-            />
-            <RadioGroupItem
-              value="entered"
-              label="Enter a client"
-              description="One that you made at the server."
-            />
-          </RadioGroup>
+          />
         </Field>
-      )}
-      {source === 'entered' && (
-        <>
-          <div className="grid grid-cols-1 gap-2">
-            <p className="text-sm text-muted-foreground">
-              Make a client at the server with exactly this redirect address:
-            </p>
-            <CodeBlock title="Redirect address" code={redirectAddress()} wrap />
-          </div>
-          <Field label="Client ID" required error={problems.clientId}>
-            <Input
-              autoComplete="off"
-              spellCheck={false}
-              value={clientId}
-              onChange={(event) => {
-                setClientId(event.target.value);
-              }}
-            />
-          </Field>
-          <Field
-            label="Client secret"
-            hint={
-              keepsSecret
-                ? 'Leave it empty to keep the stored one.'
-                : 'Only if the server gave you one. It is stored encrypted and never shown again.'
-            }
-            error={problems.clientSecret}
-          >
-            <SecretInput
-              value={clientSecret}
-              onChange={(event) => {
-                setClientSecret(event.target.value);
-              }}
-            />
-          </Field>
-        </>
-      )}
-      <Field
-        label="Scopes"
-        hint="What to ask for, separated by spaces. Leave it empty for what the server names itself."
-        error={problems.scopes}
-      >
-        <Input
-          autoComplete="off"
-          spellCheck={false}
-          className="font-mono"
-          value={scopes}
-          onChange={(event) => {
-            setScopes(event.target.value);
-          }}
-        />
-      </Field>
+      </FormSection>
       {put.error !== null && Object.keys(problems).length === 0 && (
         <Alert variant="destructive" title="The client was not saved">
           {errorMessage(put.error)}
         </Alert>
       )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <SaveBar>
         {leave}
         <Button type="submit" loading={put.isPending}>
           {submitLabel}
         </Button>
-      </div>
+      </SaveBar>
     </form>
   );
 }
@@ -234,15 +237,11 @@ export function ClientCard({ connector }: { connector: ConnectorDetail }) {
     setOpen(false);
   };
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">OAuth client</CardTitle>
-        <CardDescription>
-          How this product introduces itself at the server. Most servers let it register itself; for others,
-          make a client there and enter it here.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
+    <Section
+      title="OAuth client"
+      description="How this product introduces itself at the server. Most servers let it register itself; for others, make a client there and enter it here."
+    >
+      <Panel>
         <Facts label="OAuth client" facts={clientFacts(connector)} />
         <div>
           <Button
@@ -255,7 +254,7 @@ export function ClientCard({ connector }: { connector: ConnectorDetail }) {
             Change client
           </Button>
         </div>
-      </CardContent>
+      </Panel>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
@@ -280,6 +279,6 @@ export function ClientCard({ connector }: { connector: ConnectorDetail }) {
           />
         </DialogContent>
       </Dialog>
-    </Card>
+    </Section>
   );
 }

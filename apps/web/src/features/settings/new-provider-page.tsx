@@ -2,13 +2,14 @@ import type { ComputeKind, ProviderProfileDetail } from '@yoke/contracts';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Alert,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
   Field,
+  FormSection,
   PageHeader,
+  Panel,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
 } from '@yoke/ui';
 import { useState } from 'react';
 import { useProviderProfile, useProviderProfiles } from '../../api/queries.ts';
@@ -34,19 +35,11 @@ const KINDS: Record<ComputeKind, string> = {
 
 export function NewProviderPage() {
   useDocumentTitle('Add a compute provider');
-  const { slug, access } = useOrg();
+  const { access } = useOrg();
   const { profile: profileId } = useSearch({ from: '/o/$orgSlug/settings/providers/new' });
   if (!access.manageProviders) return <NoPermission need="the admin role to add a compute provider" />;
   return (
-    <div className="max-w-2xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/providers" params={{ orgSlug: slug }}>
-            Compute providers
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Add provider</BreadcrumbItem>
-      </Breadcrumb>
+    <div className="max-w-3xl">
       <PageHeader
         title="Add a compute provider"
         description="Sessions can use it after the last step. You can stop after any step and go on later."
@@ -97,31 +90,39 @@ function FirstSteps() {
         }
         return (
           <Step steps={STEPS} index={0} title="Which provider?">
-            <Field label="Provider">
-              <RadioGroup
-                value={kind}
-                onValueChange={(value) => {
-                  setChosen(value as ComputeKind);
+            <FormSection>
+              <Field label="Provider">
+                <RadioGroup
+                  value={kind}
+                  onValueChange={(value) => {
+                    setChosen(value as ComputeKind);
+                  }}
+                >
+                  {kinds.map((option) => (
+                    <RadioGroupItem
+                      key={option}
+                      value={option}
+                      label={PROVIDER_NAMES[option]}
+                      description={KINDS[option]}
+                    />
+                  ))}
+                </RadioGroup>
+              </Field>
+            </FormSection>
+            <SaveBar>
+              <Button asChild variant="outline">
+                <Link to="/o/$orgSlug/settings/providers" params={{ orgSlug: slug }}>
+                  Cancel
+                </Link>
+              </Button>
+              <Button
+                onClick={() => {
+                  setConfirmed(true);
                 }}
               >
-                {kinds.map((option) => (
-                  <RadioGroupItem
-                    key={option}
-                    value={option}
-                    label={PROVIDER_NAMES[option]}
-                    description={KINDS[option]}
-                  />
-                ))}
-              </RadioGroup>
-            </Field>
-            <Button
-              className="justify-self-end"
-              onClick={() => {
-                setConfirmed(true);
-              }}
-            >
-              Continue
-            </Button>
+                Continue
+              </Button>
+            </SaveBar>
           </Step>
         );
       }}
@@ -164,19 +165,21 @@ function LastSteps({ profile }: { profile: ProviderProfileDetail }) {
             : `Enable ${profile.name}`
       }
     >
-      {state === 'draft' && (
-        <p className="text-sm text-muted-foreground">
-          This asks {PROVIDER_NAMES[profile.kind]} whether the credentials work and the settings are possible.
-          It starts no machine and costs nothing.
-        </p>
-      )}
-      {state === 'valid' && !enabled && (
-        <Alert variant="success" title={`${PROVIDER_NAMES[profile.kind]} accepted everything`}>
-          Enable it to let new sessions use it.
-        </Alert>
-      )}
-      <VersionCheck profile={profile} version={version} prominent />
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Panel>
+        {state === 'draft' && (
+          <p className="text-sm text-muted-foreground">
+            This asks {PROVIDER_NAMES[profile.kind]} whether the credentials work and the settings are
+            possible. It starts no machine and costs nothing.
+          </p>
+        )}
+        {state === 'valid' && !enabled && (
+          <Alert variant="success" title={`${PROVIDER_NAMES[profile.kind]} accepted everything`}>
+            Enable it to let new sessions use it.
+          </Alert>
+        )}
+        <VersionCheck profile={profile} version={version} prominent />
+      </Panel>
+      <SaveBar>
         <Button asChild variant="outline">
           <Link to="/o/$orgSlug/settings/providers/$profileId" params={params}>
             {enabled ? 'Show the provider' : 'Finish later'}
@@ -200,7 +203,7 @@ function LastSteps({ profile }: { profile: ProviderProfileDetail }) {
             Enable
           </Button>
         )}
-      </div>
+      </SaveBar>
       {open === 'version' && <NewVersionDialog profile={profile} onClose={close} />}
       {open === 'enable' && (
         <EnableDialog

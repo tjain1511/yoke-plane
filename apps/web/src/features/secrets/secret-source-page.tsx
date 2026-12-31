@@ -2,18 +2,16 @@ import { type SecretSourceView, UpdateSecretSource } from '@yoke/contracts';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Alert,
-  Breadcrumb,
-  BreadcrumbItem,
+  Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   EmptyState,
-  PageHeader,
-  RelativeTime,
+  type Fact,
+  Facts,
   LoadingLine,
+  PageHeader,
+  Panel,
+  RelativeTime,
+  Section,
   toast,
 } from '@yoke/ui';
 import { LockKeyhole } from 'lucide-react';
@@ -31,7 +29,8 @@ import {
 import { formatDuration, sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { EnabledBadge, type Fact, Facts, Fingerprint, LastUsed } from '../settings/provider-status.tsx';
+import { EndingActions } from '../settings/ending-actions.tsx';
+import { EnabledBadge, Fingerprint, LastUsed } from '../settings/provider-status.tsx';
 import { RenameDialog } from '../settings/rename-dialog.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
@@ -110,56 +109,37 @@ function Source({ source }: { source: SecretSourceView }) {
   };
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/secrets" params={{ orgSlug: slug }}>
-            Connections
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{name}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-            {name}
+        title={name}
+        status={
+          <>
+            {source.scope === 'personal' && <Badge variant="outline">Only yours</Badge>}
             <EnabledBadge disabled={status === 'disabled'} />
-          </span>
+          </>
         }
+        description={SOURCE_NAMES[source.config.kind]}
         actions={
           !replacing && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setOpen('rename');
-                }}
-              >
-                Rename
-              </Button>
-              <Button
-                variant="outline"
-                loading={open === null && update.isPending}
-                onClick={() => {
-                  if (status === 'active') setOpen('disable');
-                  else enable();
-                }}
-              >
-                {status === 'active' ? 'Disable' : 'Enable'}
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen('delete');
-                }}
-              >
-                Delete
-              </Button>
-            </>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setOpen('rename');
+              }}
+            >
+              Rename
+            </Button>
+          )
+        }
+        action={
+          !replacing &&
+          status === 'disabled' && (
+            <Button loading={open === null && update.isPending} onClick={enable}>
+              Enable
+            </Button>
           )
         }
       />
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-8">
         {status === 'disabled' && (
           <Alert variant="warning" title="This connection is disabled">
             {source.bindings === 0
@@ -188,6 +168,23 @@ function Source({ source }: { source: SecretSourceView }) {
             <IdentitySetup source={source} />
             {source.config.kind === 'vpn_wireguard' && <NetworkSetup source={source} />}
             <GivenTo source={source} />
+            <EndingActions
+              what="this connection"
+              disable={
+                status === 'active' && {
+                  description: 'Turns of sessions that need it fail until it is enabled again.',
+                  onClick: () => {
+                    setOpen('disable');
+                  },
+                }
+              }
+              remove={{
+                description: 'Its credential is deleted, and sessions get nothing from it any more.',
+                onClick: () => {
+                  setOpen('delete');
+                },
+              }}
+            />
           </>
         )}
       </div>
@@ -309,12 +306,8 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
   const { config, projectId, credential, identity } = source;
   const title = config.kind === 'vpn_wireguard' ? 'Where machines join' : 'Where the values come from';
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-        <CardDescription>{SOURCE_NAMES[config.kind]}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-5">
+    <Section title={title}>
+      <Panel>
         <Facts
           label={title}
           facts={[
@@ -345,8 +338,8 @@ function About({ source, onReplace }: { source: SecretSourceView; onReplace: () 
           ]}
         />
         <Check source={source} onReplace={onReplace} />
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 
@@ -415,45 +408,43 @@ function Replace({ source, onClose }: { source: SecretSourceView; onClose: () =>
   const isNetwork = source.config.kind === 'vpn_wireguard';
   const isStatic = source.config.kind === 'static';
   return (
-    <Card className="max-w-2xl">
-      <CardHeader>
-        <CardTitle as="h2">{isStatic ? 'Replace the value' : 'Replace the settings'}</CardTitle>
-        <CardDescription>
-          {isNetwork
-            ? 'Machines that are awake join again with the new settings. Addresses that stay keep their keys. Enter a preshared key again, if there is one.'
-            : isStatic
-              ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
-              : source.config.kind === 'aws_sso'
-                ? 'Turns that start from now on use the new settings. For another access portal, somebody has to sign in again.'
-                : source.identity
-                  ? 'Turns that start from now on use the new settings.'
-                  : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <SourceForm
-          initial={sourceValues(source.config)}
-          exists
-          submitLabel="Replace"
-          failure="The connection was not changed"
-          error={configure.error}
-          isPending={configure.isPending}
-          leave={
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-          }
-          onSubmit={(input) => {
-            void configure.run(input, {
-              onSuccess: () => {
-                toast({ variant: 'success', title: `${source.name} was changed` });
-                onClose();
-              },
-            });
-          }}
-        />
-      </CardContent>
-    </Card>
+    <Section
+      className="max-w-3xl"
+      title={isStatic ? 'Replace the value' : 'Replace the settings'}
+      description={
+        isNetwork
+          ? 'Machines that are awake join again with the new settings. Addresses that stay keep their keys. Enter a preshared key again, if there is one.'
+          : isStatic
+            ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
+            : source.config.kind === 'aws_sso'
+              ? 'Turns that start from now on use the new settings. For another access portal, somebody has to sign in again.'
+              : source.identity
+                ? 'Turns that start from now on use the new settings.'
+                : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'
+      }
+    >
+      <SourceForm
+        initial={sourceValues(source.config)}
+        exists
+        submitLabel="Replace"
+        failure="The connection was not changed"
+        error={configure.error}
+        isPending={configure.isPending}
+        leave={
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+        }
+        onSubmit={(input) => {
+          void configure.run(input, {
+            onSuccess: () => {
+              toast({ variant: 'success', title: `${source.name} was changed` });
+              onClose();
+            },
+          });
+        }}
+      />
+    </Section>
   );
 }
 
@@ -463,37 +454,36 @@ function GivenTo({ source }: { source: SecretSourceView }) {
   const [adding, setAdding] = useState(false);
   const isNetwork = source.config.kind === 'vpn_wireguard';
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">What sessions get from it</CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
-        <Loaded query={bindings} failure="What sessions get could not be loaded" headingAs="h3">
-          {({ items }) => {
-            const own = items.filter((binding) => binding.source.id === source.id);
-            return own.length === 0 ? (
+    <Section
+      title="What sessions get from it"
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          Give it to sessions
+        </Button>
+      }
+    >
+      <Loaded query={bindings} failure="What sessions get could not be loaded" headingAs="h3">
+        {({ items }) => {
+          const own = items.filter((binding) => binding.source.id === source.id);
+          return own.length === 0 ? (
+            <Panel>
               <p className="text-sm text-muted-foreground">
                 {isNetwork
                   ? 'Nothing yet. Say which sessions join it.'
                   : 'Nothing yet. Say which sessions get it, and under which name.'}
               </p>
-            ) : (
-              <BindingList label="What sessions get from it" bindings={own} showSource={false} />
-            );
-          }}
-        </Loaded>
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setAdding(true);
-            }}
-          >
-            Give it to sessions
-          </Button>
-        </div>
-      </CardContent>
+            </Panel>
+          ) : (
+            <BindingList label="What sessions get from it" bindings={own} showSource={false} />
+          );
+        }}
+      </Loaded>
       {adding && (
         <BindingDialog
           sources={[source]}
@@ -502,7 +492,7 @@ function GivenTo({ source }: { source: SecretSourceView }) {
           }}
         />
       )}
-    </Card>
+    </Section>
   );
 }
 

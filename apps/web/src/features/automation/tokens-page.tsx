@@ -5,18 +5,17 @@ import {
   Badge,
   type BadgeProps,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   CodeBlock,
+  List,
+  ListRow,
   PageHeader,
+  Panel,
   RelativeTime,
+  Section,
   toast,
 } from '@yoke/ui';
 import { Plus } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import {
   useOrganizationTokens,
   usePersonalTokens,
@@ -27,7 +26,7 @@ import { useProjects } from '../../api/queries.ts';
 import { shortId } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { Facts, LastUsed } from '../settings/provider-status.tsx';
+import { LastUsed } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { curlExample, mcpExample, SCOPES, splitByStatus } from './tokens.ts';
@@ -66,37 +65,12 @@ export function TokensOff() {
   );
 }
 
-function Section({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: string;
-  description: string;
-  action: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="grid grid-cols-1 gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="grid max-w-2xl gap-1">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 function CreateLink({ kind, enabled }: { kind: TokenKind; enabled: boolean }) {
   const { slug } = useOrg();
   // Turned off, there is nothing to go to; the page says why.
   if (!enabled) return null;
   return (
-    <Button asChild variant={kind === 'personal' ? 'default' : 'outline'} className="self-start">
+    <Button asChild variant={kind === 'personal' ? 'default' : 'outline'} size="sm">
       <Link to="/o/$orgSlug/settings/automation/tokens/new" params={{ orgSlug: slug }} search={{ kind }}>
         <Plus aria-hidden />
         {kind === 'personal' ? 'Create personal token' : 'Create service token'}
@@ -183,17 +157,17 @@ function TokenList({ label, tokens, revokeAs, empty }: TokenListProps) {
   return (
     <div className="grid grid-cols-1 gap-3">
       {shown.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-5 py-8 text-center text-sm text-muted-foreground">
-          {ended.length > 0 ? 'None of the tokens works any more.' : empty}
-        </p>
+        <Panel>
+          <p className="text-sm text-muted-foreground">
+            {ended.length > 0 ? 'None of the tokens works any more.' : empty}
+          </p>
+        </Panel>
       ) : (
-        <Card className="py-0">
-          <ul aria-label={label} className="divide-y divide-border">
-            {shown.map((token) => (
-              <TokenRow key={token.id} token={token} onRevoke={setRevoking} />
-            ))}
-          </ul>
-        </Card>
+        <List label={label}>
+          {shown.map((token) => (
+            <TokenRow key={token.id} token={token} onRevoke={setRevoking} />
+          ))}
+        </List>
       )}
       {ended.length > 0 && (
         <Button
@@ -233,20 +207,45 @@ function TokenRow({ token, onRevoke }: { token: ApiTokenView; onRevoke: (token: 
   const { name, prefix, kind, role, scopes, projectId, status, createdBy, createdAt, revokedAt } = token;
   const project = projects.data?.items.find(({ id }) => id === projectId);
   return (
-    <li className="grid grid-cols-1 gap-3 px-5 py-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className="min-w-0 font-medium wrap-anywhere">{name}</h3>
-        <code className="font-mono text-xs text-muted-foreground">{prefix}…</code>
-        <span className="flex flex-wrap gap-2">
+    <ListRow
+      headingAs="h3"
+      title={name}
+      status={
+        <>
+          <Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>
           <Badge variant="outline">{kind === 'personal' ? 'Personal' : 'Service'}</Badge>
           {role && <Badge variant="outline">Role: {role}</Badge>}
-          <Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>
-        </span>
-        {status === 'active' && (
+        </>
+      }
+      meta={[
+        <code key="prefix" className="font-mono">
+          {prefix}…
+        </code>,
+        scopes.map((scope) => SCOPES[scope].label).join(', '),
+        projectId === null ? 'All projects' : `${project?.name ?? `Project ${shortId(projectId)}`} only`,
+        <>
+          Created <RelativeTime value={createdAt} /> by{' '}
+          {createdBy ? <span title={createdBy.email}>{createdBy.displayName}</span> : 'a former member'}
+        </>,
+        revokedAt ? (
+          <>
+            Revoked <RelativeTime value={revokedAt} />
+          </>
+        ) : (
+          <>
+            {status === 'expired' ? 'Expired' : 'Expires'} <RelativeTime value={token.expiresAt} />
+          </>
+        ),
+        <>
+          Last used: <LastUsed at={token.lastUsedAt} />
+        </>,
+      ]}
+      actions={
+        status === 'active' && (
           <Button
             variant="outline"
             size="sm"
-            className="text-destructive sm:ml-auto"
+            className="text-destructive"
             aria-label={`Revoke ${name}`}
             onClick={() => {
               onRevoke(token);
@@ -254,38 +253,9 @@ function TokenRow({ token, onRevoke }: { token: ApiTokenView; onRevoke: (token: 
           >
             Revoke
           </Button>
-        )}
-      </div>
-      <Facts
-        label={`About ${name}`}
-        facts={[
-          { name: 'Can', value: scopes.map((scope) => SCOPES[scope].label).join(', ') },
-          {
-            name: 'Works in',
-            value:
-              projectId === null
-                ? 'All projects'
-                : `${project?.name ?? `Project ${shortId(projectId)}`} only`,
-          },
-          {
-            name: 'Created',
-            value: (
-              <>
-                <RelativeTime value={createdAt} /> by{' '}
-                {createdBy ? <span title={createdBy.email}>{createdBy.displayName}</span> : 'a former member'}
-              </>
-            ),
-          },
-          revokedAt
-            ? { name: 'Revoked', value: <RelativeTime value={revokedAt} /> }
-            : {
-                name: status === 'expired' ? 'Expired' : 'Expires',
-                value: <RelativeTime value={token.expiresAt} />,
-              },
-          { name: 'Last used', value: <LastUsed at={token.lastUsedAt} /> },
-        ]}
-      />
-    </li>
+        )
+      }
+    />
   );
 }
 
@@ -328,14 +298,11 @@ function Examples() {
   const { slug } = useOrg();
   const { origin } = window.location;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Use a token</CardTitle>
-        <CardDescription>
-          The same token works for the API and for agents that manage sessions over MCP.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
+    <Section
+      title="Use a token"
+      description="The same token works for the API and for agents that manage sessions over MCP."
+    >
+      <Panel>
         <CodeBlock title="List projects with curl" code={curlExample(origin, slug)} />
         <CodeBlock title="Add to Claude Code as an MCP server" code={mcpExample(origin)} />
         <p className="text-sm text-muted-foreground">
@@ -350,7 +317,7 @@ function Examples() {
           </a>{' '}
           describes every request.
         </p>
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }

@@ -1,6 +1,6 @@
 import type { Me, Organization } from '@yoke/contracts';
-import { Link, Outlet, useMatchRoute, useParams } from '@tanstack/react-router';
-import { AppShell, Button, EmptyState, TopBar, useWideShell } from '@yoke/ui';
+import { Link, Outlet, useLocation, useMatchRoute, useParams } from '@tanstack/react-router';
+import { AppShell, Button, cn, EmptyState, TopBar, useWideShell } from '@yoke/ui';
 import { Building2, SquarePen } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { useForgetOtherOrganizations } from '../../api/queries.ts';
@@ -9,6 +9,8 @@ import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { NoOrganization } from '../auth/no-organization.tsx';
 import { SignedIn } from '../auth/signed-in.tsx';
 import { useNewChatShortcut } from '../new-chat/shortcut.ts';
+import { SettingsBack } from '../settings/settings-layout.tsx';
+import { settingsParent } from '../settings/settings-pages.ts';
 import { FullPage } from './full-page.tsx';
 import { OrgContext } from './org-context.ts';
 import { PageSkeleton } from './page-skeleton.tsx';
@@ -40,8 +42,11 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
   const params = { orgSlug: organization.slug };
   const access = accessOf(organization.role);
   const matchRoute = useMatchRoute();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const inSession = Boolean(matchRoute({ to: '/o/$orgSlug/sessions/$sessionId' }));
   const inChat = inSession || Boolean(matchRoute({ to: '/o/$orgSlug/new' }));
+  // The way back takes the place of the menu there, and says enough about where one is.
+  const inSettings = settingsParent(pathname, organization.slug);
   const [preferences, changePreferences] = useSidebarPreferences(me.user.id);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -74,6 +79,7 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
           !inSession && (
             <TopBar
               narrowOnly
+              back={inSettings && <SettingsBack className="pointer-coarse:px-2" />}
               actions={
                 access.createSessions && (
                   <Button asChild variant="ghost" size="icon">
@@ -84,13 +90,19 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
                 )
               }
             >
-              <span className="block truncate text-sm font-medium">{organization.name}</span>
+              {!inSettings && <span className="block truncate text-sm font-medium">{organization.name}</span>}
             </TopBar>
           )
         }
       >
         {/* The same elements for every page: another tree would mount the chat, and its stream, twice. */}
-        <div className={inChat ? 'flex min-h-0 flex-1 flex-col' : 'pages mx-auto w-full max-w-5xl'}>
+        <div
+          className={
+            inChat
+              ? 'flex min-h-0 flex-1 flex-col'
+              : cn('pages mx-auto w-full', inSettings === undefined ? 'max-w-5xl' : 'max-w-6xl')
+          }
+        >
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>

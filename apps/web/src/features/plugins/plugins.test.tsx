@@ -59,7 +59,7 @@ describe('the list of plugins', () => {
     const rows = within(await screen.findByRole('list', { name: 'Plugins' })).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(
-        /delivery.*On by default.*Shared.*2 skills, 2 commands, 1 subagent, 2 hooks, 3 MCP/,
+        /delivery.*Shared.*On by default.*2 skills, 2 commands, 1 subagent, 2 hooks, 3 MCP/,
       ),
       expect.stringMatching(/notes.*Personal.*1 skill.*Uploaded/),
     ]);

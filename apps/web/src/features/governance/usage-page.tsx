@@ -2,14 +2,11 @@ import { type SettingKey, type SettingsView, UsageGroupBy, type UsageReport } fr
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Alert,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   EmptyState,
   Field,
   PageHeader,
+  Panel,
+  Section,
   Select,
   SelectContent,
   SelectItem,
@@ -97,7 +94,7 @@ interface ViewProps {
 
 function Costs({ owner, groupBy }: ViewProps) {
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div className="grid grid-cols-1 gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <p className="text-sm text-muted-foreground">
           {month.format(new Date())}, counted in UTC when a turn ends. In US dollars.
@@ -200,10 +197,10 @@ function Limits({ report: { budget, busySessions } }: { report: UsageReport }) {
   const reached = (count: number, limit: number | null | undefined) =>
     typeof limit === 'number' && count >= limit;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Limits</CardTitle>
-        <CardDescription>
+    <Section
+      title="Limits"
+      description={
+        <>
           They come from{' '}
           <Link
             to="/o/$orgSlug/settings/rules"
@@ -213,9 +210,10 @@ function Limits({ report: { budget, busySessions } }: { report: UsageReport }) {
             Rules and limits
           </Link>
           .
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-6">
+        </>
+      }
+    >
+      <Panel>
         {exceeded && (
           <Alert variant="destructive" title="The machine hours of this month are used up">
             No machine starts or wakes up in this organization, so new sessions, paused ones and those without
@@ -245,8 +243,8 @@ function Limits({ report: { budget, busySessions } }: { report: UsageReport }) {
         />
         <SessionMeter label="Your sessions at once" count={busySessions.caller} limit={perPerson} />
         <SessionMeter label="All sessions at once" count={busySessions.organization} limit={inTotal} />
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 

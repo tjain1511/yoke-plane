@@ -3,17 +3,14 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   CodeBlock,
   EmptyState,
+  type Fact,
+  Facts,
   PageHeader,
+  Panel,
+  Section,
   toast,
 } from '@yoke/ui';
 import { Webhook } from 'lucide-react';
@@ -32,7 +29,8 @@ import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { providerTitle } from '../providers/providers.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { EnabledBadge, type Fact, Facts } from '../settings/provider-status.tsx';
+import { EndingActions } from '../settings/ending-actions.tsx';
+import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -94,74 +92,50 @@ function Details({ webhook }: { webhook: WebhookEndpointView }) {
     setEditing(false);
   };
 
+  const enable = () => {
+    update.mutate(
+      { enabled: true },
+      {
+        onError: (error) => {
+          toast({
+            variant: 'destructive',
+            title: 'The webhook was not enabled',
+            description: errorMessage(error),
+          });
+        },
+      },
+    );
+  };
+
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/automation/webhooks" params={{ orgSlug: slug }}>
-            Webhooks
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{name}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-            {name}
-            <EnabledBadge disabled={!enabled} />
-          </span>
-        }
+        title={name}
+        status={<EnabledBadge disabled={!enabled} />}
         actions={
           !editing && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  update.reset();
-                  setEditing(true);
-                }}
-              >
-                Edit
-              </Button>
-              <Button
-                variant="outline"
-                loading={update.isPending && update.variables.enabled === true}
-                onClick={() => {
-                  if (enabled) {
-                    setOpen('disable');
-                    return;
-                  }
-                  update.mutate(
-                    { enabled: true },
-                    {
-                      onError: (error) => {
-                        toast({
-                          variant: 'destructive',
-                          title: 'The webhook was not enabled',
-                          description: errorMessage(error),
-                        });
-                      },
-                    },
-                  );
-                }}
-              >
-                {enabled ? 'Disable' : 'Enable'}
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen('delete');
-                }}
-              >
-                Delete
-              </Button>
-            </>
+            <Button
+              variant="outline"
+              onClick={() => {
+                update.reset();
+                setEditing(true);
+              }}
+            >
+              Edit
+            </Button>
+          )
+        }
+        action={
+          !editing &&
+          !enabled && (
+            <Button loading={update.isPending && update.variables.enabled === true} onClick={enable}>
+              Enable
+            </Button>
           )
         }
       />
       {editing ? (
-        <div className="max-w-4xl">
+        <div className="max-w-3xl">
           <WebhookForm
             initial={valuesOf(webhook)}
             exists
@@ -187,35 +161,31 @@ function Details({ webhook }: { webhook: WebhookEndpointView }) {
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6">
+        <div className="grid grid-cols-1 gap-8">
           {!enabled && (
             <Alert title="Every delivery is refused while this webhook is disabled">
               Most systems send it again later. You can enable the webhook at any time.
             </Alert>
           )}
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2">What it does</CardTitle>
-            </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-4">
+          <Section title="What it does">
+            <Panel>
               <About webhook={webhook} />
               <CodeBlock title="Message template" code={webhook.promptTemplate} wrap className="max-h-64" />
               <p className="text-sm text-muted-foreground">
                 The text of a payload comes from outside and may try to give the agent orders. Give these
                 sessions only the connectors they need.
               </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2">Address and signature</CardTitle>
-              <CardDescription>
-                {signatureScheme === 'github'
-                  ? 'Enter the address and the secret in the webhook settings on GitHub, with the content type application/json.'
-                  : 'The other system signs the time and the body of every request with the secret.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-4">
+            </Panel>
+          </Section>
+          <Section
+            title="Address and signature"
+            description={
+              signatureScheme === 'github'
+                ? 'Enter the address and the secret in the webhook settings on GitHub, with the content type application/json.'
+                : 'The other system signs the time and the body of every request with the secret.'
+            }
+          >
+            <Panel>
               <CodeBlock title="Address" code={url} wrap />
               <div className="flex flex-wrap items-center gap-3">
                 <Button
@@ -237,9 +207,28 @@ function Details({ webhook }: { webhook: WebhookEndpointView }) {
                 title="Send a signed delivery"
                 code={signingExample(url, signatureScheme, deliveryIdHeader)}
               />
-            </CardContent>
-          </Card>
+            </Panel>
+          </Section>
           <WebhookDeliveries webhook={webhook} />
+          <EndingActions
+            what="this webhook"
+            disable={
+              enabled && {
+                description:
+                  'Deliveries are refused until it is enabled again. Sessions that it started go on.',
+                onClick: () => {
+                  setOpen('disable');
+                },
+              }
+            }
+            remove={{
+              description:
+                'Its address and secret stop working for good, and its deliveries are no longer shown.',
+              onClick: () => {
+                setOpen('delete');
+              },
+            }}
+          />
         </div>
       )}
       {open === 'disable' && (

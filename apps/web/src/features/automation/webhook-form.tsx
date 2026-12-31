@@ -2,16 +2,13 @@ import type { HarnessKind, HarnessView, SignatureScheme, WebhookMode } from '@yo
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   CodeBlock,
   Field,
+  FormSection,
   Input,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
   Select,
   SelectContent,
   SelectGroup,
@@ -132,65 +129,51 @@ function Fields({
     <form
       ref={form}
       noValidate
-      className="grid grid-cols-1 gap-6"
+      className="grid grid-cols-1 gap-8"
       onSubmit={(event) => {
         event.preventDefault();
         if (!isPending) submit();
       }}
     >
-      <Section title="What it starts" description="Every delivery becomes a message to an agent.">
+      <FormSection title="What it starts" description="Every delivery becomes a message to an agent.">
         <TargetFields {...section} exists={exists} harnesses={harnesses} />
-      </Section>
-      <Section
+      </FormSection>
+      <FormSection
         title="Message"
         description="What the agent is told. Values of the payload go where the braces are."
       >
         <MessageFields {...section} />
-      </Section>
-      <Section title="What it can reach" description="The repository and connectors that these sessions get.">
+      </FormSection>
+      <FormSection
+        title="What it can reach"
+        description="The repository and connectors that these sessions get."
+      >
         <RepositoryFields {...section} />
         <ConnectorFields {...section} />
-      </Section>
-      <Section title="Receiving" description="How deliveries are checked and counted.">
+      </FormSection>
+      <FormSection title="Receiving" description="How deliveries are checked and counted.">
         <ReceivingFields {...section} exists={exists} />
-      </Section>
+      </FormSection>
       {error !== null && Object.keys(refused).length === 0 && (
         <Alert variant="destructive" title={failure}>
           {sentence(errorMessage(error))}
         </Alert>
       )}
-      {Object.keys(found).length > 0 && (
-        <p role="alert" className="text-sm text-destructive sm:text-right">
-          Some fields need another look.
-        </p>
-      )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <SaveBar
+        note={
+          Object.keys(found).length > 0 && (
+            <p role="alert" className="text-destructive sm:text-right">
+              Some fields need another look.
+            </p>
+          )
+        }
+      >
         {cancel}
         <Button type="submit" loading={isPending}>
           {submitLabel}
         </Button>
-      </div>
+      </SaveBar>
     </form>
-  );
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-5">{children}</CardContent>
-    </Card>
   );
 }
 
@@ -225,7 +208,7 @@ function TargetFields({
           }}
         />
       </Field>
-      <div className="grid items-start gap-5 sm:grid-cols-2">
+      <>
         <Field
           label="Project"
           required={!exists}
@@ -323,7 +306,7 @@ function TargetFields({
             </SelectContent>
           </Select>
         </Field>
-      </div>
+      </>
     </>
   );
 }
@@ -398,6 +381,7 @@ function MessageFields({ values, problems, onChange }: FieldsProps) {
   return (
     <>
       <Field
+        layout="stacked"
         label="Message template"
         required
         error={problems.promptTemplate}
@@ -418,6 +402,7 @@ function MessageFields({ values, problems, onChange }: FieldsProps) {
       </Field>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Field
+          layout="stacked"
           label="Sample payload"
           hint="Paste one of the other system. It is only used for the preview and is not saved."
           error={read.ok ? undefined : read.problem}
@@ -610,7 +595,7 @@ function ReceivingFields({ values, problems, onChange, exists }: FieldsProps & {
           </RadioGroup>
         </Field>
       )}
-      <div className="grid items-start gap-5 sm:grid-cols-2">
+      <>
         <Field
           label="Header with the delivery ID"
           error={problems.deliveryIdHeader}
@@ -642,7 +627,7 @@ function ReceivingFields({ values, problems, onChange, exists }: FieldsProps & {
             }}
           />
         </Field>
-      </div>
+      </>
       <Field
         layout="inline"
         label="Keep the start of each payload"

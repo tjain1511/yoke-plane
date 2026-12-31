@@ -2,12 +2,12 @@ import type { PublicEventType } from '@yoke/contracts';
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
   Checkbox,
   Field,
+  FormSection,
   Input,
   Label,
+  SaveBar,
   Select,
   SelectContent,
   SelectItem,
@@ -93,104 +93,103 @@ export function EventSubscriptionForm({
     <form
       ref={form}
       noValidate
+      className="grid grid-cols-1 gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         if (!isPending) submit();
       }}
     >
-      <Card>
-        <CardContent className="grid grid-cols-1 gap-6">
-          <Field label="Name" required error={problems.name}>
-            <Input
-              autoComplete="off"
-              maxLength={120}
-              placeholder="Team chat"
-              value={values.name}
-              onChange={(event) => {
-                change('name', event.target.value);
-              }}
-            />
-          </Field>
-          <Field
-            label="URL"
-            required
-            hint="Where events are sent. It must start with https:// and be reachable from the internet."
-            error={problems.url}
-          >
-            <Input
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://example.com/yoke"
-              value={values.url}
-              onChange={(event) => {
-                change('url', event.target.value);
-              }}
-            />
-          </Field>
-          <EventTypes
-            selected={values.eventTypes}
-            error={problems.eventTypes}
-            onChange={(eventTypes) => {
-              change('eventTypes', eventTypes);
+      <FormSection>
+        <Field label="Name" required error={problems.name}>
+          <Input
+            autoComplete="off"
+            maxLength={120}
+            placeholder="Team chat"
+            value={values.name}
+            onChange={(event) => {
+              change('name', event.target.value);
             }}
           />
-          <Field
-            label="Project"
-            error={problems.projectId}
-            hint={projects.isError ? 'The projects could not be loaded.' : undefined}
+        </Field>
+        <Field
+          label="URL"
+          required
+          hint="Where events are sent. It must start with https:// and be reachable from the internet."
+          error={problems.url}
+        >
+          <Input
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://example.com/yoke"
+            value={values.url}
+            onChange={(event) => {
+              change('url', event.target.value);
+            }}
+          />
+        </Field>
+        <EventTypes
+          selected={values.eventTypes}
+          error={problems.eventTypes}
+          onChange={(eventTypes) => {
+            change('eventTypes', eventTypes);
+          }}
+        />
+        <Field
+          label="Project"
+          error={problems.projectId}
+          hint={projects.isError ? 'The projects could not be loaded.' : undefined}
+        >
+          <Select
+            value={values.projectId === '' ? EVERY_PROJECT : values.projectId}
+            onValueChange={(value) => {
+              change('projectId', value === EVERY_PROJECT ? '' : value);
+            }}
           >
-            <Select
-              value={values.projectId === '' ? EVERY_PROJECT : values.projectId}
-              onValueChange={(value) => {
-                change('projectId', value === EVERY_PROJECT ? '' : value);
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={EVERY_PROJECT}>All projects</SelectItem>
-                {projects.data?.items.map(({ id, name }) => (
-                  <SelectItem key={id} value={id}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field
-            layout="inline"
-            label="Include content"
-            hint="Adds the agent’s last message, why a turn failed, and the arguments of a call that needs approval. Otherwise events have only IDs and statuses."
-            error={problems.includeContent}
-          >
-            <Switch
-              checked={values.includeContent}
-              onCheckedChange={(checked) => {
-                change('includeContent', checked);
-              }}
-            />
-          </Field>
-          {values.includeContent && (
-            <Alert variant="warning" title="Parts of conversations leave this installation">
-              Whoever runs the receiver can read them.
-            </Alert>
-          )}
-          {error !== null && Object.keys(refused).length === 0 && (
-            <Alert variant="destructive" title={failure}>
-              {sentence(errorMessage(error))}
-            </Alert>
-          )}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            {cancel}
-            <Button type="submit" loading={isPending}>
-              {submitLabel}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EVERY_PROJECT}>All projects</SelectItem>
+              {projects.data?.items.map(({ id, name }) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field
+          layout="inline"
+          label="Include content"
+          hint="Adds the agent’s last message, why a turn failed, and the arguments of a call that needs approval. Otherwise events have only IDs and statuses."
+          error={problems.includeContent}
+        >
+          <Switch
+            checked={values.includeContent}
+            onCheckedChange={(checked) => {
+              change('includeContent', checked);
+            }}
+          />
+        </Field>
+        {values.includeContent && (
+          <Alert variant="warning" title="Parts of conversations leave this installation">
+            Whoever runs the receiver can read them.
+          </Alert>
+        )}
+      </FormSection>
+      {error !== null && Object.keys(refused).length === 0 && (
+        <Alert variant="destructive" title={failure}>
+          {sentence(errorMessage(error))}
+        </Alert>
+      )}
+      <SaveBar>
+        {cancel}
+        <Button type="submit" loading={isPending}>
+          {submitLabel}
+        </Button>
+      </SaveBar>
     </form>
   );
 }
