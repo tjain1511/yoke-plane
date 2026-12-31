@@ -113,7 +113,7 @@ function Work({ org, place, view, canChange, isBusy, isRunning, withFiles }: Wor
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {changes ? (
-            <Summary changes={changes} />
+            <Summary changes={changes} withFiles={withFiles} />
           ) : (
             <p className="text-muted-foreground">Nothing changed yet.</p>
           )}
@@ -222,7 +222,8 @@ function nextSteps({ branch, base, published, counts }: RepositoryChanges, pullR
   };
 }
 
-function Summary({ changes }: { changes: RepositoryChanges }) {
+/** Where the work stands. How many files changed is only here when they are not listed below with a sum. */
+function Summary({ changes, withFiles }: { changes: RepositoryChanges; withFiles: boolean }) {
   const { base, counts, published } = changes;
   const { files, additions, deletions, uncommitted, ahead, behind, unpushed } = counts;
   const facts = [
@@ -231,6 +232,13 @@ function Summary({ changes }: { changes: RepositoryChanges }) {
     behind > 0 && `${String(behind)} behind`,
     unpushed > 0 ? `${String(unpushed)} not pushed` : published && ahead > 0 && 'all pushed',
   ].filter((fact) => fact !== false);
+  if (!withFiles) {
+    return (
+      <p className="wrap-anywhere">
+        {facts.length > 0 ? sentence(facts.join(', ')) : 'There is nothing to commit or to push.'}
+      </p>
+    );
+  }
   return (
     <div className="grid gap-1">
       <p>

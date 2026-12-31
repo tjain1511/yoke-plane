@@ -3,7 +3,7 @@ import { ChevronRight, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 
 /** The size of every line of the overview, whether it opens or not. */
-const LINE = 'flex min-h-8 min-w-0 items-center gap-2 text-left';
+const LINE = 'flex min-h-8 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-10';
 
 /** A fact: what it is, and what it is here. */
 export function PanelRow({
@@ -71,7 +71,7 @@ export function ExpandableRow({
           aria-controls={open ? contentId : undefined}
           className={cn(
             LINE,
-            '-mx-2 w-[calc(100%+--spacing(4))] rounded-md px-2 transition-colors hover:bg-accent focus-visible:-outline-offset-2 pointer-coarse:min-h-10',
+            '-mx-2 w-[calc(100%+--spacing(4))] rounded-md px-2 transition-colors hover:bg-accent focus-visible:-outline-offset-2',
           )}
           onClick={() => {
             onOpenChange(!open);

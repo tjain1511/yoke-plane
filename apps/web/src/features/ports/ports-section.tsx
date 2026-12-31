@@ -163,9 +163,12 @@ export function PortsSection({ ports }: PortsSectionProps) {
           )}
         </>
       ) : (
-        <p role="status" className="text-muted-foreground">
-          {PAGE_REFUSALS[refusal]}
-        </p>
+        // An ended port says the same already.
+        !ended.some(({ why }) => why === PAGE_REFUSALS[refusal]) && (
+          <p role="status" className="text-muted-foreground">
+            {PAGE_REFUSALS[refusal]}
+          </p>
+        )
       )}
     </PanelSection>
   );
@@ -232,7 +235,7 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
             href={address}
             target="_blank"
             rel="noopener noreferrer"
-            className="mr-auto inline-flex min-w-0 items-center gap-1.5 rounded-sm font-medium underline underline-offset-4"
+            className="touch-target relative mr-auto inline-flex min-w-0 items-center gap-1.5 rounded-sm font-medium underline underline-offset-4"
           >
             <span className="min-w-0 wrap-anywhere">{name}</span>
             <ExternalLink aria-hidden className="size-3.5 shrink-0" />

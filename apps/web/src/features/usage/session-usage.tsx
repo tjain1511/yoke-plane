@@ -5,15 +5,7 @@ import { useSessionUsage } from '../../api/governance-queries.ts';
 import { useHarnessModels } from '../../api/queries.ts';
 import { modelLabel, reportedEffort, withEffort } from '../models/models.ts';
 import { ExpandableRow, type RowState } from '../panel/panel-row.tsx';
-import {
-  formatCount,
-  formatTokens,
-  formatUsd,
-  LIST_PRICE_NOTE,
-  partialText,
-  tokensIn,
-  totalTokens,
-} from './amounts.ts';
+import { formatCount, formatTokens, formatUsd, partialText, tokensIn, totalTokens } from './amounts.ts';
 
 /** What the turns of a session used so far. Not there before the first one reported it. */
 export function SessionUsageRow({
@@ -50,12 +42,12 @@ export function SessionUsageRow({
   );
 }
 
-/** Tokens, and what they cost or would have. */
-const inShort = (total: TokenUsage) => {
-  const micros = total.costMicros > 0 ? total.costMicros : total.listPriceMicros;
-  const price = micros > 0 && `${formatUsd(micros)}${total.costMicros > 0 ? '' : ` ${LIST_PRICE_NOTE}`}`;
-  return [`${formatTokens(totalTokens(total))} tokens`, price].filter(Boolean).join(' · ');
-};
+/** Tokens, and what was paid. What it would have cost at list price is in the table. */
+const inShort = (total: TokenUsage) =>
+  [
+    `${formatTokens(totalTokens(total))} tokens`,
+    ...(total.costMicros > 0 ? [formatUsd(total.costMicros)] : []),
+  ].join(' · ');
 
 function Usage({
   usage: { total, models },

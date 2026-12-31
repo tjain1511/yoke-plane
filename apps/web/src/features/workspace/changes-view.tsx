@@ -66,7 +66,8 @@ export function ChangesView() {
             go({ view: 'changes', repository: chosen.path, range: next });
           }}
         />
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        {/* On a phone there is no room for more than its first letters. */}
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground max-sm:invisible">
           {chosen.branch ?? 'no branch'}
           {chosen.base !== null &&
             range !== 'head_to_files' &&
