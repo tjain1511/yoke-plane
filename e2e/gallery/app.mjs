@@ -1034,7 +1034,12 @@ const PAGES = [
     path: `${chat(8)}?view=outputs`,
     ready: (page) => sessionPanel(page).getByRole('list', { name: 'Artifacts' }),
   },
-  { name: 'audit', path: '/o/acme/audit', ready: (page) => page.getByRole('table', { name: 'Audit log' }) },
+  {
+    name: 'audit',
+    path: '/o/acme/audit',
+    mobile: true,
+    ready: (page) => page.getByRole('table', { name: 'Audit log' }),
+  },
   {
     name: 'new-session-harness',
     milestone: 'm2',
@@ -1065,6 +1070,37 @@ const PAGES = [
     ready: (page) => page.getByRole('list', { name: 'Harnesses' }),
   },
   {
+    name: 'settings-member',
+    milestone: 'm2',
+    path: '/o/globex/settings',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Harnesses' }),
+  },
+  {
+    name: 'settings-search',
+    milestone: 'm2',
+    path: '/o/acme/settings',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('searchbox', { name: 'Find a setting' }).fill('limit');
+      return page.getByRole('link', { name: /^Rules and limits/ });
+    },
+  },
+  {
+    // The search leads to one line of a long page.
+    name: 'settings-found',
+    milestone: 'm2',
+    path: '/o/acme/settings',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('searchbox', { name: 'Find a setting' }).fill('idle timeout');
+      await page.getByRole('link', { name: 'Idle timeout' }).click();
+      const row = page.getByRole('listitem', { name: 'Idle timeout' });
+      await page.waitForFunction(() => document.activeElement?.matches('li'));
+      return row;
+    },
+  },
+  {
     name: 'providers',
     milestone: 'm2',
     path: '/o/acme/settings/providers',
@@ -1075,6 +1111,7 @@ const PAGES = [
     name: 'provider',
     milestone: 'm2',
     path: `/o/acme/settings/providers/${demoId('010', 1)}`,
+    mobile: true,
     ready: (page) => page.getByRole('list', { name: 'Versions' }),
   },
   {
@@ -1095,6 +1132,7 @@ const PAGES = [
     name: 'provider-rotate-key',
     milestone: 'm2',
     path: `/o/acme/settings/providers/${demoId('010', 1)}`,
+    mobile: true,
     scope: '[role=dialog]',
     ready: async (page) => {
       await page.getByRole('button', { name: 'New version' }).click();
@@ -1106,6 +1144,7 @@ const PAGES = [
     name: 'provider-add-kind',
     milestone: 'm2',
     path: '/o/acme/settings/providers/new',
+    mobile: true,
     ready: (page) => page.getByRole('radio', { name: 'Daytona' }),
   },
   {
@@ -1124,6 +1163,7 @@ const PAGES = [
     name: 'provider-add-refused',
     milestone: 'm2',
     path: `/o/acme/settings/providers/new?profile=${demoId('010', 2)}`,
+    mobile: true,
     ready: (page) => page.getByText(/has no region/),
   },
   {
@@ -1131,7 +1171,7 @@ const PAGES = [
     milestone: 'm2',
     path: '/o/acme/settings/harness-accounts',
     mobile: true,
-    ready: (page) => page.getByRole('table', { name: 'Yours' }),
+    ready: (page) => page.getByRole('list', { name: 'Yours' }),
   },
   {
     name: 'harness-account-add',
@@ -1181,6 +1221,7 @@ const PAGES = [
     name: 'harness-sign-in-done',
     milestone: 'm2',
     path: '/o/acme/settings/harness-accounts?new=antigravity',
+    mobile: true,
     ready: async (page) => {
       await signInTo(page, 'synthetic-code');
       return page.getByRole('button', { name: 'Rotate My Google plan' });
@@ -1216,6 +1257,7 @@ const PAGES = [
     name: 'connector-credential',
     milestone: 'm3',
     path: `/o/acme/settings/connectors/${demoId('012', 2)}`,
+    mobile: true,
     scope: '[role=dialog]',
     ready: async (page) => {
       await page.getByRole('button', { name: 'Add credential' }).click();
@@ -1230,6 +1272,7 @@ const PAGES = [
     name: 'connector-add-command',
     milestone: 'm3',
     path: '/o/acme/settings/connectors/new',
+    mobile: true,
     ready: async (page) => {
       await page.getByRole('radio', { name: 'Everyone in the organization' }).click();
       await page.getByRole('button', { name: 'Continue' }).click();
@@ -1254,12 +1297,14 @@ const PAGES = [
     name: 'connector-add-tools',
     milestone: 'm3',
     path: `/o/acme/settings/connectors/new?connector=${demoId('012', 4)}`,
+    mobile: true,
     ready: (page) => page.getByText('the connector answered with status 502'),
   },
   {
     name: 'connector-add-done',
     milestone: 'm3',
     path: `/o/acme/settings/connectors/new?connector=${demoId('012', 3)}`,
+    mobile: true,
     ready: (page) => page.getByText('It offers 2 tools'),
   },
   {
@@ -1761,6 +1806,7 @@ const PAGES = [
     name: 'rules-project',
     milestone: 'm5',
     path: `/o/acme/settings/rules?scope=project&project=${demoId('003', 1)}`,
+    mobile: true,
     ready: (page) => page.getByRole('heading', { name: 'Decided elsewhere' }),
   },
   {
@@ -1956,6 +2002,7 @@ const PAGES = [
     name: 'token-revoke',
     milestone: 'm6',
     path: '/o/acme/settings/automation/tokens',
+    mobile: true,
     scope: '[role=alertdialog]',
     ready: async (page) => {
       await page.getByRole('button', { name: 'Revoke Build server' }).click();
@@ -2024,6 +2071,7 @@ const PAGES = [
     name: 'webhook-new',
     milestone: 'm6',
     path: '/o/acme/settings/automation/webhooks/new',
+    mobile: true,
     ready: async (page) => {
       await page.getByRole('combobox', { name: 'Harness', exact: true }).click();
       await page.getByRole('option', { name: 'Claude Code' }).click();
@@ -2049,6 +2097,7 @@ const PAGES = [
     name: 'webhook-reach',
     milestone: 'm6',
     path: '/o/acme/settings/automation/webhooks/new',
+    mobile: true,
     ready: async (page) => {
       const create = page.getByRole('button', { name: 'Create webhook' });
       await page.getByRole('checkbox', { name: 'GitHub' }).waitFor();
@@ -2074,6 +2123,7 @@ const PAGES = [
     name: 'event-subscription-disabled',
     milestone: 'm6',
     path: `/o/acme/settings/automation/events/${demoId('016', 2)}`,
+    mobile: true,
     ready: (page) => page.getByText('Disabled automatically after repeated failures'),
   },
   {

@@ -23,11 +23,12 @@ const keys = {
   invitations: (org: string) => [...queryKeys.org(org), 'invitations'] as const,
 };
 
-export function useSettings(org: string, place: SettingsPlace) {
+export function useSettings(org: string, place: SettingsPlace, { enabled = true } = {}) {
   const { api } = useServices();
   return useQuery({
     queryKey: keys.settings(org, place),
     queryFn: ({ signal }) => api.settings(org, place, signal),
+    enabled,
   });
 }
 

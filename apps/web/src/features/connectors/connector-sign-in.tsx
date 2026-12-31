@@ -2,13 +2,13 @@ import type { ConnectorDetail, ConnectorOAuthStart, ConnectorSignInResult } from
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  RelativeTime,
+  type Fact,
+  Facts,
   LoadingLine,
+  Panel,
+  RelativeTime,
+  SaveBar,
+  Section,
   toast,
 } from '@yoke/ui';
 import { ExternalLink } from 'lucide-react';
@@ -18,7 +18,7 @@ import { useRemoveConnectorCredential, useStartConnectorSignIn } from '../../api
 import { describeSignIn, SIGN_IN_PROBLEMS, startProblem } from '../../lib/connector-sign-in.ts';
 import { useServices } from '../../services.tsx';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { type Fact, Facts, LastUsed } from '../settings/provider-status.tsx';
+import { LastUsed } from '../settings/provider-status.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { canSetCredential } from './connector-credential.tsx';
 import { credentialTitle, SignInBadge } from './connector-status.tsx';
@@ -91,12 +91,8 @@ export function SignInCard({ connector }: { connector: ConnectorDetail }) {
   const status = oauth?.status ?? 'signed_out';
   const title = credentialTitle(connector);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-        <CardDescription>{DESCRIPTIONS[credentialMode]}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
+    <Section title={title} description={DESCRIPTIONS[credentialMode]}>
+      <Panel>
         <Facts label={title} facts={signInFacts(connector)} />
         {status === 'signed_in' && (
           <p className="text-sm text-muted-foreground">
@@ -129,7 +125,7 @@ export function SignInCard({ connector }: { connector: ConnectorDetail }) {
             )}
             {status !== 'signed_out' && (
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 className="text-destructive"
                 onClick={() => {
@@ -143,7 +139,7 @@ export function SignInCard({ connector }: { connector: ConnectorDetail }) {
         ) : (
           <p className="text-sm text-muted-foreground">Administrators sign in for everybody.</p>
         )}
-      </CardContent>
+      </Panel>
       {signingOut && (
         <SignOutDialog
           connector={connector}
@@ -156,7 +152,7 @@ export function SignInCard({ connector }: { connector: ConnectorDetail }) {
           }}
         />
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -253,20 +249,22 @@ export function SignInStep({ connector, leave }: { connector: ConnectorDetail; l
   }
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        People sign in at the server of the connector, not here.
-        {!found &&
-          ` First, ${host} is asked how that works. This product may register itself there. Nothing about you is sent.`}
-      </p>
-      {start.isPending && <LoadingLine>{`Asking ${host}. This can take a moment.`}</LoadingLine>}
-      {start.error !== null && <StartProblem error={start.error} />}
-      {found && (
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-border p-4">
-          <h3 className="text-sm font-medium">The server supports signing in</h3>
-          <Facts label="What the server supports" facts={foundFacts(connector, found)} />
-        </div>
-      )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Panel>
+        <p className="text-sm text-muted-foreground">
+          People sign in at the server of the connector, not here.
+          {!found &&
+            ` First, ${host} is asked how that works. This product may register itself there. Nothing about you is sent.`}
+        </p>
+        {start.isPending && <LoadingLine>{`Asking ${host}. This can take a moment.`}</LoadingLine>}
+        {start.error !== null && <StartProblem error={start.error} />}
+        {found && (
+          <div className="grid grid-cols-1 gap-3 border-t border-border pt-5">
+            <h3 className="text-sm font-medium">The server supports signing in</h3>
+            <Facts label="What the server supports" facts={foundFacts(connector, found)} />
+          </div>
+        )}
+      </Panel>
+      <SaveBar>
         {leave}
         {found ? (
           <Button
@@ -293,7 +291,7 @@ export function SignInStep({ connector, leave }: { connector: ConnectorDetail; l
             {start.error === null ? 'Check the server' : 'Try again'}
           </Button>
         )}
-      </div>
+      </SaveBar>
     </>
   );
 }

@@ -54,8 +54,8 @@ describe('the list of skills', () => {
     const { container } = open('');
     const rows = within(await screen.findByRole('list', { name: 'Skills' })).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/conventional-commit.*On by default.*Shared.*Enabled.*Written here.*3, .*1 file/),
-      expect.stringMatching(/handover.*Personal.*Disabled.*Uploaded.*instructions only/),
+      expect.stringMatching(/conventional-commit.*Shared.*Enabled.*On by default.*Written here.*3 .*1 file/),
+      expect.stringMatching(/handover.*Personal.*Disabled.*Uploaded.*Instructions only/),
       expect.stringMatching(/release-website.*Project.*acme\/playbook\/skills\/release at 4f1c0de/),
       expect.stringMatching(/review-change.*Shared/),
     ]);

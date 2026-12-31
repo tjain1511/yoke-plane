@@ -13,7 +13,7 @@ API="$YOKE/api/v1/orgs/$ORG"
 
 ## Tokens
 
-A person signed in with a browser makes a token, in the dashboard under **Settings → Automation → API tokens**. It is shown once. No token can make another one. The page explains every scope and has the examples of this guide with the address of your installation.
+A person signed in with a browser makes a token, in the dashboard under **Settings → API tokens**. It is shown once. No token can make another one. The page explains every scope and has the examples of this guide with the address of your installation.
 
 | Kind | Made by | Acts as |
 |---|---|---|
@@ -133,12 +133,12 @@ A pool is a set of shared accounts with API keys for one harness (`/harness-acco
 
 - An account at its limit of sessions (`maxSessionsPerAccount`) is passed over.
 - An account whose turn failed because the vendor refused the key rests for 5 minutes, and after a rate limit for 1 minute. Each further failure in a row doubles this, up to an hour. When the harness says at what time the limit resets, the account rests until a minute after that instead. A turn that works, or a new key, ends it.
-- The dashboard has them under **Settings → Automation → Account pools**, with the sessions of each account, and until when and why one rests. The page of the harness accounts shows that too. Members see them and choose one for a new session; admins change them.
+- The dashboard has them under **Settings → Account pools**, with the sessions of each account, and until when and why one rests. The page of the harness accounts shows that too. Members see them and choose one for a new session; admins change them.
 - When no account is left, the answer is `429 account_pool_exhausted`, with `Retry-After` when an account is due back. No other account is ever used instead.
 
 ## Webhooks: other systems start sessions
 
-An admin makes a webhook under **Settings → Automation → Webhooks**, where the message is previewed against a sample payload, or with `POST /webhooks`: project, harness, account or pool, connectors and a message template. The answer has the `path` to send to and the signing `secret`, once. Its sessions belong to the admin who made it, under their current role.
+An admin makes a webhook under **Settings → Webhooks**, where the message is previewed against a sample payload, or with `POST /webhooks`: project, harness, account or pool, connectors and a message template. The answer has the `path` to send to and the signing `secret`, once. Its sessions belong to the admin who made it, under their current role.
 
 ```sh
 SECRET=whsec_…
@@ -173,7 +173,7 @@ The page of the webhook, and `GET /webhooks/:id/deliveries`, list what came and 
 
 ## Events: other systems are told
 
-An admin subscribes a URL under **Settings → Automation → Events**, or with `POST /subscriptions`, to `session.created`, `session.ended`, `turn.completed`, `turn.failed`, `turn.interrupted`, `approval.required` or `machine.status`. The URL must be `https` and public. An event is a POST with the contract `PublicEvent`:
+An admin subscribes a URL under **Settings → Events**, or with `POST /subscriptions`, to `session.created`, `session.ended`, `turn.completed`, `turn.failed`, `turn.interrupted`, `approval.required` or `machine.status`. The URL must be `https` and public. An event is a POST with the contract `PublicEvent`:
 
 ```json
 {

@@ -4,11 +4,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -16,11 +11,15 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  type Fact,
+  Facts,
   Field,
   LoadingLine,
   PageHeader,
+  Panel,
   RelativeTime,
   SecretInput,
+  Section,
   toast,
 } from '@yoke/ui';
 import { ExternalLink, FolderGit2 } from 'lucide-react';
@@ -39,7 +38,7 @@ import { connectResult, describeConnect, gitProblem, permissionList } from '../.
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { type Fact, Facts } from '../settings/provider-status.tsx';
+
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -58,7 +57,7 @@ export function GitPage() {
         title="Git accounts"
         description="With an account at a git host, sessions can work in your repositories: they are cloned into the machine, and the agent can fetch and push."
       />
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-8">
         {result && <ConnectNotice result={result} />}
         <Loaded query={hosts} failure="The git accounts could not be loaded">
           {({ items }) => (
@@ -135,15 +134,11 @@ function HostCard({ host }: { host: GitHostView }) {
   };
   const problem = start.error === null ? null : gitProblem(start.error);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{name}</CardTitle>
-        <CardDescription>
-          Only your own sessions use your account. Commits are attributed to you. The token itself is never
-          stored in a machine.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-5">
+    <Section
+      title={name}
+      description="Only your own sessions use your account. Commits are attributed to you. The token itself is never stored in a machine."
+    >
+      <Panel>
         <Loaded query={accounts} failure="Your git accounts could not be loaded" headingAs="h3">
           {({ items }) => {
             const own = items.filter((account) => isAtGitHost(account, host.host));
@@ -222,7 +217,7 @@ function HostCard({ host }: { host: GitHostView }) {
             The organization allows repositories of: {host.allowedOwners.join(', ')}.
           </p>
         )}
-      </CardContent>
+      </Panel>
       {pasting && (
         <TokenDialog
           host={host}
@@ -240,7 +235,7 @@ function HostCard({ host }: { host: GitHostView }) {
           }}
         />
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -289,7 +284,7 @@ function Account({
     () => auth === 'token' && expiresAt !== null && Date.parse(expiresAt) - Date.now() < ENDS_SOON_MS,
   );
   return (
-    <section aria-label={login} className="grid grid-cols-1 gap-3 rounded-lg border border-border p-4">
+    <section aria-label={login} className="grid grid-cols-1 gap-3 border-b border-border pb-5">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-medium">{login}</h3>
         <Badge variant={status === 'connected' ? 'success' : 'warning'}>

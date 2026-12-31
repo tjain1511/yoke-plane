@@ -10,15 +10,12 @@ import {
   Badge,
   type BadgeProps,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Checkbox,
   Field,
+  FormSection,
   Label,
   RelativeTime,
+  Section,
   Select,
   SelectContent,
   SelectItem,
@@ -121,7 +118,7 @@ function ToolChanges({ discovery }: Pick<ConnectorDetail, 'discovery'>) {
   if (!changes || !hasToolChanges(discovery)) return null;
   const kinds = (['added', 'removed', 'changed'] as const).filter((kind) => changes[kind].length > 0);
   return (
-    <div className="grid gap-3 rounded-lg border border-border p-4">
+    <div className="grid gap-3 border-t border-border pt-5">
       <div className="grid gap-1">
         <h3 className="text-sm font-medium">What the last refresh changed</h3>
         <p className="text-xs text-muted-foreground">
@@ -145,14 +142,11 @@ function ToolChanges({ discovery }: Pick<ConnectorDetail, 'discovery'>) {
 
 export function ToolsCard({ connector }: { connector: ConnectorDetail }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Tools</CardTitle>
-        <CardDescription>
-          What agents can call, and whether they have to ask first. A change applies from the next call on.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-6">
+    <Section
+      title="Tools"
+      description="What agents can call, and whether they have to ask first. A change applies from the next call on."
+    >
+      <FormSection>
         <RefreshTools connector={connector} />
         <ToolChanges discovery={connector.discovery} />
         {connector.manageable ? (
@@ -163,9 +157,9 @@ export function ToolsCard({ connector }: { connector: ConnectorDetail }) {
             <EffectBadge effect={connector.policy.defaultEffect} locked={connector.policy.locked} />
           </p>
         )}
-        <ToolTable connector={connector} />
-      </CardContent>
-    </Card>
+      </FormSection>
+      <ToolTable connector={connector} />
+    </Section>
   );
 }
 
@@ -194,7 +188,7 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
     if (!update.isPending) update.mutate({ policy: { ...policy, ...next } }, { onError: notChanged });
   };
   return (
-    <div className="grid gap-5 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 border-t border-border pt-5">
       <Field
         label="Default for tools"
         hint={
@@ -221,39 +215,37 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
           </SelectContent>
         </Select>
       </Field>
-      <div className="grid content-start gap-4">
+      <Field
+        layout="inline"
+        label="Allow read-only tools"
+        hint="The connector itself says which tools only read. Turn it on only if you trust that."
+      >
+        <Switch
+          checked={policy.allowReadOnly}
+          onCheckedChange={(allowReadOnly) => {
+            change({ allowReadOnly });
+          }}
+        />
+      </Field>
+      {scope === 'organization' && (
         <Field
           layout="inline"
-          label="Allow read-only tools"
-          hint="The connector itself says which tools only read. Turn it on only if you trust that."
+          label="Lock for members"
+          hint={
+            policy.defaultEffect === 'allow'
+              ? 'Only “Ask” and “Deny” can be locked.'
+              : 'Members cannot loosen any rule for themselves.'
+          }
         >
           <Switch
-            checked={policy.allowReadOnly}
-            onCheckedChange={(allowReadOnly) => {
-              change({ allowReadOnly });
+            checked={policy.locked}
+            disabled={policy.defaultEffect === 'allow'}
+            onCheckedChange={(locked) => {
+              change({ locked });
             }}
           />
         </Field>
-        {scope === 'organization' && (
-          <Field
-            layout="inline"
-            label="Lock for members"
-            hint={
-              policy.defaultEffect === 'allow'
-                ? 'Only “Ask” and “Deny” can be locked.'
-                : 'Members cannot loosen any rule for themselves.'
-            }
-          >
-            <Switch
-              checked={policy.locked}
-              disabled={policy.defaultEffect === 'allow'}
-              onCheckedChange={(locked) => {
-                change({ locked });
-              }}
-            />
-          </Field>
-        )}
-      </div>
+      )}
     </div>
   );
 }

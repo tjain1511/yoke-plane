@@ -244,6 +244,10 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M20-04 · review · MCP servers with an address: offered as "connector of plugin X", through the gateway, with the address checks, the rules and the permission to add connectors; their secrets as references. After M20-02. Done when a remote server of a plugin is called through the gateway, is refused for a private address, and is gone with the plugin
 - M20-05 · review · Proof on a hosted installation with real models of all three harnesses (`e2e/gallery/hosted-plugins.mjs`): the start hook of superpowers is seen, a command from the menu works, a skill is used, a tool of a bundled server is called, and all of it is gone after switching off. After M20-03 and a deployment
 
+## Without a milestone
+
+- review · The settings in one layout: five groups beside the page, a page of their own on a phone, a search over pages and rules, and the same header, lists, forms and danger zone everywhere; no change of what they do (owner's request of 2026-12-31) — [settings-layout.md](../product/settings-layout.md). Checked with component tests and the demo in Chromium at desktop and phone width. Missing: a look on the hosted installation and on a real phone
+
 ## M4 onwards
 
 Broken down as each milestone nears. Epics are listed in [../product/roadmap.md](../product/roadmap.md).

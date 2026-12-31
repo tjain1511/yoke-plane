@@ -1,5 +1,20 @@
 import {
+  Badge,
   BrandLogo,
+  DangerAction,
+  DangerZone,
+  Facts,
+  Field,
+  FormSection,
+  Input,
+  List,
+  ListRow,
+  Panel,
+  SaveBar,
+  Section,
+  SettingsNav,
+  SettingsNavGroup,
+  SettingsNavItem,
   Breadcrumb,
   BreadcrumbItem,
   Button,
@@ -12,7 +27,6 @@ import {
   type SortDirection,
   StatusBadge,
   Stepper,
-  SubNav,
   Table,
   TableBody,
   TableCell,
@@ -26,7 +40,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@yoke/ui';
-import { Files, KeyRound, LayoutList, MessagesSquare, ScrollText, Settings } from 'lucide-react';
+import { Files, KeyRound, LayoutList, MessagesSquare, Plug, ScrollText, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { Columns, Specimen } from './specimen.tsx';
 
@@ -90,6 +104,95 @@ function SessionTable() {
   );
 }
 
+function ExampleSettingsNav({ label, variant }: { label: string; variant: 'list' | 'tiles' }) {
+  return (
+    <SettingsNav label={label} variant={variant}>
+      <SettingsNavGroup title="Agents">
+        <SettingsNavItem icon={Plug} description="Tools that agents may call.">
+          <a href="#navigation" aria-current={variant === 'list' ? 'page' : undefined}>
+            Connectors
+          </a>
+        </SettingsNavItem>
+        <SettingsNavItem icon={Settings} description="Subscriptions that agents run on.">
+          <a href="#navigation">Harness accounts</a>
+        </SettingsNavItem>
+      </SettingsNavGroup>
+    </SettingsNav>
+  );
+}
+
+/** The three patterns that every page of the settings is made of, and what ends a page. */
+export function PagesSection() {
+  return (
+    <div className="grid grid-cols-1 gap-8">
+      <Section
+        headingAs="h3"
+        title="A list"
+        description="Each row leads to a page with the rest."
+        action={
+          <Button size="sm" variant="outline">
+            Add another
+          </Button>
+        }
+      >
+        <List label="Example list">
+          <ListRow
+            headingAs="p"
+            linked
+            title={<a href="#pages">Issue tracker</a>}
+            status={<Badge variant="success">Enabled</Badge>}
+            description="Reads and writes issues."
+            meta={['12 tools', 'Whole organization']}
+          />
+          <ListRow
+            headingAs="p"
+            title="Laptop key"
+            meta={['Never used']}
+            actions={
+              <Button size="sm" variant="outline">
+                Remove
+              </Button>
+            }
+          />
+        </List>
+      </Section>
+      <div className="grid grid-cols-1 gap-6">
+        <FormSection
+          headingAs="h3"
+          title="A form"
+          description="Labels stand beside the controls where there is room."
+        >
+          <Field label="Name" hint="Members see it." required>
+            <Input defaultValue="Nightly" />
+          </Field>
+        </FormSection>
+        <SaveBar>
+          <Button variant="outline">Cancel</Button>
+          <Button>Save</Button>
+        </SaveBar>
+      </div>
+      <Section headingAs="h3" title="A report" description="Facts that nobody changes here.">
+        <Panel>
+          <Facts
+            label="Example facts"
+            facts={[
+              { name: 'Created by', value: 'Ada' },
+              { name: 'Used by', value: '3 projects' },
+            ]}
+          />
+        </Panel>
+      </Section>
+      <DangerZone headingAs="h3">
+        <DangerAction title="Delete this connector" description="Sessions lose its tools at their next turn.">
+          <Button variant="outline" className="text-destructive">
+            Delete
+          </Button>
+        </DangerAction>
+      </DangerZone>
+    </div>
+  );
+}
+
 export function NavigationSection() {
   return (
     <div className="grid gap-8">
@@ -120,15 +223,14 @@ export function NavigationSection() {
         </Specimen>
       </Columns>
       <Columns>
-        <Specimen title="Pages of one area">
-          <SubNav label="Example area">
-            <a href="#navigation" aria-current="page">
-              Overview
-            </a>
-            <a href="#navigation">Compute providers</a>
-            <a href="#navigation">Harness accounts</a>
-          </SubNav>
+        <Specimen title="Navigation of the settings">
+          <ExampleSettingsNav label="Example settings" variant="list" />
         </Specimen>
+        <Specimen title="The same as a page, in a narrow window">
+          <ExampleSettingsNav label="Example settings on a phone" variant="tiles" />
+        </Specimen>
+      </Columns>
+      <Columns>
         <Specimen title="Stepper">
           <Stepper label="Example steps" steps={['Provider', 'Settings', 'Validate', 'Enable']} current={2} />
         </Specimen>
@@ -196,7 +298,7 @@ export function ShellSection() {
               headingAs="h4"
               title="All sessions"
               description="Conversations with agents, each on its own machine."
-              actions={<Button>New chat</Button>}
+              action={<Button>New chat</Button>}
             />
           </div>
         </div>

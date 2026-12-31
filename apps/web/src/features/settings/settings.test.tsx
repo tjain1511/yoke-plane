@@ -81,7 +81,7 @@ describe('the overview', () => {
     const [fake, claude, codex, antigravity] = within(list).getAllByRole('listitem');
     expect(fake).toHaveTextContent('Needs no account');
     expect(claude).toHaveTextContent('Enabled');
-    expect(claude).toHaveTextContent('API key, Stored subscription. Asks for approval');
+    expect(claude).toHaveTextContent(/API key, Stored subscription.*Asks for approval/);
     expect(claude).toHaveTextContent('2 accounts you can use');
     expect(codex).toHaveTextContent('Add an account');
     expect(screen.getByRole('link', { name: 'Add an account for Codex' })).toHaveAttribute(
@@ -91,10 +91,10 @@ describe('the overview', () => {
     expect(antigravity).toHaveTextContent('Not enabled');
     expect(antigravity).toHaveTextContent('Asks for approval');
     for (const [name, path] of [
-      ['Open connectors', 'connectors'],
-      ['Open rules and limits', 'rules'],
-      ['Open usage', 'usage'],
-      ['Open members', 'members'],
+      ['Connectors', 'connectors'],
+      ['Rules and limits', 'rules'],
+      ['Usage', 'usage'],
+      ['Members', 'members'],
     ] as const) {
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', `${SETTINGS}/${path}`);
     }
@@ -115,10 +115,6 @@ describe('the overview', () => {
     await screen.findByRole('list', { name: 'Harnesses' });
     expect(screen.queryByRole('link', { name: /account/i })).toBeNull();
     const navigation = screen.getByRole('navigation', { name: 'Settings' });
-    expect(within(navigation).getByRole('link', { name: 'Overview' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
     expect(within(navigation).getByRole('link', { name: 'Compute providers' })).not.toHaveAttribute(
       'aria-current',
     );
@@ -143,8 +139,6 @@ describe('compute providers', () => {
     expect(second).toHaveTextContent('Validation failed');
     expect(second).toHaveTextContent('region: Daytona has no region "us-west-9"');
     expect(third).toHaveTextContent('Enabled');
-    expect(third).toHaveTextContent('Keeps the disk');
-    expect(third).toHaveTextContent('3fa9c1d2');
     expect(third).toHaveTextContent('12 minutes ago');
     expect(within(rows).getByRole('link', { name: 'team-eu' })).toHaveAttribute(
       'href',
@@ -744,11 +738,11 @@ describe('compute providers', () => {
 describe('harness accounts', () => {
   it('are listed by whose they are', async () => {
     const { container } = open('/harness-accounts');
-    const [yours] = await screen.findAllByRole('table', { name: 'Yours' });
+    const [yours] = await screen.findAllByRole('list', { name: 'Yours' });
     expect(yours).toHaveTextContent(
-      /My Claude plan.*Claude Code.*Stored subscription.*91c40e7b.*4 minutes ago.*Active/,
+      /My Claude plan.*Active.*Claude Code.*Stored subscription.*91c40e7b.*4 minutes ago/,
     );
-    const [shared] = screen.getAllByRole('table', { name: 'The organization’s' });
+    const [shared] = screen.getAllByRole('list', { name: 'The organization’s' });
     expect(shared).toHaveTextContent(/Acme shared key.*API key.*0d5e22a8.*Never/);
     expect(await axeViolations(container)).toEqual([]);
   });
@@ -808,12 +802,12 @@ describe('harness accounts', () => {
         : account,
     );
     const { container } = open('/harness-accounts', { accounts });
-    const table = await screen.findByRole('table', { name: 'The organization’s' });
+    const table = await screen.findByRole('list', { name: 'The organization’s' });
     expect(within(table).getByText('Resting')).toBeInTheDocument();
     expect(table).toHaveTextContent(
       `Until ${formatDateTime(until)}, because its vendor reported a limit. Pools skip it.`,
     );
-    expect(within(screen.getByRole('table', { name: 'Yours' })).getByText('Active')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Yours' })).getByText('Active')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 

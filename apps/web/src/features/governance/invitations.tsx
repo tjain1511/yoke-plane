@@ -16,6 +16,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   RelativeTime,
+  Section,
   Table,
   TableBody,
   TableCell,
@@ -46,14 +47,10 @@ export function Invitations() {
   const invitations = useInvitations(slug, cursor);
   const [revoking, setRevoking] = useState<Invitation | null>(null);
   return (
-    <div className="grid grid-cols-1 gap-3">
-      <div className="grid gap-1">
-        <h2 className="text-base font-semibold">Invitations</h2>
-        <p className="text-sm text-muted-foreground">
-          No email is sent: tell people yourself. An invitation is accepted when somebody signs in with that
-          address.
-        </p>
-      </div>
+    <Section
+      title="Invitations"
+      description="No email is sent: tell people yourself. An invitation is accepted when somebody signs in with that address."
+    >
       <Loaded query={invitations} failure="The invitations could not be loaded" headingAs="h3">
         {({ items, nextCursor }) => (
           <>
@@ -101,7 +98,7 @@ export function Invitations() {
           }}
         />
       )}
-    </div>
+    </Section>
   );
 }
 

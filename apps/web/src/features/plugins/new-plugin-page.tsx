@@ -11,15 +11,15 @@ import {
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Alert,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
   Field,
+  FormSection,
   Input,
   LoadingLine,
   PageHeader,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
   toast,
 } from '@yoke/ui';
 import { FileArchive, FolderUp, Search } from 'lucide-react';
@@ -32,14 +32,7 @@ import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
 import { RepositoryPicker } from '../git/repository-picker.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import {
-  isPlaced,
-  nameProblem,
-  placed,
-  type Placement,
-  PlacementCard,
-  Section,
-} from '../skills/placement.tsx';
+import { isPlaced, nameProblem, placed, type Placement, PlacementCard } from '../skills/placement.tsx';
 import { reasonOf } from '../skills/skill-problems.ts';
 import { nameFrom, readFiles, toBase64 } from '../skills/skills.ts';
 import { Acknowledge, PluginContentsView } from './plugin-contents.tsx';
@@ -47,18 +40,10 @@ import { partsText } from './plugins.ts';
 
 export function NewPluginPage() {
   useDocumentTitle('Add a plugin');
-  const { slug, access } = useOrg();
+  const { access } = useOrg();
   if (!access.usePlugins) return <NoPermission need="the member role to use plugins" />;
   return (
     <div className="max-w-3xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/plugins" params={{ orgSlug: slug }}>
-            Plugins
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Add plugin</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
         title="Add a plugin"
         description="You see everything that it has and runs before anything is stored."
@@ -72,7 +57,7 @@ function NewPlugin() {
   const [from, setFrom] = useState<PluginSourceKind>('git');
   return (
     <div className="grid gap-6">
-      <Section title="Where it comes from">
+      <FormSection title="Where it comes from">
         <RadioGroup
           aria-label="Where it comes from"
           value={from}
@@ -87,7 +72,7 @@ function NewPlugin() {
           />
           <RadioGroupItem value="upload" label="Upload" description="A folder or a zip file." />
         </RadioGroup>
-      </Section>
+      </FormSection>
       {from === 'git' ? <FromRepository /> : <Uploaded />}
     </div>
   );
@@ -112,7 +97,7 @@ function FromRepository() {
   };
   return (
     <>
-      <Section title="Repository">
+      <FormSection title="Repository">
         <form
           noValidate
           aria-label="Repository"
@@ -157,7 +142,7 @@ function FromRepository() {
             {reasonOf(look.error)}
           </Alert>
         )}
-      </Section>
+      </FormSection>
       {look.data && source && (
         <Found
           key={look.submittedAt}
@@ -195,7 +180,7 @@ function Uploaded() {
   };
   return (
     <>
-      <Section title="Upload">
+      <FormSection title="Upload">
         <p className="text-sm text-muted-foreground">
           A folder that a harness takes as a plugin, for example one with .claude-plugin/plugin.json.
         </p>
@@ -253,7 +238,7 @@ function Uploaded() {
             {unreadable ? 'The browser could not read them.' : reasonOf(read.error)}
           </Alert>
         )}
-      </Section>
+      </FormSection>
       {read.data && upload && (
         <Found
           key={read.submittedAt}
@@ -291,7 +276,7 @@ function Found({ found: { items, truncated, harnesses }, inputFor, onLookElsewhe
   return (
     <div className="arrive grid gap-6">
       {items.length > 1 && (
-        <Section title={`${String(items.length)} plugins were found`}>
+        <FormSection title={`${String(items.length)} plugins were found`}>
           <RadioGroup aria-label="Plugins that were found" value={chosen} onValueChange={setChosen}>
             {items.map(({ name, description, elsewhere, contents, problem }, index) => (
               <RadioGroupItem
@@ -313,7 +298,7 @@ function Found({ found: { items, truncated, harnesses }, inputFor, onLookElsewhe
               There are more than are shown. Look in one folder to see the others.
             </p>
           )}
-        </Section>
+        </FormSection>
       )}
       {plugin?.problem != null && (
         <Alert variant="warning" title={`${plugin.name} cannot be added`}>
@@ -399,7 +384,7 @@ function AddForm({
         if (!create.isPending) submit();
       }}
     >
-      <Section title={`What ${plugin.name} has`}>
+      <FormSection title={`What ${plugin.name} has`}>
         {plugin.description !== '' && <p className="text-sm wrap-anywhere">{plugin.description}</p>}
         <PluginContentsView contents={contents} harnesses={harnesses} />
         <Field
@@ -419,7 +404,7 @@ function AddForm({
             }}
           />
         </Field>
-      </Section>
+      </FormSection>
       <PlacementCard value={placement} shared={access.manageSharedPlugins} onChange={setPlacement} />
       {runs !== null && (
         <Acknowledge checked={seen} shared={placement.scope !== 'personal'} onChange={setSeen} />
@@ -429,14 +414,21 @@ function AddForm({
           {reasonOf(create.error)}
         </Alert>
       )}
-      <Button
-        type="submit"
-        className="justify-self-end"
-        loading={create.isPending}
-        disabled={!isPlaced(placement) || (runs !== null && !seen)}
-      >
-        Add plugin
-      </Button>
+      <SaveBar>
+        <Button asChild variant="outline">
+          <Link to="/o/$orgSlug/settings/plugins" params={{ orgSlug: slug }}>
+            Cancel
+          </Link>
+        </Button>
+        <Button
+          type="submit"
+
+          loading={create.isPending}
+          disabled={!isPlaced(placement) || (runs !== null && !seen)}
+        >
+          Add plugin
+        </Button>
+      </SaveBar>
     </form>
   );
 }

@@ -67,6 +67,7 @@ export function SkillEditor({ value, problems, onChange }: SkillEditorProps) {
         </TabsList>
         <TabsContent value="write">
           <Field
+            layout="stacked"
             label="Instructions"
             required
             hint="Markdown. Everybody who can use the skill can read it, so put no password or key in it."
@@ -102,7 +103,7 @@ export const InstructionsView = ({ text }: { text: string }) =>
   text.trim() === '' ? (
     <p className="text-sm text-muted-foreground">There is nothing to show yet.</p>
   ) : (
-    <div className="grid max-h-[32rem] min-w-0 gap-3 overflow-y-auto rounded-lg border border-border p-4 text-sm leading-relaxed wrap-anywhere">
+    <div className="grid max-h-[32rem] min-w-0 gap-3 overflow-y-auto text-sm leading-relaxed wrap-anywhere">
       <Markdown text={text} />
     </div>
   );

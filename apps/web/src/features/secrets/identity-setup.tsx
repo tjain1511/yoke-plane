@@ -1,5 +1,5 @@
 import type { SecretSourceView } from '@yoke/contracts';
-import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle, CodeBlock } from '@yoke/ui';
+import { Alert, CodeBlock, Panel, Section } from '@yoke/ui';
 import { type SetupStep, setupSteps } from './identity-steps.ts';
 
 /** What an admin of the other side does once, so that no credential has to be stored here. */
@@ -7,14 +7,11 @@ export function IdentitySetup({ source }: { source: SecretSourceView }) {
   const steps = setupSteps(source);
   if (!source.identity || steps.length === 0) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Let it in on the other side</CardTitle>
-        <CardDescription>
-          Do this once where the connection leads, then check it. Nothing here is a secret.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-5">
+    <Section
+      title="Let it in on the other side"
+      description="Do this once where the connection leads, then check it. Nothing here is a secret."
+    >
+      <Panel>
         {!source.identity.reachable && (
           <Alert variant="warning" title="This installation has no public https address">
             The other side fetches the public keys from {source.identity.issuer}, so it has to reach it.
@@ -25,8 +22,8 @@ export function IdentitySetup({ source }: { source: SecretSourceView }) {
             <Step key={step.title} step={step} number={index + 1} />
           ))}
         </ol>
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 

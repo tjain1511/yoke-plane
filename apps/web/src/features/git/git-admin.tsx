@@ -3,11 +3,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   CodeBlock,
   Dialog,
   DialogContent,
@@ -15,10 +10,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  type Fact,
+  Facts,
   Field,
   Input,
+  Panel,
   RelativeTime,
   SecretInput,
+  Section,
   Table,
   TableBody,
   TableCell,
@@ -33,7 +32,7 @@ import { errorMessage, invalidFields } from '../../api/api-error.ts';
 import { useGitAccounts, useGitApp, usePutGitApp, useRemoveGitApp } from '../../api/git-queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { type Fact, Facts } from '../settings/provider-status.tsx';
+
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
 
@@ -49,20 +48,16 @@ export function GitAppCard({ host, name }: { host: GitHostKind; name: string }) 
   const { slug } = useOrg();
   const app = useGitApp(slug, host);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{name} App</CardTitle>
-        <CardDescription>
-          With an App, people connect with one click and choose which repositories it may reach. Its tokens
-          for a machine reach one repository and end after hours.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
+    <Section
+      title={<>{name} App</>}
+      description="With an App, people connect with one click and choose which repositories it may reach. Its tokens for a machine reach one repository and end after hours."
+    >
+      <Panel>
         <Loaded query={app} failure="The App could not be loaded" headingAs="h3">
           {(view) => <AppDetails host={host} name={name} view={view} />}
         </Loaded>
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 
@@ -297,11 +292,7 @@ export function ConnectedPeople() {
   const { slug } = useOrg();
   const accounts = useGitAccounts(slug, 'all');
   return (
-    <section className="grid grid-cols-1 gap-3">
-      <div className="grid gap-1">
-        <h2 className="text-base font-semibold">Who is connected</h2>
-        <p className="text-sm text-muted-foreground">Everybody uses only their own account.</p>
-      </div>
+    <Section title="Who is connected" description="Everybody uses only their own account.">
       <Loaded query={accounts} failure="The accounts could not be loaded" headingAs="h3">
         {({ items }) => (
           <Table label="Who is connected">
@@ -339,6 +330,6 @@ export function ConnectedPeople() {
           </Table>
         )}
       </Loaded>
-    </section>
+    </Section>
   );
 }

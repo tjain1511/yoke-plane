@@ -1,6 +1,6 @@
 import type { CostBudget } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@yoke/ui';
+import { Panel, Section } from '@yoke/ui';
 import type { UsageFilter } from '../../api/governance.ts';
 import { useUsage } from '../../api/governance-queries.ts';
 import { formatDateTime } from '../../lib/format.ts';
@@ -31,10 +31,10 @@ export function CostBudgets({ filter }: { filter: Omit<UsageFilter, 'accountMode
   const budgets = usage.data?.costBudgets ?? [];
   if (budgets.length === 0) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Budgets</CardTitle>
-        <CardDescription>
+    <Section
+      title="Budgets"
+      description={
+        <>
           For turns with API keys. Turns that run when a budget is used up go on, so it can end a little above
           it. The limits come from{' '}
           <Link
@@ -45,9 +45,10 @@ export function CostBudgets({ filter }: { filter: Omit<UsageFilter, 'accountMode
             Rules and limits
           </Link>
           .
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-6">
+        </>
+      }
+    >
+      <Panel>
         {budgets.map((budget) => (
           <Meter
             key={`${budget.scope}:${budget.id}`}
@@ -58,7 +59,7 @@ export function CostBudgets({ filter }: { filter: Omit<UsageFilter, 'accountMode
             hint={hintOf(budget)}
           />
         ))}
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
