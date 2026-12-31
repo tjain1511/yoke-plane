@@ -71,7 +71,7 @@ export const skillBytes = ({ instructions, files }: SkillContent): number =>
 const BINARY = /\.(?:png|jpe?g|gif|webp|ico|pdf|docx|xlsx|pptx|odt|ods|odp|woff2?|ttf|otf)$/i;
 
 /** Credentials that no text has by chance. */
-const CREDENTIAL = new RegExp(
+export const CREDENTIAL = new RegExp(
   [
     '-----BEGIN [A-Z ]*PRIVATE KEY-----',
     String.raw`\bAKIA[A-Z0-9]{16}\b`,
@@ -101,7 +101,7 @@ export function skillProblem(content: SkillContent, maxBytes: number): string | 
     if (paths.has(path)) return `Two files are named ${file.path}.`;
     paths.add(path);
     if (!BINARY.test(file.path)) {
-      const text = decode(fileBytes(file));
+      const text = decodeText(fileBytes(file));
       if (text === null) return `${file.path} is neither text nor a picture, a document or a font.`;
       texts.push([file.path, text]);
     }
@@ -118,7 +118,7 @@ export function skillProblem(content: SkillContent, maxBytes: number): string | 
 
 const kib = (bytes: number) => Math.ceil(bytes / 1024).toLocaleString('en');
 
-function decode(bytes: Uint8Array): string | null {
+export function decodeText(bytes: Uint8Array): string | null {
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     return text.includes('\0') ? null : text;
@@ -145,7 +145,7 @@ export interface SkillFolderEntry<File extends FolderFile> {
 }
 
 /** Left behind by systems and editors. Nobody misses it. */
-const LITTER = /(?:^|\/)(?:\.git|\.DS_Store|__MACOSX|Thumbs\.db|node_modules|__pycache__)(?:\/|$)/;
+export const LITTER = /(?:^|\/)(?:\.git|\.DS_Store|__MACOSX|Thumbs\.db|node_modules|__pycache__)(?:\/|$)/;
 
 /** Finds the skills of a folder: one directly in it, or any number further down, but none inside another. */
 export function findSkills<File extends FolderFile>(files: readonly File[]): SkillFolderEntry<File>[] {
@@ -175,7 +175,7 @@ export function readSkill<File extends FolderFile>(
   contentOf: (file: File) => Uint8Array,
   { maxBytes, folderName }: { maxBytes: number; folderName?: string | undefined },
 ): FoundSkill {
-  const markdown = decode(contentOf(entry.skillFile));
+  const markdown = decodeText(contentOf(entry.skillFile));
   const parsed = parseSkillMarkdown(markdown ?? '');
   const folder = entry.path === '' ? folderName : entry.path.split('/').at(-1);
   const name = parsed.name ?? skillNameFrom(folder ?? '');

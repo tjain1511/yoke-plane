@@ -50,6 +50,28 @@ export type ConnectorDenialCode = z.infer<typeof ConnectorDenialCode>;
 /** The activity whose agent does this. Missing: the main agent. */
 const byActivity = { activityId: ActivityId.optional() };
 
+/** The name of a skill or a command, with the plugin that it is from: `plugin:name`. */
+const UsedName = z.string().max(140);
+
+/** The most of what a hook printed that is kept. */
+export const HOOK_OUTPUT_CHARS = 4_000;
+/** One run of a hook of a plugin (ADR 0047). */
+export const HookRun = z.object({
+  plugin: z.string().max(64),
+  /** `SessionStart` and so on. */
+  event: z.string().max(40),
+  /** What it was asked about: a tool, usually. */
+  subject: z.string().max(200).optional(),
+  ok: z.boolean(),
+  /** Null when it did not end by itself, or could not be started. */
+  exitCode: z.number().int().nullable(),
+  durationMs: z.number().int().nonnegative(),
+  output: z.string().max(HOOK_OUTPUT_CHARS),
+  /** What came of it, in a sentence: that it refused a call, or wanted what no hook may do. */
+  note: z.string().max(500).optional(),
+});
+export type HookRun = z.infer<typeof HookRun>;
+
 /**
  * What a harness adapter emits for one turn. The runtime forwards these to the
  * control plane, which turns them into session events for the browser.
@@ -83,7 +105,10 @@ export const HarnessEvent = z.discriminatedUnion('type', [
     error: z.string().optional(),
   }),
   /** The agent opened a skill, by the call that did it. Once for each skill of a turn. */
-  z.object({ type: z.literal('skill.used'), skill: z.string().max(64), callId: z.string(), ...byActivity }),
+  z.object({ type: z.literal('skill.used'), skill: UsedName, callId: z.string(), ...byActivity }),
+  /** The message was a command of a plugin, which the agent got the text of. */
+  z.object({ type: z.literal('command.used'), command: UsedName }),
+  z.object({ type: z.literal('hook.ran'), ...HookRun.shape }),
   z.object({
     type: z.literal('approval.required'),
     approvalId: z.string(),
@@ -142,10 +167,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
   z.object({
     ...turn,
     type: z.literal('skill.used'),
-    skill: z.string().max(64),
+    skill: UsedName,
     callId: z.string(),
     ...byActivity,
   }),
+  /** The message was a command of a plugin. */
+  z.object({ ...turn, type: z.literal('command.used'), command: UsedName }),
+  /** A hook of a plugin ran on the machine. */
+  z.object({ ...turn, type: z.literal('hook.ran'), ...HookRun.shape }),
   z.object({ ...turn, type: z.literal('approval.required'), approval: Approval }),
   z.object({ ...turn, type: z.literal('approval.resolved'), approval: Approval }),
   /** An activity started, was asked to stop or ended. The whole of it, instead of what was known. */

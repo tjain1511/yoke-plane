@@ -25,6 +25,8 @@ export * from './restore.ts';
 export * from './result.ts';
 export * from './secret-bindings.ts';
 export * from './settings.ts';
+export * from './plugins.ts';
+export * from './plugin-files.ts';
 export * from './skill-markdown.ts';
 export * from './skill-templates.ts';
 export * from './skills.ts';

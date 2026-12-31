@@ -28,6 +28,7 @@ import {
   WorkspacePath,
   WorkspaceTask,
 } from './workspace.ts';
+import { MAX_SESSION_PLUGINS, TurnPlugin } from './plugins.ts';
 import { MAX_SESSION_SKILLS, TurnSkill } from './skills.ts';
 
 /**
@@ -109,6 +110,8 @@ export const TurnStart = z.object({
    * hello that it can.
    */
   skills: z.array(TurnSkill).max(MAX_SESSION_SKILLS).optional(),
+  /** All plugins of this turn, by the same rules: fetched with `plugin.request`. */
+  plugins: z.array(TurnPlugin).max(MAX_SESSION_PLUGINS).optional(),
   /**
    * How long commands may keep the turn open once nothing else in it runs. Missing: the runtime's own
    * limit.
@@ -199,6 +202,14 @@ export const SkillResult = z.object({
   result: ImageResult.shape.result,
 });
 export type SkillResult = z.infer<typeof SkillResult>;
+
+/** Answers one `plugin.request`, in parts of the same size. */
+export const PluginResult = z.object({
+  type: z.literal('plugin.result'),
+  requestId: Id,
+  result: ImageResult.shape.result,
+});
+export type PluginResult = z.infer<typeof PluginResult>;
 
 /**
  * Asks the runtime to dial out a second socket for the bytes of one access grant, at
@@ -299,6 +310,7 @@ export const ControlFrame = z.discriminatedUnion('type', [
   PullRequestResult,
   ImageResult,
   SkillResult,
+  PluginResult,
   AccessOpen,
   RepositoryRequest,
   WorkspaceRequest,
@@ -321,6 +333,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     images: z.boolean().optional(),
     /** It can fetch skills and give them to its harnesses. Missing: a runtime from before there were any. */
     skills: z.boolean().optional(),
+    /** The same for plugins. */
+    plugins: z.boolean().optional(),
     /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
     activities: z.boolean().optional(),
     /** It can clone a repository between turns, and forget one. Missing: the next turn does it. */
@@ -385,6 +399,14 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     requestId: Id,
     turnId: Id,
     skillVersionId: Id,
+    offset: z.number().int().nonnegative(),
+  }),
+  /** The same for a plugin. */
+  z.object({
+    type: z.literal('plugin.request'),
+    requestId: Id,
+    turnId: Id,
+    pluginVersionId: Id,
     offset: z.number().int().nonnegative(),
   }),
   /** The socket of `access.open` could not be opened: wrong instance, no network, refused token. */
