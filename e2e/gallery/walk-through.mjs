@@ -31,6 +31,8 @@ import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs'
 const TOOL = '/tool github create_issue {"title":"x"}';
 const START = 60_000;
 const sidebar = (page) => page.getByRole('navigation', { name: 'Main' });
+/** In the bar of the open session. The sidebar has one for each. */
+const sessionMenu = (page) => content(page).getByRole('button', { name: /^More options for/ });
 
 /** A terminal on a machine that is far away: keys show at once, and a break loses nothing. */
 async function farTerminal(page) {
@@ -269,7 +271,12 @@ async function chat(browser, admin, member) {
   await admin.getByText('Only the owner of this session can answer.').waitFor();
   assert.equal(await button(admin, 'Allow').count(), 0);
   assert.equal(await button(admin, 'Deny').count(), 0);
-  assert.equal(await button(admin, 'Session actions').count(), 0);
+  await sessionMenu(admin).click();
+  await admin.getByRole('menuitem', { name: 'Copy link' }).waitFor();
+  for (const name of ['Rename…', 'Archive…', 'End session…']) {
+    assert.equal(await admin.getByRole('menuitem', { name }).count(), 0);
+  }
+  await admin.keyboard.press('Escape');
   assert.equal(await admin.getByRole('textbox', { name: 'Message' }).isDisabled(), true);
   done('an admin reads along, and can neither answer nor write');
   await look(member, 'm1-real-chat-approval');
@@ -485,8 +492,8 @@ async function chat(browser, admin, member) {
   done('two shells ran side by side and were there again after a reload');
   done('the owner saw a server of the machine in a tab of its own, until the port was closed');
 
-  await button(member, 'Session actions').click();
-  await member.getByRole('menuitem', { name: 'End session' }).click();
+  await sessionMenu(member).click();
+  await member.getByRole('menuitem', { name: 'End session…' }).click();
   await member.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
   await member.getByText('This session is archived. Reopen it to continue.').first().waitFor();
   await log(member).getByText('The machine was shut down').waitFor({ timeout: START });
@@ -521,6 +528,9 @@ async function chat(browser, admin, member) {
   }
   await look(admin, 'm1-real-audit');
   done('an admin sees in the audit log who did what');
+
+  // Last, because each change is a line more in the audit log, which shows one page.
+  await fromAllSessions(member);
 }
 
 /** Writes Markdown with the keys of the box, sends it, and copies it from the conversation. */
@@ -893,7 +903,7 @@ async function repositories(admin, member) {
   }
   // The page keeps the list of providers for a few seconds.
   await member.reload();
-  await button(member, 'Session actions').click();
+  await sessionMenu(member).click();
   await member.getByRole('menuitem', { name: 'Move to another provider' }).click();
   const moving = member.getByRole('dialog', { name: 'Move to another provider' });
   await moving.getByRole('radio', { name: /second/ }).click();
@@ -1270,13 +1280,43 @@ async function automation(admin, member) {
   done('an admin created a webhook, saw its address and its secret once, and deleted it');
 }
 
+/** Ends, reopens and archives a session without opening it. Starts among the archived ones. */
+async function fromAllSessions(page) {
+  const name = 'Straight to the point';
+  const row = content(page)
+    .getByRole('list', { name: 'Sessions' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name, exact: true }) });
+  const inSidebar = sidebar(page).getByRole('link', { name, exact: true });
+  const choose = async (action) => {
+    await row.hover();
+    await button(row, `More options for ${name}`).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+  await button(page, 'Open').click();
+  await choose('End session…');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
+  await row.waitFor({ state: 'detached' });
+  await inSidebar.waitFor({ state: 'detached' });
+
+  await button(page, 'Archived').click();
+  await choose('Reopen');
+  await inSidebar.waitFor();
+  await button(page, 'Open').click();
+  await choose('Archive…');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Archive', exact: true }).click();
+  await row.waitFor({ state: 'detached' });
+  await inSidebar.waitFor({ state: 'detached' });
+  done('ended, reopened and archived a session from the page of all sessions, and the sidebar followed');
+}
+
 /** Finds, pins and leaves sessions from the sidebar, as somebody with two of them does all day. */
 async function navigation(page) {
   const link = (name) => sidebar(page).getByRole('link', { name, exact: true });
   const pinned = sidebar(page).getByRole('list', { name: 'Pinned' });
   await link('Straight to the point').hover();
-  await button(page, 'Actions for Straight to the point').click();
-  await page.getByRole('menuitem', { name: 'Pin' }).click();
+  await button(page, 'More options for Straight to the point').click();
+  await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
   await pinned.getByRole('link', { name: 'Straight to the point' }).waitFor();
   await sidebar(page)
     .getByRole('list', { name: 'Today' })

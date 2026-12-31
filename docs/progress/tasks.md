@@ -253,6 +253,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 ## Without a milestone
 
 - review · The settings in one layout: five groups beside the page, a page of their own on a phone, a search over pages and rules, and the same header, lists, forms and danger zone everywhere; no change of what they do (owner's request of 2026-12-31) — [settings-layout.md](../product/settings-layout.md). Checked with component tests and the demo in Chromium at desktop and phone width. Missing: a look on the hosted installation and on a real phone
+- review · The actions of a session in one menu, in the sidebar, in All sessions and in the bar of a session, and several sessions at once in All sessions (owner's request of 2026-12-31) — [navigation.md](../product/navigation.md). Only routes that existed. Missing: a look on the hosted installation and on a real phone
 
 ## M4 onwards
 

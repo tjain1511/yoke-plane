@@ -13,3 +13,5 @@ export const menuItemClassName = [
 
 export const menuLabelClassName = 'px-2 py-1.5 text-xs font-medium text-muted-foreground';
 export const menuSeparatorClassName = '-mx-1 my-1 h-px bg-border';
+export const destructiveItemClassName =
+  'text-destructive data-highlighted:bg-destructive/10 data-highlighted:text-destructive';

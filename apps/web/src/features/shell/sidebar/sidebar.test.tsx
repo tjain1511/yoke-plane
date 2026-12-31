@@ -42,7 +42,7 @@ const titlesOf = (list: HTMLElement) =>
     .map(({ textContent }) => textContent);
 const session = async (title: string) => (await sidebar()).findByRole('link', { name: title });
 const actions = async (title: string) =>
-  (await sidebar()).findByRole('button', { name: `Actions for ${title}` });
+  (await sidebar()).findByRole('button', { name: `More options for ${title}` });
 
 describe('the sessions', () => {
   it('are the own open ones: pinned first, then by day, each with one mark', async () => {
@@ -189,8 +189,10 @@ describe('the menu of a session', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(server.callsTo(`PATCH /api/v1/orgs/acme/sessions/${busy.id}`)[0]?.body).toEqual({
-      title: 'Better',
+    await waitFor(() => {
+      expect(server.callsTo(`PATCH /api/v1/orgs/acme/sessions/${busy.id}`)[0]?.body).toEqual({
+        title: 'Better',
+      });
     });
     expect(await session('Busy')).toHaveFocus();
   });
@@ -217,13 +219,15 @@ describe('the menu of a session', () => {
     await waitFor(async () => {
       expect(await session('Old')).toHaveFocus();
     });
-    expect(server.callsTo(change)[0]?.body).toEqual({ status: 'archived' });
+    await waitFor(() => {
+      expect(server.callsTo(change)[0]?.body).toEqual({ status: 'archived' });
+    });
     await waitFor(async () => {
       expect((await sidebar()).queryByRole('link', { name: 'Busy' })).toBeNull();
     });
   });
 
-  it('offers a viewer to pin only', async () => {
+  it('offers a viewer nothing that changes the session', async () => {
     const [acme] = ME.organizations;
     if (!acme) throw new Error('no organization');
     const viewer = { ...ME, organizations: [{ ...acme, role: 'viewer' as const }] };
@@ -232,7 +236,9 @@ describe('the menu of a session', () => {
     const button = await actions('Old');
     expect((await sidebar()).queryByRole('link', { name: 'New chat' })).toBeNull();
     await user.click(button);
-    expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Pin']);
+    expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual([
+      ...['Open', 'Open in new tab', 'Copy link', 'Pin'],
+    ]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { type SessionListItem, UpdateSession } from '@yoke/contracts';
+import { type Session, UpdateSession } from '@yoke/contracts';
 import {
   Alert,
   AlertDialog,
@@ -20,38 +20,33 @@ import {
 } from '@yoke/ui';
 import { type SubmitEvent, useState } from 'react';
 import { errorMessage } from '../../../api/api-error.ts';
-import { useUpdateSession } from '../../../api/queries.ts';
-import { useOrg } from '../org-context.ts';
+import { useEndSession } from '../../../api/queries.ts';
 
 const TITLE_LIMIT = UpdateSession.shape.title.unwrap().maxLength ?? undefined;
 
 interface SessionDialogProps {
-  session: SessionListItem;
-  onClose: (isChanged?: boolean) => void;
+  session: Session;
+  onClose: () => void;
   /** Called once the dialog is gone, to put the focus where it belongs. */
   onFocusBack: () => void;
 }
 
-export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDialogProps) {
-  const { slug } = useOrg();
-  const update = useUpdateSession(slug, session.id);
+/** The list shows the new title at once, so the dialog does not wait for the server. */
+export function RenameSessionDialog({
+  session,
+  onClose,
+  onFocusBack,
+  onSave,
+}: SessionDialogProps & { onSave: (title: string) => void }) {
   const [value, setValue] = useState(session.title);
   const title = value.trim();
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     // React passes events of a dialog on to where it was opened from.
     event.stopPropagation();
-    if (title === '' || update.isPending) return;
-    if (title === session.title) onClose();
-    else
-      update.mutate(
-        { title },
-        {
-          onSuccess: () => {
-            onClose(true);
-          },
-        },
-      );
+    if (title === '') return;
+    if (title !== session.title) onSave(title);
+    onClose();
   };
   return (
     <Dialog
@@ -71,11 +66,6 @@ export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDi
           <DialogTitle>Rename session</DialogTitle>
         </DialogHeader>
         <form className="grid gap-5" onSubmit={submit}>
-          {update.isError && (
-            <Alert variant="destructive" title="The session was not renamed">
-              {errorMessage(update.error)}
-            </Alert>
-          )}
           <Input
             aria-label="Title"
             value={value}
@@ -91,7 +81,7 @@ export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDi
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button type="submit" loading={update.isPending} disabled={title === ''}>
+            <Button type="submit" disabled={title === ''}>
               Save
             </Button>
           </DialogFooter>
@@ -101,9 +91,12 @@ export function RenameSessionDialog({ session, onClose, onFocusBack }: SessionDi
   );
 }
 
-export function ArchiveSessionDialog({ session, onClose, onFocusBack }: SessionDialogProps) {
-  const { slug } = useOrg();
-  const update = useUpdateSession(slug, session.id);
+export function ArchiveSessionDialog({
+  session,
+  onClose,
+  onFocusBack,
+  onArchive,
+}: SessionDialogProps & { onArchive: () => void }) {
   return (
     <AlertDialog
       open
@@ -120,33 +113,72 @@ export function ArchiveSessionDialog({ session, onClose, onFocusBack }: SessionD
         <AlertDialogHeader>
           <AlertDialogTitle>Archive this session?</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
-            “{session.title}” leaves this list. The conversation is kept: you find it under All sessions, and
-            can reopen it there.
+            “{session.title}” leaves the open sessions. The conversation is kept: you find it under All
+            sessions, Archived, and can reopen it there.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {update.isError && (
-          <Alert variant="destructive" title="The session was not archived">
-            {errorMessage(update.error)}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep it</AlertDialogCancel>
+          <AlertDialogAction
+            variant="default"
+            onClick={(event) => {
+              // Whoever archives closes it, because the focus then goes to another row.
+              event.preventDefault();
+              onArchive();
+            }}
+          >
+            Archive
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** It stays until the server has answered, because there is no way back. */
+export function EndSessionDialog({
+  org,
+  session,
+  onClose,
+  onFocusBack,
+  onEnded,
+}: SessionDialogProps & { org: string; onEnded: (session: Session) => void }) {
+  const end = useEndSession(org, session.id);
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onFocusBack();
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>End this session?</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">
+            “{session.title}”: the machine and its disk are destroyed, with everything on them that was not
+            pushed or exported. The conversation is kept and archived. Reopen it to continue on a new machine.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {end.isError && (
+          <Alert variant="destructive" title="The session was not ended">
+            {errorMessage(end.error)}
           </Alert>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>Keep it</AlertDialogCancel>
           <AlertDialogAction
-            variant="default"
-            loading={update.isPending}
+            loading={end.isPending}
             onClick={(event) => {
               event.preventDefault();
-              update.mutate(
-                { status: 'archived' },
-                {
-                  onSuccess: () => {
-                    onClose(true);
-                  },
-                },
-              );
+              end.mutate(undefined, { onSuccess: onEnded });
             }}
           >
-            Archive
+            End session
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

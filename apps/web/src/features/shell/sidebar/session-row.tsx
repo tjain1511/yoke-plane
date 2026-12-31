@@ -1,20 +1,11 @@
 import type { SessionListItem } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import {
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  IconButton,
-  SessionStatusGlyph,
-} from '@yoke/ui';
-import { Archive, Ellipsis, Pencil, Pin, PinOff } from 'lucide-react';
+import { cn, SessionStatusGlyph } from '@yoke/ui';
 import { memo, useId } from 'react';
+import type { SessionAction } from '../../sessions/session-actions.ts';
+import { SessionMenuButton } from '../../sessions/session-menu.tsx';
 import { statusOf } from '../../sessions/session-status.ts';
 import { useOrg } from '../org-context.ts';
-
-export type SessionAction = 'rename' | 'pin' | 'archive';
 
 export interface SessionRowProps {
   session: SessionListItem;
@@ -34,8 +25,8 @@ export const SessionRow = memo(function SessionRow({
   isTabStop,
   onAction,
 }: SessionRowProps) {
-  const { slug, access } = useOrg();
-  const { id, title, pinned, state } = session;
+  const { slug } = useOrg();
+  const { id, title, state } = session;
   const markId = useId();
   const status = statusOf(session, state, session.turnFailure);
   // Only once nothing goes on, and who has it open is reading it.
@@ -72,51 +63,17 @@ export const SessionRow = memo(function SessionRow({
       >
         <SessionStatusGlyph status={status} unread={unread} size="md" />
       </span>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            label={`Actions for ${title}`}
-            tabIndex={tabIndex}
-            className={cn(
-              'absolute inset-y-0 right-1 my-auto pointer-coarse:right-0 size-7 text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2',
-              'opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100',
-            )}
-          >
-            <Ellipsis aria-hidden />
-          </IconButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            onSelect={() => {
-              onAction('pin', session);
-            }}
-          >
-            {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-            {pinned ? 'Unpin' : 'Pin'}
-          </DropdownMenuItem>
-          {/* Viewers read. The sessions here are their own, from when they had another role. */}
-          {access.createSessions && (
-            <>
-              <DropdownMenuItem
-                onSelect={() => {
-                  onAction('rename', session);
-                }}
-              >
-                <Pencil aria-hidden />
-                Rename…
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => {
-                  onAction('archive', session);
-                }}
-              >
-                <Archive aria-hidden />
-                Archive…
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <SessionMenuButton
+        session={session}
+        isOpen={isOpen}
+        onAction={onAction}
+        align="start"
+        tabIndex={tabIndex}
+        className={cn(
+          'absolute inset-y-0 right-1 my-auto pointer-coarse:right-0 size-7 text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2',
+          'opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100',
+        )}
+      />
     </li>
   );
 });

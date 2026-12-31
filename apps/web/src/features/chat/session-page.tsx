@@ -152,7 +152,6 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
             state={state}
             turnFailure={lastFailure(shown)}
             access={access}
-            isBusy={isBusy}
             terminalOpen={terminalOpen}
             onTerminalOpenChange={(open) => {
               terminals.show(open);
