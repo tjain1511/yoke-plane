@@ -36,6 +36,19 @@ const WORK: Record<JobKind, (h: Harness) => Promise<Record<string, string>>> = {
     await h.runner().tick();
     return { machineId: await provisioning(h, sessionId) };
   },
+  'vm.start_runtime': async (h) => {
+    const { sessionId } = await h.session();
+    // Only the first job: it leaves the start of the runtime to another.
+    const runner = h.runner();
+    await runner.tick();
+    await runner.settled();
+    const { payload } = await db.owner
+      .selectFrom('jobs')
+      .select('payload')
+      .where('kind', '=', 'vm.start_runtime')
+      .executeTakeFirstOrThrow();
+    return { ...(payload as Record<string, string>), sessionId };
+  },
   'vm.boot_timeout': async (h) => {
     const { sessionId } = await h.session();
     await h.drain();

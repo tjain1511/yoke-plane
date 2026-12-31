@@ -22,7 +22,7 @@ import { enqueueBootTimeout } from './boot-timeout.ts';
 import { computeFor, storedRef } from './compute.ts';
 import { type ControllerDeps, secondsAfter, secondsBetween } from './deps.ts';
 import { provision } from './provision.ts';
-import { claimRestart, startRuntime } from './runtime-start.ts';
+import { type BootCause, requestRestart } from './runtime-start.ts';
 import {
   appendMachineStatus,
   applyMachineEvent,
@@ -56,10 +56,10 @@ export async function dispatchTurn(
     case 'wait':
       return waitFor(deps, step.machine);
     case 'provision':
-      await provision(deps, tenant, step.machine.id, payload.bootAttempt);
+      await provision(deps, tenant, step.machine.id, payload);
       return DONE;
     case 'resume':
-      return resume(deps, tenant, step.machine, payload.bootAttempt);
+      return resume(deps, tenant, step.machine, payload);
   }
 }
 
@@ -109,7 +109,8 @@ async function decide(
     case 'pausing':
     case 'destroying':
       return { do: 'wait', machine };
-    // The api sends the turn when the runtime connects, and the boot timeout covers the rest.
+    // `vm.start_runtime` starts the runtime, also after its worker died. The api sends the turn when that
+    // connects, and the boot timeout covers the rest.
     default:
       return { do: 'nothing' };
   }
@@ -188,10 +189,9 @@ async function resume(
   deps: ControllerDeps,
   tenant: TenantScope,
   machine: Machine,
-  bootAttempt: number,
+  cause: BootCause,
 ): Promise<JobOutcome> {
-  const compute = await computeFor(deps, tenant, machine);
-  const { adapter, ctx } = compute;
+  const { adapter, ctx } = await computeFor(deps, tenant, machine);
   const { pause } = await adapter.capabilities(ctx);
   try {
     const backstop = await adapter.resume(ctx, storedRef(machine), machine.lifetimeDeadlineAt);
@@ -211,10 +211,7 @@ async function resume(
   }
   if (pause === 'disk') {
     // The api is not told that the machine is awake: only the new runtime can say that it is ready.
-    const token = await claimRestart(deps, tenant, machine.id);
-    if (token !== undefined) {
-      await startRuntime(deps, tenant, machine.id, compute, storedRef(machine), token, bootAttempt);
-    }
+    await requestRestart(deps, tenant, machine.id, cause);
     return DONE;
   }
   await withTenant(deps.db, tenant, (trx) => notifyRuntimeControl(trx, tenant, machine.id));

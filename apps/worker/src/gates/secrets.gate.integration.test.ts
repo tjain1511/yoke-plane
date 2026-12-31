@@ -160,7 +160,8 @@ beforeAll(async () => {
   });
   const { api } = gateway;
   const log = createLogger('trace', { write: (line: string) => workerLogs.push(line) });
-  const secrets = createSecretStore({ keyring: testKeyring(kek.old), clock: systemClock });
+  const keyring = testKeyring(kek.old);
+  const secrets = createSecretStore({ keyring, clock: systemClock });
   const { app: db } = api.db;
   const deps: ControllerDeps = {
     db,
@@ -170,6 +171,7 @@ beforeAll(async () => {
     startedAt: new Date(),
     credentials: storedCredentials({ db, secrets, clock: systemClock, cacheSeconds: 0 }),
     secrets,
+    keyring,
     sendEvent: createEventSender({ allowPrivate: true, timeoutMs: 5_000 }),
     settings: {
       controlPlaneUrl: api.url,

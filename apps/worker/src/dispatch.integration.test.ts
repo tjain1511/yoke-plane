@@ -25,6 +25,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchTurn } from './controller/dispatch.ts';
 import { Reconciler } from './controller/reconciler.ts';
+import type { JobRunner } from './jobs/runner.ts';
 import { BOOT_SECONDS, GRACE_SECONDS, Harness, type HarnessOptions, IDLE_SECONDS } from './test-support.ts';
 
 let db: MigratedDatabase;
@@ -162,6 +163,7 @@ describe('turn.dispatch without a machine (M1-24)', () => {
     const h = harness();
     const payload = { ...(await h.session()), bootAttempt: 1 };
     await Promise.all([dispatchTurn(h.deps, acme, payload), dispatchTurn(h.deps, acme, payload)]);
+    await h.drain();
     expect(await countMachines()).toHaveLength(1);
     expect(h.adapter.inventory()).toHaveLength(1);
     expect(h.calls('bootstrap')).toBe(1);
@@ -273,6 +275,107 @@ describe('a worker that dies between creating a machine and recording it', () =>
     expect(await h.machine(sessionId)).toMatchObject({ status: 'booting', generation: 1 });
     expect(h.adapter.inventory()).toHaveLength(1);
     expect(h.calls('bootstrap')).toBe(1);
+  });
+});
+
+describe('a worker that dies while it starts the runtime', () => {
+  /** The first bootstrap never comes back, either before or after it had its effect in the machine. */
+  const interrupted = (at: 'before the runtime' | 'after the runtime', capabilities = {}) => {
+    const started = new Set<string>();
+    const tokens: string[] = [];
+    let hang = false;
+    class Interrupted extends FakeComputeAdapter {
+      override async bootstrap(...args: Parameters<FakeComputeAdapter['bootstrap']>) {
+        const { token } = args[2];
+        tokens.push(token);
+        if (!hang) return super.bootstrap(...args);
+        hang = false;
+        if (at === 'after the runtime') await super.bootstrap(...args);
+        return new Promise<never>(() => undefined);
+      }
+    }
+    const h = harness({
+      // Longer than a lease, so that the timeout does not hide what another worker does.
+      settings: { bootTimeoutSeconds: 300 },
+      adapter: (clock) =>
+        new Interrupted({
+          now: () => clock.now(),
+          capabilities,
+          // Like the real ones: a token whose runtime is there already starts no other.
+          onBootstrap: (_ref, boot) => void started.add(boot.token),
+        }),
+    });
+    /** Runs what is due on a worker that gets stuck in the bootstrap. */
+    const stuck = async (): Promise<JobRunner> => {
+      hang = true;
+      const before = tokens.length;
+      const runner = h.runner('old');
+      await expect
+        .poll(async () => {
+          await runner.tick();
+          return tokens.length;
+        })
+        .toBe(before + 1);
+      return runner;
+    };
+    return { h, started, tokens, stuck };
+  };
+  const handBack = (_h: Harness, old: JobRunner) => old.stop(0);
+  // Nothing is handed back, so its lease has to run out.
+  const crash = (h: Harness) => {
+    h.clock.advance(61);
+    return Promise.resolve();
+  };
+
+  it.each([
+    { at: 'before the runtime', how: 'is stopped', end: handBack },
+    { at: 'after the runtime', how: 'is stopped', end: handBack },
+    { at: 'before the runtime', how: 'is killed', end: crash },
+    { at: 'after the runtime', how: 'is killed', end: crash },
+  ] as const)('is followed by one that finishes the same boot: $how $at', async ({ at, end }) => {
+    const { h, started, tokens, stuck } = interrupted(at);
+    const { sessionId, turnId } = await h.session();
+    const old = await stuck();
+    expect(await h.machine(sessionId)).toMatchObject({ status: 'booting', generation: 1 });
+
+    await end(h, old);
+    await h.drain();
+    expect(tokens).toHaveLength(2);
+    // The same token, so a runtime that is there already stays, and nothing starts a second one.
+    expect(started.size).toBe(1);
+    expect(await consumeRuntimeToken(db.app, { token: tokens[1] ?? '', now: h.clock.now() })).toBeDefined();
+    expect(await h.machine(sessionId)).toMatchObject({ status: 'booting', generation: 1 });
+    expect((await h.turn(turnId)).status).toBe('queued');
+    expect(h.adapter.inventory()).toHaveLength(1);
+  });
+
+  it('is followed by one that finishes the start after a pause that kept only the disk', async () => {
+    const { h, started, tokens, stuck } = interrupted('before the runtime', { pause: 'disk' });
+    const { sessionId, machine } = await h.runningSession();
+    await consumeRuntimeToken(db.app, { token: tokens[0] ?? '', now: h.clock.now() });
+    h.clock.advance(IDLE_SECONDS);
+    await h.tick();
+    expect((await h.machine(sessionId)).status).toBe('paused');
+
+    await h.message(sessionId);
+    const old = await stuck();
+    await old.stop(0);
+    await h.drain();
+    expect(tokens).toHaveLength(3);
+    expect(tokens[2]).toBe(tokens[1]);
+    expect(started.size).toBe(2);
+    expect(await h.machine(sessionId)).toMatchObject({ id: machine.id, status: 'resuming' });
+  });
+
+  it('is not needed any more when the runtime has connected meanwhile', async () => {
+    const { h, tokens, stuck } = interrupted('after the runtime');
+    const { sessionId } = await h.session();
+    const old = await stuck();
+    await h.connect(sessionId);
+    await old.stop(0);
+    await h.drain();
+    expect(tokens).toHaveLength(1);
+    expect((await h.machine(sessionId)).status).toBe('running');
   });
 });
 
@@ -429,6 +532,7 @@ describe('resuming a machine whose pause keeps only the disk', () => {
     const run = (turnId: string) => dispatchTurn(h.deps, acme, { sessionId, turnId, bootAttempt: 1 });
     await Promise.all([run(one), run(two)]);
     await run(one);
+    await h.drain();
     expect(boots).toHaveLength(2);
 
     expect(await present(boots[1])).toBeDefined();

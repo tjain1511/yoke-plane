@@ -7,6 +7,7 @@ import { z } from 'zod';
  * - `turn.dispatch`, key: turn ID. Also enqueued by `postMessage`. A retry after a boot timeout has
  *   the key `<turnId>:boot<n>`, so it is never mistaken for the original.
  * - `event.deliver`, key: delivery ID. Enqueued by `raiseEvent`, and run apart from the others.
+ * - `vm.start_runtime`, key: ID of the token that the runtime connects with.
  * - The others, key: machine ID.
  */
 export const JOB_PAYLOADS = {
@@ -19,6 +20,17 @@ export const JOB_PAYLOADS = {
     requestId: z.uuid().optional(),
   }),
   'vm.continue_provision': z.object({ machineId: z.uuid() }),
+  /** Written together with the token, so that a start survives the worker that began it. */
+  'vm.start_runtime': z.object({
+    machineId: z.uuid(),
+    /** The token itself is not here: the worker derives it from this ID. */
+    tokenId: z.uuid(),
+    bootAttempt: z.number().int().positive().default(1),
+    /** The rest is for the logs. */
+    sessionId: z.uuid(),
+    turnId: z.uuid().optional(),
+    requestId: z.uuid().optional(),
+  }),
   'vm.boot_timeout': z.object({
     machineId: z.uuid(),
     bootAttempt: z.number().int().positive().default(1),

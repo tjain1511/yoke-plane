@@ -7,6 +7,7 @@ import { dispatchTurn } from '../controller/dispatch.ts';
 import { abandonNetworks, updateNetworks } from '../controller/networks.ts';
 import { abandonPause, pauseMachine } from '../controller/pause.ts';
 import { abandonProvisioning, continueProvisioning } from '../controller/provision.ts';
+import { abandonRuntimeStart, startRuntime } from '../controller/runtime-start.ts';
 import { abandonEvent, deliverEvent } from '../events/deliver.ts';
 import { JOB_PAYLOADS, type JobKind, type JobPayload } from './kinds.ts';
 import type { JobHandler, JobOutcome } from './runner.ts';
@@ -50,6 +51,11 @@ export const createHandlers = (deps: ControllerDeps): Record<JobKind, JobHandler
     run: continueProvisioning,
     maxAttempts: 6,
     onGiveUp: abandonProvisioning,
+  }),
+  'vm.start_runtime': bind(deps, 'vm.start_runtime', {
+    run: startRuntime,
+    maxAttempts: 6,
+    onGiveUp: abandonRuntimeStart,
   }),
   'vm.boot_timeout': bind(deps, 'vm.boot_timeout', { run: handleBootTimeout, maxAttempts: Infinity }),
   'vm.rearm_backstop': bind(deps, 'vm.rearm_backstop', { run: rearmBackstop, maxAttempts: Infinity }),
