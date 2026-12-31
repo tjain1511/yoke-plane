@@ -4,6 +4,7 @@ import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef } from 're
 import { cn } from '../lib/cn.ts';
 import { withClass } from '../lib/with-class.tsx';
 import {
+  destructiveItemClassName,
   menuItemClassName,
   menuLabelClassName,
   menuSeparatorClassName,
@@ -69,12 +70,7 @@ export const DropdownMenuItem = forwardRef<ComponentRef<typeof RadixMenu.Item>, 
     return (
       <RadixMenu.Item
         ref={ref}
-        className={cn(
-          menuItemClassName,
-          destructive &&
-            'text-destructive data-highlighted:bg-destructive/10 data-highlighted:text-destructive',
-          className,
-        )}
+        className={cn(menuItemClassName, destructive && destructiveItemClassName, className)}
         {...props}
       />
     );
