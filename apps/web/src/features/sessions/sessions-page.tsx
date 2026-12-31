@@ -290,7 +290,9 @@ function SessionRow({ session, now, showOwner, onAction, onFocusBack, selection 
       <li
         className={cn(
           'arrive group/row relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/50 lg:flex-nowrap',
-          selection ? 'select-none' : 'lg:pr-14',
+          // The place of the button stays, so that nothing moves when rows are chosen instead.
+          'lg:pr-14',
+          selection && 'select-none',
           selection?.isSelected && 'bg-muted/50',
         )}
         onPointerDownCapture={({ shiftKey }) => {
@@ -312,6 +314,8 @@ function SessionRow({ session, now, showOwner, onAction, onFocusBack, selection 
               id={checkboxId}
               aria-label={`Select ${session.title}`}
               checked={selection.isSelected}
+              // Above the label that covers the row.
+              className="z-1"
               onCheckedChange={() => {
                 selection.onToggle(isRange.current);
               }}
