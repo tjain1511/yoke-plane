@@ -233,6 +233,8 @@ export function remote(
         });
       });
       assert.ok(Array.isArray(names));
+      const shown = (await api('GET', access())).grants.find(({ id }) => id === opened.grant.id);
+      assert.deepEqual(shown?.ssh, { by: 'name', key: null, connections: 1 });
       await likeAnEditor(opened);
       const cut = once(client, 'close');
       const asked = performance.now();
@@ -267,6 +269,9 @@ export function remote(
       const byKey = { ...server, username: session(), privateKey: key.private };
       const second = await connect(byKey, hostKey.fingerprint);
       assert.equal(await run(second, 'pwd'), opened.directory);
+      const { grants } = await api('GET', access());
+      assert.ok(grants.some(({ ssh }) => ssh?.by === 'key' && ssh.connections === 1));
+      done('the session shows both ways in, with their connections');
       const gone = once(second, 'close');
       await remove();
       await gone;
