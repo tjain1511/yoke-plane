@@ -69,7 +69,7 @@ The agent can commit and push itself if you ask it to; the section shows that to
 
 ### Files, history and outputs
 
-**Files**, **Changes** and **Outputs** are tabs of the panel beside the chat, which on a small screen is over it. The address says what it shows, so a file or a commit can be linked.
+**Overview**, **Files** and **Changes** are tabs of the panel beside the chat, which on a small screen is over it. The address says what it shows, so a file or a commit can be linked.
 
 - **Files** has the tree of the workspace with the marks of git, a search by name, and the file with line numbers and colors. Markdown, images and PDF have a preview. What git ignores is hidden until you ask for it. Of a long file you see the beginning, and you can download the rest. A file can be mentioned in the message, and a terminal can be opened in its folder.
 - **Changes** compares the files with the base branch or the last commit, one below the other or side by side.

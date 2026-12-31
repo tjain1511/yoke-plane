@@ -1740,7 +1740,7 @@ describe('the panel of a session', () => {
     act(() => {
       tab('Overview').focus();
     });
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
     expect(tab('Access')).toHaveFocus();
     expect(shown()).toHaveAccessibleName('Overview');
     await user.keyboard('{Enter}');
@@ -1754,7 +1754,7 @@ describe('the panel of a session', () => {
     const widthOf = () => panel()?.style.width;
     const before = widthOf();
     expect(before).toContain('rem');
-    for (const name of ['Files', 'Changes', 'Outputs', 'Access']) {
+    for (const name of ['Files', 'Changes', 'Access']) {
       await user.click(tab(name));
       expect(widthOf()).toBe(before);
     }
@@ -1811,7 +1811,7 @@ describe('the panel of a session', () => {
     });
     await user.click(toggle());
     expect(tab('Overview')).toHaveAccessibleDescription('Something here does not work yet');
-    expect(tab('Outputs')).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole('tab', { name: 'Outputs' })).toBeNull();
   });
 });
 

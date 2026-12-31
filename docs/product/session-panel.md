@@ -6,14 +6,13 @@ Everything about a session that is not its conversation is in one panel on its r
 
 One button in the header, **Session panel**, opens and closes it. While it is closed nothing of it is on the page, and the conversation has the whole width. The button then has a dot when a tab has a mark, and its tooltip says which and why.
 
-The five tabs stay in place across the top of the panel. Each name appears beside its icon, then below it as the panel narrows. When the whole tab list has less than 16 rem of space, only the icons are visible. Each tab keeps its accessible name. The end of the row has room for the actions of the current tab and **Hide the panel**. From 1024 pixels on the panel is beside the conversation. Below that it is a sheet as high as the screen with the same content, which always starts closed.
+The four tabs stay in place across the top of the panel. Each name appears beside its icon, then below it as the panel narrows. When the whole tab list has less than 16 rem of space, only the icons are visible. Each tab keeps its accessible name. The end of the row has room for the actions of the current tab and **Hide the panel**. From 1024 pixels on the panel is beside the conversation. Below that it is a sheet as high as the screen with the same content, which always starts closed.
 
 | Tab | What is there | Its mark |
 | --- | --- | --- |
-| **Overview** | Repositories with **Add repository**, branches and work saved only on the machine. Agent shows the account, connectors, skills, plugins, connections, networks and usage. **Details** follows. | A dot: a clone or a private network failed, or a connector needs a credential |
+| **Overview** | Agent, Repositories with **Add repository**, Pull requests when present, Artifacts, and Details. | A dot: a clone or a private network failed, or a connector needs a credential |
 | **Files** | The tree and the viewers | None |
 | **Changes** | What there is to commit, push and open; the changed files or the commits | A dot: work that is only on the machine |
-| **Outputs** | Artifacts, pull requests, branches | None |
 | **Access** | Ports, and who has SSH access | How many ways into the machine are open |
 
 Rules for what is added later:
@@ -43,7 +42,7 @@ Before, there were a column "Session details" and, beside it, a panel "Workspace
 | Pauses in, Expires in | Warning above the conversation in the last 48 hours | Details | The warning comes when it matters |
 | Limits of the account | Gauge in the composer | Removed | The same numbers, two clicks away from where they matter |
 | Settings that apply, and who set them | – | Details | For questions like "why did it pause" |
-| Repositories: name, branch, clone | – | Overview, first | It is what the session is about |
+| Repositories: name, branch, clone | – | Overview, below Agent | It is what the session is about |
 | Section without a repository | – | Overview → Repositories → Add repository | The first repository and later ones start in the same place |
 | "Git reaches these repositories only" | – | Details | A fact about rights, not about the work |
 | Activity: subagents and background tasks | Cards in the conversation, indicator above the composer | Removed | The indicator is there while anything runs and has the same list; the cards stay |
@@ -61,5 +60,4 @@ Before, there were a column "Session details" and, beside it, a panel "Workspace
 | Usage: a table | Each answer has its own | One row, tokens and cost. Open, it has the table | |
 | Images of the conversation | Conversation | Removed from Outputs | They went in and did not come out |
 | Room taken by artifacts | – | Only from 80% on | Says nothing before |
-| "Branches as of …" | – | Only while the machine cannot be asked | Otherwise it is now |
 | ID of the session, created, last active | – | Details | For support; the ID can be copied |
