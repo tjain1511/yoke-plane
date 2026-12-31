@@ -11,6 +11,7 @@ const PARAMETERS = {
   gitAccountId: 'git_accounts',
   connectorId: 'connectors',
   skillId: 'skills',
+  pluginId: 'plugins',
   sourceId: 'secret_sources',
   bindingId: 'secret_bindings',
   sessionId: 'sessions',

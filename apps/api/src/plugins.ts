@@ -1,0 +1,172 @@
+import {
+  MAX_SESSION_PLUGINS,
+  type PluginSupportByHarness,
+  type PluginView,
+  type SessionPluginView,
+  type TurnPlugin,
+} from '@yoke/contracts';
+import {
+  getSession,
+  giveTurnPlugins,
+  type GrantedPlugin,
+  listSessionPlugins,
+  listPlugins,
+  type RuntimeBinding,
+  setSessionPlugins,
+  type Plugin,
+  type Trx,
+} from '@yoke/db';
+import {
+  canManagePlugin,
+  canSeePlugin,
+  PLUGIN_DENIALS,
+  pluginAllowed,
+  pluginFits,
+  repeatedSkillName,
+  type ResolvedSettings,
+  skillScope,
+} from '@yoke/domain';
+import { getHarnessAdapter, registeredHarnessKinds } from '@yoke/harness-adapters';
+import { appendUserAction } from './audit.ts';
+import { ApiError, notFound } from './http/errors.ts';
+import { type Action, requirePermission } from './http/tenant.ts';
+import { refusedBy } from './settings.ts';
+
+/** The answer to somebody who wants what a setting does not allow. */
+export const pluginRefused = (settings: ResolvedSettings, key: keyof typeof PLUGIN_DENIALS): ApiError =>
+  refusedBy('not_allowed_by_policy', PLUGIN_DENIALS[key], key, settings[key]);
+
+export const pluginView = ({ ctx }: Pick<Action, 'ctx'>, plugin: Plugin): PluginView => ({
+  id: plugin.id,
+  name: plugin.name,
+  scope: skillScope(plugin),
+  projectId: plugin.projectId,
+  status: plugin.disabledAt ? 'disabled' : 'active',
+  onByDefault: plugin.onByDefault,
+  version: plugin.version,
+  origin: plugin.origin,
+  contents: plugin.contents,
+  fileCount: plugin.fileCount,
+  bytes: plugin.bytes,
+  manageable: canManagePlugin(ctx, plugin),
+  createdAt: plugin.createdAt.toISOString(),
+  updatedAt: plugin.updatedAt.toISOString(),
+});
+
+export const sessionPluginView = (plugin: GrantedPlugin): SessionPluginView => ({
+  id: plugin.id,
+  name: plugin.name,
+  scope: skillScope(plugin),
+  status: plugin.disabledAt ? 'disabled' : 'active',
+  version: plugin.version,
+  contents: plugin.contents,
+  grantedAt: plugin.grantedAt.toISOString(),
+});
+
+/** What each harness makes of plugins. */
+export const pluginSupport = (): PluginSupportByHarness =>
+  Object.fromEntries(
+    registeredHarnessKinds().map((kind) => [kind, getHarnessAdapter(kind).capabilities().plugins]),
+  );
+
+interface SessionOf {
+  id: string;
+  ownerUserId: string;
+  projectId: string;
+}
+
+/**
+ * Gives a session exactly these plugins. The caller owns the session, whose row is locked or new. Another
+ * user's personal plugin looks like none, and so does one of another project.
+ */
+export async function grantPlugins(
+  call: Action,
+  settings: ResolvedSettings,
+  session: SessionOf,
+  pluginIds: readonly string[],
+): Promise<void> {
+  const { trx, ctx } = call;
+  requirePermission(call, 'plugin.use', { type: 'session', id: session.id });
+  const usable = new Map((await listPlugins(trx, ctx)).map((plugin) => [plugin.id, plugin]));
+  const kept = new Set((await listSessionPlugins(trx, ctx, session.id)).map(({ id }) => id));
+  const plugins = pluginIds.map((id) => {
+    const plugin = usable.get(id);
+    if (!plugin || !canSeePlugin(ctx, plugin) || !pluginFits(plugin, session)) throw notFound('plugin');
+    if (plugin.disabledAt && !kept.has(id)) {
+      throw new ApiError('not_allowed_by_policy', `the plugin "${plugin.name}" is disabled`);
+    }
+    if (!pluginAllowed(settings, plugin) && !kept.has(id)) {
+      throw pluginRefused(
+        settings,
+        settings['plugin.enabled'].value ? 'plugin.allowPersonal' : 'plugin.enabled',
+      );
+    }
+    return plugin;
+  });
+  const twice = repeatedSkillName(plugins);
+  if (twice !== undefined) {
+    throw new ApiError('conflict', `a session cannot have two plugins with the name "${twice}"`);
+  }
+  await setAndAudit(call, session, plugins);
+}
+
+/**
+ * Gives a new session what is on by default. Of two with one name the more specific one is taken: the
+ * person's own, then the project's. Nobody chose these, so what does not fit is left out.
+ */
+export async function grantDefaultPlugins(
+  call: Action,
+  settings: ResolvedSettings,
+  session: SessionOf,
+): Promise<void> {
+  const { trx, ctx } = call;
+  const byName = new Map<string, Plugin>();
+  const specific = { personal: 2, project: 1, organization: 0 };
+  for (const plugin of await listPlugins(trx, ctx, { projectId: session.projectId })) {
+    if (!plugin.onByDefault || plugin.disabledAt || !canSeePlugin(ctx, plugin)) continue;
+    if (!pluginAllowed(settings, plugin)) continue;
+    const other = byName.get(plugin.name);
+    if (!other || specific[skillScope(plugin)] > specific[skillScope(other)]) byName.set(plugin.name, plugin);
+  }
+  await setAndAudit(call, session, [...byName.values()].slice(0, MAX_SESSION_PLUGINS));
+}
+
+async function setAndAudit(
+  { trx, ctx, now }: Action,
+  { id: sessionId }: SessionOf,
+  plugins: readonly Plugin[],
+): Promise<void> {
+  const { granted, revoked } = await setSessionPlugins(trx, ctx, { sessionId, plugins, now });
+  if (granted.length + revoked.length === 0) return;
+  await appendUserAction(
+    trx,
+    {
+      ...ctx,
+      action: 'session.plugins',
+      target: { type: 'session', id: sessionId },
+      detail: { granted, revoked },
+    },
+    now,
+  );
+}
+
+/**
+ * The plugins that a turn gets: those of its session as they are now, without what was disabled or is not
+ * allowed any more.
+ */
+export async function pluginsForTurn(
+  trx: Trx,
+  binding: RuntimeBinding,
+  settings: ResolvedSettings,
+  { sessionId, turnId }: { sessionId: string; turnId: string },
+): Promise<TurnPlugin[]> {
+  const session = await getSession(trx, binding, sessionId);
+  if (!session) return [];
+  const plugins = (await listSessionPlugins(trx, binding, sessionId)).filter(
+    (plugin) => !plugin.disabledAt && pluginFits(plugin, session) && pluginAllowed(settings, plugin),
+  );
+  const given = await giveTurnPlugins(trx, binding, { sessionId, turnId, plugins });
+  const hooks = settings['plugin.allowHooks'].value;
+  const servers = settings['plugin.allowServers'].value;
+  return given.map((plugin) => ({ ...plugin, hooks, servers }));
+}

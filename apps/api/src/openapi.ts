@@ -272,6 +272,21 @@ export const OPERATIONS: readonly Operation[] = [
     answer: { listOf: c.SessionSkillView },
   },
   {
+    method: 'get',
+    path: `${SESSION}/plugins`,
+    summary: 'List the plugins of a session',
+    scope: 'session.read_own',
+    answer: { listOf: c.SessionPluginView },
+  },
+  {
+    method: 'put',
+    path: `${SESSION}/plugins`,
+    summary: 'Choose the plugins of a session, from its next turn on',
+    scope: 'plugin.use',
+    body: c.PutSessionPlugins,
+    answer: { listOf: c.SessionPluginView },
+  },
+  {
     method: 'post',
     path: `${SESSION}/pages`,
     summary: 'Open a port of the machine as a page',
@@ -510,6 +525,14 @@ export const OPERATIONS: readonly Operation[] = [
     scope: 'skill.use',
     query: c.SkillListQuery,
     answer: { listOf: c.SkillView },
+  },
+  {
+    method: 'get',
+    path: `${ORG}/plugins`,
+    summary: 'List plugins that a session can use',
+    scope: 'plugin.use',
+    query: c.PluginListQuery,
+    answer: c.PluginList,
   },
   {
     method: 'get',

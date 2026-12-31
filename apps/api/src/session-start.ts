@@ -40,6 +40,7 @@ import { ApiError, notFound } from './http/errors.ts';
 import { chooseImages } from './images.ts';
 import { type Action, requirePermission, triggerOf } from './http/tenant.ts';
 import { chooseSecretBindings } from './secret-bindings.ts';
+import { grantDefaultPlugins, grantPlugins } from './plugins.ts';
 import { grantDefaultSkills, grantSkills } from './skills.ts';
 import { applyChoice, chooseForTurns, resolveForTurn } from './turn-choice.ts';
 import {
@@ -199,6 +200,8 @@ export async function startSession(
   if (connectorIds.length > 0) await grantConnectors(call, config, session.id, connectorIds);
   if (input.skillIds === undefined) await grantDefaultSkills(call, settings, session);
   else if (input.skillIds.length > 0) await grantSkills(call, settings, session, input.skillIds);
+  if (input.pluginIds === undefined) await grantDefaultPlugins(call, settings, session);
+  else if (input.pluginIds.length > 0) await grantPlugins(call, settings, session, input.pluginIds);
   const bindingIds = input.secretBindingIds ?? [];
   if (bindingIds.length > 0) await chooseSecretBindings(call, session, bindingIds);
   const message = first && (await getTurnInput(trx, ctx, first.turnId));

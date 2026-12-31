@@ -42,6 +42,10 @@ const open: Case = () => [{ allowed: true }];
 const session = { harness: 'fake' };
 const github = { host: 'github' };
 const skill = { from: 'written', name: 'probe', content: { description: 'Probe', instructions: 'x' } };
+const plugin = {
+  ...{ from: 'upload', name: 'probe' },
+  upload: { files: [{ path: 'commands/go.md', content: 'R28u' }] },
+};
 const webhook = { name: 'Probe', harness: 'fake', promptTemplate: 'x' };
 const variables = { type: 'environment', variables: { PROBE: 'value' } };
 const settings = (scopeId: string) => ({
@@ -146,6 +150,27 @@ const CASES: Record<string, Case> = {
   'DELETE /skills/:skillId': plain,
   'GET /skills/:skillId/versions': plain,
   'GET /skills/:skillId/versions/:version': () => [{ params: { version: '1' } }],
+  'GET /plugins': (them) => [{ allowed: true }, { query: `projectId=${them.projectId}`, allowed: true }],
+  'POST /plugins': (them) => [
+    { body: { ...plugin, scope: 'organization' }, allowed: true },
+    { body: { ...plugin, scope: 'project', projectId: them.projectId } },
+  ],
+  'POST /plugins/look': (them) => [
+    { body: { ...github, fullName: 'acme/plugins', accountId: them.gitAccountId } },
+  ],
+  'POST /plugins/read': () => [{ body: plugin.upload, allowed: true }],
+  'GET /plugins/:pluginId': plain,
+  'GET /plugins/:pluginId/file': () => [{ query: 'path=commands/go.md' }],
+  'PATCH /plugins/:pluginId': () => [{ body: { status: 'disabled' } }],
+  'POST /plugins/:pluginId/look': plain,
+  'POST /plugins/:pluginId/refresh': () => [{ body: { commit: '0'.repeat(40) } }],
+  'DELETE /plugins/:pluginId': plain,
+  'GET /plugins/:pluginId/versions': plain,
+  'GET /sessions/:sessionId/plugins': plain,
+  'PUT /sessions/:sessionId/plugins': (them, us) => [
+    { body: { pluginIds: [] } },
+    { params: { sessionId: us.sessionId }, body: { pluginIds: [them.pluginId] } },
+  ],
   'GET /sessions/:sessionId/skills': plain,
   'PUT /sessions/:sessionId/skills': (them, us) => [
     { body: { skillIds: [] } },
@@ -220,6 +245,7 @@ const CASES: Record<string, Case> = {
     { body: { ...session, projectId: us.projectId, harnessAccountPoolId: them.poolId } },
     { body: { ...session, projectId: us.projectId, connectorIds: [them.connectorId] } },
     { body: { ...session, projectId: us.projectId, skillIds: [them.skillId] } },
+    { body: { ...session, projectId: us.projectId, pluginIds: [them.pluginId] } },
     { body: { ...session, projectId: us.projectId, secretBindingIds: [them.bindingId] } },
   ],
   'GET /sessions/:sessionId': plain,
