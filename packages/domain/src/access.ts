@@ -21,6 +21,7 @@ type AccessSettings = Pick<
   | 'access.allowedPorts'
   | 'access.publicPortsEnabled'
   | 'access.sshEnabled'
+  | 'access.sshNamesEnabled'
   | 'access.adminsMayOpen'
   | 'access.desktopEnabled'
   | 'access.desktopControl'
@@ -40,6 +41,8 @@ export interface AccessRequest {
   isPublic?: boolean;
   /** A desktop to watch only. */
   viewOnly?: boolean;
+  /** SSH with a one-time name, not with a key of the person. */
+  byName?: boolean;
 }
 
 /** The settings that all have to be on for a kind of access. */
@@ -80,12 +83,14 @@ export function accessRefusal(request: AccessRequest): AccessRefusal | null {
     port = null,
     isPublic = false,
     viewOnly = false,
+    byName = false,
   } = request;
   if (!mayWatch(request)) {
     if (!allows(actor, 'session.access')) return 'permission';
     if (!mayUse(request)) return 'not_owner';
   }
   if (ACCESS_SWITCHES[kind].some((key) => !settings[key].value)) return 'disabled';
+  if (byName && !settings['access.sshNamesEnabled'].value) return 'names_off';
   if (kind === 'desktop' && !viewOnly && settings['access.desktopControl'].value === 'watch_only') {
     return 'disabled';
   }
@@ -132,6 +137,7 @@ export function accessEnd({ now, grant, signedIn, request }: GrantFacts): Access
       // An admin who could open it because of a setting.
       return can(request.actor.role, 'access.manage') ? 'disabled' : 'permission_lost';
     case 'disabled':
+    case 'names_off':
     case 'port_not_allowed':
     case 'public_not_allowed':
     case 'not_configured':

@@ -168,7 +168,7 @@ const stateWith = (refusal: AccessRefusal | null): AccessState => ({
   terminal: { available: refusal === null, refusal },
   port: { available: false, refusal: 'disabled' },
   page: { available: false, refusal: 'disabled' },
-  ssh: { available: false, refusal: 'not_configured' },
+  ssh: { available: false, refusal: 'not_configured', names: true, hasKey: false, directory: null },
   desktop: { available: false, refusal: 'disabled', mayDrive: false, watchFirst: false },
   allowedPorts: [],
   publicPages: false,

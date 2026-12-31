@@ -10,6 +10,7 @@ import {
   createAccessGrant,
   createPageTicket,
   addNetworkPeer,
+  addSshConnection,
   createAccountPool,
   createApiToken,
   createConnectorRefresh,
@@ -441,6 +442,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       ticketExpiresAt: expiresAt,
       now,
     });
+    await addSshConnection(trx, tenant, { grantId: grant.id, now });
     await createPageTicket(trx, tenant, {
       grantId: grant.id,
       visitor: { userId: tenant.userId, webSessionId: webSession.id },

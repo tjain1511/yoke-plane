@@ -42,7 +42,7 @@ export function SshKeysPage() {
     <>
       <PageHeader
         title="SSH keys"
-        description="With a key, your own SSH programs and editors reach the machines of your sessions whenever these run. You do not need one for Open in editor in a session."
+        description="With a key, your own SSH programs and editors reach the machines of your sessions whenever these run. Open in editor in a session works without one, unless your organization allows only keys."
       />
       <div className="grid grid-cols-1 gap-6">
         <Loaded query={keys} failure="Your SSH keys could not be loaded">
@@ -58,7 +58,11 @@ function useSshKeyChange<T>(change: (input: T) => Promise<unknown>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: change,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sshKeys() }),
+    onSuccess: () => {
+      // A session says whether the person has a key.
+      void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[2] === 'access' });
+      return queryClient.invalidateQueries({ queryKey: queryKeys.sshKeys() });
+    },
   });
 }
 

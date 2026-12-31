@@ -78,6 +78,7 @@ export const REFUSAL_TEXTS: Record<AccessRefusal, string | null> = {
   permission: null,
   not_owner: null,
   disabled: null,
+  names_off: null,
   port_not_allowed: null,
   public_not_allowed: null,
   session_ended: 'The session has ended.',

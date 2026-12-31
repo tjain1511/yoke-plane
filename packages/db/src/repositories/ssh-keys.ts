@@ -27,6 +27,17 @@ export async function listSshKeys(db: Db, userId: string): Promise<SshKey[]> {
   return rows.map(toSshKey);
 }
 
+export async function hasSshKey(db: Db | Trx, userId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom('user_ssh_keys')
+    .select('id')
+    .where('user_id', '=', userId)
+    .where('removed_at', 'is', null)
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /** Undefined when the person has it already. */
 export async function addSshKey(
   db: Db,

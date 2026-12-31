@@ -2226,6 +2226,39 @@ const PAGES = [
     },
   },
   {
+    name: 'ssh-access',
+    milestone: 'm15',
+    path: `${chat(1)}?ssh=open`,
+    mobile: true,
+    ready: async (page) => {
+      const list = (await openDetails(page)).getByRole('group', { name: 'SSH access' });
+      await list.getByRole('button', { name: 'End all SSH access' }).scrollIntoViewIfNeeded();
+      return list.getByRole('button', { name: /^End access: Key laptop/ });
+    },
+  },
+  {
+    name: 'ssh-with-key',
+    milestone: 'm15',
+    path: `${chat(1)}?ssh=keys`,
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      return page.getByText(/^You log in with your SSH key/);
+    },
+  },
+  {
+    name: 'ssh-needs-key',
+    milestone: 'm15',
+    path: `${chat(1)}?ssh=no-key`,
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      return page.getByText(/^SSH needs a key here/);
+    },
+  },
+  {
     name: 'ssh-keys',
     milestone: 'm15',
     path: '/o/acme/settings/ssh-keys',

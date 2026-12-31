@@ -82,6 +82,7 @@ export const DESKTOP_REFUSALS: Record<AccessRefusal, string | null> = {
   permission: null,
   not_owner: null,
   disabled: null,
+  names_off: null,
   port_not_allowed: null,
   public_not_allowed: null,
   not_configured: null,

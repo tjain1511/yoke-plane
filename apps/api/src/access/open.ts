@@ -22,6 +22,8 @@ export interface Wanted {
   port: number | null;
   isPublic?: boolean;
   viewOnly?: boolean;
+  /** SSH with a one-time name. */
+  byName?: boolean;
 }
 
 const WORDS: Record<AccessKind, { off: string; cannot: string }> = {
@@ -32,6 +34,9 @@ const WORDS: Record<AccessKind, { off: string; cannot: string }> = {
   exec: { off: 'SSH is', cannot: 'offer SSH' },
   desktop: { off: 'the desktop is', cannot: 'show a desktop' },
 };
+
+/** In the audit log, when a one-time name was not given out, or did not let somebody in. */
+export const NAME_REFUSED = 'access.ssh_name_refused';
 
 /** Tells somebody why they may not open access, in words. */
 export function refused(
@@ -61,6 +66,15 @@ export function refused(
       }
       const key = off ?? switches[0];
       return refusedBy('not_allowed_by_policy', `${WORDS[kind].off} turned off here`, key, settings[key]);
+    }
+    case 'names_off': {
+      const key = 'access.sshNamesEnabled';
+      const message = 'one-time SSH names are turned off; add an SSH key in your settings';
+      const { details } = refusedBy('not_allowed_by_policy', message, key, settings[key]);
+      return new ApiError('not_allowed_by_policy', message, {
+        ...(details && { details }),
+        denial: { ...denial, action: NAME_REFUSED },
+      });
     }
     case 'public_not_allowed': {
       const key = 'access.publicPortsEnabled';

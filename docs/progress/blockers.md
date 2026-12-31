@@ -31,3 +31,4 @@ Nothing here stops work. Each entry is a question for the owner with the default
 - **Public ports are off by default.** Anybody with the address could use what an agent runs, and certificate logs show the addresses. Default: an admin turns `access.publicPortsEnabled` on (ADR 0038).
 - **How long access lasts.** `access.maxGrantSeconds` went from one hour to eight by default, for terminals and ports too, because an editor that loses its connection every hour is of little use (ADR 0039). An organization can set less.
 - **SSH is on by default**, for the owner of a session only, and ends with their sign-in. `access.sshEnabled` turns it off.
+- **One-time SSH names stay on by default**, because without them nobody has a first click without a key. `access.sshNamesEnabled` turns them off (ADR 0039).

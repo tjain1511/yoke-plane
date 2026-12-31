@@ -262,6 +262,13 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     is_public: 'bool',
     ssh_key_id: 'uuid?',
   },
+  access_ssh_connections: {
+    id: 'uuid',
+    organization_id: 'uuid',
+    grant_id: 'uuid',
+    opened_at: 'timestamptz',
+    seen_at: 'timestamptz',
+  },
   access_page_visits: {
     id: 'uuid',
     organization_id: 'uuid',

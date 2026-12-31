@@ -514,6 +514,14 @@ export const SETTINGS: SettingRegistry = {
     default: true,
     scopes: DOWN_TO_PROJECT,
   },
+  'access.sshNamesEnabled': {
+    ...access,
+    title: 'One-time SSH names',
+    description:
+      'Whether Open in editor and the SSH command work without a key: they then use a name that lets in whoever has it, until it ends. Turned off, only SSH keys that people registered open a session, each person has to add one first, and names given out before stop working at once.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
   'access.maxGrantSeconds': {
     ...limit,
     title: 'Longest access',

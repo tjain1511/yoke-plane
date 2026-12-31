@@ -314,10 +314,18 @@ export const OPERATIONS: readonly Operation[] = [
   {
     method: 'post',
     path: `${SESSION}/ssh`,
-    summary: 'Let SSH programs of the caller reach the machine, with a user name that is a secret',
+    summary:
+      'Let SSH programs of the caller reach the machine, with a user name that is a secret. Refused where only SSH keys are allowed',
     scope: null,
     answer: c.SshOpened,
     status: 201,
+  },
+  {
+    method: 'delete',
+    path: `${SESSION}/ssh`,
+    summary: 'End all SSH access to the session that the caller may end, and cut its connections',
+    scope: null,
+    answer: c.SshEnded,
   },
   {
     method: 'get',

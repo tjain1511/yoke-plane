@@ -94,6 +94,31 @@ describe('whether somebody may open access', () => {
   });
 });
 
+describe('SSH without one-time names', () => {
+  const off = settings({ 'access.sshNamesEnabled': false });
+  const machine = { id: 'machine', status: 'running' as const, access: ['exec'] as const };
+  const ssh = (byName: boolean) => ({ ...request({ kind: 'ssh', settings: off, byName }), machine });
+
+  it('refuses names and leaves keys alone', () => {
+    expect(accessRefusal({ ...ssh(true), settings: settings() })).toBeNull();
+    expect(accessRefusal(ssh(true))).toBe('names_off');
+    expect(accessRefusal(ssh(false))).toBeNull();
+  });
+
+  it('ends what was opened with a name', () => {
+    const now = new Date();
+    const grant = { expiresAt: new Date(now.getTime() + 1_000), endReason: null, machineId: 'machine' };
+    expect(accessEnd({ now, grant, signedIn: true, request: ssh(true) })).toBe('disabled');
+    expect(accessEnd({ now, grant, signedIn: true, request: ssh(false) })).toBeNull();
+  });
+
+  it('cannot be allowed again below a scope that turned them off', () => {
+    const layers = [layer('platform', { 'access.sshNamesEnabled': false })];
+    const change = { key: 'access.sshNamesEnabled', scope: 'organization', value: true } as const;
+    expect(validateChange(SETTINGS, layers, change).ok).toBe(false);
+  });
+});
+
 describe('whether somebody may open a desktop', () => {
   const machine = { id: 'machine', status: 'running' as const, access: ['desktop'] as const };
   const desktop = (asked: Asked = {}) => request({ kind: 'desktop', access: undefined, ...asked });

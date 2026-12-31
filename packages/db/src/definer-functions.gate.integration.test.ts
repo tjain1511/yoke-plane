@@ -404,6 +404,25 @@ const CASES: Record<string, (world: World) => Promise<void>> = {
     expect(await world.app(find(mine))).toEqual([]);
   },
 
+  'disabled_ssh_login(p_hash text, p_now timestamp with time zone)': async (world) => {
+    const find = (hash: string, at = world.now) => sql`select * from disabled_ssh_login(${hash}, ${at})`;
+    await world.owner(
+      sql`update access_grants set kind = 'ssh', expires_at = ${world.later},
+          ticket_hash = 'of-' || organization_id`,
+    );
+    const mine = `of-${world.acme.organizationId}`;
+    // Neither one that still works nor one that somebody ended.
+    expect(await world.app(find(mine))).toEqual([]);
+    await world.owner(sql`update access_grants set ended_at = ${world.now}, end_reason = 'closed'`);
+    expect(await world.app(find(mine))).toEqual([]);
+    await world.owner(sql`update access_grants set end_reason = 'disabled'`);
+    const rows = await world.app(find(mine));
+    expect(columns(rows)).toEqual(['id', 'organization_id']);
+    expect(organizations(rows)).toEqual([world.acme.organizationId]);
+    expect(await world.app(find('of-nobody'))).toEqual([]);
+    expect(await world.app(find(mine, world.later))).toEqual([]);
+  },
+
   'organization_of_session(p_session uuid)': async (world) => {
     const find = (id: string) => sql`select organization_of_session(${id}::uuid) as found`;
     const [mine] = await world.owner(

@@ -31,6 +31,7 @@ import {
   type AddSshKey,
   SshKey,
   SshKeyList,
+  SshEnded,
   SshOpened,
   type PostMessage,
   PostMessageAccepted,
@@ -407,6 +408,9 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     /** A way in for the SSH programs of the person. */
     openSsh: (org: string, sessionId: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/ssh`, { schema: SshOpened }),
+    /** Ends all SSH access to the session that the person may end. */
+    endSsh: (org: string, sessionId: string) =>
+      authenticated('DELETE', `${sessionPath(org, sessionId)}/ssh`, { schema: SshEnded }),
     sshKeys: (signal?: AbortSignal) =>
       authenticated('GET', '/api/v1/me/ssh-keys', { schema: SshKeyList, signal }),
     addSshKey: (body: AddSshKey) => authenticated('POST', '/api/v1/me/ssh-keys', { schema: SshKey, body }),

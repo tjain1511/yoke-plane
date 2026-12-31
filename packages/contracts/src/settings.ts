@@ -132,6 +132,7 @@ export const SETTING_VALUES = {
   'access.allowedPorts': z.array(PortRange).max(50).refine(unique, TWICE),
   'access.publicPortsEnabled': z.boolean(),
   'access.sshEnabled': z.boolean(),
+  'access.sshNamesEnabled': z.boolean(),
   'access.maxGrantSeconds': seconds(DAY),
   'access.adminsMayOpen': z.boolean(),
   'access.terminalInputIsActivity': z.boolean(),

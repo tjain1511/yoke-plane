@@ -68,6 +68,8 @@ export const AccessRefusal = z.enum([
   'permission',
   'not_owner',
   'disabled',
+  /** One-time SSH names are turned off. A key of the person still opens SSH. */
+  'names_off',
   'port_not_allowed',
   /** Ports may not be shared with people who are not signed in. */
   'public_not_allowed',
@@ -105,6 +107,17 @@ export type ChangePage = z.infer<typeof ChangePage>;
 export const PageName = z.string().regex(/^[1-9]\d{0,4}-[a-z2-7]{16}$/);
 export type PageName = z.infer<typeof PageName>;
 
+/** How somebody reaches a session with SSH. Never the name that they log in with. */
+export const SshLogin = z.object({
+  /** `name`: a one-time name from the product. `key`: a registered key, whose grant is one connection. */
+  by: z.enum(['name', 'key']),
+  /** Null for a name. */
+  key: z.object({ name: z.string(), fingerprintEnd: z.string() }).nullable(),
+  /** SSH connections that are open now. */
+  connections: z.number().int().nonnegative(),
+});
+export type SshLogin = z.infer<typeof SshLogin>;
+
 export const AccessGrant = z.object({
   id: Id,
   sessionId: Id,
@@ -123,6 +136,8 @@ export const AccessGrant = z.object({
   address: z.url().nullable(),
   /** A page that everybody with the address can see. */
   public: z.boolean(),
+  /** Null for everything but SSH. */
+  ssh: SshLogin.nullable(),
   userId: Id,
   /** Null when they are no longer a member of the organization. */
   user: UserRef.nullable(),
@@ -164,6 +179,10 @@ export const SshOpened = z.object({
 });
 export type SshOpened = z.infer<typeof SshOpened>;
 
+/** How many ways in were ended at once. */
+export const SshEnded = z.object({ ended: z.number().int().nonnegative() });
+export type SshEnded = z.infer<typeof SshEnded>;
+
 /** A public key of a person. With it, the ID of a session is the name to log in with. */
 export const SshKey = z.object({
   id: Id,
@@ -194,6 +213,15 @@ export const DesktopOffer = AccessOffer.extend({
   watchFirst: z.boolean(),
 });
 export type DesktopOffer = z.infer<typeof DesktopOffer>;
+export const SshOffer = AccessOffer.extend({
+  /** Whether the product gives out one-time names. If not, only a key of the person opens SSH. */
+  names: z.boolean(),
+  /** Whether the caller has registered a key. */
+  hasKey: z.boolean(),
+  /** Where logins start on the machine. Null while it is not known, or without SSH. */
+  directory: z.string().nullable(),
+});
+export type SshOffer = z.infer<typeof SshOffer>;
 export const AccessState = z.object({
   terminal: AccessOffer,
   desktop: DesktopOffer,
@@ -201,7 +229,7 @@ export const AccessState = z.object({
   port: AccessOffer,
   /** The same for pages. */
   page: AccessOffer,
-  ssh: AccessOffer,
+  ssh: SshOffer,
   allowedPorts: z.array(PortRange),
   /** Whether a page may be for everybody who has its address. */
   publicPages: z.boolean(),

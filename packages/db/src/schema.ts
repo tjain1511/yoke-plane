@@ -323,6 +323,13 @@ export interface Database {
     is_public: Generated<boolean>;
     ssh_key_id: string | null;
   };
+  access_ssh_connections: {
+    id: string;
+    organization_id: string;
+    grant_id: string;
+    opened_at: Date;
+    seen_at: Date;
+  };
   access_page_visits: {
     id: string;
     organization_id: string;

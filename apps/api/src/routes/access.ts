@@ -7,16 +7,21 @@ import {
   Id,
   OpenAccess,
   OpenPage,
+  type Session,
+  type SshEnded,
   type SshOpened,
 } from '@yoke/contracts';
 import {
   createAccessGrant,
   createPageGrant,
   createSshGrant,
+  describeSshLogins,
   endAccessGrant,
   getAccessGrant,
+  hasSshKey,
   listOpenAccessGrants,
   listUserRefs,
+  lockSession,
   setPagePublic,
   type StoredGrant,
   toAccessGrant,
@@ -55,12 +60,14 @@ async function withUsers(
     call.ctx,
     grants.map(({ userId }) => userId),
   );
+  const logins = await describeSshLogins(call.trx, call.ctx, { grants, now: call.now });
   const webSessionId = atBrowser(call.request);
   return grants.map((grant) =>
     toAccessGrant(grant, {
       user: users.get(grant.userId) ?? null,
       webSessionId,
       address: addressOfPage(base, grant),
+      ssh: logins.get(grant.id) ?? null,
     }),
   );
 }
@@ -103,11 +110,17 @@ export function registerAccessRoutes(
       };
       const open = await listOpenAccessGrants(trx, ctx, { sessionId: session.id, now });
       const { machine, settings } = asked;
+      const sshOffer = offer('ssh');
       return {
         terminal: offer('terminal'),
         port: offer('port'),
         page: offer('page'),
-        ssh: offer('ssh'),
+        ssh: {
+          ...sshOffer,
+          names: settings['access.sshNamesEnabled'].value,
+          hasKey: await hasSshKey(trx, ctx.userId),
+          directory: sshOffer.available ? (machine?.directory ?? null) : null,
+        },
         desktop: desktopOffer(asked),
         allowedPorts: settings['access.allowedPorts'].value,
         publicPages: settings['access.publicPortsEnabled'].value,
@@ -240,7 +253,7 @@ export function registerAccessRoutes(
     tenant(async (call): Promise<SshOpened> => {
       const { trx, ctx, now, request, reply } = call;
       const webSessionId = atBrowser(request);
-      const wanted = { kind: 'ssh', port: null } as const;
+      const wanted = { kind: 'ssh', port: null, byName: true } as const;
       const { session, machine, expiresAt, open } = await allowAccess(
         call,
         config,
@@ -272,40 +285,67 @@ export function registerAccessRoutes(
     }),
   );
 
+  const mayEnd = ({ ctx }: TenantCall, session: Session, grant: StoredGrant): boolean =>
+    grant.userId === ctx.userId ||
+    (session.ownerUserId === ctx.userId && allows(ctx, 'session.access')) ||
+    allows(ctx, 'access.manage');
+
+  /** Ends it if it is still open, and cuts what goes through it. */
+  const revoke = async ({ trx, ctx, now }: TenantCall, session: Session, before: StoredGrant) => {
+    const isTheirs = before.userId === ctx.userId || session.ownerUserId === ctx.userId;
+    const reason = isTheirs ? 'ended_by_user' : 'ended_by_admin';
+    const end = isShared(before) ? endShared : endAccessGrant;
+    const { grant, ended } = await end(trx, ctx, { grantId: before.id, reason, now });
+    if (!grant) throw notFound('access grant');
+    if (!ended) return { grant, ended };
+    await appendUserAction(
+      trx,
+      {
+        ...ctx,
+        action: 'access.revoked',
+        target: { type: 'session', id: session.id },
+        detail: { ...describeGrant(grant), reason, grantedTo: grant.userId },
+      },
+      now,
+    );
+    // Otherwise the instance that holds the sockets records the end, with what went through.
+    if (!grant.ticketUsedAt) {
+      await auditAccessEnd(trx, ctx, grant, { bytes: { toMachine: 0, fromMachine: 0 }, now });
+    }
+    return { grant, ended };
+  };
+
+  /** Ends every SSH login of the session that the caller may end. A key can log in again. */
+  app.delete(
+    '/sessions/:sessionId/ssh',
+    tenant(async (call): Promise<SshEnded> => {
+      const { trx, ctx, now, request } = call;
+      atBrowser(request);
+      // As when one is opened, so that none comes in between.
+      await lockSession(trx, ctx, sessionIdOf(request));
+      const session = await readableSession(call, sessionIdOf(request));
+      const open = await listOpenAccessGrants(trx, ctx, { sessionId: session.id, now });
+      let count = 0;
+      for (const grant of open) {
+        if (grant.kind !== 'ssh' || !mayEnd(call, session, grant)) continue;
+        if ((await revoke(call, session, grant)).ended) count++;
+      }
+      return { ended: count };
+    }),
+  );
+
   /** Ending it again changes nothing. */
   app.delete(
     '/sessions/:sessionId/access/:grantId',
     tenant(async (call): Promise<AccessGrant> => {
-      const { trx, ctx, now, request } = call;
-      atBrowser(request);
-      const session = await readableSession(call, sessionIdOf(request));
+      atBrowser(call.request);
+      const session = await readableSession(call, sessionIdOf(call.request));
       const before = await grantOf(call, session.id);
-      const own = before.userId === ctx.userId;
       // The owner of a session decides who is on its machine, and so do admins.
-      if (!own && !(session.ownerUserId === ctx.userId && allows(ctx, 'session.access'))) {
+      if (!mayEnd(call, session, before)) {
         requirePermission(call, 'access.manage', { type: 'session', id: session.id });
       }
-      const reason = own || session.ownerUserId === ctx.userId ? 'ended_by_user' : 'ended_by_admin';
-      const end = isShared(before) ? endShared : endAccessGrant;
-      const { grant, ended } = await end(trx, ctx, { grantId: before.id, reason, now });
-      if (!grant) throw notFound('access grant');
-      if (ended) {
-        await appendUserAction(
-          trx,
-          {
-            ...ctx,
-            action: 'access.revoked',
-            target: { type: 'session', id: session.id },
-            detail: { ...describeGrant(grant), reason, grantedTo: grant.userId },
-          },
-          now,
-        );
-        // Otherwise the instance that holds the sockets records the end, with what went through.
-        if (!grant.ticketUsedAt) {
-          await auditAccessEnd(trx, ctx, grant, { bytes: { toMachine: 0, fromMachine: 0 }, now });
-        }
-      }
-      return viewOf(call, grant);
+      return viewOf(call, (await revoke(call, session, before)).grant);
     }),
   );
 }

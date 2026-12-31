@@ -83,6 +83,7 @@ beforeEach(() => {
 });
 
 const NO = { available: false, refusal: 'disabled' } as const;
+const NO_SSH = { ...NO, names: true, hasKey: false, directory: null };
 const DRIVER: DesktopOffer = { available: true, refusal: null, mayDrive: true, watchFirst: false };
 
 async function openSession(offer: DesktopOffer = DRIVER) {
@@ -91,7 +92,7 @@ async function openSession(offer: DesktopOffer = DRIVER) {
     .on(`GET ${path}/connectors`, () => page([]))
     .on(`GET ${path}/access`, () =>
       Response.json({
-        ...{ terminal: NO, port: NO, page: NO, ssh: NO, desktop: offer, allowedPorts: [], grants: [] },
+        ...{ terminal: NO, port: NO, page: NO, ssh: NO_SSH, desktop: offer, allowedPorts: [], grants: [] },
         ...{ publicPages: false, listening: [], sshServer: null },
       } satisfies AccessState),
     )
