@@ -11,6 +11,7 @@ import type { OfferedProvider } from './choices.ts';
 import { ChoicePicker } from './choice-picker.tsx';
 import { ConnectorsChoice } from './connectors-choice.tsx';
 import type { ChoiceName } from './refusals.ts';
+import { PluginsChoice } from './plugins-choice.tsx';
 import { SecretsChoice } from './secrets-choice.tsx';
 import { SkillsChoice } from './skills-choice.tsx';
 import type { Choices } from './use-choices.ts';
@@ -25,6 +26,9 @@ export interface ChoiceRowProps {
   /** Null: those that are on by default. */
   skillIds: string[] | null;
   onSkillsChange: (skillIds: string[]) => void;
+  /** The same for plugins. */
+  pluginIds: string[] | null;
+  onPluginsChange: (pluginIds: string[]) => void;
   secretBindingIds: string[];
   onSecretsChange: (secretBindingIds: string[]) => void;
   /** The choice that was refused. */
@@ -47,6 +51,8 @@ export function ChoiceRow({
   onConnectorsChange,
   skillIds,
   onSkillsChange,
+  pluginIds,
+  onPluginsChange,
   secretBindingIds,
   onSecretsChange,
   refused,
@@ -127,6 +133,13 @@ export function ChoiceRow({
           selected={skillIds}
           onChange={onSkillsChange}
           invalid={refused === 'skills'}
+          className={countClassName}
+        />
+        <PluginsChoice
+          projectId={project?.id}
+          selected={pluginIds}
+          onChange={onPluginsChange}
+          invalid={refused === 'plugins'}
           className={countClassName}
         />
         <SecretsChoice

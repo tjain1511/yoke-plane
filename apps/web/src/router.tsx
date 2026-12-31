@@ -167,6 +167,21 @@ const skillRoute = createRoute({
   path: '/skills/$skillId',
   component: lazyRouteComponent(() => import('./features/skills/skill-page.tsx'), 'SkillPage'),
 });
+const pluginsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/plugins',
+  component: lazyRouteComponent(() => import('./features/plugins/plugins-page.tsx'), 'PluginsPage'),
+});
+const newPluginRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/plugins/new',
+  component: lazyRouteComponent(() => import('./features/plugins/new-plugin-page.tsx'), 'NewPluginPage'),
+});
+const pluginRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/plugins/$pluginId',
+  component: lazyRouteComponent(() => import('./features/plugins/plugin-page.tsx'), 'PluginPage'),
+});
 const secretsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: '/secrets',
@@ -329,6 +344,9 @@ const routeTree = rootRoute.addChildren([
       skillsRoute,
       newSkillRoute,
       skillRoute,
+      pluginsRoute,
+      newPluginRoute,
+      pluginRoute,
       secretsRoute,
       newSecretSourceRoute,
       secretSourceRoute,

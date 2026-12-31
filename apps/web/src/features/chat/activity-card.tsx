@@ -15,6 +15,7 @@ import { StopActivity } from './activity-stop.tsx';
 import { useChat } from './chat-context.ts';
 import { Markdown } from './markdown.tsx';
 import { type ActivityPart, allParts, approvalOf, type AssistantPart } from './timeline.ts';
+import { CommandNote, HookNote } from './plugin-notes.tsx';
 import { SkillNote } from './skill-note.tsx';
 import { ApprovalCard, DeniedNote, ToolCard } from './tool-card.tsx';
 
@@ -215,6 +216,10 @@ function InnerPart({ part }: { part: AssistantPart }) {
       return <DeniedNote {...part} />;
     case 'skill':
       return <SkillNote skill={part.skill} />;
+    case 'command':
+      return <CommandNote command={part.command} />;
+    case 'hook':
+      return <HookNote run={part.run} />;
     case 'activity':
       return <ActivityCard part={part} nested />;
   }

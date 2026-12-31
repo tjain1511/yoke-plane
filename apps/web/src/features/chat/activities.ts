@@ -104,6 +104,8 @@ export function nowDoing(part: ActivityPart, connectors: ConnectorNames): string
     case 'approval':
     case 'denied':
     case 'skill':
+    case 'command':
+    case 'hook':
       return 'Thinking';
   }
 }
