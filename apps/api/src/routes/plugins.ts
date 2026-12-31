@@ -219,9 +219,9 @@ export function registerPluginRoutes(
         if (!created.ok) throw new ApiError('conflict', 'a plugin with this name already exists');
         const { id, digest } = created.value;
         await audit(call, 'create', id, {
-          ...{ name, scope, projectId, onByDefault, digest, origin: read.origin },
+          ...{ name, scope, projectId, onByDefault, digest: shortHash(digest), origin: read.origin },
           ...counts(read),
-          acknowledged: runs,
+          acknowledged: shortHash(runs),
         });
         return pluginView(call, created.value);
       });
@@ -307,7 +307,7 @@ export function registerPluginRoutes(
       if (await addPluginVersion(trx, ctx, store, plugin, { ...read, now, onlyIfChanged: true })) {
         await audit(call, 'refresh', plugin.id, {
           ...{ version: plugin.version + 1, origin: read.origin, ...counts(read) },
-          ...(runs !== before.contents.runs && { acknowledged: runs }),
+          ...(runs !== before.contents.runs && { acknowledged: shortHash(runs) }),
         });
       }
       return viewAgain(call, plugin.id);
@@ -374,6 +374,9 @@ const notAcknowledged = (runs: string | null): ApiError =>
     'the plugin runs commands on machines without asking; look at them and confirm that you have',
     { details: { reason: 'not_acknowledged', runs } },
   );
+
+/** Enough to compare by, and too short to be taken for a token in the audit log. */
+const shortHash = (hash: string | null): string | null => hash && hash.slice(0, 32);
 
 const counts = ({ contents }: ReadPlugin) => ({
   hooks: contents.hooks.length,
