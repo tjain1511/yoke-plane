@@ -307,13 +307,13 @@ function ServerConnector({ plugin, server }: { plugin: PluginView; server: Plugi
     return (
       <span className="flex flex-wrap items-center gap-2">
         <Badge variant={problem === null ? 'success' : 'warning'}>
-          {problem === null ? 'Connected' : sentence(problem)}
+          {problem === null ? 'Added' : sentence(problem)}
         </Badge>
         <Button asChild size="sm" variant="outline">
           <Link
             to="/o/$orgSlug/settings/connectors/$connectorId"
             params={{ orgSlug: slug, connectorId: connector.id }}
-            aria-label={`Open the connector for ${server.name}`}
+            aria-label={`Open connector for ${server.name}`}
           >
             Open connector
           </Link>

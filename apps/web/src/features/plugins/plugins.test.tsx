@@ -130,7 +130,7 @@ describe('a server of a plugin with an address', () => {
   it('leads to its connector, or to a new one', async () => {
     const { container } = open(`/${PLUGIN_IDS.delivery}`);
     const servers = within(await screen.findByRole('list', { name: 'MCP servers with an address' }));
-    expect(await servers.findByRole('link', { name: 'Open the connector for board' })).toHaveAttribute(
+    expect(await servers.findByRole('link', { name: 'Open connector for board' })).toHaveAttribute(
       ...['href', `/o/acme/settings/connectors/${CONNECTOR_IDS.board}`],
     );
     expect(servers.getByRole('link', { name: 'Add a connector for metrics' })).toHaveAttribute(
