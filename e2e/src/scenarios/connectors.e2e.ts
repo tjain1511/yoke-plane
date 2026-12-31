@@ -3,12 +3,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { Browser } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
-import { PROMPT, SECRET, START } from '../support/settings.ts';
+import { FIXTURE, setTokens, TOKENS } from '../support/marker.ts';
+import { PROMPT, START } from '../support/settings.ts';
 import { query } from '../support/stack.ts';
-
-const FIXTURE = 'http://marker-http:8717';
-// They contain the secret that is searched for in the logs and the database afterwards.
-const TOKENS = { member: `${SECRET}-member`, member2: `${SECRET}-member2` };
 
 let admin: Browser;
 let member: Browser;
@@ -19,14 +16,7 @@ beforeAll(async () => {
     Browser.signIn('member'),
     Browser.signIn('member2'),
   ]);
-  const response = await fetch(`${FIXTURE}/admin/tokens`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-admin-token': 'synthetic-admin-token' },
-    body: JSON.stringify({
-      tokens: { [TOKENS.member]: { account: 'member' }, [TOKENS.member2]: { account: 'member2' } },
-    }),
-  });
-  expect(response.ok).toBe(true);
+  await setTokens();
 });
 
 /** Sends an unsafe request that must succeed and returns the connector as the caller sees it. */

@@ -1,6 +1,7 @@
-// The step `plugin` of `HOSTED_CHECK=experience` (ADR 0047), the same for every harness: two public plugin
-// repositories, and a small plugin with what they do not have. All three belong to the person who runs this,
-// have names of this run, and go away at the end.
+// The steps `plugin` and `plugin-remote` of `HOSTED_CHECK=experience` (ADR 0047), the same for every harness.
+// The first has two public plugin repositories, and a small plugin with what they do not have. The second has
+// a plugin whose server is at an address. All belong to the person who runs this, have names of this run, and
+// go away at the end.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { button, chooseMode, details, log, look } from './real-browser.mjs';
@@ -198,5 +199,75 @@ export function pluginSteps(context, tools) {
     });
   }
 
-  return { plugin };
+  /** Needs `HOSTED_CONNECTOR_URL`. Two turns. */
+  async function remote() {
+    assert.ok(context.connector, 'HOSTED_CONNECTOR_URL is not set');
+    const { url } = context.connector;
+    const name = `far-${tag}`;
+    const content = Buffer.from(JSON.stringify({ mcpServers: { far: { type: 'http', url } } }));
+    const { id } = await api('POST', '/plugins', {
+      ...{ from: 'upload', name, scope: 'personal' },
+      upload: { files: [{ path: '.mcp.json', content: content.toString('base64') }] },
+    });
+    // Its connector goes with it.
+    added(name, id);
+    const short = `far-${tag}`.slice(0, 24);
+    const ask =
+      `Call one tool of the yoke MCP server whose name begins with ${short} once, one that only reads, with ` +
+      'small arguments. If there is none, do nothing else and reply: none. Otherwise reply with one line of ' +
+      'its result.';
+    const worked = ({ all }) => {
+      const good = new Set(
+        all.filter(({ type, ok }) => type === 'tool.completed' && ok).map(({ callId }) => callId),
+      );
+      return all.some(
+        ({ type, tool, callId }) =>
+          type === 'tool.requested' && String(tool).includes(short) && good.has(callId),
+      );
+    };
+
+    await check('the page of the plugin leads to a connector for its server', async () => {
+      await page.goto(`${settings}/${id}`);
+      await page.getByRole('link', { name: 'Add a connector for far' }).click();
+      await page.getByText(`Sessions with the plugin ${name} have it`).waitFor();
+      await button(page, 'Continue').click();
+      assert.equal(await page.getByRole('textbox', { name: 'Address' }).inputValue(), url);
+      await look(page, picture('plugin-remote-address'));
+      await button(page, 'Continue').click();
+      await page.getByRole('radio', { name: 'No sign-in' }).click();
+      await button(page, 'Continue').click();
+      await page.getByRole('textbox', { name: 'Short name' }).fill(short);
+      await button(page, 'Create connector').click();
+      await button(page, 'Refresh tools').click();
+      await page.getByText(/^It offers \d+ tools?$/).waitFor({ timeout: 60_000 });
+      await look(page, picture('plugin-remote-tools'));
+    });
+
+    await check('a session with the plugin calls it, after Allow', async () => {
+      await start(async () => {
+        await button(page, /^Plugins:/).click();
+        await page.getByRole('checkbox', { name, exact: true }).click();
+        await page.keyboard.press('Escape');
+        await chooseMode(page, 'Ask');
+        await page.getByRole('textbox', { name: 'Message' }).fill(ask);
+      });
+      const turn = await finished('plugin-remote', 'Allow');
+      assert.ok(turn.asked > 0, 'nobody was asked');
+      assert.ok(worked(turn), 'no call worked');
+      await details(page).getByRole('list', { name: 'Connectors of plugins' }).waitFor();
+      await look(page, picture('plugin-remote'));
+    });
+
+    await check('without the plugin the session does not have it', async () => {
+      await box(name).click();
+      await eventually('the change', 10_000, async () => {
+        const { items } = await api('GET', `/sessions/${session()}/connectors`);
+        return items.every(({ plugin }) => plugin === null);
+      });
+      await say(ask);
+      assert.ok(!worked(await finished('plugin-remote-off', 'Allow')), 'a call still worked');
+    });
+  }
+
+  return { plugin, 'plugin-remote': remote };
 }
