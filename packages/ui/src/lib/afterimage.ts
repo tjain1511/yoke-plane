@@ -4,7 +4,7 @@ import { useCallback, useRef } from 'react';
 const AT_MOST_MS = 1000;
 
 /** What a person sees of an element that is on its way out. It is a picture: nothing in it can be used. */
-function pictureOf(element: HTMLElement): HTMLElement {
+export function pictureOf(element: HTMLElement): HTMLElement {
   const picture = element.cloneNode(true) as HTMLElement;
   // A clone does not have what somebody typed.
   const fields = picture.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea');

@@ -132,7 +132,7 @@ export function SettingsNavItem({ icon: Icon, description, children }: SettingsN
         <Slot.Root
           className={cn(
             'flex min-h-8 w-full items-center rounded-md px-2.5 py-1 text-sm font-medium text-muted-foreground pointer-coarse:min-h-11',
-            'transition-colors hover:bg-accent hover:text-accent-foreground',
+            'transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent',
             'aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground',
           )}
         >
@@ -142,7 +142,7 @@ export function SettingsNavItem({ icon: Icon, description, children }: SettingsN
     );
   }
   return (
-    <li className="relative flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50">
+    <li className="relative flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50 has-[a:active]:bg-muted">
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <div className="grid min-w-0 flex-1 gap-0.5">
         <Slot.Root

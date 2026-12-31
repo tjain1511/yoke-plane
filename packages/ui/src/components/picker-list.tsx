@@ -95,7 +95,7 @@ export function PickerList({ label, options, value, onSelect, searchFrom = 8 }: 
           onChange={(event) => {
             setQuery(event.target.value);
           }}
-          className="mx-1 mb-1 h-8 rounded-md border border-input bg-background px-2 text-sm placeholder:text-muted-foreground pointer-coarse:h-10 pointer-coarse:text-base"
+          className="mx-1 mb-1 h-8 rounded-md border border-input bg-background px-2 text-sm placeholder:text-muted-foreground pointer-coarse:h-11 pointer-coarse:text-base"
           {...keys}
         />
       )}

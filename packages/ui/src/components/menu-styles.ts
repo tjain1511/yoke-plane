@@ -5,8 +5,8 @@ export const surfaceClassName = [
 ].join(' ');
 
 export const menuItemClassName = [
-  'relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm select-none pointer-coarse:min-h-10',
-  'data-highlighted:bg-accent data-highlighted:text-accent-foreground focus-visible:-outline-offset-2',
+  'relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm select-none pointer-coarse:min-h-11',
+  'data-highlighted:bg-accent data-highlighted:text-accent-foreground active:bg-accent focus-visible:-outline-offset-2',
   'data-disabled:pointer-events-none data-disabled:opacity-50',
   '[&_svg]:size-4 [&_svg]:shrink-0',
 ].join(' ');

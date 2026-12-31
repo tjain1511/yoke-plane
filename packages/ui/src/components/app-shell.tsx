@@ -20,6 +20,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from './dropdown-menu.tsx';
+import { ScrollEdge } from './scroll-edge.tsx';
 
 /** From this width on the sidebar stands beside the page. Below it is a drawer. */
 const WIDE = '(min-width: 48rem)';
@@ -85,7 +86,7 @@ export function AppShell({
           <aside
             aria-label="Sidebar"
             className={cn(
-              'sticky top-0 h-dvh shrink-0 overflow-hidden border-r border-border bg-muted/40',
+              'sticky top-0 h-dvh shrink-0 overflow-hidden border-r border-border bg-panel',
               'transition-[width] duration-(--duration-normal) ease-standard',
               isRail ? 'w-13' : 'w-64',
             )}
@@ -178,8 +179,8 @@ export const NavItem = forwardRef<HTMLAnchorElement, NavItemProps>(function NavI
         ref={ref}
         {...(active && { 'aria-current': 'page' as const })}
         className={cn(
-          'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left pointer-coarse:h-10 text-sm font-medium text-muted-foreground',
-          'transition-colors hover:bg-accent hover:text-accent-foreground',
+          'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left pointer-coarse:h-11 text-sm font-medium text-muted-foreground',
+          'transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent',
           'aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground',
           'aria-[current=page]:[&>svg]:text-brand',
           className,
@@ -233,6 +234,7 @@ export function TopBar({ back, children, actions, narrowOnly = false }: TopBarPr
         {actions}
         {back && <NavigationButton />}
       </div>
+      <ScrollEdge ofBar />
     </header>
   );
 }

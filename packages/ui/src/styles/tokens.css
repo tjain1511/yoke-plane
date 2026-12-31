@@ -8,19 +8,28 @@
 :root {
   color-scheme: light;
 
-  --background: oklch(1 0 0);
+  /*
+   * The surfaces, lowest first. On light, the page is the grey of paper, a panel beside it a shade darker, and
+   * all that lies on top of them is white and says with its shadow how high it is. On dark, each is a step
+   * lighter, with a hairline of light at its upper edge; a shadow alone would not be seen there.
+   */
+  --background: oklch(0.992 0 0);
+  --panel: oklch(0.972 0 0);
   --foreground: oklch(0.16 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.16 0 0);
+  --raised: oklch(1 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.16 0 0);
+  /* The chosen one of a few on a track of --muted: a tab, a segment. */
+  --thumb: oklch(1 0 0);
   --primary: oklch(0.21 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.965 0 0);
+  --secondary: oklch(0.95 0 0);
   --secondary-foreground: oklch(0.21 0 0);
-  --muted: oklch(0.97 0 0);
+  --muted: oklch(0.957 0 0);
   --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.955 0 0);
+  --accent: oklch(0.94 0 0);
   --accent-foreground: oklch(0.21 0 0);
   --destructive: oklch(0.53 0.2 27);
   --destructive-foreground: oklch(0.985 0 0);
@@ -66,14 +75,23 @@
   --terminal-match: oklch(0.92 0.1 95);
   --terminal-match-shown: oklch(0.82 0.15 70);
   /* Decorative separation. */
-  --border: oklch(0.92 0 0);
+  --border: oklch(0.9 0 0);
   /* Outline of form controls: at least 3:1 against the page, because it identifies the control. */
-  --input: oklch(0.65 0 0);
+  --input: oklch(0.64 0 0);
   /* The same as --brand. */
   --ring: oklch(0.5454 0.2512 264.86);
   --overlay: oklch(0 0 0 / 45%);
 
-  --shadow-color: oklch(0 0 0 / 8%);
+  /*
+   * How high something lies. 0 is flat and has none. 1: cards and buttons. 2: what is raised from its page,
+   * such as the box for a message. 3: menus and popovers. 4: dialogs, sheets and messages at the edge.
+   */
+  --elevation-1: 0 1px 2px 0 oklch(0 0 0 / 7%);
+  --elevation-2: 0 1px 2px 0 oklch(0 0 0 / 5%), 0 4px 10px -3px oklch(0 0 0 / 9%);
+  --elevation-3: 0 2px 4px -2px oklch(0 0 0 / 7%), 0 10px 24px -6px oklch(0 0 0 / 14%);
+  --elevation-4: 0 4px 10px -4px oklch(0 0 0 / 8%), 0 24px 56px -12px oklch(0 0 0 / 24%);
+  /* Below a bar, once something has scrolled under it. */
+  --edge-shadow: oklch(0 0 0 / 9%);
 
   /* Shape */
   --radius: 0.625rem;
@@ -100,13 +118,30 @@
    * Motion. Fast: what answers a hand, such as a hover, a menu, and everything that leaves. Normal: what
    * appears. Slow: what crosses a good part of the screen. Nothing that people wait for takes longer.
    */
-  --duration-fast: 120ms;
-  --duration-normal: 180ms;
+  --duration-fast: 100ms;
+  --duration-normal: 160ms;
   --duration-slow: 240ms;
+  /* How long a trace of colour stays on what has just changed. Nobody waits for it. */
+  --linger-change: 1200ms;
   /* One round of a small picture, and of the light over its words, while something goes on. Nobody waits for its end. */
   --loop-ambient: 2400ms;
+  /* Standard: from one place to another. Enter and exit: onto the page, and off it. */
   --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --easing-enter: cubic-bezier(0, 0, 0.1, 1);
   --easing-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* A spring that does not overshoot, for a sheet and a small mark: beyond its place a sheet would show a gap. */
+  --easing-spring: linear(
+    0,
+    0.062 5%,
+    0.191 10%,
+    0.475 20%,
+    0.692 30%,
+    0.829 40%,
+    0.908 50%,
+    0.952 60%,
+    0.988 80%,
+    1
+  );
 
   /* Layers, lowest first. */
   --z-sticky: 10;
@@ -127,18 +162,21 @@
   color-scheme: dark;
 
   --background: oklch(0.155 0 0);
+  --panel: oklch(0.178 0 0);
   --foreground: oklch(0.97 0 0);
-  --card: oklch(0.19 0 0);
+  --card: oklch(0.2 0 0);
   --card-foreground: oklch(0.97 0 0);
-  --popover: oklch(0.21 0 0);
+  --raised: oklch(0.213 0 0);
+  --popover: oklch(0.225 0 0);
   --popover-foreground: oklch(0.97 0 0);
+  --thumb: oklch(0.36 0 0);
   --primary: oklch(0.93 0 0);
   --primary-foreground: oklch(0.21 0 0);
-  --secondary: oklch(0.27 0 0);
+  --secondary: oklch(0.28 0 0);
   --secondary-foreground: oklch(0.97 0 0);
-  --muted: oklch(0.245 0 0);
+  --muted: oklch(0.26 0 0);
   --muted-foreground: oklch(0.72 0 0);
-  --accent: oklch(0.285 0 0);
+  --accent: oklch(0.3 0 0);
   --accent-foreground: oklch(0.97 0 0);
   --destructive: oklch(0.71 0.17 24);
   --destructive-foreground: oklch(0.16 0 0);
@@ -173,10 +211,14 @@
   --terminal-bright-cyan: oklch(0.88 0.11 205);
   --terminal-match: oklch(0.4 0.07 90);
   --terminal-match-shown: oklch(0.5 0.12 60);
-  --border: oklch(0.3 0 0);
-  --input: oklch(0.52 0 0);
+  --border: oklch(0.315 0 0);
+  --input: oklch(0.545 0 0);
   --ring: oklch(0.6503 0.1856 266.56);
   --overlay: oklch(0 0 0 / 65%);
 
-  --shadow-color: oklch(0 0 0 / 45%);
+  --elevation-1: inset 0 1px 0 0 oklch(1 0 0 / 3%), 0 1px 2px 0 oklch(0 0 0 / 30%);
+  --elevation-2: inset 0 1px 0 0 oklch(1 0 0 / 4%), 0 4px 10px -3px oklch(0 0 0 / 40%);
+  --elevation-3: inset 0 1px 0 0 oklch(1 0 0 / 6%), 0 10px 24px -6px oklch(0 0 0 / 55%);
+  --elevation-4: inset 0 1px 0 0 oklch(1 0 0 / 7%), 0 24px 56px -12px oklch(0 0 0 / 70%);
+  --edge-shadow: oklch(0 0 0 / 38%);
 }

@@ -1,0 +1,211 @@
+/*
+ * What answers a person and says what has just changed. Only `transform` and `opacity` move, on elements of
+ * their own, so that nothing on the page is laid out again. Under `prefers-reduced-motion` index.css ends all
+ * of it at once: what is left is the plain picture.
+ */
+
+/* A trace of the accent behind what has just changed. `useChange` gives the attribute; two names, so that the next change starts again. */
+@utility highlight {
+  position: relative;
+
+  /* Only from the first change on, so that a long list has no layers that nobody sees. */
+  &[data-changed] {
+    isolation: isolate;
+  }
+  &[data-changed]::after {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--brand-muted);
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+  }
+  &[data-changed='a']::after {
+    animation: highlight-a var(--linger-change) var(--easing-exit);
+  }
+  &[data-changed='b']::after {
+    animation: highlight-b var(--linger-change) var(--easing-exit);
+  }
+}
+@keyframes highlight-a {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes highlight-b {
+  from {
+    opacity: 1;
+  }
+}
+
+/* What the chosen one of a row lies on. SlidingMark puts it there; the way from the last place is a transform. */
+.sliding-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--thumb);
+  box-shadow: var(--elevation-1);
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.sliding-mark[data-changed='a'] {
+  animation: sliding-mark-a var(--duration-normal) var(--easing-standard);
+}
+.sliding-mark[data-changed='b'] {
+  animation: sliding-mark-b var(--duration-normal) var(--easing-standard);
+}
+@keyframes sliding-mark-a {
+  from {
+    transform: translate(var(--from-x), var(--from-y)) scaleX(var(--from-width));
+  }
+}
+@keyframes sliding-mark-b {
+  from {
+    transform: translate(var(--from-x), var(--from-y)) scaleX(var(--from-width));
+  }
+}
+
+/* A row that moved because another one came, left or was sorted: it glides from where it was. See `useGlide`. */
+[data-glide='a'] {
+  animation: glide-a var(--duration-normal) var(--easing-standard);
+}
+[data-glide='b'] {
+  animation: glide-b var(--duration-normal) var(--easing-standard);
+}
+@keyframes glide-a {
+  from {
+    transform: translateY(var(--from-y));
+  }
+}
+@keyframes glide-b {
+  from {
+    transform: translateY(var(--from-y));
+  }
+}
+[data-leaving] {
+  animation: leave var(--duration-fast) var(--easing-exit) forwards;
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+    transform: translateX(-0.5rem);
+  }
+}
+
+/* The shadow of a bar over what has scrolled under it. A strip whose opacity changes, instead of a shadow that is drawn again. */
+.scroll-edge {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  height: 0;
+  pointer-events: none;
+}
+.scroll-edge-bottom {
+  top: auto;
+  bottom: 0;
+}
+.scroll-edge-outside {
+  position: absolute;
+  inset: auto 0 0;
+}
+.scroll-edge::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0.5rem;
+  background: linear-gradient(var(--edge-shadow), transparent);
+  content: '';
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--easing-standard);
+}
+.scroll-edge-bottom::after {
+  inset: auto 0 0;
+  background: linear-gradient(transparent, var(--edge-shadow));
+}
+.scroll-edge[data-over]::after {
+  opacity: 1;
+}
+
+/* A sheet that a finger moves. It follows at once, and goes back like a spring when it was let go too early. */
+[data-drag='settle'] {
+  transition: transform var(--duration-slow) var(--easing-spring);
+}
+
+/* Where an answer is being written. It stays lit: what moves is the text. */
+.writing > :last-child:not(ul, ol, pre, table)::after,
+.writing > :is(ul, ol):last-child > li:last-child:not(:has(> p:last-child))::after,
+.writing > :is(ul, ol):last-child > li:last-child > p:last-child::after {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: var(--brand);
+  content: '';
+  vertical-align: text-bottom;
+}
+
+/* A line at the upper edge of the window while a page or an answer is on its way. */
+.progress-line {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: var(--z-toast);
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.progress-line::after {
+  position: absolute;
+  inset: 0;
+  background: var(--brand);
+  content: '';
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress-line::after {
+    animation: progress-line calc(var(--loop-ambient) / 2) var(--easing-standard) infinite;
+  }
+}
+@keyframes progress-line {
+  from {
+    transform: translateX(-100%) scaleX(0.6);
+  }
+  to {
+    transform: translateX(100%) scaleX(0.6);
+  }
+}
+
+/*
+ * From one page to the next, where the browser can: the old one fades out while the new one comes. Only the
+ * part beside the sidebar is a picture; everything else stays as it is and can be used.
+ */
+[data-turning] {
+  view-transition-name: none;
+}
+[data-turning] #content {
+  view-transition-name: page;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(page) {
+  animation: none;
+}
+::view-transition-image-pair(page) {
+  isolation: auto;
+}
+::view-transition-old(page),
+::view-transition-new(page) {
+  height: auto;
+  mix-blend-mode: normal;
+}
+::view-transition-old(page) {
+  animation: fade-out var(--duration-fast) var(--easing-exit) both;
+}
+::view-transition-new(page) {
+  animation: fade-in var(--duration-normal) var(--easing-enter) both;
+}

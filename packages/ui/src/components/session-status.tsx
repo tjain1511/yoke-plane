@@ -1,5 +1,6 @@
 import type { MachineView, SessionState } from '@yoke/contracts';
 import { cn } from '../lib/cn.ts';
+import { useChange } from '../lib/use-change.ts';
 import { Badge } from './layout.tsx';
 import { StatusGlyph, type StatusGlyphProps, type StatusGlyphState } from './status-glyph.tsx';
 import { MACHINE_STATUS_DISPLAY, machineLabel, type StatusTone, TEXT_COLOURS } from './status.tsx';
@@ -100,13 +101,15 @@ export function SessionStatusGlyph({ status, unread = false, size, className }: 
   );
 }
 
-/** The status with its word. The tooltip has the rest. */
+/** The status with its word, and a trace of colour when it is another one. The tooltip has the rest. */
 export function SessionStatusBadge({ status, className }: { status: SessionStatus; className?: string }) {
+  const change = useChange(status.label);
   return (
     <Badge
+      {...change}
       variant={status.tone === 'neutral' ? 'secondary' : status.tone}
       title={status.detail}
-      className={className}
+      className={cn('highlight', className)}
     >
       <StatusGlyph state={status.glyph} />
       {status.label}

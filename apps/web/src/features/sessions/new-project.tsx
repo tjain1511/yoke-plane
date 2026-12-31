@@ -37,7 +37,7 @@ const ProjectForm = z.object({
 export function NewProject({ onDone }: { onDone: (projectId: string | null) => void }) {
   const { slug: orgSlug } = useOrg();
   const create = useCreateProject(orgSlug);
-  const form = useForm({ resolver: zodResolver(ProjectForm), defaultValues: { name: '' } });
+  const form = useForm({ mode: 'onChange', resolver: zodResolver(ProjectForm), defaultValues: { name: '' } });
   const submit = form.handleSubmit(({ name }) => {
     create.mutate(
       { name, slug: slugify(name) },

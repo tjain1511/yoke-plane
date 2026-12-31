@@ -144,7 +144,7 @@ export function sessions(now: number): Session[] {
     }),
     session('replaced', 'Tidy up the deployment scripts', -26 * HOUR, {
       projectId: PLATFORM_ID,
-      machine: machine(now, { generation: 2 }),
+      machine: machine(now, { generation: 3 }),
     }),
     session('colleague', 'Compare queue libraries', -5 * HOUR, {
       ownerUserId: COLLEAGUE_ID,
@@ -405,9 +405,20 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
     { ...turn, type: 'turn.completed', denied: [], cost: { ...TURN_COST, ...SUBSCRIPTION } },
   ],
   replaced: (now) => [
-    { v: 1, type: 'machine.status', machine: machine(now, { status: 'destroyed', failure: 'runtime_lost' }) },
+    // The first one never got ready.
+    { v: 1, type: 'machine.status', machine: machine(now, { status: 'booting' }) },
+    {
+      ...{ v: 1, type: 'machine.status' },
+      machine: machine(now, { status: 'destroying', failure: 'boot_timeout' }),
+    },
+    {
+      ...{ v: 1, type: 'machine.status' },
+      machine: machine(now, { status: 'destroyed', failure: 'boot_timeout' }),
+    },
+    // Nobody heard what became of this one.
     { v: 1, type: 'machine.status', machine: machine(now, { status: 'booting', generation: 2 }) },
-    { v: 1, type: 'machine.status', machine: machine(now, { generation: 2 }) },
+    { v: 1, type: 'machine.status', machine: machine(now, { status: 'booting', generation: 3 }) },
+    { v: 1, type: 'machine.status', machine: machine(now, { generation: 3 }) },
   ],
 };
 

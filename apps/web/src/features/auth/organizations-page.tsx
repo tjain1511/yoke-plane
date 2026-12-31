@@ -58,7 +58,7 @@ function OrganizationPicker({ me }: { me: Me }) {
               <Link
                 to="/o/$orgSlug/sessions"
                 params={{ orgSlug: slug }}
-                className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-xs transition-colors hover:bg-muted/50"
+                className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-xs lift hover:bg-muted/50"
               >
                 <Avatar decorative name={name} />
                 <span className="min-w-0 flex-1 truncate font-medium">{name}</span>

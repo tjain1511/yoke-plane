@@ -6,9 +6,12 @@ import { Label, useFieldLabelId, useFieldProps } from './field.tsx';
 
 const choiceClassName = [
   'touch-target relative inline-flex shrink-0 items-center justify-center border border-input bg-background shadow-xs',
-  'transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+  'transition-[color,background-color,border-color,scale] disabled:cursor-not-allowed disabled:opacity-50',
   'aria-invalid:border-destructive',
 ].join(' ');
+
+const indicatorClassName =
+  'transition-[opacity,scale] duration-(--duration-normal) ease-spring data-[state=unchecked]:scale-50 data-[state=unchecked]:opacity-0';
 
 export type CheckboxProps = ComponentPropsWithoutRef<typeof RadixCheckbox.Root>;
 
@@ -21,14 +24,15 @@ export const Checkbox = forwardRef<ComponentRef<typeof RadixCheckbox.Root>, Chec
         ref={ref}
         className={cn(
           choiceClassName,
-          'group size-4 rounded-[4px] text-primary-foreground',
+          'group size-4 rounded-[4px] text-primary-foreground active:scale-90',
           'data-[state=checked]:border-primary data-[state=checked]:bg-primary',
           'data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary',
           className,
         )}
         {...rest}
       >
-        <RadixCheckbox.Indicator>
+        {/* Always there, so that it comes and goes when somebody changes it, but not when the page appears. */}
+        <RadixCheckbox.Indicator forceMount className={indicatorClassName}>
           <Check aria-hidden className="size-3 group-data-[state=indeterminate]:hidden" strokeWidth={3} />
           <Minus
             aria-hidden
@@ -59,7 +63,7 @@ export const Switch = forwardRef<ComponentRef<typeof RadixSwitch.Root>, SwitchPr
       >
         <RadixSwitch.Thumb
           className={cn(
-            'block size-3.5 rounded-full bg-muted-foreground transition-[translate]',
+            'block size-3.5 rounded-full bg-muted-foreground shadow-xs transition-[translate,background-color] duration-(--duration-normal) ease-spring',
             'data-[state=checked]:translate-x-4 data-[state=checked]:bg-primary-foreground',
           )}
         />
@@ -94,7 +98,7 @@ export const RadioGroupItem = forwardRef<ComponentRef<typeof RadixRadioGroup.Ite
   function RadioGroupItem({ label, description, className, ...props }, ref) {
     const id = useId();
     return (
-      <div className="flex items-start gap-2 pointer-coarse:gap-3 pointer-coarse:py-3">
+      <div className="flex items-start gap-2 pointer-coarse:gap-3 pointer-coarse:py-3.5">
         <RadixRadioGroup.Item
           ref={ref}
           id={id}
@@ -106,10 +110,13 @@ export const RadioGroupItem = forwardRef<ComponentRef<typeof RadixRadioGroup.Ite
           )}
           {...props}
         >
-          <RadixRadioGroup.Indicator className="size-2 rounded-full bg-primary" />
+          <RadixRadioGroup.Indicator
+            forceMount
+            className={cn('size-2 rounded-full bg-primary', indicatorClassName)}
+          />
         </RadixRadioGroup.Item>
         <div className="grid gap-1 pt-px">
-          <Label htmlFor={id} className="pointer-coarse:-my-3 pointer-coarse:py-3">
+          <Label htmlFor={id} className="pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
             {label}
           </Label>
           {description && (

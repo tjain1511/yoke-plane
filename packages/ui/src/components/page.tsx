@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom';
 import { boxClassName } from '../lib/box.ts';
 import { cn } from '../lib/cn.ts';
+import { TYPE } from '../lib/type.ts';
 import { InDialogContext } from '../lib/in-dialog.ts';
 import { useActionBar } from './app-shell.tsx';
 import { DialogFooter } from './dialog.tsx';
@@ -59,7 +60,7 @@ export function PageHeader({
           <Heading
             ref={heading}
             tabIndex={-1}
-            className="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere outline-none"
+            className={cn('min-w-0 wrap-anywhere outline-none', TYPE.page)}
           >
             {title}
           </Heading>
@@ -129,7 +130,7 @@ export function Section({
     <section className={cn('grid grid-cols-1 gap-3', className)}>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="grid min-w-0 max-w-2xl gap-1">
-          <Heading className="text-base font-semibold wrap-anywhere">{title}</Heading>
+          <Heading className={cn('wrap-anywhere', TYPE.section)}>{title}</Heading>
           {description && <p className="text-sm text-pretty text-muted-foreground">{description}</p>}
         </div>
         {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
@@ -259,7 +260,8 @@ export function ListRow({
       aria-label={label}
       className={cn(
         'relative grid grid-cols-1 gap-3 px-5 py-4 max-sm:px-4',
-        linked && 'transition-colors hover:bg-muted/50 has-[a:focus-visible]:bg-muted/50',
+        linked &&
+          'transition-colors hover:bg-muted/50 has-[a:active]:bg-muted has-[a:focus-visible]:bg-muted/50',
       )}
     >
       <div className="flex items-center gap-3">

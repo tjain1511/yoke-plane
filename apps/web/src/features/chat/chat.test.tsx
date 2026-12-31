@@ -994,6 +994,80 @@ describe('the machine', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  /** What has an animation. Without one there is nothing that less motion would have to stop either. */
+  const moving = () =>
+    [...log().querySelectorAll('.glyph, .status-text')].map((element) => element.closest('p'));
+  const FAILED_START = [
+    machineIs({ status: 'booting' }),
+    machineIs({ status: 'destroying', failure: 'boot_timeout' }),
+    machineIs({ status: 'destroyed', failure: 'boot_timeout' }),
+    machineIs({ status: 'booting', generation: 2 }),
+    machineIs({ generation: 2 }),
+  ];
+
+  it('that did not start is not starting for ever, live and after a reload', async () => {
+    const live = await openChat({ session: { ...session, machine: null } });
+    const [booting, ...later] = FAILED_START;
+    if (!booting) throw new Error('no start');
+    live.stream.send(booting);
+    expect(moving()).toHaveLength(2);
+    expect(moving()[0]).toHaveTextContent(/^The machine is starting/);
+    live.stream.send(...later);
+    const said = log().textContent;
+    expect(said).toMatch(
+      /The machine did not start in time.*Continued on a new machine.*The machine is ready/,
+    );
+    expect(said).not.toContain('The machine is starting');
+    expect(moving()).toEqual([]);
+    live.unmount();
+
+    await openChat({
+      session: { ...session, machine: machine(now, { generation: 2 }) },
+      events: FAILED_START,
+    });
+    expect(log().textContent).toBe(said);
+    expect(moving()).toEqual([]);
+  });
+
+  it.each([
+    ['requested', 'The machine did not start.'],
+    ['provisioning', 'The machine did not start.'],
+    ['booting', 'The machine did not start.'],
+    ['resuming', 'The machine did not wake up.'],
+    ['pausing', 'The machine was not paused: another one took its place.'],
+    ['destroying', 'The machine was shut down and its files are gone.'],
+  ] as const)('that was %s when another took its place stands still', async (status, text) => {
+    const { stream } = await openChat({ session: { ...session, machine: null } });
+    stream.send(machineIs({ status }));
+    expect(moving()).not.toEqual([]);
+    stream.send(machineIs({ status: 'running', generation: 2 }));
+    expect(within(log()).getByText(text)).toBeInTheDocument();
+    expect(moving()).toEqual([]);
+  });
+
+  it('moves in the conversation only as long as the session says so', async () => {
+    // The answer to a change can be newer than the last event.
+    await openChat({
+      session: { ...session, machine: machine(now) },
+      events: [machineIs({ status: 'booting' })],
+    });
+    expect(within(log()).getByText('The machine is ready.')).toBeInTheDocument();
+    expect(moving()).toEqual([]);
+  });
+
+  it('leaves no call of an earlier turn running', async () => {
+    const { stream } = await openChat();
+    stream.send(
+      started,
+      ...[{ callId: 'a', connector: 'shell', tool: 'run', arguments: {} }].map(
+        (call): StoredSessionEvent => ({ v: 1, type: 'tool.requested', turnId: TURN, ...call }),
+      ),
+    );
+    expect(moving()).not.toEqual([]);
+    stream.send({ v: 1, type: 'turn.started', turnId: uuid(77) });
+    expect(within(log()).getByRole('button', { name: /run/ })).toHaveTextContent(/Stopped/);
+  });
+
   it('warns before work is lost', async () => {
     const { stream } = await openChat();
     expect(screen.queryByText(/will be destroyed at/)).toBeNull();
@@ -1518,8 +1592,8 @@ describe('the connection', () => {
 });
 
 it('offers the way back to the latest message after scrolling up', async () => {
-  const { user } = await openChat({ messages: [message(1, 'assistant', 'Long')] });
-  const jump = () => screen.getByRole('button', { name: 'Jump to latest', hidden: true });
+  const { user, stream } = await openChat({ messages: [message(1, 'assistant', 'Long')] });
+  const jump = () => screen.getByRole('button', { name: /^Jump to latest/, hidden: true });
   expect(jump()).toBeDisabled();
   let scrollTop = 0;
   const scrollTo = vi.fn();
@@ -1537,8 +1611,31 @@ it('offers the way back to the latest message after scrolling up', async () => {
   await waitFor(() => {
     expect(jump()).toBeEnabled();
   });
+  // Something new does not pull the page down, and the button says that there is some.
+  expect(jump()).toHaveAccessibleName('Jump to latest');
+  stream.send({ v: 1, type: 'message.created', message: message(2, 'assistant', 'More') });
+  await waitFor(() => {
+    expect(jump()).toHaveAccessibleName(/There is something new/);
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
   await user.click(jump());
   expect(scrollTo).toHaveBeenCalled();
+});
+
+it('says over the page that there is no network, and only once', async () => {
+  const { stream } = await openChat();
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  act(() => {
+    window.dispatchEvent(new Event('offline'));
+    stream.fail({ final: false });
+  });
+  expect(await screen.findByText(/^You are offline/)).toBeInTheDocument();
+  expect(screen.queryByText('Reconnecting')).toBeNull();
+  online.mockRestore();
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(screen.queryByText(/^You are offline/)).toBeNull();
 });
 
 describe('the panel of a session', () => {

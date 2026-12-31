@@ -577,6 +577,25 @@ describe('machine', () => {
     ]);
   });
 
+  it('puts what came instead in the place of a step that never got to its end', () => {
+    const steps: [MachineView['status'], Partial<MachineView>, string][] = [
+      ['booting', { status: 'failed', failure: 'provision_failed' }, 'end failed'],
+      ['booting', { status: 'destroying', failure: 'boot_timeout' }, 'end destroying'],
+      ['resuming', { status: 'destroyed', failure: 'machine_lost' }, 'end destroyed'],
+      ['pausing', { status: 'running' }, 'resume running'],
+      ['pausing', { status: 'destroying', failure: 'pause_failed' }, 'end destroying'],
+    ];
+    for (const [step, instead, expected] of steps) {
+      expect(outline(start(status({ status: step }), status(instead)))).toEqual([`machine: ${expected}`]);
+    }
+  });
+
+  it('stops every clone when the machine is replaced, also without a word about its end', () => {
+    const running = [1, 2].map((generation) => status({ status: 'running', generation }));
+    const timeline = start(...running.slice(0, 1), repositoryStatus('cloning'), ...running.slice(1));
+    expect(timeline.items[0]).toMatchObject({ notice: { type: 'repository', state: 'stopped' } });
+  });
+
   it('does not take the first machine of a window for a replacement', () => {
     const window = snapshotOf([status({ status: 'paused', generation: 2 })], { session, hasMore: true });
     expect(outline(receive(EMPTY_TIMELINE, window))).toEqual(['machine: pause paused']);
@@ -745,7 +764,12 @@ describe('live and after a reload', () => {
     },
     delta('par', uuid(3)),
     { v: 1, type: 'turn.interrupted', turnId: uuid(3) },
-    status({ status: 'paused', generation: 2 }),
+    status({ status: 'resuming', generation: 2 }),
+    status({ status: 'destroying', generation: 2, failure: 'boot_timeout' }),
+    status({ status: 'requested', generation: 3 }),
+    status({ status: 'requested', generation: 4 }),
+    status({ status: 'running', generation: 4 }),
+    status({ status: 'paused', generation: 4 }),
     { v: 1, type: 'session.updated', session: { ...session, machine: null, status: 'archived' } },
   ];
 

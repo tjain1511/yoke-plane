@@ -3,6 +3,7 @@ import { Avatar as RadixAvatar, ScrollArea as RadixScrollArea, Separator as Radi
 import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from 'react';
 import { boxClassName } from '../lib/box.ts';
 import { cn } from '../lib/cn.ts';
+import { TYPE } from '../lib/type.ts';
 import { withClass } from '../lib/with-class.tsx';
 
 /** Decorative unless `decorative={false}`. */
@@ -41,7 +42,7 @@ export const CardTitle = forwardRef<HTMLHeadingElement, CardTitleProps>(function
   { as: Heading = 'h3', className, ...props },
   ref,
 ) {
-  return <Heading ref={ref} className={cn('text-base font-semibold', className)} {...props} />;
+  return <Heading ref={ref} className={cn(TYPE.section, className)} {...props} />;
 });
 
 export const badgeVariants = cva(

@@ -75,7 +75,7 @@ export function Field({ label, children, hint, error, required = false, layout, 
   const row = useContext(FieldRowsContext) && layout !== 'stacked';
 
   const labelElement = (
-    <Label id={labelId} htmlFor={id} className={cn(inline && 'pointer-coarse:py-3')}>
+    <Label id={labelId} htmlFor={id} className={cn(inline && 'pointer-coarse:py-3.5')}>
       {label}
       {required && (
         <span aria-hidden className="ml-0.5 text-destructive">
@@ -92,7 +92,7 @@ export function Field({ label, children, hint, error, required = false, layout, 
         </p>
       )}
       {invalid && (
-        <p id={errorId} role="alert" className="text-xs text-destructive">
+        <p id={errorId} role="alert" className="animate-rise-in text-xs text-destructive">
           {error}
         </p>
       )}

@@ -12,6 +12,7 @@ import { useNewChatShortcut } from '../new-chat/shortcut.ts';
 import { SettingsBack } from '../settings/settings-layout.tsx';
 import { settingsParent } from '../settings/settings-pages.ts';
 import { FullPage } from './full-page.tsx';
+import { OfflineNote, PageProgress } from './live-signs.tsx';
 import { OrgContext } from './org-context.ts';
 import { PageSkeleton } from './page-skeleton.tsx';
 import { SearchDialog } from './search-dialog.tsx';
@@ -108,6 +109,8 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
           </Suspense>
         </div>
       </AppShell>
+      <PageProgress />
+      <OfflineNote />
       {searchOpen && (
         <SearchDialog
           onClose={() => {
