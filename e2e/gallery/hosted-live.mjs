@@ -105,11 +105,11 @@ async function eventually(what, limit, ask) {
     await page.waitForTimeout(1_000);
   }
 }
-const listed = async () =>
-  (await api('GET', '/sessions?limit=100')).items.map(({ id, title, status, machine, pinned }) => ({
-    ...{ id, title, status, pinned },
-    machine: machine?.status ?? null,
-  }));
+const inShort = ({ id, title, status, machine, pinned }) => ({
+  ...{ id, title, status, pinned },
+  machine: machine?.status ?? null,
+});
+const listed = async () => (await api('GET', '/sessions?limit=100')).items.map(inShort);
 
 /** A picture with one word and one shape, both by chance, so that nobody can guess what is on it. */
 async function drawing(format) {
@@ -805,8 +805,12 @@ async function unchanged(before) {
   const after = await listed();
   const atRest = before.filter(({ machine }) => [null, 'paused', 'destroyed'].includes(machine));
   for (const one of atRest)
+    // New sessions push the oldest ones out of the list. Only the list says what is pinned.
     assert.deepEqual(
-      after.find(({ id }) => id === one.id),
+      after.find(({ id }) => id === one.id) ?? {
+        ...inShort(await api('GET', `/sessions/${one.id}`)),
+        pinned: one.pinned,
+      },
       one,
     );
 }
