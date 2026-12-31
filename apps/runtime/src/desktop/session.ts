@@ -8,9 +8,18 @@ const TERMINAL =
 
 /** Starts whatever browser there is. One that is still being installed says so instead. */
 export const BROWSER_SCRIPT = `#!/bin/sh
+if [ "$#" -gt 0 ]; then
+  case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
+  [ "$#" -eq 1 ] || exit 1
+fi
 for name in firefox chromium chromium-browser google-chrome; do
-  if command -v "$name" >/dev/null 2>&1; then exec "$name" "$@"; fi
+  command -v "$name" >/dev/null 2>&1 || continue
+  if [ "$#" -eq 0 ]; then exec "$name"; fi
+  # Let the caller listen for its callback while the browser stays open.
+  "$name" "$1" </dev/null >/dev/null 2>&1 &
+  exit 0
 done
+[ "$#" -eq 0 ] || exit 1
 exec ${TERMINAL} -geometry 60x5 -title Browser -e sh -c 'echo "The browser is not installed yet. Try again in a minute."; sleep 6'
 `;
 

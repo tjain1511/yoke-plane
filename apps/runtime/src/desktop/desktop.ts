@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { accessSync, constants, openSync, closeSync, readFileSync, writeSync } from 'node:fs';
-import { chmod, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm, symlink, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -243,9 +243,12 @@ export class Desktop {
     const file = (name: string) => join(directory, name);
     const passwords = { drive: newVncPassword(), watch: newVncPassword() };
     await writeFile(file('passwords'), vncPasswordFile(passwords), { mode: 0o600 });
-    await writeFile(file('browser'), BROWSER_SCRIPT);
-    await chmod(file('browser'), 0o700);
+    await writeFile(file('browser'), BROWSER_SCRIPT, { mode: 0o700 });
     const hasBrowser = this.#options.installerDir !== undefined || BROWSERS.some(onPath);
+    if (hasBrowser) {
+      await mkdir(file('bin'));
+      await symlink('../browser', file('bin/xdg-open'));
+    }
     await writeFile(file('jwm.xml'), windowManagerConfig(hasBrowser ? file('browser') : null));
     const output = await open(file('log'), 'a', 0o600);
     try {
@@ -275,7 +278,7 @@ export class Desktop {
         if (this.#running === running) this.#running = undefined;
         rm(directory, { recursive: true, force: true }).catch(() => undefined);
       });
-      this.#manageWindows(running, workdir());
+      this.#manageWindows(running, workdir(), hasBrowser);
       return running;
     } finally {
       await output.close();
@@ -283,12 +286,18 @@ export class Desktop {
   }
 
   /** Windows without a manager cannot be moved, so there is always one, for as long as the display lives. */
-  #manageWindows({ display, server, directory }: Running, cwd: string): void {
+  #manageWindows({ display, server, directory }: Running, cwd: string, hasBrowser: boolean): void {
     const again = () => {
       if (server.exitCode !== null || server.signalCode !== null) return;
+      const env = { ...this.#options.env() };
+      if (hasBrowser) {
+        // Keep the image's own xdg-open first. Minimal images only have the tray launcher.
+        env['PATH'] = [env['PATH'], join(directory, 'bin')].filter(Boolean).join(delimiter);
+        env['BROWSER'] = join(directory, 'browser');
+      }
       const child = spawn(WINDOW_MANAGER, ['-f', join(directory, 'jwm.xml')], {
         cwd,
-        env: { ...this.#options.env(), DISPLAY: display },
+        env: { ...env, DISPLAY: display },
         stdio: 'ignore',
       });
       const leave = () => child.kill();
