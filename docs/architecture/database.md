@@ -132,12 +132,12 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `connectors` | A registered MCP server definition | `organization_id`, `owner_user_id` nullable (personal), `name`, transport (`http|stdio`), definition, cached tool list, `disabled_at` |
+| `connectors` | A registered MCP server definition | `organization_id`, `owner_user_id` nullable (personal), `plugin_id`, `plugin_name`, `plugin_server` for a server of a plugin, `name`, transport (`http|stdio`), definition, cached tool list, `disabled_at` |
 | `connector_credentials` | The credential of one holder (the organization or one user) for a connector. With OAuth the secret holds the tokens | `connector_id`, holder, `secret_id`, `sign_in_required_at` |
 | `connector_oauth` | The authorization server of a connector and the platform's client there | `connector_id`, `server jsonb`, `resource`, `scopes`, `client_source` (`entered|registered`), `client_id`, `client_secret_id` |
 | `connector_oauth_states` | A sign-in whose browser has not come back. Read once | `state_hash`, `connector_id`, `user_id`, `shared`, `issuer`, `client_id`, `expires_at` |
 | `connector_tool_rules` | allow / ask / deny rules | `connector_id`, tool pattern, effect |
-| `session_connectors` | The connectors chosen for a session | `session_id`, `connector_id` |
+| `session_connectors` | The connectors chosen for a session. Those of its plugins are not here: they follow from `session_plugins` | `session_id`, `connector_id` |
 | `gateway_tokens` | The per-turn token in the gateway address | `session_id`, `token_hash`, `expires_at`, `revoked_at` |
 | `connector_refreshes` | One-time permission for the gateway to refresh a tool list | `connector_id`, `token_hash` |
 

@@ -30,13 +30,21 @@ If a server needs a variable, the page names it. Give it to the session with a [
 
 It cannot allow anything, change the permission mode, or change your settings or connectors. If a hook tries, that is dropped, and the chat says so. A hook can refuse a call or a message.
 
-MCP servers with an address are not started from a plugin. Add them as a connector.
+## MCP servers with an address
+
+Some plugins name a server on the internet instead of a program. The page of the plugin lists it with **Add connector**. The steps are those of every [connector](../architecture/decisions/0012-connector-gateway.md), with the address filled in: choose how to sign in, give it a name, add your credential. It asks before every call until you change that.
+
+- Sessions have this connector while they have the plugin. You cannot choose it by itself.
+- For a personal plugin you add it yourself. For a shared one an administrator does.
+- A plugin of a project also needs an administrator, because its connector belongs to the organization. Everybody sees it among the connectors, but only sessions with the plugin can use it.
+- If an update moves the server to another address, or removes it, the connector is deleted, and so are all credentials for it. Add it again if you trust the new address.
+- An address with a `${…}` in it cannot be filled in. Add a connector of its own.
 
 ## Update, switch off, remove
 
 A plugin stays at the commit it was added from. **Read the repository again** shows what is newer: added, changed and removed hooks, servers and scripts. It is used only after you say so.
 
-A disabled or removed plugin is gone from the next message of every session.
+A disabled or removed plugin is gone from the next message of every session, and calls of its connectors are refused at once. Removing it deletes its connectors and the credentials for them.
 
 ## For administrators
 
