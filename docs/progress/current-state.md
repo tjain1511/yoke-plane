@@ -18,6 +18,7 @@ Merged to `develop` and on the hosted installation after the pass below: plugins
 - Still open from before: a push and a pull request on a real git host, GitLab, AWS roles and the Identity Center, the features of this week on EC2 apart from Vault and private networks, the viewers with Codex and Antigravity, real phones, Safari and Firefox.
 
 - The new layout of the settings (`feat/settings-layout`): component tests and the demo with invented data in Chromium, in both themes. Not on an installation, not on a real phone, and not with a screen reader. See [settings-layout.md](../product/settings-layout.md).
+- One menu for a session everywhere, and several sessions at once in All sessions (`feat/session-actions-menu`): component tests, the demo in Chromium, and the walk-through with the fake harness. Not on an installation, and not with a long press on a real phone. See [navigation.md](../product/navigation.md).
 
 **Known gaps**
 
