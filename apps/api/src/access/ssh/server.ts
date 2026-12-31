@@ -308,11 +308,26 @@ class Visit {
         reject?.();
         return;
       }
-      void this.#join(login, { start: start.data }, { accept: open, reject: () => reject?.() }).then(
-        (opened) => {
-          connection = opened;
+      // At once, before anything is waited for. OpenSSH sends the input right behind its request, and ssh2
+      // drops what arrives for a channel that is not accepted. After an early end of the input it would not
+      // even answer any more.
+      const channel = open();
+      if (!channel) return;
+      const requestedPty = pty;
+      void this.#join(
+        login,
+        { start: start.data },
+        {
+          accept: () => channel,
+          reject: () => {
+            fail(channel, 'could not ask the machine for a connection');
+          },
         },
-      );
+      ).then((opened) => {
+        connection = opened;
+        // The window may have changed meanwhile.
+        if (pty && pty !== requestedPty) opened?.resize(pty.cols, pty.rows);
+      });
     };
     session.on('pty', (accept: Answer, _reject, info) => {
       const { term } = info as { term?: string };
