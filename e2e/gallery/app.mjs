@@ -2230,7 +2230,11 @@ const PAGES = [
     milestone: 'm15',
     path: `${chat(1)}?ssh=open`,
     mobile: true,
-    ready: async (page) => (await openDetails(page)).getByRole('button', { name: /^End access: Key laptop/ }),
+    ready: async (page) => {
+      const list = (await openDetails(page)).getByRole('group', { name: 'SSH access' });
+      await list.getByRole('button', { name: 'End all SSH access' }).scrollIntoViewIfNeeded();
+      return list.getByRole('button', { name: /^End access: Key laptop/ });
+    },
   },
   {
     name: 'ssh-with-key',
