@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { createServer, type Server, type Socket } from 'node:net';
 import { Id, ProcessStart } from '@yoke/contracts';
 import {
   createSshGrant,
@@ -23,8 +24,11 @@ import { allowAccess, auditOpened } from '../open.ts';
 import { sharedStanding } from '../policy.ts';
 import { fingerprintOf, type SshAddress } from './address.ts';
 
-const HANDSHAKE_LIMIT_MS = 20_000;
 const MAX_CONNECTIONS = 500;
+/** Of them, those that did not log in yet. One more takes the place of the oldest, which had its time. */
+const MAX_WAITING = 100;
+/** How long a program may take to close its side after ours. */
+const CLOSE_GRACE_MS = 1_000;
 /** An editor opens one for each port that it forwards, and for each request to it. */
 const MAX_CHANNELS = 64;
 /** An SSH program tries all the keys that it has. */
@@ -50,22 +54,32 @@ export class SshFront {
   readonly #deps: Deps;
   readonly #hub: AccessHub;
   readonly #log: FastifyBaseLogger;
-  readonly #server: ssh2.Server;
+  readonly #server: Server;
+  readonly #ssh: ssh2.Server;
+  /** By address and port of the other side, in the order in which they came. */
+  readonly #sockets = new Map<string, { socket: Socket; limit: NodeJS.Timeout; isIn: boolean }>();
   readonly #visits = new Set<Visit>();
 
   constructor(deps: Deps, hub: AccessHub, { hostKey }: SshAddress, log: FastifyBaseLogger) {
     this.#deps = deps;
     this.#hub = hub;
     this.#log = log;
-    this.#server = new ssh2.Server(
+    // The library tells of a connection only when the other side has said something, and never closes one
+    // whose other side stays. So the sockets are kept here.
+    this.#server = createServer((socket) => {
+      this.#arrive(socket);
+    });
+    this.#ssh = new ssh2.Server(
       { hostKeys: [hostKey], ident: 'yoke', keepaliveInterval: 30_000, keepaliveCountMax: 3 },
-      (client) => {
-        this.#welcome(client);
+      (client, { ip, port }) => {
+        this.#welcome(client, `${ip} ${String(port)}`);
       },
     );
-    this.#server.on('error', (error: Error) => {
-      log.error({ err: error }, 'the SSH server failed');
-    });
+    for (const server of [this.#server, this.#ssh]) {
+      server.on('error', (error: Error) => {
+        log.error({ err: error }, 'the SSH server failed');
+      });
+    }
     hub.onChange((id) => {
       for (const visit of this.#visits) visit.changed(id);
     });
@@ -85,22 +99,48 @@ export class SshFront {
       });
     });
     for (const visit of this.#visits) visit.end();
+    for (const { socket, isIn } of this.#sockets.values()) if (!isIn) socket.destroy();
     await Promise.race([
       closed,
       new Promise((resolve) => setTimeout(resolve, this.#deps.timings.shutdownGraceMs).unref()),
     ]);
   }
 
-  #welcome(client: Connection): void {
+  #arrive(socket: Socket): void {
+    const waiting = [...this.#sockets.values()].filter(({ isIn }) => !isIn);
+    if (waiting.length >= MAX_WAITING) waiting[0]?.socket.destroy();
+    else if (this.#sockets.size >= MAX_CONNECTIONS) {
+      socket.destroy();
+      return;
+    }
+    const key = `${String(socket.remoteAddress)} ${String(socket.remotePort)}`;
+    const limit = setTimeout(() => {
+      socket.destroy();
+    }, this.#deps.timings.sshLoginMs);
+    this.#sockets.set(key, { socket, limit, isIn: false });
+    socket.once('close', () => {
+      clearTimeout(limit);
+      this.#sockets.delete(key);
+    });
+    this.#ssh.injectSocket(socket);
+  }
+
+  #welcome(client: Connection, key: string): void {
     // Whoever scans the port breaks off, or speaks something else.
     client.on('error', (error) => {
       this.#log.debug({ err: error }, 'an SSH connection failed');
     });
-    if (this.#visits.size >= MAX_CONNECTIONS) {
+    const arrived = this.#sockets.get(key);
+    if (!arrived) {
       client.end();
       return;
     }
-    const visit = new Visit(client, this.#deps, this.#hub, this.#log);
+    const { socket, limit } = arrived;
+    const loggedIn = () => {
+      arrived.isIn = true;
+      clearTimeout(limit);
+    };
+    const visit = new Visit({ client, socket, loggedIn }, this.#deps, this.#hub, this.#log);
     this.#visits.add(visit);
     client.once('close', () => {
       this.#visits.delete(visit);
@@ -115,6 +155,8 @@ type Answer = (() => unknown) | undefined;
 /** One connection of an SSH program. */
 class Visit {
   readonly #client: Connection;
+  readonly #socket: Socket;
+  readonly #loggedIn: () => void;
   readonly #deps: Deps;
   readonly #hub: AccessHub;
   #log: FastifyBaseLogger;
@@ -122,22 +164,26 @@ class Visit {
   /** The grant was made for this connection, and ends with it. */
   #isOwnGrant = false;
   #isClosed = false;
+  #isEnding = false;
   #attempts = 0;
   #channels = 0;
   #heardAt = performance.now();
   #checking = false;
   #checkAgain = false;
-  readonly #handshake: NodeJS.Timeout;
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(client: Connection, deps: Deps, hub: AccessHub, log: FastifyBaseLogger) {
+  constructor(
+    { client, socket, loggedIn }: { client: Connection; socket: Socket; loggedIn: () => void },
+    deps: Deps,
+    hub: AccessHub,
+    log: FastifyBaseLogger,
+  ) {
     this.#client = client;
+    this.#socket = socket;
+    this.#loggedIn = loggedIn;
     this.#deps = deps;
     this.#hub = hub;
     this.#log = log;
-    this.#handshake = setTimeout(() => {
-      this.end();
-    }, HANDSHAKE_LIMIT_MS);
     client.on('authentication', (context) => {
       this.#attempts++;
       if (this.#attempts > MAX_ATTEMPTS) {
@@ -244,16 +290,17 @@ class Visit {
   }
 
   #ready(): void {
-    clearTimeout(this.#handshake);
     const outcome = this.#outcome;
     if (!outcome) {
       this.end();
       return;
     }
     if ('refusal' in outcome) {
+      // Within the time for a login, which goes on.
       this.#explain(outcome.refusal);
       return;
     }
+    this.#loggedIn();
     const { grant, tenant } = outcome;
     this.#log = this.#log.child({
       organizationId: tenant.organizationId,
@@ -267,12 +314,13 @@ class Visit {
       else this.#recheck(outcome);
     }, this.#deps.timings.accessCheckMs);
     this.#client.on('session', (accept, reject) => {
-      if (this.#channels >= MAX_CHANNELS) reject();
+      if (this.#isEnding || this.#channels >= MAX_CHANNELS) reject();
       else this.#serve(outcome, accept());
     });
     this.#client.on('tcpip', (accept, reject, { destIP, destPort }) => {
       // Its own loopback address and nothing behind the machine.
-      if (this.#channels >= MAX_CHANNELS || !LOCAL_NAMES.has(destIP) || !destPort) reject();
+      const isFull = this.#isEnding || this.#channels >= MAX_CHANNELS;
+      if (isFull || !LOCAL_NAMES.has(destIP) || !destPort) reject();
       else void this.#join(outcome, { port: destPort }, { accept, reject });
     });
     // Everything else that a client can ask for has no listener, so ssh2 refuses it: ports that lead back to
@@ -304,15 +352,30 @@ class Visit {
       wanted: Pick<ProcessStart, 'command' | 'subsystem'>,
     ) => {
       const start = ProcessStart.safeParse({ type: 'start', pty, ...wanted });
-      if (!start.success) {
+      if (!start.success || this.#isEnding) {
         reject?.();
         return;
       }
-      void this.#join(login, { start: start.data }, { accept: open, reject: () => reject?.() }).then(
-        (opened) => {
-          connection = opened;
+      // At once, before anything is waited for. OpenSSH sends the input right behind its request, and ssh2
+      // drops what arrives for a channel that is not accepted. After an early end of the input it would not
+      // even answer any more.
+      const channel = open();
+      if (!channel) return;
+      const requestedPty = pty;
+      void this.#join(
+        login,
+        { start: start.data },
+        {
+          accept: () => channel,
+          reject: () => {
+            fail(channel, 'could not ask the machine for a connection');
+          },
         },
-      );
+      ).then((opened) => {
+        connection = opened;
+        // The window may have changed meanwhile.
+        if (pty && pty !== requestedPty) opened?.resize(pty.cols, pty.rows);
+      });
     };
     session.on('pty', (accept: Answer, _reject, info) => {
       const { term } = info as { term?: string };
@@ -446,12 +509,16 @@ class Visit {
   }
 
   end(): void {
+    this.#isEnding = true;
     this.#client.end();
+    // Whoever does not close their side could go on asking for things.
+    setTimeout(() => {
+      this.#socket.destroy();
+    }, CLOSE_GRACE_MS).unref();
   }
 
   closed(): void {
     this.#isClosed = true;
-    clearTimeout(this.#handshake);
     clearInterval(this.#timer);
     if (!this.#outcome || 'refusal' in this.#outcome) return;
     this.#log.info('SSH disconnected');

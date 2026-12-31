@@ -22,6 +22,8 @@ _Last updated: 2026-12-31._
 
 **Known defects:**
 
+- Corrected on `fix/editor-ssh`, not yet on the installation: **Open in editor** failed in VS Code after the login ("Failed to parse remote port"). OpenSSH sends the input right behind its request, and the api lost what came before the machine was asked. A terminal was not affected, because people type later. With the correction, VS Code 1.151.1 with Remote - SSH 0.128.0 opened a session of the local provider in a container with a virtual screen: the question about the fingerprint, the installation of its server, the directory, and a terminal that wrote a file. On the hosted installation `ssh-endpoint` now does what an editor does; VS Code itself was not tried there with the correction.
+- Corrected there too: strangers at the SSH port could hold connections open without a limit, when they stayed silent or did not hang up.
 - Corrected on `test/hosted-final`, not yet on the installation: `gh pr list` and `gh pr view` said "There is no pull request yet" in a public repository that has open ones, and now say that they are about the session's own; and the logo was marked as the current page in every session, beside the session itself.
 - Corrected there too, and older than this pass: `ssh` with a command that writes more than 2 MiB could end early when the client read slowly. It got the first 2 MiB and exit code 0. Found by an integration test in CI, not on the installation.
 - A session that ends while its desktop is open asks for the machine once more, which is refused (409) and only seen in the console of the browser.

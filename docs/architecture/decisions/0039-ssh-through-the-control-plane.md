@@ -20,7 +20,9 @@
 
 **Consequences and limits.**
 
-- One more public port: 2222/tcp on the hosted machine. The library parses input of strangers before anybody logged in; handshakes are limited in time and number.
+- One more public port: 2222/tcp on the hosted machine. The library parses input of strangers before anybody logged in. A connection has 20 seconds from its first packet to its login, and 12 attempts. At most 100 wait for that at a time; one more takes the place of the oldest, so that strangers who only hold connections open do not keep people out. A connection that ends is closed after a second, also when the other side does not hang up. There is no limit for each address, because the network of rootless containers can hide it.
+- A channel is accepted before the machine is asked. OpenSSH sends the input right behind its request, and `ssh2` drops what comes before the answer: the script of an editor was lost that way.
+- **Why a name is enough without a key.** 160 random bits cannot be guessed: at a million tries a second for a year the chance is about 2 in 10^35. What remains is a name that leaks from the person's own computer, where editors write it to their logs. A key in addition would not need the name at all, and nobody without one could use the button. So a key stays the other way in, for who wants no such name; an installation that wants to allow only keys needs a setting that does not exist yet. The api writes the name to no log, and the database has only its hash.
 - The name is a password. Programs show it in their title bar and keep it in their history. That is why it ends with the sign-in, at the latest after `access.maxGrantSeconds`, and can be ended in the session's details.
 - What somebody types into a shell counts as activity and keeps the machine awake. The traffic of an editor does not, because editors never stop talking, so a machine can pause under an open editor. A message wakes it, and the editor connects again only with a new click or a key.
 - An editor installs its own server program in the machine at the first connection, which needs outbound internet access there.

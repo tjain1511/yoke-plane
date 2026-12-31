@@ -8,7 +8,8 @@ RUN mkdir -p /workspace /opt/corepack /opt/yoke/runtime \
     && chown node:node /workspace /opt/corepack /opt/yoke/runtime && corepack enable
 COPY deploy/containers/healthcheck.mjs /opt/yoke/healthcheck.mjs
 # `script`, with which the runtime gives a terminal its PTY (ADR 0018), and git for repositories (ADR 0025).
-RUN apk add --no-cache git util-linux-misc
+# The tests of the SSH server use the client that people have.
+RUN apk add --no-cache git openssh-client util-linux-misc
 USER node
 WORKDIR /workspace
 
