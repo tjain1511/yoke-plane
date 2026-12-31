@@ -376,7 +376,7 @@ const notAcknowledged = (runs: string | null): ApiError =>
   );
 
 /** Enough to compare by, and too short to be taken for a token in the audit log. */
-const shortHash = (hash: string | null): string | null => hash && hash.slice(0, 32);
+const shortHash = (hash: string | null): string | null => hash?.slice(0, 32) ?? null;
 
 const counts = ({ contents }: ReadPlugin) => ({
   hooks: contents.hooks.length,
