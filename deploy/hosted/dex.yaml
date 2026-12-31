@@ -1,5 +1,6 @@
 # Identity provider of the hosted stack. Built into its image (Containerfile.prod, APP=idp), whose
-# entrypoint fills in the variables. It has one user and no default password.
+# entrypoint fills in the variables. It has one user and no default password. YOKE_MEMBER_EMAILS adds
+# more people, for a trial; an installation with a team connects its own identity provider instead.
 issuer: https://{{ getenv "YOKE_PUBLIC_HOST" }}/dex
 
 # Signing keys are made anew at a start, which only ends sign-ins that are half done.
@@ -34,3 +35,9 @@ staticPasswords:
     hashFromEnv: YOKE_ADMIN_PASSWORD_HASH
     username: admin
     userID: '{{ getenv "YOKE_ADMIN_ID" }}'
+{{- range (getenv "YOKE_MEMBER_EMAILS" | strings.Split ",") }}{{ if . }}
+  - email: '{{ . }}'
+    hashFromEnv: YOKE_MEMBER_PASSWORD_HASH
+    username: '{{ index (. | strings.Split "@") 0 }}'
+    userID: 'member-{{ crypto.SHA1 . }}'
+{{- end }}{{ end }}

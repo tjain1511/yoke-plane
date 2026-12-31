@@ -85,7 +85,7 @@ sudo yoke-hosted exec api node -e 'fetch("http://127.0.0.1:8080/metrics", { head
   A snapshot of the disk has both.
 
   An upgrade makes the dump by itself before it stops the stack, in `/var/backups/yoke/before-upgrade-<time>.dump`, and keeps the five newest. It stops without changing anything when the dump fails. The settings file is not copied there.
-- **More people:** Dex knows one user. An invitation alone is not enough; add a `staticPasswords` entry to `deploy/hosted/dex.yaml`, or connect a real identity provider.
+- **More people:** for a trial, set `YOKE_MEMBER_EMAILS` (addresses separated by commas) at an upgrade, or add that line to `/var/lib/yoke/hosted.env`. They sign in with the administrator's password, or with another one whose hash is in `YOKE_MEMBER_PASSWORD_HASH`. Each still needs an invitation under **Settings → Members**, which their first sign-in accepts. A team connects a real identity provider instead.
 - **Tear down:** end all sessions in the web app and wait until their machines are gone, because nothing else removes them at the provider. Then terminate the instance, and release its address and its security group.
 
 ## Provider profiles for real harnesses

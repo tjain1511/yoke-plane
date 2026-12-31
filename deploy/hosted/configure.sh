@@ -16,6 +16,7 @@
 #   YOKE_ALLOW_STORED_SUBSCRIPTIONS  false (decision 0008)
 #   YOKE_TLS                         acme; `internal` makes certificates that nobody trusts
 #   YOKE_ACME_CA                     the production directory of Let's Encrypt
+#   YOKE_MEMBER_EMAILS               none; more people who sign in with a password, separated by commas
 #
 # Needs openssl and htpasswd.
 set -eu
@@ -81,6 +82,12 @@ setting YOKE_ENABLED_HARNESSES "${YOKE_ENABLED_HARNESSES:-}" claude-code,codex,a
 setting YOKE_ALLOW_STORED_SUBSCRIPTIONS "${YOKE_ALLOW_STORED_SUBSCRIPTIONS:-}" false 'true|false'
 setting YOKE_TLS "${YOKE_TLS:-}" acme 'acme|internal'
 setting YOKE_ACME_CA "${YOKE_ACME_CA:-}" https://acme-v02.api.letsencrypt.org/directory 'https://[A-Za-z0-9./_-]+'
+# Optional. They share the administrator's password unless YOKE_MEMBER_PASSWORD_HASH is in the file.
+members=${YOKE_MEMBER_EMAILS:-$(stored YOKE_MEMBER_EMAILS)}
+if [ -n "$members" ]; then
+  email='[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+'
+  setting YOKE_MEMBER_EMAILS "$members" '' "$email(,$email)*"
+fi
 
 secret YOKE_POSTGRES_PASSWORD "$(random 24)"
 secret YOKE_APP_DB_PASSWORD "$(random 24)"
