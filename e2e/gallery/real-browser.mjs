@@ -29,6 +29,14 @@ async function forward(port, host) {
   return server;
 }
 
+/** What a page is to report at the moment. Everything else that it reports is a problem. */
+const expecting = new Map();
+/** Takes the messages for which `isExpected` is true, until the returned function is called. */
+export function expectMessages(page, isExpected) {
+  expecting.set(page, isExpected);
+  return () => expecting.delete(page);
+}
+
 /** A browser of one person, with nothing shared with the others. */
 export async function open(browser, user, options = {}) {
   const context = await browser.newContext({
@@ -47,6 +55,7 @@ export async function open(browser, user, options = {}) {
     });
   });
   page.on('console', (message) => {
+    if (expecting.get(page)?.(message)) return;
     // Being signed out, and a session that someone may not see, are answers of the api.
     // Pictures of what is drawn with WebGL are slow, which it says too.
     // The client of the desktop reads its canvas when the size changes, about which there is advice.
