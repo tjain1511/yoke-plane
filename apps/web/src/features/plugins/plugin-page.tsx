@@ -9,20 +9,20 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   CodeBlock,
   CollapsibleCard,
   EmptyState,
+  Facts,
   Field,
+  FormSection,
+  List,
+  ListRow,
   LoadingLine,
   PageHeader,
+  Panel,
   RelativeTime,
+  Section,
   Skeleton,
   Switch,
   toast,
@@ -45,7 +45,8 @@ import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { connectorProblem } from '../connectors/connectors.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { EnabledBadge, Facts } from '../settings/provider-status.tsx';
+import { EndingActions } from '../settings/ending-actions.tsx';
+import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -108,95 +109,82 @@ function Plugin({ plugin }: { plugin: PluginView }) {
   };
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/plugins" params={{ orgSlug: slug }}>
-            Plugins
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{name}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-            {name}
+        title={name}
+        status={
+          <>
             <Badge variant="outline">{SCOPE_NAMES[scope]}</Badge>
             <EnabledBadge disabled={disabled} />
-          </span>
+          </>
         }
         description={`${WHO[scope]}${manageable ? '' : ' Administrators manage it.'}`}
-        actions={
-          manageable && (
-            <>
-              <Button
-                variant="outline"
-                loading={update.isPending && update.variables.status === 'active'}
-                onClick={() => {
-                  if (disabled)
-                    update.mutate({ status: 'active' }, { onError: failed('The plugin was not enabled') });
-                  else setOpen('disable');
-                }}
-              >
-                {disabled ? 'Enable' : 'Disable'}
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen('delete');
-                }}
-              >
-                Delete
-              </Button>
-            </>
+        action={
+          manageable &&
+          disabled && (
+            <Button
+              loading={update.isPending && update.variables.status === 'active'}
+              onClick={() => {
+                update.mutate({ status: 'active' }, { onError: failed('The plugin was not enabled') });
+              }}
+            >
+              Enable
+            </Button>
           )
         }
       />
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-8">
         {disabled && (
           <Alert title="No session gets this plugin while it is disabled">
             Sessions keep it, and have it again as soon as it is enabled.
           </Alert>
         )}
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2">About</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <About plugin={plugin} />
-            {manageable && (
-              <Field
-                layout="inline"
-                label="On by default"
-                hint="New sessions have it, unless their owner takes it out."
-              >
-                <Switch
-                  checked={onByDefault}
-                  onCheckedChange={(checked) => {
-                    update.mutate(
-                      { onByDefault: checked },
-                      { onError: failed('The plugin was not changed') },
-                    );
-                  }}
-                />
-              </Field>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2">What it has</CardTitle>
-          </CardHeader>
-          <CardContent className="min-w-0">
+        <FormSection title="About">
+          <About plugin={plugin} />
+          {manageable && (
+            <Field
+              layout="inline"
+              label="On by default"
+              hint="New sessions have it, unless their owner takes it out."
+            >
+              <Switch
+                checked={onByDefault}
+                onCheckedChange={(checked) => {
+                  update.mutate({ onByDefault: checked }, { onError: failed('The plugin was not changed') });
+                }}
+              />
+            </Field>
+          )}
+        </FormSection>
+        <Section title="What it has">
+          <Panel>
             <PluginContentsView
               contents={contents}
               harnesses={harnesses}
               script={(path) => <FileView plugin={plugin} path={path} />}
               remote={(server) => <ServerConnector plugin={plugin} server={server} />}
             />
-          </CardContent>
-        </Card>
+          </Panel>
+        </Section>
         <VersionsCard plugin={plugin} />
+        {manageable && (
+          <EndingActions
+            what="this plugin"
+            disable={
+              !disabled && {
+                description: 'Sessions have it no longer from their next turn on, until it is enabled again.',
+                onClick: () => {
+                  setOpen('disable');
+                },
+              }
+            }
+            remove={{
+              description: 'All its versions are deleted for good, and sessions no longer have it.',
+              onClick: () => {
+                setOpen('delete');
+              },
+            }}
+          />
+        )}
       </div>
       {open === 'disable' && (
         <ConfirmDialog
@@ -368,7 +356,7 @@ function Update({
   return (
     <section
       aria-label="What is newer"
-      className="arrive grid w-full min-w-0 gap-4 rounded-lg border border-border p-4 text-sm"
+      className="arrive grid w-full min-w-0 gap-4 border-t border-border pt-5 text-sm"
     >
       <p className="font-medium">The repository has something newer, at {update.commit.slice(0, 7)}</p>
       {changes.length === 0 ? (
@@ -471,30 +459,29 @@ function VersionsCard({ plugin }: { plugin: PluginView }) {
   const { slug } = useOrg();
   const versions = usePluginVersions(slug, plugin.id);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Versions</CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <p className="text-sm text-muted-foreground">Sessions use the newest one from their next turn on.</p>
-        <Loaded query={versions} failure="The versions could not be loaded" headingAs="h3">
-          {({ items }) => (
-            <ul aria-label="Versions" className="grid gap-3">
-              {items.map(({ version, origin, fileCount, bytes, createdBy, createdAt }) => (
-                <li key={version} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span className="font-medium">Version {version}</span>
-                  {version === plugin.version && <Badge variant="success">In use</Badge>}
-                  <span className="min-w-0 flex-1 text-xs text-muted-foreground wrap-anywhere">
-                    {originText(origin)}, {fileCount} files, {sizeText(bytes)}
-                    {createdBy && `, by ${createdBy.displayName}`}, <RelativeTime value={createdAt} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Loaded>
-      </CardContent>
-    </Card>
+    <Section title="Versions" description="Sessions use the newest one from their next turn on.">
+      <Loaded query={versions} failure="The versions could not be loaded" headingAs="h3">
+        {({ items }) => (
+          <List label="Versions">
+            {items.map(({ version, origin, fileCount, bytes, createdBy, createdAt }) => (
+              <ListRow
+                key={version}
+                headingAs="h3"
+                title={`Version ${String(version)}`}
+                status={version === plugin.version && <Badge variant="success">In use</Badge>}
+                meta={[
+                  originText(origin),
+                  `${String(fileCount)} files`,
+                  sizeText(bytes),
+                  createdBy && `by ${createdBy.displayName}`,
+                  <RelativeTime key="created" value={createdAt} />,
+                ]}
+              />
+            ))}
+          </List>
+        )}
+      </Loaded>
+    </Section>
   );
 }
 

@@ -82,7 +82,7 @@ export function AccountMenu({ collapsed }: { collapsed: boolean }) {
           <DropdownMenuItem asChild>
             <Link to="/o/$orgSlug/audit" params={{ orgSlug: slug }}>
               <ScrollText aria-hidden />
-              Audit
+              Audit log
             </Link>
           </DropdownMenuItem>
         )}

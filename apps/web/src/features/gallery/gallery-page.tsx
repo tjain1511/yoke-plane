@@ -2,7 +2,7 @@ import { PageHeader } from '@yoke/ui';
 import type { ComponentType } from 'react';
 import { ButtonsSection, FormsSection } from './controls-section.tsx';
 import { DisplaySection, FeedbackSection, SessionSection } from './display-section.tsx';
-import { NavigationSection, ShellSection } from './navigation-section.tsx';
+import { NavigationSection, PagesSection, ShellSection } from './navigation-section.tsx';
 import { OverlaysSection } from './overlays-section.tsx';
 import { TokensSection } from './tokens-section.tsx';
 
@@ -14,6 +14,7 @@ export const GALLERY_SECTIONS: { id: string; title: string; Section: ComponentTy
   { id: 'display', title: 'Display', Section: DisplaySection },
   { id: 'feedback', title: 'Feedback', Section: FeedbackSection },
   { id: 'navigation', title: 'Navigation and data', Section: NavigationSection },
+  { id: 'pages', title: 'Pages', Section: PagesSection },
   { id: 'session', title: 'Session', Section: SessionSection },
   { id: 'shell', title: 'App shell', Section: ShellSection },
 ];

@@ -1,5 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Pagination } from '@yoke/ui';
+import { List, Pagination, Panel, Section } from '@yoke/ui';
 import type { ReactNode } from 'react';
 import type { useCursorPages } from '../../lib/use-cursor-pages.ts';
 import { Loaded } from '../shell/loaded.tsx';
@@ -18,33 +18,25 @@ export interface DeliveryListProps<T> {
 export function DeliveryList<T>({ description, empty, query, pages, children }: DeliveryListProps<T>) {
   const { pageNumber, controls } = pages;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Deliveries</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
+    <Section title="Deliveries" description={description}>
       <Loaded query={query} failure="The deliveries could not be loaded" headingAs="h3">
         {({ items, nextCursor }) => (
           <>
             {items.length === 0 ? (
-              <CardContent>
+              <Panel>
                 <p className="text-sm text-muted-foreground">{empty}</p>
-              </CardContent>
+              </Panel>
             ) : (
-              <ul aria-label="Deliveries" className="divide-y divide-border border-y border-border">
-                {items.map(children)}
-              </ul>
+              <List label="Deliveries">{items.map(children)}</List>
             )}
             {(pageNumber > 1 || nextCursor !== null) && (
-              <CardContent>
-                <Pagination label="Delivery pages" {...controls(nextCursor)}>
-                  Page {pageNumber}
-                </Pagination>
-              </CardContent>
+              <Pagination label="Delivery pages" {...controls(nextCursor)}>
+                Page {pageNumber}
+              </Pagination>
             )}
           </>
         )}
       </Loaded>
-    </Card>
+    </Section>
   );
 }

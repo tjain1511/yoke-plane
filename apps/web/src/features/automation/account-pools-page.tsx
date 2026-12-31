@@ -5,11 +5,12 @@ import {
   Badge,
   type BadgeProps,
   Button,
-  Card,
-  CardContent,
   EmptyState,
+  List,
+  ListRow,
   PageHeader,
   RelativeTime,
+  Section,
   toast,
 } from '@yoke/ui';
 import { Layers, Plus } from 'lucide-react';
@@ -50,7 +51,7 @@ export function AccountPoolsPage() {
       <PageHeader
         title="Account pools"
         description="Shared harness accounts that take turns. A session gets the account that waited longest, and keeps it."
-        actions={create}
+        action={pools.data?.items.length === 0 ? undefined : create}
       />
       <Loaded query={pools} failure="The account pools could not be loaded">
         {({ items }) =>
@@ -67,7 +68,7 @@ export function AccountPoolsPage() {
               action={create}
             />
           ) : (
-            <ul aria-label="Account pools" className="grid gap-4">
+            <ul aria-label="Account pools" className="grid grid-cols-1 gap-8">
               {items.map((pool) => (
                 <PoolCard key={pool.id} pool={pool} canManage={canManage} onOpen={setOpen} />
               ))}
@@ -100,74 +101,70 @@ function PoolCard({
   const { name, harness, accounts, maxSessionsPerAccount } = pool;
   return (
     <li>
-      <Card>
-        <CardContent className="grid grid-cols-1 gap-4">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 className="min-w-0 text-base font-semibold wrap-anywhere">{name}</h2>
-            <Badge variant="outline">{HARNESS_NAMES[harness]}</Badge>
-            {canManage && (
-              <div className="flex gap-2 sm:ml-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Edit ${name}`}
-                  onClick={() => {
-                    onOpen({ dialog: 'edit', pool });
-                  }}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive"
-                  aria-label={`Remove ${name}`}
-                  onClick={() => {
-                    onOpen({ dialog: 'remove', pool });
-                  }}
-                >
-                  Remove
-                </Button>
-              </div>
+      <Section
+        title={name}
+        description={HARNESS_NAMES[harness]}
+        action={
+          canManage && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Edit ${name}`}
+                onClick={() => {
+                  onOpen({ dialog: 'edit', pool });
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive"
+                aria-label={`Remove ${name}`}
+                onClick={() => {
+                  onOpen({ dialog: 'remove', pool });
+                }}
+              >
+                Remove
+              </Button>
+            </>
+          )
+        }
+      >
+        {!canTakeSession(pool) && (
+          <Alert variant="warning" title="No session can start with this pool now">
+            {accounts.length === 0 ? (
+              <>
+                It has no accounts.
+                {canManage && (
+                  <>
+                    {' '}
+                    Edit it to add shared{' '}
+                    <Link
+                      to="/o/$orgSlug/settings/harness-accounts"
+                      params={{ orgSlug: slug }}
+                      className="rounded-sm text-foreground underline underline-offset-4"
+                    >
+                      harness accounts
+                    </Link>
+                    .
+                  </>
+                )}
+              </>
+            ) : (
+              'None of its accounts is ready. Sessions are refused until one is; no other account is used instead.'
             )}
-          </div>
-          {!canTakeSession(pool) && (
-            <Alert variant="warning" title="No session can start with this pool now">
-              {accounts.length === 0 ? (
-                <>
-                  It has no accounts.
-                  {canManage && (
-                    <>
-                      {' '}
-                      Edit it to add shared{' '}
-                      <Link
-                        to="/o/$orgSlug/settings/harness-accounts"
-                        params={{ orgSlug: slug }}
-                        className="rounded-sm text-foreground underline underline-offset-4"
-                      >
-                        harness accounts
-                      </Link>
-                      .
-                    </>
-                  )}
-                </>
-              ) : (
-                'None of its accounts is ready. Sessions are refused until one is; no other account is used instead.'
-              )}
-            </Alert>
-          )}
-          {accounts.length > 0 && (
-            <ul
-              aria-label={`Accounts of ${name}`}
-              className="divide-y divide-border rounded-lg border border-border"
-            >
-              {accounts.map((account) => (
-                <AccountRow key={account.id} account={account} limit={maxSessionsPerAccount} />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+          </Alert>
+        )}
+        {accounts.length > 0 && (
+          <List label={`Accounts of ${name}`}>
+            {accounts.map((account) => (
+              <AccountRow key={account.id} account={account} limit={maxSessionsPerAccount} />
+            ))}
+          </List>
+        )}
+      </Section>
     </li>
   );
 }
@@ -182,33 +179,28 @@ const STATUS: Record<PooledAccount['status'], { label: string; variant: BadgePro
 function AccountRow({ account, limit }: { account: PooledAccount; limit: number }) {
   const { label, status, coolingUntil, coolingReason, lastAssignedAt } = account;
   return (
-    <li className="grid gap-x-4 gap-y-1.5 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-      <div className="grid min-w-0 gap-1">
-        <span className="font-medium wrap-anywhere">{label}</span>
-        <span className="text-xs text-muted-foreground">
-          {status === 'cooling' && coolingUntil !== null && (
-            <>
-              {`Resting until ${formatDateTime(coolingUntil)}`}
-              {coolingReason && `, because ${COOLING_REASONS[coolingReason]}`}.{' '}
-            </>
-          )}
-          {status === 'revoked' && 'The account was removed. Take it out of the pool. '}
-          {lastAssignedAt === null ? (
-            'Not given to a session yet.'
-          ) : (
-            <>
-              Last given to a session <RelativeTime value={lastAssignedAt} />.
-            </>
-          )}
-        </span>
-      </div>
-      <div className="flex items-center gap-3 sm:justify-end">
-        <span className="text-xs whitespace-nowrap text-muted-foreground">
-          {sessionsInUse(account, limit)} sessions in use
-        </span>
-        <Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>
-      </div>
-    </li>
+    <ListRow
+      headingAs="h3"
+      title={label}
+      status={<Badge variant={STATUS[status].variant}>{STATUS[status].label}</Badge>}
+      meta={[
+        `${sessionsInUse(account, limit)} sessions in use`,
+        status === 'cooling' && coolingUntil !== null && (
+          <>
+            {`Resting until ${formatDateTime(coolingUntil)}`}
+            {coolingReason && `, because ${COOLING_REASONS[coolingReason]}`}
+          </>
+        ),
+        status === 'revoked' && 'The account was removed. Take it out of the pool.',
+        lastAssignedAt === null ? (
+          'Not given to a session yet'
+        ) : (
+          <>
+            Last given to a session <RelativeTime value={lastAssignedAt} />
+          </>
+        ),
+      ]}
+    />
   );
 }
 

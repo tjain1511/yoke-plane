@@ -1,6 +1,6 @@
 import type { CreatedEventSubscription } from '@yoke/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Breadcrumb, BreadcrumbItem, Button, PageHeader } from '@yoke/ui';
+import { Button, PageHeader } from '@yoke/ui';
 import { useState } from 'react';
 import { useCreateSubscription } from '../../api/automation-queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
@@ -25,14 +25,6 @@ function NewSubscription() {
   const [created, setCreated] = useState<CreatedEventSubscription | null>(null);
   return (
     <div className="max-w-3xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/automation/events" params={{ orgSlug: slug }}>
-            Events
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Create subscription</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
         title="Create a subscription"
         description="The receiver answers with a 2xx status within 10 seconds. Otherwise the event is sent again, 10 times in all."

@@ -3,15 +3,13 @@ import { Link, Navigate, useNavigate, useParams, useSearch } from '@tanstack/rea
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   EmptyState,
+  type Fact,
+  Facts,
   PageHeader,
+  Panel,
+  Section,
   toast,
 } from '@yoke/ui';
 import { Plug } from 'lucide-react';
@@ -21,7 +19,8 @@ import { useConnector, useRemoveConnector, useUpdateConnector } from '../../api/
 import { signInResult } from '../../lib/connector-sign-in.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { EnabledBadge, type Fact, Facts } from '../settings/provider-status.tsx';
+import { EndingActions } from '../settings/ending-actions.tsx';
+import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -159,21 +158,13 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
   };
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/connectors" params={{ orgSlug: slug }}>
-            Connectors
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{displayName}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-            {displayName}
+        title={displayName}
+        status={
+          <>
             <Badge variant="outline">{SCOPE_NAMES[scope]}</Badge>
             <EnabledBadge disabled={disabled} />
-          </span>
+          </>
         }
         description={
           (plugin
@@ -182,65 +173,65 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
               ? 'Only you can use this connector.'
               : 'Every member can use this connector.') + (manageable ? '' : ' Administrators manage it.')
         }
-        actions={
-          manageable && (
-            <>
-              <Button
-                variant="outline"
-                loading={update.isPending && update.variables.status === 'active'}
-                onClick={() => {
-                  if (!disabled) {
-                    setOpen('disable');
-                    return;
-                  }
-                  update.mutate(
-                    { status: 'active' },
-                    {
-                      onError: (error) => {
-                        toast({
-                          variant: 'destructive',
-                          title: 'The connector was not enabled',
-                          description: errorMessage(error),
-                        });
-                      },
+        action={
+          manageable &&
+          disabled && (
+            <Button
+              loading={update.isPending && update.variables.status === 'active'}
+              onClick={() => {
+                update.mutate(
+                  { status: 'active' },
+                  {
+                    onError: (error) => {
+                      toast({
+                        variant: 'destructive',
+                        title: 'The connector was not enabled',
+                        description: errorMessage(error),
+                      });
                     },
-                  );
-                }}
-              >
-                {disabled ? 'Enable' : 'Disable'}
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen('delete');
-                }}
-              >
-                Delete
-              </Button>
-            </>
+                  },
+                );
+              }}
+            >
+              Enable
+            </Button>
           )
         }
       />
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-8">
         {disabled && (
           <Alert title="Every call is refused while this connector is disabled">
             Sessions keep it, and can use it again as soon as it is enabled.
           </Alert>
         )}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2">Connection</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Facts label="Connection" facts={aboutFacts(connector, slug)} />
-            </CardContent>
-          </Card>
-          {auth === 'oauth' ? <SignInCard connector={connector} /> : <CredentialCard connector={connector} />}
-        </div>
+        <Section title="Connection">
+          <Panel>
+            <Facts label="Connection" facts={aboutFacts(connector, slug)} />
+          </Panel>
+        </Section>
+        {auth === 'oauth' ? <SignInCard connector={connector} /> : <CredentialCard connector={connector} />}
         {auth === 'oauth' && manageable && <ClientCard connector={connector} />}
         <ToolsCard connector={connector} />
+        {manageable && (
+          <EndingActions
+            what="this connector"
+            disable={
+              !disabled && {
+                description:
+                  'Sessions lose its tools until it is enabled again. Credentials and rules are kept.',
+                onClick: () => {
+                  setOpen('disable');
+                },
+              }
+            }
+            remove={{
+              description: 'Its rules and everybody’s credentials for it are deleted for good.',
+              onClick: () => {
+                setOpen('delete');
+              },
+            }}
+          />
+        )}
       </div>
       {open === 'disable' && (
         <ConfirmDialog

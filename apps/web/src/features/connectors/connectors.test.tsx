@@ -60,16 +60,14 @@ describe('the catalogue', () => {
     answer.resolve(list);
     const rows = within(await screen.findByRole('list', { name: 'Connectors' })).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(
-        /GitHub.*Tools changed.*Shared.*Enabled.*HTTP.*Bearer token.*Set, 6b1f90ad.*5 tools/,
-      ),
-      expect.stringMatching(/Issue tracker.*Shared.*Your credentialMissing.*2 tools/),
-      expect.stringMatching(/Team wiki.*Credential of the organizationSet, e4470c19/),
-      expect.stringMatching(/My notes.*Last refresh failed.*Personal.*Disabled.*Never.*Not listed yet/),
-      expect.stringMatching(/Customer database.*OAuth.*Sign-in of the organizationSign-in ended/),
-      expect.stringMatching(/Design files.*OAuth.*Your sign-inSigned in/),
-      expect.stringMatching(/Team calendar.*OAuth.*Your sign-inNot signed in/),
-      expect.stringMatching(/Delivery board.*Of the plugin delivery.*Shared/),
+      expect.stringMatching(/^GitHubSharedEnabledTools changed.*HTTP.*5 tools/),
+      expect.stringMatching(/^Issue trackerSharedEnabledCredential missing.*2 tools/),
+      expect.stringMatching(/^Team wikiSharedEnabled/),
+      expect.stringMatching(/^My notesPersonalDisabledLast refresh failed.*Tools not listed yet/),
+      expect.stringMatching(/^Customer databaseSharedEnabledSign-in ended/),
+      expect.stringMatching(/^Design filesSharedEnabled/),
+      expect.stringMatching(/^Team calendarSharedEnabledNot signed in/),
+      expect.stringMatching(/^Delivery boardShared.*Of the plugin delivery/),
     ]);
     expect(rows[1]).not.toHaveTextContent('Tools changed');
     expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
@@ -82,7 +80,7 @@ describe('the catalogue', () => {
   it('invites to add one when there are none', async () => {
     const { container } = open('', 'member', () => []);
     expect(await screen.findByRole('heading', { name: 'No connector yet' })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Add connector' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Add connector' })).toHaveLength(1);
     expect(await axeViolations(container)).toEqual([]);
   });
 
