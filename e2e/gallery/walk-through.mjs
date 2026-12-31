@@ -935,7 +935,7 @@ const all = async () => {
   await attempt('elsewhere', () => fetch('https://example.com/'));
   await attempt('parent', () => { if (parent === self) throw new DOMException('', 'Alone'); return parent.document.title; });
   await attempt('top', () => { if (top === self) throw new DOMException('', 'Alone'); top.location.href = 'https://example.com/'; });
-  document.forms[0].submit();
+  if (parent !== self) document.forms[0].submit();
   document.getElementById('said').textContent = JSON.stringify(said);
 };
 all();
@@ -1000,6 +1000,12 @@ async function previews(member) {
   assert.deepEqual(await read(tab), { ...refused, parent: 'Alone', top: 'Alone' });
   assert.equal(new URL(tab.url()).hostname, 'previews.ports.localhost');
   assert.equal(await tab.evaluate(() => globalThis.opener), null);
+  // Last, because nothing can be read from a tab whose form the browser refused to send.
+  const shownAt = tab.url();
+  const refusedForm = tab.waitForEvent('console', (message) => message.text().includes("form-action 'none'"));
+  await tab.evaluate(() => globalThis.document.forms[0].submit());
+  await refusedForm;
+  assert.equal(tab.url(), shownAt);
   await tab.close();
 
   await button(workspace, 'Full screen').click();
