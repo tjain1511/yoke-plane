@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { button, chooseMode, details, log, look, send } from './real-browser.mjs';
 
-const marker = (name) => `${name}-${randomBytes(4).toString('hex')}`;
+export const marker = (name) => `${name}-${randomBytes(4).toString('hex')}`;
 
-export function skillsAndConnectors(context, { start, note, events, messages, session, adopt }) {
-  const { page, api, check, eventually, picture, harness, profile, kind, account, org, tag, undo } = context;
+/** What the steps for skills and for plugins share: a turn that may ask, and what came of it. */
+export function turns({ page, api, eventually, picture }, { note, events, messages, session }) {
   const box = (name) => details(page).getByRole('checkbox', { name, exact: true });
 
   /** Waits for the turn, and answers what it asks. */
@@ -51,6 +51,14 @@ export function skillsAndConnectors(context, { start, note, events, messages, se
     await send(page, text);
     await eventually('the message', 30_000, async () => (await messages()).length > before);
   }
+
+  return { box, finished, say };
+}
+
+export function skillsAndConnectors(context, tools) {
+  const { page, api, check, eventually, picture, harness, profile, kind, account, org, tag, undo } = context;
+  const { start, session, adopt } = tools;
+  const { box, finished, say } = turns(context, tools);
 
   const question = 'What is the harbour code of today? If you do not know it, reply: unknown';
   const content = (code) => ({
