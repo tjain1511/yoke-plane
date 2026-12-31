@@ -245,8 +245,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 ## M21 · Previews and artifacts of vendors
 
 - M21-01 · review · Previews in Files and Outputs: HTML apart from the product, film and sound in parts, tables, trees, notebooks, logs with colours, a card for the rest; full screen and a new tab. Decision 0048 (owner's request of 2026-12-31) — tests of the api with the local provider, component tests, and a hostile page in Chromium in CI. Missing: on the hosted installation, Safari, Firefox and real phones
-- M21-02 · doing · Artifacts of claude.ai from Claude Code by default, under the approval rules, with a link in the chat and among the outputs. The built-in tools were found in the pinned CLI; whether they work headless with the stored token of a subscription has to be tried in a real session first
-- M21-03 · todo · What Codex and Antigravity have for artifacts at their vendors, with sources; built only where it exists
+- M21-02 · blocked · Artifacts of claude.ai from Claude Code by default, under the approval rules, with a link in the chat and among the outputs. The vendor leaves them off for `-p` and the Agent SDK, and asks for a full `/login` instead of the stored token; see decision 0048. Next: look at what a real session is offered, then the owner decides
+- M21-03 · review · What Codex and Antigravity have at their vendors: hosted sites from ChatGPT and Codex, nothing found for the CLI; no link for artifacts of Antigravity. Nothing built. Decision 0048
 
 ## M4 onwards
 
