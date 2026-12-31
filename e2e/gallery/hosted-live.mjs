@@ -205,6 +205,11 @@ async function signIn() {
     await check('the sign-in page has the logo, the icons and a picture for previews', brand);
   await button(page, 'Sign in').click();
   await page.waitForURL(`${WEB_URL}/dex/**`);
+  // With more than one way to sign in, Dex asks for the way first.
+  const [form, way] = [page.locator('input[name=login]'), page.getByText('Log in with Email')];
+  await form.or(way).first().waitFor();
+  if (await way.isVisible()) await way.click();
+  await form.waitFor();
   if (isFirst && !HOSTED_STEPS) {
     await check('the form of Dex has the logo', async () => {
       assert.ok(await page.locator('.theme-navbar__logo').evaluate((logo) => logo.naturalWidth > 0));
