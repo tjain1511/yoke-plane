@@ -134,7 +134,9 @@ export async function measureFrames() {
   await page.waitForFunction(() => document.querySelector('[role=log]'));
   await page.waitForTimeout(1000);
   await Promise.all(bodies);
-  console.error(`first page of a session: ${sizes.js} bytes of scripts and ${sizes.css} of styles, compressed`);
+  console.error(
+    `first page of a session: ${sizes.js} bytes of scripts and ${sizes.css} of styles, compressed`,
+  );
   await browser.close();
   return problems;
 }

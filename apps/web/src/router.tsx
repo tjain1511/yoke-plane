@@ -32,6 +32,7 @@ import { PageSkeleton } from './features/shell/page-skeleton.tsx';
 import { WorkspaceSearch } from './features/workspace/workspace-search.ts';
 import { SignInSearch } from './lib/connector-sign-in.ts';
 import { GitConnectSearch } from './lib/git-connect.ts';
+import { fadeBetweenPages } from './lib/page-transition.ts';
 
 // Routes are declared in code: typed without a generated file, which the read-only development
 // container could not write.
@@ -321,6 +322,11 @@ const brandRoute = createRoute({
   path: '/brand',
   component: lazyRouteComponent(() => import('./features/gallery/brand-page.tsx'), 'BrandPage'),
 });
+const motionRoute = createRoute({
+  getParentRoute: () => galleryRoute,
+  path: '/motion',
+  component: lazyRouteComponent(() => import('./features/gallery/motion-page.tsx'), 'MotionPage'),
+});
 
 const routeTree = rootRoute.addChildren([
   startRoute,
@@ -369,12 +375,12 @@ const routeTree = rootRoute.addChildren([
       ]),
     ]),
   ]),
-  galleryRoute.addChildren([galleryIndexRoute, brandRoute]),
+  galleryRoute.addChildren([galleryIndexRoute, brandRoute, motionRoute]),
 ]);
 
 /** Tests pass a memory history. */
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({
+  const router = createRouter({
     routeTree,
     defaultPreload: 'intent',
     scrollRestoration: true,
@@ -382,6 +388,8 @@ export function createAppRouter(history?: RouterHistory) {
     defaultPendingComponent: PageSkeleton,
     ...(history && { history }),
   });
+  fadeBetweenPages(router);
+  return router;
 }
 
 declare module '@tanstack/react-router' {

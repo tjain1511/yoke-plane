@@ -25,7 +25,7 @@ const SIZES = {
 /** The widths a phone page is also laid out for, without a picture. */
 const PHONE_WIDTHS = [360, 430];
 /** In CSS pixels, each way. */
-const FINGER = 40;
+const FINGER = 44;
 /** Pages that are open at the same time. */
 const AT_ONCE = Number(process.env.VISUAL_AT_ONCE ?? 4);
 /** As in apps/web/src/demo, which has the numbers in SESSION_IDS, PROFILE_IDS, CONNECTOR_IDS and so on. */
