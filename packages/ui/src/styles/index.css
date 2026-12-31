@@ -4,6 +4,7 @@
 @import './brand.css';
 @import './glyphs.css';
 @import './status-text.css';
+@import './feedback.css';
 
 /* node_modules is not scanned by default, and this package is linked from there. */
 @source '../**/*.{ts,tsx}';
@@ -18,8 +19,11 @@
   --color-current: currentColor;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-raised: var(--raised);
+  --color-thumb: var(--thumb);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
@@ -61,10 +65,12 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  --shadow-xs: 0 1px 2px 0 var(--shadow-color);
-  --shadow-sm: 0 1px 3px 0 var(--shadow-color), 0 1px 2px -1px var(--shadow-color);
-  --shadow-md: 0 4px 8px -2px var(--shadow-color), 0 2px 4px -2px var(--shadow-color);
-  --shadow-lg: 0 12px 24px -6px var(--shadow-color), 0 4px 8px -4px var(--shadow-color);
+  /* The four heights, by the names that Tailwind has for shadows. */
+  --shadow-*: initial;
+  --shadow-xs: var(--elevation-1);
+  --shadow-sm: var(--elevation-2);
+  --shadow-md: var(--elevation-3);
+  --shadow-lg: var(--elevation-4);
 
   --font-sans: var(--font-family-sans);
   --font-mono: var(--font-family-mono);
@@ -97,31 +103,37 @@
   --default-transition-duration: var(--duration-fast);
   --default-transition-timing-function: var(--easing-standard);
   --ease-standard: var(--easing-standard);
+  --ease-enter: var(--easing-enter);
   --ease-exit: var(--easing-exit);
+  --ease-spring: var(--easing-spring);
 
-  --animate-fade-in: fade-in var(--duration-normal) var(--easing-standard);
+  --animate-fade-in: fade-in var(--duration-normal) var(--easing-enter);
   --animate-fade-out: fade-out var(--duration-fast) var(--easing-exit);
-  --animate-rise-in: rise-in var(--duration-normal) var(--easing-standard);
-  --animate-enter-right: enter-right var(--duration-normal) var(--easing-standard);
-  --animate-pop-in: pop-in var(--duration-fast) var(--easing-standard);
+  --animate-rise-in: rise-in var(--duration-normal) var(--easing-enter);
+  --animate-enter-right: enter-right var(--duration-normal) var(--easing-enter);
+  --animate-pop-in: pop-in var(--duration-fast) var(--easing-enter);
   --animate-pop-out: pop-out var(--duration-fast) var(--easing-exit);
-  --animate-slide-in-left: slide-in-left var(--duration-slow) var(--easing-standard);
+  --animate-dialog-in: dialog-in var(--duration-normal) var(--easing-enter);
+  --animate-dialog-out: dialog-out var(--duration-fast) var(--easing-exit);
+  --animate-mark-in: mark-in var(--duration-normal) var(--easing-spring);
+  --animate-tick-in: tick-in var(--duration-normal) var(--easing-enter);
+  --animate-slide-in-left: slide-in-left var(--duration-slow) var(--easing-spring);
   --animate-slide-out-left: slide-out-left var(--duration-normal) var(--easing-exit);
-  --animate-slide-in-right: slide-in-right var(--duration-slow) var(--easing-standard);
+  --animate-slide-in-right: slide-in-right var(--duration-slow) var(--easing-spring);
   --animate-slide-out-right: slide-out-right var(--duration-normal) var(--easing-exit);
-  --animate-slide-in-top: slide-in-top var(--duration-normal) var(--easing-standard);
-  --animate-slide-in-bottom: slide-in-bottom var(--duration-slow) var(--easing-standard);
+  --animate-slide-in-top: slide-in-top var(--duration-normal) var(--easing-enter);
+  --animate-slide-in-bottom: slide-in-bottom var(--duration-slow) var(--easing-spring);
   --animate-slide-out-bottom: slide-out-bottom var(--duration-normal) var(--easing-exit);
   --animate-expand: expand var(--duration-normal) var(--easing-standard);
   --animate-collapse: collapse var(--duration-fast) var(--easing-exit);
   /* A quick answer shows no placeholder at all, instead of one that flashes. */
   --animate-skeleton:
     fade-in var(--duration-normal) var(--duration-fast) var(--easing-standard) backwards,
-    pulse 2s 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    pulse var(--loop-ambient) var(--linger-change) ease-in-out infinite;
 }
 
 /*
- * For a control that looks smaller than a finger: 40 px around its middle answer too. The control has to be
+ * For a control that looks smaller than a finger: 44 px around its middle answer too. The control has to be
  * positioned, normally with `relative`. The check of the app in demo mode finds controls that need it.
  */
 @utility touch-target {
@@ -130,8 +142,8 @@
       position: absolute;
       top: 50%;
       left: 50%;
-      width: max(100%, 2.5rem);
-      height: max(100%, 2.5rem);
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.75rem);
       translate: -50% -50%;
       content: '';
     }
@@ -155,10 +167,29 @@
   }
 }
 
+/* Something as large as a card that opens a page: it comes a little closer under a pointer, and gives way to a press. */
+@utility lift {
+  transition-property: translate, scale, background-color, border-color;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--easing-standard);
+
+  @media (hover: hover) {
+    &:hover {
+      translate: 0 -1px;
+      box-shadow: var(--elevation-2);
+    }
+  }
+  &:active {
+    translate: 0 0;
+    scale: 0.99;
+    transition-duration: 0ms;
+  }
+}
+
 /* For the element around the pages of a layout: each one that comes rises into its place. */
 @utility pages {
   & > * {
-    animation: rise-in var(--duration-normal) var(--easing-standard);
+    animation: rise-in var(--duration-normal) var(--easing-enter);
   }
 }
 
@@ -212,6 +243,33 @@
   to {
     opacity: 0;
     scale: 0.97;
+  }
+}
+/* With `transform`, because a dialog stands in the middle with `translate`. */
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(0.25rem) scale(0.98);
+  }
+}
+/* A small mark that says "done": a check in a box, or on a button. */
+@keyframes mark-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+/* A number that took the place of another. */
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    translate: 0 0.35em;
   }
 }
 @keyframes slide-in-left {
@@ -302,12 +360,15 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
-  ::after {
+  ::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation-duration: 0.01ms !important;
-    animation-delay: 0s !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    transition-delay: 0s !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
   }
 }

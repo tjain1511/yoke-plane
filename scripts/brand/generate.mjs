@@ -164,7 +164,7 @@ function bootScreen() {
   const css = readText('packages/ui/src/styles/brand.css').replace(/\/\*[\s\S]*?\*\//g, '');
   return `<style>
       body{margin:0}
-      #boot{display:flex;align-items:center;justify-content:center;min-height:100dvh;background:#fff;${variables(PALETTE.light)}}
+      #boot{display:flex;align-items:center;justify-content:center;min-height:100dvh;background:#fcfcfc;${variables(PALETTE.light)}}
       [data-theme='dark'] #boot{background:#0c0c0c;${variables(PALETTE.dark)}}
       #boot svg{width:3rem;height:3rem}
       ${css}
