@@ -3,6 +3,9 @@ import { useCallback, useRef } from 'react';
 /** Longer than any exit animation, for one that never says that it ended. */
 const AT_MOST_MS = 1000;
 
+/** A copy of one of these does something: a page in a frame runs again from its beginning, a film loads again. */
+const ALIVE = 'iframe, object, embed, video, audio';
+
 /** What a person sees of an element that is on its way out. It is a picture: nothing in it can be used. */
 function pictureOf(element: HTMLElement): HTMLElement {
   const picture = element.cloneNode(true) as HTMLElement;
@@ -14,6 +17,13 @@ function pictureOf(element: HTMLElement): HTMLElement {
       const copy = fields[index];
       if (copy && field.type !== 'file') copy.value = field.value;
     });
+  // Only the room that they took is left.
+  for (const alive of picture.querySelectorAll<HTMLElement>(ALIVE)) {
+    const room = document.createElement('div');
+    room.className = alive.className;
+    room.style.cssText = alive.style.cssText;
+    alive.replaceWith(room);
+  }
   for (const named of [picture, ...picture.querySelectorAll('[id]')]) named.removeAttribute('id');
   picture.removeAttribute('role');
   picture.setAttribute('aria-hidden', 'true');

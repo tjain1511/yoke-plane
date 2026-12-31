@@ -69,6 +69,25 @@ describe('a dialog that leaves the page while it is open', () => {
     expect(pictures()).toEqual([]);
   });
 
+  it('starts nothing again that was in it', async () => {
+    Element.prototype.getAnimations = () => [];
+    const { unmount } = render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Preview</DialogTitle>
+          <iframe title="A page" className="flex-1" srcDoc="<p>page</p>" />
+          <video src="data:," />
+        </DialogContent>
+      </Dialog>,
+    );
+    unmount();
+    await Promise.resolve();
+    expect(pictures()).toHaveLength(2);
+    expect(document.querySelector('iframe, video')).toBeNull();
+    expect(pictures()[1]?.querySelector('.flex-1')).toBeEmptyDOMElement();
+    for (const picture of pictures()) fireEvent.animationEnd(picture);
+  });
+
   it('leaves no picture of a secret', async () => {
     Element.prototype.getAnimations = () => [];
     const Secret = ({ children }: { children: ReactNode }) => (
