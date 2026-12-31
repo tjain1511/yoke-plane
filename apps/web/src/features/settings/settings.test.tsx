@@ -504,6 +504,48 @@ describe('compute providers', () => {
     expect(kept(queryClient)).not.toContain(SECRET);
   });
 
+  it('are renamed in a dialog that says what is wrong with the name', async () => {
+    const RENAME = `PATCH ${API}/provider-profiles/${team.id}`;
+    const { server, user } = open(`/providers/${team.id}`);
+    server
+      .on(`${PROFILES}/${team.id}`, () => Response.json(team))
+      .on(RENAME, () => apiError(409, 'conflict', 'a provider profile with this name already exists'));
+    await user.click(await screen.findByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rename team-eu' });
+    const name = within(dialog).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('team-eu');
+    await user.clear(name);
+    await user.keyboard('{Enter}');
+    expect(await within(dialog).findByText('Enter a name.')).toBeInTheDocument();
+    expect(server.callsTo(RENAME)).toEqual([]);
+
+    await user.type(name, 'local{Enter}');
+    const taken = 'A provider profile with this name already exists.';
+    expect(await within(dialog).findByText(taken)).toBeInTheDocument();
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.type(name, '-eu ');
+    expect(within(dialog).queryByText(taken)).toBeNull();
+
+    let answer: (response: Response) => void = () => undefined;
+    server.on(RENAME, () => new Promise<Response>((resolve) => (answer = resolve)));
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: /Rename/ })).toHaveAttribute('aria-busy', 'true');
+    });
+    expect(server.callsTo(RENAME).at(-1)?.body).toEqual({ name: 'local-eu' });
+    answer(Response.json({ ...team, name: 'local-eu' }));
+    expect(await heading(/^local-eu/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('are not renamed by members', async () => {
+    const { server } = open(`/providers/${team.id}`, { role: 'member' });
+    server.on(`${PROFILES}/${team.id}`, () => Response.json(team));
+    await heading(/^team-eu/);
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+
   it('are disabled after an explanation, and say when that fails', async () => {
     const { server, user } = open(`/providers/${team.id}`);
     server

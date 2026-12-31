@@ -16,6 +16,7 @@ import {
   RotateHarnessAccount,
   StartHarnessSignIn,
   type SessionDefaults,
+  UpdateProviderProfile,
 } from '@yoke/contracts';
 import { COLLEAGUE_ID, demoId, LIMITS, ME, personOf, timestamps } from './demo-data.ts';
 import { harnessModels } from './demo-models.ts';
@@ -408,6 +409,16 @@ export function createDemoSettings(now: number) {
     return json({ state: 'removing' });
   }
 
+  const nameTaken = (name: string, except?: string) =>
+    [...profiles, ...removing].some((profile) => profile.name === name && profile.id !== except);
+  const refuseName = () => refuse(409, 'conflict', 'a provider profile with this name already exists');
+
+  function renameProfile(profile: ProviderProfileDetail, body: unknown) {
+    const { name } = UpdateProviderProfile.parse(body);
+    if (nameTaken(name, profile.id)) return refuseName();
+    return json(save({ ...profile, name }, profile.disabled, profile.versions));
+  }
+
   function changeProfile(profile: ProviderProfileDetail, action: string | undefined, body: unknown) {
     const { versions, disabled } = profile;
     if (action === 'disable') return json(save(profile, true, versions));
@@ -514,13 +525,12 @@ export function createDemoSettings(now: number) {
         const profile = profiles.find((item) => item.id === id);
         if (!profile) return refuse(404, 'not_found', 'There is no such provider profile.');
         if (method === 'DELETE') return deleteProfile(profile);
+        if (method === 'PATCH') return renameProfile(profile, body);
         return method === 'GET' ? json(profile) : changeProfile(profile, action, body);
       }
       if (method === 'GET') return json(listProfiles(profiles, removing));
       const { kind, name, ...input } = CreateProviderProfile.parse(body);
-      if (profiles.some((profile) => profile.name === name)) {
-        return refuse(409, 'conflict', 'a provider profile with this name already exists');
-      }
+      if (nameTaken(name)) return refuseName();
       const first = draft(1, input.config, kind === 'local' ? null : newCredential());
       const created = detail({ id: crypto.randomUUID(), kind, name, disabled: true }, [first]);
       return json(save(created, true, [first]), 201);

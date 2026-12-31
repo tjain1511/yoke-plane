@@ -1,4 +1,9 @@
-import type { ComputeKind, ProviderProfileDetail, RemovingProfile } from '@yoke/contracts';
+import {
+  type ComputeKind,
+  type ProviderProfileDetail,
+  type RemovingProfile,
+  UpdateProviderProfile,
+} from '@yoke/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from '@yoke/ui';
 import { hasCode } from '../../api/api-error.ts';
@@ -7,15 +12,44 @@ import {
   useDisableProviderProfile,
   useEnableProviderProfile,
   useRemoveProviderProfileNow,
+  useRenameProviderProfile,
 } from '../../api/queries.ts';
 import { PROVIDER_NAMES } from '../providers/providers.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { credentialWords } from './provider-form-values.ts';
+import { RenameDialog } from './rename-dialog.tsx';
 
 interface ChangeProps {
   profile: ProviderProfileDetail;
   onClose: () => void;
+}
+
+const NAME_LIMIT = UpdateProviderProfile.shape.name.maxLength ?? undefined;
+
+export function RenameProviderDialog({ profile, onClose }: ChangeProps) {
+  const { slug } = useOrg();
+  const rename = useRenameProviderProfile(slug, profile.id);
+  return (
+    <RenameDialog
+      name={profile.name}
+      limit={NAME_LIMIT}
+      isPending={rename.isPending}
+      error={rename.error}
+      onEdit={rename.reset}
+      onClose={onClose}
+      onRename={(name) => {
+        rename.mutate(name, {
+          onSuccess: () => {
+            toast({ variant: 'success', title: `${profile.name} is now called ${name}` });
+            onClose();
+          },
+        });
+      }}
+    >
+      Its sessions show the new name. Nothing else changes.
+    </RenameDialog>
+  );
 }
 
 export function EnableDialog({

@@ -46,6 +46,7 @@ import {
   SessionListItem,
   type SessionListQuery,
   type UpdateConnector,
+  type UpdateProviderProfile,
   type UpdateSession,
 } from '@yoke/contracts';
 import { z } from 'zod';
@@ -288,6 +289,8 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
       authenticated('GET', profilePath(org, profileId), { schema: ProviderProfileDetail, signal }),
     createProviderProfile: (org: string, body: CreateProviderProfile) =>
       authenticated('POST', `${orgPath(org)}/provider-profiles`, { schema: ProviderProfileDetail, body }),
+    renameProviderProfile: (org: string, profileId: string, body: UpdateProviderProfile) =>
+      authenticated('PATCH', profilePath(org, profileId), { schema: ProviderProfileDetail, body }),
     addProviderProfileVersion: (org: string, profileId: string, body: CreateProviderProfileVersion) =>
       authenticated('POST', `${profilePath(org, profileId)}/versions`, {
         schema: ProviderProfileDetail,

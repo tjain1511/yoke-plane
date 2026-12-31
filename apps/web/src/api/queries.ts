@@ -342,6 +342,14 @@ export function useCreateProviderProfile(org: string) {
   );
 }
 
+export function useRenameProviderProfile(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (name: string) => api.renameProviderProfile(org, profileId, { name }),
+    onSuccess: useStoreProfile(org),
+  });
+}
+
 export function useAddProviderProfileVersion(org: string, profileId: string) {
   const { api } = useServices();
   return useSecretCommand(
