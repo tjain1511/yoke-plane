@@ -193,7 +193,9 @@ export function remote(
       let out = '';
       program.stdout.on('data', (data) => (out += data));
       const serve = `require("http").createServer((q,s)=>s.end("through "+q.url)).listen(${there},()=>console.log("serves"))`;
-      program.stdin.write(`cat <<END\nstarted\nEND\nnode -e '${serve}' &\nwhile sleep 1; do echo tick; done\n`);
+      program.stdin.write(
+        `cat <<END\nstarted\nEND\nnode -e '${serve}' &\nwhile sleep 1; do echo tick; done\n`,
+      );
       const from = performance.now();
       while (!/serves/.test(out) || !/tick/.test(out)) {
         assert.equal(program.exitCode, null, 'ssh ended');
