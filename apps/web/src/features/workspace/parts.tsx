@@ -1,7 +1,7 @@
 import type { ComparedFile, GitMark } from '@yoke/contracts';
 import { Button, cn, ErrorState, LoadingRows as Rows, type LoadingRowsProps } from '@yoke/ui';
-import { MonitorOff } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { MachineNotice } from '../panel/machine-notice.tsx';
 import { useWorkspaceContext } from './workspace-context.ts';
 import { UNAVAILABLE, workspaceError } from './workspace-texts.ts';
 
@@ -33,27 +33,29 @@ export const Quiet = ({ children }: { children: ReactNode }) => (
   <p className="p-4 text-sm text-muted-foreground">{children}</p>
 );
 
-/** In place of what only the machine knows, while it cannot be asked. */
+/** Why what only the machine knows is not there, while it cannot be asked. */
 export function Unavailable() {
   const { outputs, go } = useWorkspaceContext();
   const { reason } = outputs.files;
   const { title, text } = UNAVAILABLE[reason ?? 'no_machine'];
   return (
-    <div role="status" className="m-4 flex flex-col items-center gap-4 px-6 py-12 text-center">
-      <MonitorOff aria-hidden className="size-6 text-muted-foreground" />
-      <div className="grid max-w-sm gap-1.5">
-        <h3 className="text-base font-semibold">{title}</h3>
-        <p className="text-sm text-muted-foreground">{text}</p>
-      </div>
-      <Button
-        variant="outline"
-        onClick={() => {
-          go({ view: 'outputs' });
-        }}
-      >
-        Show the outputs
-      </Button>
-    </div>
+    <MachineNotice
+      title={title}
+      action={
+        <Button
+          size="sm"
+          variant="link"
+          className="h-auto p-0 text-sm"
+          onClick={() => {
+            go({ view: 'outputs' });
+          }}
+        >
+          Show the outputs
+        </Button>
+      }
+    >
+      {text}
+    </MachineNotice>
   );
 }
 

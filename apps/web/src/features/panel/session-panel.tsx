@@ -316,7 +316,7 @@ function Body({
           {tab === 'overview' ? (
             <Overview {...{ org, session, access, timeline, isBusy }} />
           ) : tab === 'access' ? (
-            <AccessView />
+            <AccessView machineStatus={session.machine?.status ?? null} />
           ) : (
             views
           )}

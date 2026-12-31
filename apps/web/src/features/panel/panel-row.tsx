@@ -3,7 +3,14 @@ import { ChevronRight, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 
 /** The size of every line of the overview, whether it opens or not. */
-const LINE = 'flex min-h-8 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-10';
+const LINE = 'flex min-h-9 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-10';
+
+/** How many, where the panel has more than one of something. */
+export const Count = ({ children }: { children: number }) => (
+  <span className="min-w-5 shrink-0 rounded-full bg-border/60 px-1.5 text-center text-xs leading-5 text-muted-foreground tabular-nums dark:bg-muted">
+    {children}
+  </span>
+);
 
 /** A fact: what it is, and what it is here. */
 export function PanelRow({
@@ -36,6 +43,7 @@ export interface RowState {
 export const namesOf = (names: readonly string[]) => names.join(', ');
 
 interface ExpandableRowProps extends RowState {
+  /** Without one, the arrow is in its place. */
   icon?: LucideIcon;
   label: string;
   /** What is in it, as far as there is room. */
@@ -61,6 +69,12 @@ export function ExpandableRow({
 }: ExpandableRowProps) {
   const labelId = useId();
   const contentId = useId();
+  const chevron = (
+    <ChevronRight
+      aria-hidden
+      className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')}
+    />
+  );
   return (
     <div className="grid min-w-0 grid-cols-1">
       <h4>
@@ -77,7 +91,7 @@ export function ExpandableRow({
             onOpenChange(!open);
           }}
         >
-          {Icon && <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+          {Icon ? <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : chevron}
           <span id={labelId} className="shrink-0">
             {label}
           </span>
@@ -97,16 +111,9 @@ export function ExpandableRow({
                 {summary}
               </span>
             )}
-            {count > 1 && (
-              <span className="min-w-5 shrink-0 rounded-full bg-muted px-1.5 text-center text-xs leading-5 tabular-nums">
-                {count}
-              </span>
-            )}
+            {count > 1 && <Count>{count}</Count>}
           </span>
-          <ChevronRight
-            aria-hidden
-            className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')}
-          />
+          {Icon && chevron}
         </button>
       </h4>
       {open && (
@@ -114,7 +121,7 @@ export function ExpandableRow({
           id={contentId}
           role="group"
           aria-labelledby={labelId}
-          className={cn('grid grid-cols-1 gap-3 pt-2 pb-4', Icon && 'pl-6')}
+          className="grid grid-cols-1 gap-3 pt-2 pb-4 pl-6"
         >
           {children}
         </div>

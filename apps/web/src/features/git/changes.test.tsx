@@ -269,7 +269,9 @@ describe('the changes of a session', () => {
 
     const paused = await openPanel({ shown: { ...session, machine: machine(now, { status: 'paused' }) } });
     expect(await paused.panel.findByRole('button', { name: 'Commit' })).toBeDisabled();
-    expect(paused.panel.getByText(/The next message starts it\.$/)).toBeInTheDocument();
+    expect(paused.panel.getByText('Available when the machine runs')).toBeInTheDocument();
+    // Why is said once, above.
+    expect(paused.panel.getAllByRole('status')).toHaveLength(1);
   });
 
   it('says why a session without a git account cannot push, and still commits', async () => {
@@ -367,7 +369,8 @@ describe('the repositories of a session', () => {
   it('can be removed, with or without their files', async () => {
     const { user, server } = await openPanel({ shown });
     server.on(`DELETE ${REPOSITORIES}/${ID}`, () => Response.json({ operation: null }));
-    await user.click((await section()).getByRole('button', { name: 'Remove acme/web' }));
+    await user.click((await section()).getByRole('button', { name: 'More for acme/web' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove from this session…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove acme/web?' });
     expect(await axeViolations(dialog)).toEqual([]);
     await user.click(within(dialog).getByRole('checkbox', { name: /^Delete its files/ }));

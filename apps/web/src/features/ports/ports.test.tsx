@@ -440,7 +440,16 @@ describe('programs of the person', () => {
 });
 
 describe('when no port can be opened', () => {
-  it.each(['machine_not_running', 'disabled', 'not_configured'] as const)('says why: %s', async (refusal) => {
+  it('says once that the machine does not run, and shows what is there when it does', async () => {
+    const { server } = await openPanel({ refusal: 'machine_not_running' });
+    const access = within(await openTab('Access'));
+    expect(await access.findByRole('status')).toHaveTextContent(/^The machine is not running/);
+    expect(access.getByRole('button', { name: 'Add a port' })).toBeDisabled();
+    expect(access.getByText('Available when the machine runs')).toBeInTheDocument();
+    expect(server.callsTo(OPEN)).toHaveLength(0);
+  });
+
+  it.each(['disabled', 'not_configured'] as const)('says why: %s', async (refusal) => {
     const { show, server } = await openPanel({ refusal });
     const panel = await show();
     expect(await within(panel).findByText(PAGE_REFUSALS[refusal] ?? '')).toBeInTheDocument();

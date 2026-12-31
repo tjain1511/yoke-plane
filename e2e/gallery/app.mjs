@@ -868,7 +868,7 @@ const PAGES = [
   },
   ...fullPanel('paused', 4, {
     files: (panel) => panel.getByText('The machine is paused'),
-    access: (panel) => panel.getByText(/^The machine is (paused|not running)/).first(),
+    access: (panel) => panel.getByText('The machine is paused'),
   }),
   ...fullPanel('running', 1, {
     files: (panel) => panel.getByRole('tree', { name: 'Files of the workspace' }),
@@ -945,7 +945,8 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       const list = (await openTab(page, 'Overview')).getByRole('region', { name: 'Repositories' });
-      await list.getByRole('button', { name: 'Remove acme/api' }).click();
+      await list.getByRole('button', { name: 'More for acme/api' }).click();
+      await page.getByRole('menuitem', { name: 'Remove from this session…' }).click();
       return page.getByRole('alertdialog', { name: 'Remove acme/api?' });
     },
   },
@@ -2477,7 +2478,7 @@ const PAGES = [
     milestone: 'm7',
     path: chat(4),
     mobile: true,
-    ready: async (page) => (await openPorts(page, [])).getByText(/^The machine is not running/),
+    ready: async (page) => (await openPorts(page, [])).getByText('Available when the machine runs'),
   },
   {
     name: 'terminal-ended',
