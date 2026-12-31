@@ -1315,6 +1315,70 @@ const PAGES = [
     },
   },
   {
+    name: 'plugins',
+    milestone: 'm20',
+    path: '/o/acme/settings/plugins',
+    mobile: true,
+    ready: (page) => page.getByRole('list', { name: 'Plugins' }),
+  },
+  {
+    name: 'plugin',
+    milestone: 'm20',
+    path: `/o/acme/settings/plugins/${demoId('026', 1)}`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('list', { name: 'Versions' }).waitFor();
+      await page.getByRole('button', { name: 'Read the repository again' }).click();
+      return page.getByRole('region', { name: 'What is newer' });
+    },
+  },
+  {
+    name: 'plugin-add',
+    milestone: 'm20',
+    path: '/o/acme/settings/plugins/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('radio', { name: 'Upload' }).click();
+      await page
+        .getByLabel('Choose a zip file')
+        .setInputFiles({ name: 'plugins.zip', mimeType: 'application/zip', buffer: Buffer.from('demo') });
+      await page.getByRole('radio', { name: 'delivery' }).click();
+      return page.getByRole('checkbox', { name: 'I have seen what it runs' });
+    },
+  },
+  {
+    name: 'new-session-plugins',
+    milestone: 'm20',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Plugins').click();
+      return page.getByRole('checkbox', { name: 'delivery' });
+    },
+  },
+  {
+    name: 'plugin-commands',
+    milestone: 'm20',
+    path: '/o/acme/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Message' }).fill('/');
+      return page.getByRole('option', { name: '/delivery:ship' });
+    },
+  },
+  {
+    name: 'chat-plugins',
+    milestone: 'm20',
+    path: chat(1),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByText('Used the command').waitFor();
+      await page.getByRole('button', { name: 'Hook of delivery' }).click();
+      return page.getByRole('group', { name: 'Output' });
+    },
+  },
+  {
     name: 'oauth-signed-in',
     milestone: 'm3',
     path: `/o/acme/settings/connectors/${demoId('012', 6)}`,
