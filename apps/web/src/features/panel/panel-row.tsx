@@ -3,7 +3,7 @@ import { ChevronRight, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 
 /** The size of every line of the overview, whether it opens or not. */
-const LINE = 'flex min-h-9 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-10';
+const LINE = 'flex min-h-9 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-11';
 
 /** How many, where the panel has more than one of something. */
 export const Count = ({ children }: { children: number }) => (

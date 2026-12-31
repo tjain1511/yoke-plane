@@ -29,7 +29,7 @@ export const SelectTrigger = forwardRef<ComponentRef<typeof RadixSelect.Trigger>
         ref={ref}
         className={cn(
           controlClassName,
-          'flex h-9 items-center justify-between gap-2 whitespace-nowrap pointer-coarse:h-10',
+          'flex h-9 items-center justify-between gap-2 whitespace-nowrap pointer-coarse:h-11',
           'data-placeholder:text-muted-foreground [&>span]:truncate',
           className,
         )}
@@ -37,7 +37,10 @@ export const SelectTrigger = forwardRef<ComponentRef<typeof RadixSelect.Trigger>
       >
         {children}
         <RadixSelect.Icon asChild>
-          <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform in-data-[state=open]:rotate-180"
+          />
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
     );

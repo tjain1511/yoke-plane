@@ -38,7 +38,7 @@ export function ChangedFiles({ org, place, changes, canLook }: ChangedFilesProps
             {canLook ? (
               <button
                 type="button"
-                className="flex w-full rounded-md px-2 py-1 text-left hover:bg-accent pointer-coarse:min-h-10 pointer-coarse:items-center"
+                className="flex w-full rounded-md px-2 py-1 text-left hover:bg-accent pointer-coarse:min-h-11 pointer-coarse:items-center"
                 onClick={() => {
                   setPath(file.path);
                 }}

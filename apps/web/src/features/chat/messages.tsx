@@ -134,11 +134,7 @@ function TextPartView({ text, status }: TextMessagePartProps) {
   return (
     <div
       data-streaming={streaming}
-      className={cn(
-        'grid min-w-0 gap-3 leading-relaxed wrap-anywhere',
-        streaming &&
-          "[&>:last-child]:after:ml-0.5 [&>:last-child]:after:inline-block [&>:last-child]:after:h-[1.1em] [&>:last-child]:after:w-[2px] [&>:last-child]:after:animate-pulse [&>:last-child]:after:bg-foreground [&>:last-child]:after:align-text-bottom [&>:last-child]:after:content-['']",
-      )}
+      className={cn('grid min-w-0 gap-3 leading-relaxed wrap-anywhere', streaming && 'writing')}
     >
       <Markdown text={text} />
     </div>

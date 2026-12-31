@@ -25,7 +25,7 @@ Rules for what is added later:
 - **What only helps support** goes into **Details**.
 - **It never opens by itself.** The person opens it, or follows something into it: a link to a file, a card of an output, work that was not pushed.
 - **One notice for each tab.** When the machine does not run, one line at the top says why and what helps. Below it is what is kept, and what is off says only "Available when the machine runs".
-- **It lies one step above the page** (`SURFACE` in `session-panel.tsx`). What is there to be read, a file or a diff, has the colour of the page again.
+- **It lies one step above the page** (`bg-panel`). What is there to be read, a file or a diff, has the colour of the page again.
 
 The address has what is shown (`?view=`), so a link leads to the same. Without it the panel is as the person left it, open or closed, with the tab they had last. At first it is closed. The browser keeps that per person, with one width for all tabs, so that going from one to another never moves the conversation. **Use the whole page** gives a file or a diff all the room, and keeps it until **Show the conversation beside it**. A preview has **Full screen** in its place.
 

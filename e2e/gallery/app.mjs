@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
+import { measureFrames } from './frames.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
@@ -28,7 +29,9 @@ const SIZES = {
 /** The widths a phone page is also laid out for, without a picture. */
 const PHONE_WIDTHS = [360, 430];
 /** In CSS pixels, each way. */
-const FINGER = 40;
+const FINGER = 44;
+/** The height of a button in a sentence, with `touch-target-text`: more would cover one in the next line. */
+const FINGER_IN_TEXT = 40;
 /** Pages that are open at the same time. */
 const AT_ONCE = Number(process.env.VISUAL_AT_ONCE ?? 4);
 /** As in apps/web/src/demo, which has the numbers in SESSION_IDS, PROFILE_IDS, CONNECTOR_IDS and so on. */
@@ -801,6 +804,17 @@ const PAGES = [
       return page.getByRole('button', { name: 'Remove design.png' });
     },
   },
+  {
+    name: 'chat-machine-failed',
+    path: chat(6),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByText('The machine is ready.').waitFor();
+      const moving = await page.getByRole('log').locator('.status-text, .glyph').count();
+      if (moving > 0) throw new Error('a machine that is gone is still on its way');
+      return page.getByText(/^The machine did not start in time/);
+    },
+  },
   { name: 'chat-failed', path: chat(3), ready: (page) => page.getByRole('button', { name: 'Retry' }) },
   {
     name: 'panel-overview',
@@ -865,6 +879,8 @@ const PAGES = [
   // Nothing of the panel, and what its button says about it.
   {
     name: 'panel-toggle',
+    // A tooltip is outside of every landmark.
+    scope: 'header',
     milestone: 'm11',
     laptop: true,
     path: chat(4),
@@ -878,6 +894,7 @@ const PAGES = [
   },
   {
     name: 'panel-row-menu',
+    scope: '[role=menu]',
     milestone: 'm11',
     laptop: true,
     mobile: true,
@@ -2598,7 +2615,7 @@ mkdirSync(OUT, { recursive: true });
 const problems = [];
 
 /** Controls that a finger can miss, and fields that make Safari zoom into the page. */
-function findSmallControls({ scope, finger }) {
+function findSmallControls({ scope, finger, fingerInText }) {
   const root = document.querySelector(scope) ?? document.body;
   const controls = 'a[href], button, input, textarea, select, summary, [role^=menuitem], [role=option]';
   const number = (value) => Number.parseFloat(value) || 0;
@@ -2631,7 +2648,8 @@ function findSmallControls({ scope, finger }) {
       height = Math.max(height, around.height);
       width = Math.max(width, around.width);
     }
-    if (Math.round(width) < finger || Math.round(height) < finger) {
+    const enough = element.matches('.touch-target-text') ? fingerInText : finger;
+    if (Math.round(width) < finger || Math.round(height) < enough) {
       found.push(`${nameOf(element)} is ${Math.round(width)} by ${Math.round(height)} px`);
     }
     const typed = element.matches('textarea, input:not([type=checkbox], [type=radio], [type=file])');
@@ -2688,7 +2706,11 @@ async function check(
     );
     if (wide) problems.push(`${where}: the sidebar scrolls sideways`);
     if (device.hasTouch) {
-      const small = await page.evaluate(findSmallControls, { scope: scope ?? 'body', finger: FINGER });
+      const small = await page.evaluate(findSmallControls, {
+        scope: scope ?? 'body',
+        finger: FINGER,
+        fingerInText: FINGER_IN_TEXT,
+      });
       for (const control of small) problems.push(`${where}: ${control}`);
     }
     await page.addScriptTag({ path: AXE_PATH });
@@ -2754,6 +2776,8 @@ await Promise.all(
   }),
 );
 await browser.close();
+// Alone, because pages that are checked at the same time would take the processor. Only with all pages.
+if (part === 1 && wanted.length === 0) problems.push(...(await measureFrames()));
 
 for (const problem of problems.sort()) console.error(problem);
 console.error(problems.length === 0 ? 'No problems found' : `${problems.length} problems found`);

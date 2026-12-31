@@ -14,6 +14,7 @@ const SIZES = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, hei
 const PAGES = [
   { name: 'gallery', path: '/gallery', heading: 'Component gallery', overlays: true },
   { name: 'brand', path: '/gallery/brand', heading: 'Brand', overlays: false },
+  { name: 'motion', path: '/gallery/motion', heading: 'Elevation and motion', overlays: false },
 ];
 
 mkdirSync(OUT, { recursive: true });

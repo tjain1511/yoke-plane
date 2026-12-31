@@ -16,7 +16,7 @@ export const FEEDBACK_ICONS: Record<FeedbackVariant, LucideIcon> = {
   destructive: CircleAlert,
 };
 
-const alertVariants = cva('flex items-start gap-3 rounded-lg border p-4 text-sm max-sm:flex-wrap', {
+const alertVariants = cva('flex items-start gap-3 rounded-lg border p-4 text-sm shadow-xs max-sm:flex-wrap', {
   variants: {
     variant: {
       info: 'border-info/25 bg-info/5 [&>svg]:text-info',
@@ -147,10 +147,11 @@ export function Progress({ label, value, className }: ProgressProps) {
     >
       <RadixProgress.Indicator
         className={cn(
-          'h-full rounded-full bg-primary transition-[width] duration-(--duration-slow)',
-          percent === null && 'w-1/3 animate-skeleton',
+          'h-full rounded-full bg-primary transition-transform duration-(--duration-slow)',
+          percent === null ? 'w-1/3 animate-skeleton' : 'w-full',
         )}
-        style={percent === null ? undefined : { width: `${String(percent)}%` }}
+        // Moved instead of made wider, which would lay out the page again in every frame.
+        style={percent === null ? undefined : { transform: `translateX(${String(percent - 100)}%)` }}
       />
     </RadixProgress.Root>
   );

@@ -60,9 +60,6 @@ export interface SessionPanelProps {
   toggle: RefObject<HTMLButtonElement | null>;
 }
 
-/** One step away from the page, in the panel and in the sheet. What is there to be read lies on the page again. */
-const SURFACE = 'bg-muted dark:bg-card';
-
 /**
  * Everything about a session that is not its conversation: beside it, or on a small screen a sheet over it.
  * Nothing is left of it while it is closed. The header has the button that opens it.
@@ -80,8 +77,7 @@ export function SessionPanel(props: SessionPanelProps) {
         id={id}
         aria-label="Session panel"
         className={cn(
-          'group/panel relative flex min-h-0 animate-enter-right border-l border-border',
-          SURFACE,
+          'group/panel relative flex min-h-0 animate-enter-right border-l border-border bg-panel',
           wide ? 'min-w-0 flex-1 border-l-0' : 'shrink-0',
         )}
         // The conversation keeps enough to be read.
@@ -145,10 +141,8 @@ export function SessionPanel(props: SessionPanelProps) {
       <SheetContent
         id={id}
         aria-describedby={undefined}
-        className={cn(
-          'w-full max-w-none sm:max-w-2xl max-sm:border-l-0 max-sm:data-[state=closed]:animate-slide-out-bottom max-sm:data-[state=open]:animate-slide-in-bottom',
-          SURFACE,
-        )}
+        fromBelowOnPhone
+        className="w-full max-w-none bg-panel sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           toggle.current?.focus();

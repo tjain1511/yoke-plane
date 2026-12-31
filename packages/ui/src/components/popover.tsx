@@ -83,7 +83,7 @@ export function Tooltip({
             onPointerDownOutside={(event) => {
               if (openOnPress && trigger.current?.contains(event.target as Node)) event.preventDefault();
             }}
-            className="z-(--z-tooltip) max-w-64 origin-(--radix-tooltip-content-transform-origin) animate-pop-in rounded-md bg-primary px-2.5 py-1.5 text-xs text-primary-foreground data-[state=closed]:animate-pop-out"
+            className="z-(--z-tooltip) max-w-64 origin-(--radix-tooltip-content-transform-origin) animate-pop-in rounded-md bg-primary px-2.5 py-1.5 text-xs text-primary-foreground shadow-md data-[state=closed]:animate-pop-out"
           >
             {content}
           </RadixTooltip.Content>

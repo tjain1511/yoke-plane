@@ -11,9 +11,12 @@ import {
   PageHeader,
   Pagination,
   RelativeTime,
+  Segments,
   SessionStatusBadge,
   Skeleton,
   useArrivals,
+  useChange,
+  useGlide,
 } from '@yoke/ui';
 import { Archive, ListChecks, Pin } from 'lucide-react';
 import { type ReactNode, useId, useRef, useState } from 'react';
@@ -60,8 +63,8 @@ export function SessionsPage() {
         description="Conversations with agents, each on its own machine."
         actions={startSession}
       />
-      <div className="mb-4 flex flex-wrap gap-3">
-        <FilterTabs
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Segments
           label="Status"
           value={status}
           options={[
@@ -73,7 +76,7 @@ export function SessionsPage() {
           }}
         />
         {access.readAllSessions && (
-          <FilterTabs
+          <Segments
             label="Owner"
             value={owner}
             options={[
@@ -113,39 +116,6 @@ export function SessionsPage() {
   );
 }
 
-interface FilterTabsProps<T extends string> {
-  label: string;
-  value: T;
-  options: readonly (readonly [T, string])[];
-  onChange: (value: T) => void;
-}
-
-/** Looks like tabs, but filters one list, so it is a group of toggle buttons. */
-function FilterTabs<T extends string>({ label, value, options, onChange }: FilterTabsProps<T>) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex h-9 w-fit items-center gap-1 rounded-lg bg-muted p-1 pointer-coarse:h-12"
-    >
-      {options.map(([option, text]) => (
-        <Button
-          key={option}
-          size="sm"
-          variant={option === value ? 'outline' : 'ghost'}
-          aria-pressed={option === value}
-          className={option === value ? 'h-7' : 'h-7 text-muted-foreground'}
-          onClick={() => {
-            onChange(option);
-          }}
-        >
-          {text}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 function SessionList({
   query,
   emptyAction,
@@ -164,6 +134,7 @@ function SessionList({
   const arrivals = useArrivals(sessions.data !== undefined);
   const items = sessions.data?.items ?? [];
   const list = useRef<HTMLUListElement>(null);
+  const glide = useGlide(list);
   const { act, dialogs, focusRow } = useSessionActions({ sessions: items, container: list });
   const selection = useSelection(items);
 
@@ -186,12 +157,12 @@ function SessionList({
   const isEmpty = items.length === 0 && pageNumber === 1;
   return (
     <>
-      <div className="grid gap-4">
+      <div className="grid animate-fade-in gap-4">
         {isEmpty ? (
           <NoSessions archived={query.status === 'archived'} action={emptyAction} />
         ) : (
           <Card className="block overflow-hidden py-0">
-            <ul ref={list} {...arrivals} aria-label="Sessions" className="divide-y divide-border">
+            <ul ref={glide} {...arrivals} aria-label="Sessions" className="relative divide-y divide-border">
               {items.map((session) => (
                 <SessionRow
                   key={session.id}
@@ -276,6 +247,7 @@ function SessionRow({ session, now, showOwner, onAction, onFocusBack, selection 
   /** Whether Shift was down when the row was pressed. The checkbox itself does not say. */
   const isRange = useRef(false);
   const status = statusOf(session, session.state, session.turnFailure);
+  const change = useChange(status.label);
   // Without a name they have left the organization.
   const owner = session.owner?.displayName ?? `Former member ${shortId(session.ownerUserId)}`;
   return (
@@ -288,8 +260,9 @@ function SessionRow({ session, now, showOwner, onAction, onFocusBack, selection 
       }}
     >
       <li
+        {...change}
         className={cn(
-          'arrive group/row relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/50 lg:flex-nowrap',
+          'arrive highlight group/row flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/60 has-[a:active]:bg-muted lg:flex-nowrap',
           // The place of the button stays, so that nothing moves when rows are chosen instead.
           'lg:pr-14',
           selection && 'select-none',

@@ -238,7 +238,7 @@ export function NavigationSection() {
       <Columns>
         <Specimen title="Tabs with pictures, with room and without">
           {['w-120', 'w-80'].map((width) => (
-            <Tabs key={width} defaultValue="overview" className="max-w-full gap-3">
+            <Tabs key={width} defaultValue="overview" className="min-w-0 grid-cols-1 gap-3">
               <div className={`${width} @container/tabs max-w-full border-b border-border`}>
                 <IconTabsList aria-label={`Parts of an example, ${width === 'w-80' ? 'narrow' : 'wide'}`}>
                   <IconTabsTrigger value="overview" icon={LayoutList}>

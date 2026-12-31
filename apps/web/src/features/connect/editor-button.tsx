@@ -11,7 +11,7 @@ export function EditorButton() {
       variant="ghost"
       size="sm"
       aria-label="Open in editor"
-      className="max-lg:px-2 max-md:hidden pointer-coarse:min-w-10"
+      className="max-lg:px-2 max-md:hidden pointer-coarse:min-w-11"
       onClick={() => {
         machine.connect({ type: 'editor' });
       }}

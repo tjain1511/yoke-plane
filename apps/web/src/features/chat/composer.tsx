@@ -104,7 +104,7 @@ export function Composer({
         {/* One box to look at: the text, and below it the controls. */}
         <div
           className={cn(
-            'relative grid grid-cols-1 rounded-2xl border border-input bg-background p-2 shadow-xs transition-colors',
+            'relative grid grid-cols-1 rounded-2xl border border-input bg-raised p-2 shadow-sm transition-colors',
             // Only while somebody writes. The controls in it have rings of their own.
             'has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring',
             disabledReason !== null && 'border-border bg-muted shadow-none',
@@ -128,8 +128,8 @@ export function Composer({
             // Beside the keyboard of a phone there still has to be a conversation to see.
             className="max-h-[min(--spacing(60),40dvh)]"
           />
-          <div className="@container mt-1.5 flex items-center gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="@container mt-1.5 flex items-center gap-2 pointer-coarse:gap-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1 pointer-coarse:gap-0">
               {disabledReason === null && <AttachButton images={images} />}
               {tools}
               {choices}
@@ -261,7 +261,7 @@ function useSuggestions(
       'aria-activedescendant': optionId(index),
     },
     list: (
-      <div className="absolute inset-x-0 bottom-full z-(--z-popover) mb-2 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md">
+      <div className="absolute inset-x-0 bottom-full z-(--z-popover) mb-2 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md animate-rise-in">
         <p className="flex items-center justify-between px-2 py-1.5 text-xs text-muted-foreground">
           <span>{commands.length > 0 ? 'Commands of plugins' : 'Directives of the scripted harness'}</span>
           <span className="max-sm:hidden">
@@ -281,7 +281,7 @@ function useSuggestions(
               id={optionId(at)}
               role="option"
               aria-selected={at === index}
-              className="flex cursor-pointer pointer-coarse:min-h-10 pointer-coarse:items-center flex-wrap items-baseline justify-between gap-x-4 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-selected:bg-accent"
+              className="flex cursor-pointer pointer-coarse:min-h-11 pointer-coarse:items-center flex-wrap items-baseline justify-between gap-x-4 rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-selected:bg-accent"
               // Before the input loses the focus.
               onMouseDown={(event) => {
                 event.preventDefault();

@@ -173,6 +173,7 @@
     "e2e/run.sh": { "e2e": ["conversation"], "steps": ["chat"] },
     "e2e/gallery/app.mjs": { "demo": true },
     "e2e/gallery/caret.mjs": { "demo": ["markdown"], "steps": ["chat"] },
+    "e2e/gallery/frames.mjs": { "demo": true },
     "e2e/gallery/gallery.mjs": { "gallery": true },
     "e2e/gallery/harness.mjs": {},
     "e2e/gallery/hosted.mjs": { "hosted": true },

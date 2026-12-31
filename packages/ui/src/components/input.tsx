@@ -12,7 +12,7 @@ export const controlClassName = [
   'w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs',
   // Safari on a phone zooms into a field with smaller text, and stays there.
   'pointer-coarse:text-base',
-  'transition-colors placeholder:text-muted-foreground',
+  'transition-colors pointer-fine:hover:border-muted-foreground/70 placeholder:text-muted-foreground',
   'disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60',
   'aria-invalid:border-destructive aria-invalid:focus-visible:outline-destructive',
 ].join(' ');
@@ -21,7 +21,7 @@ export type InputProps = ComponentPropsWithoutRef<'input'>;
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(props, ref) {
   const { className, ...rest } = useFieldProps(props);
-  return <input ref={ref} className={cn(controlClassName, 'h-9 pointer-coarse:h-10', className)} {...rest} />;
+  return <input ref={ref} className={cn(controlClassName, 'h-9 pointer-coarse:h-11', className)} {...rest} />;
 });
 
 export interface TextareaProps extends ComponentPropsWithoutRef<'textarea'> {

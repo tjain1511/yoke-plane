@@ -13,7 +13,7 @@ const KEYS: { key: DesktopKey; content?: ReactNode }[] = [
   { key: 'Down', content: <ArrowDown aria-hidden /> },
   { key: 'Right', content: <ArrowRight aria-hidden /> },
 ];
-const LOOK = 'shrink-0 min-w-10 flex-1 px-2 font-mono pointer-coarse:text-xs';
+const LOOK = 'shrink-0 min-w-11 flex-1 px-2 font-mono pointer-coarse:text-xs';
 
 /** For fingers: the keys that a phone lacks, and a way to its own keyboard. */
 export function DesktopKeyBar({

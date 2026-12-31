@@ -112,9 +112,9 @@ export const DropdownMenuRadioItem = forwardRef<
 export const DropdownMenuSegment = withClass(
   RadixMenu.RadioItem,
   [
-    'flex grow cursor-default items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs select-none pointer-coarse:min-h-10',
+    'flex grow cursor-default items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors select-none pointer-coarse:min-h-11',
     'text-muted-foreground data-highlighted:text-foreground focus-visible:-outline-offset-2',
-    'data-[state=checked]:bg-popover data-[state=checked]:font-medium data-[state=checked]:text-foreground',
+    'data-[state=checked]:bg-thumb data-[state=checked]:font-medium data-[state=checked]:text-foreground',
     'data-[state=checked]:shadow-xs data-disabled:pointer-events-none data-disabled:opacity-50',
     '[&_svg]:size-3 [&_svg]:shrink-0',
   ].join(' '),

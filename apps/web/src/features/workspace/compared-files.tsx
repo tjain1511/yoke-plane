@@ -94,7 +94,7 @@ function File({
           type="button"
           aria-expanded={open}
           title={path}
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent focus-visible:-outline-offset-2 pointer-coarse:min-h-10"
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-xs hover:bg-accent focus-visible:-outline-offset-2 pointer-coarse:min-h-11"
           onClick={() => {
             onOpenChange(!open);
           }}

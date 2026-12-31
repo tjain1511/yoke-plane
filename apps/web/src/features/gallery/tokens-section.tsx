@@ -4,9 +4,12 @@ import { Row, Specimen } from './specimen.tsx';
 
 const COLOURS = [
   'background',
+  'panel',
   'foreground',
   'card',
   'card-foreground',
+  'raised',
+  'thumb',
   'popover',
   'popover-foreground',
   'primary',

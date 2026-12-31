@@ -12,8 +12,6 @@ const ROOT = join(import.meta.dirname, '../../../..');
 /** Another spinner than the shared ones: an icon that turns, or a pulse of its own. */
 const AD_HOC =
   /\bLoader(?:2|Circle|Pinwheel)?\b(?=[^']*lucide)|<Loader(?:2|Circle|Pinwheel)?\b|(?<![\w-])animate-(?:spin|pulse|ping|bounce)\b/;
-/** Where something blinks that is no wait: the caret of an answer that is being written. */
-const ALLOWED = ['apps/web/src/features/chat/messages.tsx'];
 /** Words that stand alone, without the picture that says that something goes on. */
 const BARE = />\s*Loading[^<{]*…?\s*<\/(?:p|div|li|td)>/;
 
@@ -49,7 +47,7 @@ describe('waiting', () => {
     expect(files.length).toBeGreaterThan(10);
     const bad = files.filter((file) => {
       const text = readFileSync(join(ROOT, file), 'utf8');
-      return (AD_HOC.test(text) && !ALLOWED.includes(file)) || BARE.test(text);
+      return AD_HOC.test(text) || BARE.test(text);
     });
     expect(bad).toEqual([]);
   });

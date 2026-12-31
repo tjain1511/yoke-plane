@@ -235,7 +235,7 @@ function TabStrip({ tabs, active, tabId, onSelect, onClose }: TabStripProps) {
               aria-keyshortcuts="Delete"
               tabIndex={selected ? 0 : -1}
               className={cn(
-                'h-7 shrink-0 rounded-md px-2 text-xs whitespace-nowrap transition-colors focus-visible:-outline-offset-2 pointer-coarse:min-h-10',
+                'h-7 shrink-0 rounded-md px-2 text-xs whitespace-nowrap transition-colors focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
                 selected ? 'bg-secondary font-medium' : 'text-muted-foreground hover:bg-accent',
               )}
               // With the mouse, somebody wants to type in the terminal, which gets the focus then.
@@ -468,7 +468,7 @@ function TouchKeys({
   control: boolean;
   onControl: () => void;
 }) {
-  const look = 'min-w-9 flex-1 px-1 font-mono pointer-coarse:text-xs';
+  const look = 'min-w-11 flex-1 px-1 font-mono pointer-coarse:text-xs';
   // The terminal keeps the focus, and with it the keyboard stays on the screen.
   const keepFocus = (event: MouseEvent) => {
     event.preventDefault();
@@ -477,7 +477,7 @@ function TouchKeys({
     <div
       role="group"
       aria-label="Keys"
-      className="flex shrink-0 gap-1 border-b border-border px-3 py-1 pointer-fine:hidden"
+      className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border px-1 py-1 pointer-fine:hidden"
     >
       <Button
         variant={control ? 'default' : 'secondary'}
@@ -551,7 +551,7 @@ function Distance({ latency: { totalMs, machineMs } }: { latency: Latency }) {
         type="button"
         aria-label={`Distance: ${whole}`}
         className={cn(
-          'cursor-default rounded-sm text-xs tabular-nums pointer-coarse:min-h-10 pointer-coarse:min-w-10',
+          'cursor-default rounded-sm text-xs tabular-nums pointer-coarse:min-h-11 pointer-coarse:min-w-11',
           totalMs >= FAR_MS ? 'text-warning' : 'text-muted-foreground',
         )}
       >

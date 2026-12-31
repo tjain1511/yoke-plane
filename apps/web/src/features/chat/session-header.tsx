@@ -54,9 +54,9 @@ export function SessionHeader(props: SessionHeaderProps) {
     // the title needs the room, so what the sidebar or the menu has too is left out.
     <header
       ref={bar}
-      className="shrink-0 border-b border-border px-gutter py-2.5 max-md:px-2 max-md:pt-[calc(--spacing(2)+env(safe-area-inset-top))] max-md:pb-2"
+      className="shrink-0 border-b border-border px-gutter py-2.5 max-md:px-1 max-md:pt-[calc(--spacing(2)+env(safe-area-inset-top))] max-md:pb-2"
     >
-      <div className="flex min-h-8 min-w-0 items-center gap-2 max-md:min-h-10 max-md:gap-1">
+      <div className="flex min-h-8 min-w-0 items-center gap-2 max-md:min-h-11 max-md:gap-0">
         <NavigationButton />
         <Button asChild variant="ghost" size="icon" className="-ml-2 size-8 max-lg:hidden">
           <Link to="/o/$orgSlug/sessions" params={{ orgSlug: org }} aria-label="Back to sessions">
@@ -78,7 +78,7 @@ export function SessionHeader(props: SessionHeaderProps) {
           <>
             {/* The state is below the title, and on a desktop before the buttons. */}
             <div className="min-w-0 max-lg:grid max-md:px-1 lg:contents">
-              <h1 className="truncate text-base font-semibold max-md:text-sm" title={title}>
+              <h1 className="truncate text-base font-semibold tracking-tight max-md:text-sm" title={title}>
                 {title}
               </h1>
               <SessionStatusBadge

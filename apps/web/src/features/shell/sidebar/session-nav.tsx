@@ -10,8 +10,10 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   IconButton,
+  ScrollEdge,
   Skeleton,
   useArrivals,
+  useGlide,
 } from '@yoke/ui';
 import { ListFilter } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -65,6 +67,7 @@ export function SessionNav({ grouping, onGroupingChange }: SessionNavProps) {
         onScroll={loadMore}
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
+        <ScrollEdge className="-mx-2" />
         {pages && pinned.data ? (
           <SessionLists
             pinned={pinned.data.items}
@@ -162,6 +165,7 @@ function Groups({ groups }: { groups: SessionGroup[] }) {
   const { sessionId: openId } = useParams({ strict: false });
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
+  const glide = useGlide(container);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const sessions = groups.flatMap((group) => group.sessions);
   const has = (wanted: string | null | undefined) => sessions.some((session) => session.id === wanted);
@@ -192,9 +196,9 @@ function Groups({ groups }: { groups: SessionGroup[] }) {
   return (
     <>
       <div
-        ref={container}
+        ref={glide}
         // A column of a set width, so that a long title is cut off and does not widen the list.
-        className="grid grid-cols-1 gap-3"
+        className="relative grid animate-fade-in grid-cols-1 gap-3"
         onKeyDown={onKeyDown}
         onFocus={({ target }) => {
           const row = target.closest('li')?.querySelector<HTMLElement>('[data-session-row]');
@@ -235,7 +239,7 @@ function SkeletonRows({ count = WIDTHS.length }: { count?: number }) {
   return (
     <div aria-hidden className="grid gap-px">
       {WIDTHS.slice(0, count).map((width) => (
-        <div key={width} className="flex h-8 items-center px-2.5 pointer-coarse:h-10">
+        <div key={width} className="flex h-8 items-center px-2.5 pointer-coarse:h-11">
           <Skeleton className={`h-3 ${width}`} />
         </div>
       ))}

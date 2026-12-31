@@ -1,4 +1,4 @@
-import { cn } from '@yoke/ui';
+import { cn, LiveValue } from '@yoke/ui';
 
 export interface MeterProps {
   label: string;
@@ -17,7 +17,7 @@ export function Meter({ label, value, limit, text, hint }: MeterProps) {
     <div className="grid gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="text-sm font-medium">{label}</span>
-        <span className="text-sm tabular-nums">{text}</span>
+        <LiveValue className="text-sm">{text}</LiveValue>
       </div>
       {share !== null && limit !== null && (
         <div
@@ -31,10 +31,10 @@ export function Meter({ label, value, limit, text, hint }: MeterProps) {
         >
           <div
             className={cn(
-              'h-full rounded-full',
+              'h-full rounded-full transition-[transform,background-color] duration-(--duration-slow)',
               share >= 1 ? 'bg-destructive' : share >= 0.8 ? 'bg-warning' : 'bg-primary',
             )}
-            style={{ width: `${String(share * 100)}%` }}
+            style={{ transform: `translateX(${String((share - 1) * 100)}%)` }}
           />
         </div>
       )}

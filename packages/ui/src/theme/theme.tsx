@@ -14,7 +14,7 @@ export type ResolvedTheme = Exclude<Theme, 'system'>;
 /** Also read by the inline script in apps/web/index.html, which applies the theme before first paint. */
 export const THEME_STORAGE_KEY = 'yoke-theme';
 /** `--background` of each theme, for the bars of the browser. Also in apps/web/index.html. */
-export const BROWSER_COLOURS: Record<ResolvedTheme, string> = { light: '#ffffff', dark: '#0c0c0c' };
+export const BROWSER_COLOURS: Record<ResolvedTheme, string> = { light: '#fcfcfc', dark: '#0c0c0c' };
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 interface ThemeContextValue {

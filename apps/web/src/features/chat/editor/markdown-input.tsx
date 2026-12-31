@@ -11,7 +11,7 @@ import { isInFence, type Token, tokensOf } from './tokens.ts';
  * other font, a part in monospace would be wider than the same part in the field.
  */
 const METRICS =
-  'px-2 py-1.5 text-left font-mono text-sm/6 wrap-break-word whitespace-pre-wrap pointer-coarse:py-2 pointer-coarse:text-base/6 [font-variant-ligatures:none] [tab-size:4]';
+  'px-2 py-1.5 text-left font-mono text-sm/6 wrap-break-word whitespace-pre-wrap pointer-coarse:py-2.5 pointer-coarse:text-base/6 [font-variant-ligatures:none] [tab-size:4]';
 
 export interface MarkdownInputProps extends Omit<
   ComponentPropsWithoutRef<'textarea'>,

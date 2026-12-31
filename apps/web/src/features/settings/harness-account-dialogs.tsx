@@ -161,6 +161,7 @@ function NewAccountForm({
     return harness.signIn && possible.includes('subscription_stored') ? 'subscription_stored' : possible[0];
   };
   const form = useForm<AccountForm>({
+    mode: 'onChange',
     resolver: zodResolver(AccountForm),
     defaultValues: {
       harness: first.kind,
@@ -430,7 +431,11 @@ export function RotateAccountDialog({
     account.mode === 'subscription_stored' &&
     harnesses.data?.items.some(({ kind, signIn }) => kind === account.harness && signIn) === true;
   const signsIn = canSignIn && !pasting;
-  const form = useForm({ resolver: zodResolver(RotateForm), defaultValues: { credential: '' } });
+  const form = useForm({
+    mode: 'onChange',
+    resolver: zodResolver(RotateForm),
+    defaultValues: { credential: '' },
+  });
   const problem = form.formState.errors.credential?.message;
   const submit = form.handleSubmit(({ credential }) => {
     form.resetField('credential', { defaultValue: '' });

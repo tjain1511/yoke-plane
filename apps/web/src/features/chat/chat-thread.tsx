@@ -1,6 +1,6 @@
-import { AssistantRuntimeProvider, ThreadPrimitive } from '@assistant-ui/react';
+import { AssistantRuntimeProvider, ThreadPrimitive, useThreadViewport } from '@assistant-ui/react';
 import type { Session, TurnChange } from '@yoke/contracts';
-import { Alert, Button, EmptyState, toast, useArrivals } from '@yoke/ui';
+import { Alert, Button, cn, EmptyState, ScrollEdge, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, ShieldQuestion } from 'lucide-react';
 import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AddRepositoryButton } from '../git/repository-list.tsx';
@@ -8,6 +8,7 @@ import { errorMessage } from '../../api/api-error.ts';
 import { useSessionPlugins } from '../../api/plugins-queries.ts';
 import { useHarnessModels } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
+import { useOnline } from '../../lib/use-online.ts';
 import { useServices } from '../../services.tsx';
 import { previewOf } from '../attachments/image-drafts.ts';
 import { useComposerImages } from '../attachments/use-composer-images.ts';
@@ -94,6 +95,14 @@ function latestAnswer({ items }: Timeline): string {
       : [],
   );
   return texts.at(-1) ?? '';
+}
+
+/** Another one each time that something is added at the end, also to an answer that is being written. */
+function endOf({ items }: Timeline): string {
+  const last = items.at(-1);
+  if (last?.kind !== 'assistant') return last?.key ?? '';
+  const part = last.parts.at(-1);
+  return `${last.key} ${String(last.parts.length)} ${part?.type === 'text' ? String(part.text.length) : ''}`;
 }
 
 /** Finds the turn of the last thing the agent said in it, so that its model is shown once. */
@@ -261,6 +270,7 @@ export function ChatThread({
             tabIndex={0}
             className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:-outline-offset-2"
           >
+            <ScrollEdge />
             {/* Headings in answers start one level below this one. */}
             <h2 className="sr-only">Conversation</h2>
             <div className="mx-auto grid w-full max-w-3xl gap-6 px-gutter py-6">
@@ -302,18 +312,7 @@ export function ChatThread({
                 />
               )}
             </div>
-            <div className="pointer-events-none sticky bottom-4 flex h-0 items-end justify-center">
-              <ThreadPrimitive.ScrollToBottom asChild>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="pointer-events-auto rounded-full bg-background shadow-md disabled:invisible"
-                >
-                  <ArrowDown aria-hidden />
-                  Jump to latest
-                </Button>
-              </ThreadPrimitive.ScrollToBottom>
-            </div>
+            <JumpToLatest end={endOf(timeline)} />
           </ThreadPrimitive.Viewport>
           <div aria-live="polite" className="sr-only">
             {latestAnswer(timeline)}
@@ -387,7 +386,41 @@ export function ChatThread({
   );
 }
 
+/** While the end is out of sight. With a dot once something came that the person has not scrolled to. */
+function JumpToLatest({ end }: { end: string }) {
+  const isAtBottom = useThreadViewport((viewport) => viewport.isAtBottom);
+  const [seen, setSeen] = useState(end);
+  if (isAtBottom && seen !== end) setSeen(end);
+  const hasNews = !isAtBottom && seen !== end;
+  return (
+    <div className="pointer-events-none sticky bottom-4 flex h-0 items-end justify-center">
+      <ThreadPrimitive.ScrollToBottom asChild>
+        <Button
+          size="sm"
+          variant="outline"
+          className={cn(
+            'pointer-events-auto rounded-full shadow-md',
+            'transition-[color,background-color,border-color,opacity,scale,visibility]',
+            'disabled:invisible disabled:scale-90 disabled:opacity-0',
+          )}
+        >
+          <ArrowDown aria-hidden />
+          Jump to latest
+          {hasNews && (
+            <span className="size-2 animate-mark-in rounded-full bg-brand">
+              <span className="sr-only">. There is something new.</span>
+            </span>
+          )}
+        </Button>
+      </ThreadPrimitive.ScrollToBottom>
+    </div>
+  );
+}
+
 function ConnectionBanner({ connection, onReconnect }: Pick<ChatThreadProps, 'connection' | 'onReconnect'>) {
+  const online = useOnline();
+  // Then the page says so already.
+  if (connection === 'reconnecting' && !online) return null;
   if (connection === 'reconnecting') {
     return (
       <Alert variant="info" title="Reconnecting" className="arrive py-2.5">
