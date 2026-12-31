@@ -830,6 +830,7 @@ export interface Database {
     plugin_name: string;
     granted_by: string;
     granted_at: Date;
+    without_connectors: Generated<boolean>;
   };
   turn_plugins: {
     organization_id: string;

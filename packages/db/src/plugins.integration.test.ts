@@ -107,7 +107,9 @@ describe('plugins', () => {
       expect(await store.read(trx, acme, theirs.versionId)).toBeUndefined();
     });
     const { sessionId } = await createTestSession(db.app, acme, now);
-    const grant = inAcme((trx) => setSessionPlugins(trx, acme, { sessionId, plugins: [theirs], now }));
+    const grant = inAcme((trx) =>
+      setSessionPlugins(trx, acme, { sessionId, plugins: [theirs], withoutConnectors: false, now }),
+    );
     await expect(grant).rejects.toThrow(/foreign key/);
   });
 
@@ -115,7 +117,8 @@ describe('plugins', () => {
     const { sessionId, turnId } = await createTestSession(db.app, acme, now);
     const [one, two] = [await made('one'), await made('two')];
     await inAcme(async (trx) => {
-      const set = (plugins: Plugin[]) => setSessionPlugins(trx, acme, { sessionId, plugins, now });
+      const set = (plugins: Plugin[]) =>
+        setSessionPlugins(trx, acme, { sessionId, plugins, withoutConnectors: false, now });
       expect(await set([one, two])).toEqual({ granted: [one.id, two.id], revoked: [] });
       expect(await set([two])).toEqual({ granted: [], revoked: [one.id] });
       const plugins = await listSessionPlugins(trx, acme, sessionId);
@@ -137,7 +140,12 @@ describe('plugins', () => {
     await inAcme(async (trx) => {
       await updatePlugin(trx, acme, plugin, { disabled: true, now });
       expect(await getPlugin(trx, acme, plugin.id)).toMatchObject({ disabledAt: now });
-      await setSessionPlugins(trx, acme, { sessionId, plugins: [plugin, shared], now });
+      await setSessionPlugins(trx, acme, {
+        sessionId,
+        plugins: [plugin, shared],
+        withoutConnectors: false,
+        now,
+      });
       await removePlugin(trx, acme, store, { id: shared.id, now });
       expect((await listSessionPlugins(trx, acme, sessionId)).map(({ name }) => name)).toEqual(['going']);
       // What happens when its owner leaves.
@@ -184,7 +192,8 @@ describe('plugins', () => {
     await inAcme(async (trx) => {
       const names = async (id = sessionId) =>
         (await listSessionConnectors(trx, acme, id)).map(({ name }) => name);
-      const give = (plugins: Plugin[]) => setSessionPlugins(trx, acme, { sessionId, plugins, now });
+      const give = (plugins: Plugin[]) =>
+        setSessionPlugins(trx, acme, { sessionId, plugins, withoutConnectors: false, now });
       expect(await names()).toEqual([]);
       await give([plugin]);
       expect([await names(), await names(without)]).toEqual([['of-plugin'], []]);
@@ -217,6 +226,14 @@ describe('plugins', () => {
       expect(await names()).toEqual(['of-plugin']);
       await give([]);
       expect(await names()).toEqual([]);
+      // Given by somebody who may not use connectors.
+      await setSessionPlugins(trx, acme, { sessionId, plugins: [plugin], withoutConnectors: true, now });
+      expect(await names()).toEqual([]);
+      await give([plugin]);
+      expect(await names()).toEqual([]);
+      await give([]);
+      await give([plugin]);
+      expect(await names()).toEqual(['of-plugin']);
     });
   });
 });

@@ -42,6 +42,21 @@ export function PluginsSection({ org, session, access }: PluginsSectionProps) {
 
 const Loading = () => <LoadingRows label="Loading the plugins" rows={2} />;
 
+/** Why the agent does not have what the page of the plugin promises. */
+const WithoutConnectors = ({ granted, canChange }: { granted: SessionPluginView[]; canChange: boolean }) => {
+  const names = granted
+    .filter(({ withoutConnectors, contents }) => withoutConnectors && contents.remoteServers.length > 0)
+    .map(({ name }) => name);
+  return (
+    names.length > 0 && (
+      <Alert title={`Without the connectors of ${names.join(', ')}`}>
+        The plugin was given to this session with a right that does not cover connectors, for example by an
+        API token.{canChange && ' To have them, take the plugin out and choose it again.'}
+      </Alert>
+    )
+  );
+};
+
 const Granted = ({ granted }: { granted: SessionPluginView[] }) => (
   <>
     <ul aria-label="Plugins" className="grid gap-3">
@@ -55,6 +70,7 @@ const Granted = ({ granted }: { granted: SessionPluginView[] }) => (
         </li>
       ))}
     </ul>
+    <WithoutConnectors granted={granted} canChange={false} />
     <p className="text-xs text-muted-foreground">Only the owner of an open session can change them.</p>
   </>
 );
@@ -99,6 +115,7 @@ function Change({ org, session, granted }: { org: string; session: Session; gran
           }}
         />
       )}
+      <WithoutConnectors granted={granted} canChange />
       {put.isError && (
         <Alert variant="destructive" title="The plugins were not changed">
           {errorMessage(put.error)}
