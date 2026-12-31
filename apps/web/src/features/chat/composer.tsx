@@ -2,11 +2,19 @@ import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react';
 import { PostMessage } from '@yoke/contracts';
 import { cn, IconButton, Kbd } from '@yoke/ui';
 import { ArrowUp, Square } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, type SyntheticEvent, useEffect, useId, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { AttachButton, ImageStrip } from '../attachments/composer-images.tsx';
 import type { ComposerImages } from '../attachments/use-composer-images.ts';
 import { commandKeys } from '../shell/shortcuts.ts';
-import { completeDirective, type Directive, matchingDirectives } from './directives.ts';
+import { completeDirective, type Directive, matchingCommands, matchingDirectives } from './directives.ts';
 import { onDraftChanged, readDraft, writeDraft } from './drafts.ts';
 import { MarkdownInput } from './editor/markdown-input.tsx';
 import { isInFence } from './editor/tokens.ts';
@@ -16,6 +24,8 @@ export const MESSAGE_LIMIT = PostMessage.shape.body.maxLength ?? Infinity;
 /** The count is only interesting near the limit. */
 const SHOW_COUNT_FROM = MESSAGE_LIMIT * 0.9;
 const count = (value: number) => value.toLocaleString('en');
+
+const NO_COMMANDS: readonly Directive[] = [];
 
 export interface ComposerProps {
   /** Under which the unsent text is kept. */
@@ -32,6 +42,8 @@ export interface ComposerProps {
   stopping: boolean;
   /** Suggests the directives of the scripted harness. */
   suggestDirectives: boolean;
+  /** Commands of plugins, to choose from after a slash. */
+  commands?: readonly Directive[];
   /** What else can be given to the agent, next to images. */
   tools?: ReactNode;
   /** What the next turns use. Shown below the text. */
@@ -52,6 +64,7 @@ export function Composer({
   onStop,
   stopping,
   suggestDirectives,
+  commands = NO_COMMANDS,
   tools,
   choices,
   options,
@@ -68,7 +81,10 @@ export function Composer({
   const hintId = useId();
   const noteId = useId();
   useDraft(draftKey, text);
-  const suggestions = useDirectiveSuggestions(suggestDirectives && disabledReason === null, text);
+  const suggestions = useSuggestions(
+    disabledReason === null ? { directives: suggestDirectives, commands } : null,
+    text,
+  );
 
   /** For the Enter key and for the button, which the library handles apart. */
   const hold = (event: SyntheticEvent) => {
@@ -175,6 +191,9 @@ export function Composer({
   );
 }
 
+const hasModifier = ({ shiftKey, ctrlKey, metaKey, altKey, nativeEvent }: KeyboardEvent) =>
+  shiftKey || ctrlKey || metaKey || altKey || nativeEvent.isComposing;
+
 function useDraft(draftKey: string, text: string) {
   const { composer } = useAui();
   useEffect(() => {
@@ -194,13 +213,26 @@ function useDraft(draftKey: string, text: string) {
   );
 }
 
-/** A list above the input. Arrow keys choose, Tab inserts, Escape closes; Enter always sends. */
-function useDirectiveSuggestions(enabled: boolean, text: string) {
+/**
+ * A list above the input. Arrow keys choose, Tab inserts, Escape closes. Enter sends, except where only a part
+ * of a command is written: then it inserts the chosen one.
+ */
+function useSuggestions(
+  enabled: { directives: boolean; commands: readonly Directive[] } | null,
+  text: string,
+) {
   const { composer } = useAui();
   const listId = useId();
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
-  const directives = enabled && closedFor !== text ? matchingDirectives(text) : [];
+  const chosen = useRef<HTMLLIElement>(null);
+  const open = enabled !== null && closedFor !== text;
+  const commands = open ? matchingCommands(text, enabled.commands) : [];
+  const directives = [...commands, ...(open && enabled.directives ? matchingDirectives(text) : [])];
+  const current = directives[Math.min(selected, directives.length - 1)]?.command;
+  useEffect(() => {
+    if (current !== undefined) chosen.current?.scrollIntoView({ block: 'nearest' });
+  }, [current]);
   if (directives.length === 0) return { list: null, inputProps: {} };
 
   const index = Math.min(selected, directives.length - 1);
@@ -211,13 +243,16 @@ function useDirectiveSuggestions(enabled: boolean, text: string) {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const current = directives[index];
+    const unfinished = index < commands.length && current?.command !== text;
     if (event.key === 'ArrowDown') setSelected((index + 1) % directives.length);
     else if (event.key === 'ArrowUp') setSelected((index - 1 + directives.length) % directives.length);
     else if (event.key === 'Tab' && !event.shiftKey && current) insert(current);
+    else if (event.key === 'Enter' && !hasModifier(event) && unfinished && current) insert(current);
     else if (event.key === 'Escape') setClosedFor(text);
     else return;
     event.preventDefault();
   };
+  const what = commands.length > 0 ? 'Commands' : 'Directives';
   return {
     inputProps: {
       onKeyDown,
@@ -228,15 +263,21 @@ function useDirectiveSuggestions(enabled: boolean, text: string) {
     list: (
       <div className="absolute inset-x-0 bottom-full z-(--z-popover) mb-2 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md">
         <p className="flex items-center justify-between px-2 py-1.5 text-xs text-muted-foreground">
-          <span>Directives of the scripted harness</span>
+          <span>{commands.length > 0 ? 'Commands of plugins' : 'Directives of the scripted harness'}</span>
           <span className="max-sm:hidden">
             <Kbd>Tab</Kbd> to insert
           </span>
         </p>
-        <ul id={listId} role="listbox" aria-label="Directives">
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={what}
+          className="max-h-[min(--spacing(72),40dvh)] overflow-y-auto overscroll-contain"
+        >
           {directives.map((directive, at) => (
             <li
               key={directive.command}
+              ref={at === index ? chosen : undefined}
               id={optionId(at)}
               role="option"
               aria-selected={at === index}
@@ -247,8 +288,10 @@ function useDirectiveSuggestions(enabled: boolean, text: string) {
                 insert(directive);
               }}
             >
-              <code className="font-mono text-xs">{directive.usage}</code>
-              <span className="text-xs text-muted-foreground">{directive.description}</span>
+              <code className="font-mono text-xs wrap-anywhere">{directive.usage}</code>
+              <span className="line-clamp-2 min-w-0 text-xs text-muted-foreground wrap-anywhere">
+                {directive.description}
+              </span>
             </li>
           ))}
         </ul>

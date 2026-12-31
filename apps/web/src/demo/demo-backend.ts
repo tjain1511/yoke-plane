@@ -29,6 +29,7 @@ import type { EventStream } from '../services.tsx';
 import { ACTIVITY_SESSION_IDS, activitiesOf, activityScenes } from './demo-activities.ts';
 import { createDemoAutomation } from './demo-automation.ts';
 import { createDemoConnectors } from './demo-connectors.ts';
+import { createDemoPlugins } from './demo-plugins.ts';
 import { createDemoSkills } from './demo-skills.ts';
 import * as data from './demo-data.ts';
 import { createDemoGovernance } from './demo-governance.ts';
@@ -95,6 +96,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const settings = createDemoSettings(now);
   const connectors = createDemoConnectors(now);
   const skills = createDemoSkills(now);
+  const plugins = createDemoPlugins(now);
   const automation = createDemoAutomation(now);
   const secrets = createDemoSecrets(now);
   const git = createDemoGit(now);
@@ -412,6 +414,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     conversations.set(session.id, created);
     connectors.grant(session.id, input.connectorIds ?? []);
     skills.grant(session.id, input.skillIds);
+    plugins.grant(session.id, input.pluginIds);
     secrets.choose(session.id, input.secretBindingIds ?? []);
     if (input.firstMessage || input.attachmentIds) {
       post(created, input.firstMessage ?? '', input.attachmentIds);
@@ -514,6 +517,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     if (resource === 'usage') return json(data.sessionUsage(target.session.harness));
     if (resource === 'connectors') return connectors.sessionRoute(target.session.id, method, body);
     if (resource === 'skills') return skills.sessionRoute(target.session.id, method, body);
+    if (resource === 'plugins') return plugins.sessionRoute(target.session.id, method, body);
     if (resource === 'access' || resource === 'pages' || resource === 'ssh') {
       return accessRoute(target.session, method, { resource, ...(itemId && { id: itemId }), body });
     }
@@ -633,6 +637,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       settings.route(method, path, body, url.searchParams.get('owner') === 'all' ? 'all' : 'me') ??
       connectors.route(method, path, body) ??
       skills.route(method, path, body) ??
+      plugins.route(method, path, body) ??
       automation.route(method, path, body) ??
       secrets.route(method, path, url, body, { admin: isAdmin(org) }) ??
       git.route(method, path, url, body);

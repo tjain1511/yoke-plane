@@ -31,9 +31,13 @@ import {
   databaseAttachmentStore,
   saveArtifact,
   setWorkspaceOverview,
+  createPlugin,
   createSkill,
+  databasePluginStore,
   databaseSkillStore,
+  giveTurnPlugins,
   giveTurnSkills,
+  setSessionPlugins,
   setSessionSkills,
   type Machine,
   type NewSession,
@@ -179,6 +183,23 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     if (!skill.ok) throw new Error(skill.error);
     await setSessionSkills(trx, tenant, { sessionId, skills: [skill.value], now });
     await giveTurnSkills(trx, tenant, { sessionId, turnId, skills: [skill.value] });
+    const plugin = await createPlugin(trx, tenant, databasePluginStore, {
+      ...{ ownerUserId: null, projectId: null, name: 'synthetic', onByDefault: false, now },
+      package: {
+        ...{ name: 'synthetic', skills: [], agents: [], hooks: [], servers: [] },
+        commands: [{ name: 'go', description: '', argumentHint: '', instructions: 'Go.' }],
+        files: [{ path: 'commands/go.md', executable: false, content: 'R28u' }],
+      },
+      contents: {
+        ...{ description: 'Synthetic', version: null, skills: [], agents: [], hooks: [], servers: [] },
+        ...{ remoteServers: [], scripts: [], notes: [], runs: null },
+        commands: [{ name: 'go', description: '', argumentHint: '' }],
+      },
+      origin: { kind: 'upload' },
+    });
+    if (!plugin.ok) throw new Error(plugin.error);
+    await setSessionPlugins(trx, tenant, { sessionId, plugins: [plugin.value], now });
+    await giveTurnPlugins(trx, tenant, { sessionId, turnId, plugins: [plugin.value] });
     await mintRuntimeToken(trx, tenant, { machineId: machine.id, expiresAt });
     await pinSession(trx, tenant, { sessionId, now });
     await markSessionSeen(trx, tenant, { sessionId, now });

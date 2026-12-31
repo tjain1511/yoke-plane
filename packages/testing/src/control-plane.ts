@@ -24,6 +24,7 @@ export type GitCredentialsRequestFrame = Extract<RuntimeFrame, { type: 'git.cred
 export type PullRequestRequestFrame = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
 
 export type SkillRequestFrame = Extract<RuntimeFrame, { type: 'skill.request' }>;
+export type PluginRequestFrame = Extract<RuntimeFrame, { type: 'plugin.request' }>;
 export type ImageRequestFrame = Extract<RuntimeFrame, { type: 'image.request' }>;
 
 export type ArtifactFrame = Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>;
@@ -45,6 +46,7 @@ export interface FakeControlPlaneOptions {
   onArtifact?: (frame: ArtifactFrame, plane: FakeControlPlane) => void;
   /** The same for a part of a skill. */
   onSkill?: (frame: SkillRequestFrame, plane: FakeControlPlane) => void;
+  onPlugin?: (frame: PluginRequestFrame, plane: FakeControlPlane) => void;
 }
 
 const SESSION_ID = '0193f3a0-0000-7000-8000-00000000aaaa';
@@ -62,6 +64,7 @@ export class FakeControlPlane {
   readonly #onImage: FakeControlPlaneOptions['onImage'];
   readonly #onArtifact: FakeControlPlaneOptions['onArtifact'];
   readonly #onSkill: FakeControlPlaneOptions['onSkill'];
+  readonly #onPlugin: FakeControlPlaneOptions['onPlugin'];
   #socket: WebSocket | undefined;
   #connections = 0;
 
@@ -79,6 +82,7 @@ export class FakeControlPlane {
     this.#onImage = options.onImage;
     this.#onArtifact = options.onArtifact;
     this.#onSkill = options.onSkill;
+    this.#onPlugin = options.onPlugin;
     server.on('connection', (socket) => {
       this.#accept(socket);
     });
@@ -226,6 +230,8 @@ export class FakeControlPlane {
         this.#onArtifact?.(frame, this);
       } else if (frame.type === 'skill.request') {
         this.#onSkill?.(frame, this);
+      } else if (frame.type === 'plugin.request') {
+        this.#onPlugin?.(frame, this);
       }
     });
   }

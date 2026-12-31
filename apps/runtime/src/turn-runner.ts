@@ -1,4 +1,4 @@
-import type { HarnessEvent, HarnessKind, SkillPackage, TurnStart } from '@yoke/contracts';
+import type { HarnessEvent, HarnessKind, PluginPackage, SkillPackage, TurnStart } from '@yoke/contracts';
 import { INTERRUPTED, type HarnessAdapter, type TurnControl, type TurnImage } from '@yoke/harness-adapters';
 import type { Logger } from 'pino';
 
@@ -16,6 +16,7 @@ export interface RunTurnOptions {
   /** The images of the message, in files. */
   images?: readonly TurnImage[];
   skills?: readonly SkillPackage[];
+  plugins?: readonly PluginPackage[];
   control: TurnControl;
   getAdapter: (kind: HarnessKind) => HarnessAdapter;
   /** Resolves when the turn may continue, which is later if the spool is full. */
@@ -31,7 +32,7 @@ export interface RunTurnOptions {
  */
 export async function runTurn(options: RunTurnOptions): Promise<void> {
   const { start, workdir, stateDir = workdir, env, toolPath, note, images } = options;
-  const { skills = [], control, getAdapter } = options;
+  const { skills = [], plugins = [], control, getAdapter } = options;
   const { emit, interruptGraceMs, log } = options;
   let graceTimer: NodeJS.Timeout | undefined;
   const overdue = new Promise<never>((_, reject) => {
@@ -56,7 +57,8 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     const { model = null, reasoningEffort = null, permissionMode = 'ask', backgroundSeconds } = start;
     const context = {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
-      ...{ model, reasoningEffort, permissionMode, workdir, stateDir, skills },
+      ...{ model, reasoningEffort, permissionMode, workdir, stateDir },
+      ...{ skills, plugins },
       ...(env && { env }),
       ...(toolPath && { toolPath }),
     };

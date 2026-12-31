@@ -138,6 +138,8 @@ export interface GitHostFixture {
   endGrants: () => void;
   /** Runs git on the repository as the host has it, and returns what it printed. */
   git: (fullName: string, ...args: string[]) => string;
+  /** Another commit on `main` with these files. */
+  commit: (fullName: string, files: Record<string, string>) => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -454,6 +456,15 @@ export async function startGitHostFixture({
       // In lines, as both hosts write it.
       .replace(/.{60}/g, '$&\n'),
   });
+  const zipOf = ({ directory, fullName }: HostedRepository, sha: string) =>
+    spawnSync('git', ['archive', '--format=zip', `--prefix=${fullName.replaceAll('/', '-')}/`, sha], {
+      cwd: directory,
+      env: GIT_ENVIRONMENT,
+      maxBuffer: 64 * 1024 * 1024,
+    }).stdout;
+  const zip = (response: ServerResponse, repository: HostedRepository, sha: string) => {
+    response.writeHead(200, { 'content-type': 'application/zip' }).end(zipOf(repository, sha));
+  };
   const resolve = (repository: HostedRepository, ref: string): string =>
     gitText(repository, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`).trim();
 
@@ -461,12 +472,14 @@ export async function startGitHostFixture({
   const gitHubFiles = (response: ServerResponse, url: URL, path: string[], token: Token | undefined) => {
     const [root, owner = '', name = '', kind, what = '', id = '', ...rest] = path;
     const isCommit = kind === 'commits' && id === '';
-    if (root !== 'repos' || !(isCommit || (kind === 'git' && ['trees', 'blobs'].includes(what))))
+    const isArchive = kind === 'zipball' && id === '';
+    if (root !== 'repos' || !(isCommit || isArchive || (kind === 'git' && ['trees', 'blobs'].includes(what))))
       return false;
     const repository = find(`${owner}/${name}`);
     if (!repository || !(token ? reaches(token, repository) : !repository.private) || rest.length > 0) {
       json(response, 404, { message: 'Not Found' });
-    } else if (isCommit) {
+    } else if (isArchive) zip(response, repository, what);
+    else if (isCommit) {
       const sha = resolve(repository, what);
       if (sha === '') json(response, 422, { message: 'No commit found for SHA' });
       else json(response, 200, { sha });
@@ -575,6 +588,7 @@ export async function startGitHostFixture({
       if (!repository || !(token ? reaches(token, repository) : !repository.private)) missing();
       else if (what === 'blobs') json(response, 200, blobOf(repository, object));
       else if (what === 'commits' && sha !== '') json(response, 200, { id: sha });
+      else if (what === 'archive.zip') zip(response, repository, url.searchParams.get('sha') ?? '');
       else if (what === 'tree') {
         const below = url.searchParams.get('path') ?? '';
         const entries = treeOf(repository, url.searchParams.get('ref') ?? '', true)
@@ -1016,6 +1030,17 @@ export async function startGitHostFixture({
     },
     endGrants: () => {
       for (const { login, clientId } of refreshTokens.values()) endGrant(login, clientId);
+    },
+    commit: async (fullName, files) => {
+      const work = join(root, 'work', fullName);
+      git(work, 'checkout', '--quiet', 'main');
+      for (const [path, content] of Object.entries(files)) {
+        await mkdir(dirname(join(work, path)), { recursive: true });
+        await writeFile(join(work, path), content, { mode: content.startsWith('#!') ? 0o755 : 0o644 });
+      }
+      git(work, 'add', '--all');
+      git(work, 'commit', '--quiet', '--message', 'Another commit');
+      git(work, 'push', '--quiet', join(root, 'bare', `${fullName}.git`), 'main');
     },
     git: (fullName, ...args) => {
       const repository = find(fullName);

@@ -60,6 +60,11 @@ export const SCOPES: Record<TokenScope, ScopeText> = {
     description: 'List skills, and give them to its sessions.',
     role: 'member',
   },
+  'plugin.use': {
+    label: 'Use plugins',
+    description: 'List plugins, and give them to its sessions.',
+    role: 'member',
+  },
   'git_account.use': {
     label: 'Use repositories',
     description: 'List your repositories, and start sessions that work in them with your git account.',
@@ -108,6 +113,7 @@ export const SCOPE_GROUPS: { title: string; scopes: TokenScope[] }[] = [
       'harness_account.use',
       'connector.use',
       'skill.use',
+      'plugin.use',
       'git_account.use',
       'repository.change',
     ],

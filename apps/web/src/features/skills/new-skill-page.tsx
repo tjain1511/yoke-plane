@@ -6,8 +6,6 @@ import {
   type SkillContent,
   SkillFolder,
   type SkillGitSource,
-  SkillName,
-  type SkillScope,
   type SkillSourceKind,
 } from '@yoke/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -17,10 +15,6 @@ import {
   Breadcrumb,
   BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   Checkbox,
   Field,
   Input,
@@ -33,13 +27,11 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Switch,
   toast,
 } from '@yoke/ui';
 import { FileArchive, FolderUp, Search } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { hasCode } from '../../api/api-error.ts';
-import { useProjects } from '../../api/queries.ts';
 import {
   useCreateSkill,
   useLookForSkills,
@@ -52,6 +44,7 @@ import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
 import { RepositoryPicker } from '../git/repository-picker.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
+import { isPlaced, nameProblem, placed, type Placement, PlacementCard, Section } from './placement.tsx';
 import { type ContentProblems, EMPTY_CONTENT, SkillEditor } from './skill-editor.tsx';
 import { checkContent, problemsOf, reasonOf } from './skill-problems.ts';
 import { nameFrom, readFiles } from './skills.ts';
@@ -76,23 +69,15 @@ export function NewSkillPage() {
   );
 }
 
-interface Placement {
-  scope: SkillScope;
-  projectId: string | undefined;
-  onByDefault: boolean;
-}
-
-const placed = ({ scope, projectId, onByDefault }: Placement) => ({
-  ...{ scope, onByDefault },
-  ...(scope === 'project' && projectId !== undefined && { projectId }),
-});
-
 function NewSkill() {
+  const { access } = useOrg();
   const [from, setFrom] = useState<SkillSourceKind>('written');
   const [placement, setPlacement] = useState<Placement>({
     ...{ scope: 'personal', projectId: undefined, onByDefault: false },
   });
-  const place = <PlacementCard value={placement} onChange={setPlacement} />;
+  const place = (
+    <PlacementCard value={placement} shared={access.manageSharedSkills} onChange={setPlacement} />
+  );
   return (
     <div className="grid gap-6">
       <Section title="Where it comes from">
@@ -127,97 +112,10 @@ function NewSkill() {
   );
 }
 
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <Card>
-    <CardHeader>
-      <CardTitle as="h2">{title}</CardTitle>
-    </CardHeader>
-    <CardContent className="grid gap-5">{children}</CardContent>
-  </Card>
-);
-
 interface SourceProps {
   placement: Placement;
   /** Who can use it: the same for every source. */
   children: ReactNode;
-}
-
-const isPlaced = ({ scope, projectId }: Placement) => scope !== 'project' || projectId !== undefined;
-
-function PlacementCard({ value, onChange }: { value: Placement; onChange: (value: Placement) => void }) {
-  const { slug, access } = useOrg();
-  const projects = useProjects(slug).data?.items ?? [];
-  const { scope, projectId, onByDefault } = value;
-  const shared = access.manageSharedSkills;
-  return (
-    <Section title="Who can use it">
-      <RadioGroup
-        aria-label="Who can use it"
-        value={scope}
-        onValueChange={(next) => {
-          onChange({ ...value, scope: next as SkillScope });
-        }}
-      >
-        <RadioGroupItem value="personal" label="Only me" description="Nobody else sees it." />
-        <RadioGroupItem
-          value="project"
-          label="Everyone, in one project"
-          disabled={!shared || projects.length === 0}
-          description={
-            shared ? 'Only sessions of the project can have it.' : 'Only administrators can add one.'
-          }
-        />
-        <RadioGroupItem
-          value="organization"
-          label="Everyone in the organization"
-          disabled={!shared}
-          description={
-            shared ? 'Members can select it for their sessions.' : 'Only administrators can add one.'
-          }
-        />
-      </RadioGroup>
-      {scope === 'project' && (
-        <Field label="Project" required>
-          <Select
-            value={projectId ?? ''}
-            onValueChange={(next) => {
-              onChange({ ...value, projectId: next });
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Choose a project" />
-            </SelectTrigger>
-            <SelectContent>
-              {projects.map(({ id, name }) => (
-                <SelectItem key={id} value={id}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      )}
-      <Field
-        layout="inline"
-        label="On by default"
-        hint="New sessions have it, unless their owner takes it out."
-      >
-        <Switch
-          checked={onByDefault}
-          onCheckedChange={(checked) => {
-            onChange({ ...value, onByDefault: checked });
-          }}
-        />
-      </Field>
-    </Section>
-  );
-}
-
-/** What is wrong with a name, or null. */
-function nameProblem(name: string): string | null {
-  const parsed = SkillName.safeParse(name);
-  if (parsed.success) return null;
-  return name === '' ? 'Give it a name.' : sentence(`The name: ${parsed.error.issues[0]?.message ?? ''}`);
 }
 
 // ---------------------------------------------------------------- Written here

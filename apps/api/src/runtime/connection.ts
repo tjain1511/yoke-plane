@@ -49,7 +49,7 @@ import { ingestHeartbeat, ingestTurnEvent } from './ingest.ts';
 import { ingestMachineReport } from './machine-report.ts';
 import { markRuntimeConnected } from './machine-status.ts';
 import { answerPullRequestRequest } from './pull-requests.ts';
-import { answerSkillRequest } from './skills.ts';
+import { answerPluginRequest, answerSkillRequest } from './skills.ts';
 
 type Hello = Extract<RuntimeFrame, { type: 'hello' }>;
 type CredentialsRequest = Extract<RuntimeFrame, { type: 'credentials.request' }>;
@@ -58,7 +58,7 @@ type RepositoryResult = Extract<RuntimeFrame, { type: 'repository.result' }>;
 type PullRequestRequest = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
 type ImageRequest = Extract<RuntimeFrame, { type: 'image.request' }>;
 type ArtifactFrame = Extract<RuntimeFrame, { type: 'artifact.offer' | 'artifact.part' }>;
-type SkillRequest = Extract<RuntimeFrame, { type: 'skill.request' }>;
+type SkillRequest = Extract<RuntimeFrame, { type: 'skill.request' | 'plugin.request' }>;
 type RejectReason = Extract<ControlFrame, { type: 'rejected' }>['reason'];
 
 /** WebSocket close codes. The runtime reconnects after any of them unless it was `rejected`. */
@@ -73,7 +73,7 @@ const MAX_WAITING_REQUESTS = 4;
 
 export interface RuntimeDeps extends Pick<
   ApiDependencies,
-  'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'artifacts' | 'skills' | 'timings'
+  'db' | 'clock' | 'config' | 'secrets' | 'attachments' | 'artifacts' | 'skills' | 'plugins' | 'timings'
 > {
   sources: SourceReader;
   leases: SecretLeases;
@@ -122,6 +122,7 @@ export class RuntimeConnection {
   #skillRequests = 0;
   /** Said in the hello. A runtime from before there were skills gets its turns without them. */
   #takesSkills = false;
+  #takesPlugins = false;
   #clonesBetweenTurns = false;
   #closeReason: string | undefined;
 
@@ -395,7 +396,7 @@ export class RuntimeConnection {
       return;
     }
 
-    if (frame.data.type === 'skill.request') {
+    if (frame.data.type === 'skill.request' || frame.data.type === 'plugin.request') {
       this.#answerSkill(this.#binding, frame.data);
       return;
     }
@@ -544,17 +545,23 @@ export class RuntimeConnection {
       });
   }
 
-  /** Like `#answerImage`. */
-  #answerSkill(binding: RuntimeBinding, { requestId, ...asked }: SkillRequest): void {
-    const reply = (result: SkillResult['result']) => this.#send({ type: 'skill.result', requestId, result });
+  /** Like `#answerImage`, for skills and plugins alike. */
+  #answerSkill(binding: RuntimeBinding, asked: SkillRequest): void {
+    const { requestId } = asked;
+    const type = asked.type === 'plugin.request' ? 'plugin.result' : 'skill.result';
+    const reply = (result: SkillResult['result']) => this.#send({ type, requestId, result });
     if (this.#skillRequests >= MAX_WAITING_REQUESTS) {
       void reply({ ok: false, error: 'too many requests at once' });
       return;
     }
     this.#skillRequests++;
-    void answerSkillRequest(this.#deps, binding, asked)
+    const answer =
+      asked.type === 'plugin.request'
+        ? answerPluginRequest(this.#deps, binding, asked)
+        : answerSkillRequest(this.#deps, binding, asked);
+    void answer
       .catch((error: unknown): SkillResult['result'] => {
-        this.#log.error({ err: error, turnId: asked.turnId }, 'could not read a skill');
+        this.#log.error({ err: error, turnId: asked.turnId }, 'could not read a skill or a plugin');
         return { ok: false, error: 'the control plane could not read it' };
       })
       .then(reply)
@@ -617,6 +624,7 @@ export class RuntimeConnection {
     this.#hasActivities = hello.activities ?? false;
     this.#hasWorkspace = hello.workspace !== undefined;
     this.#takesSkills = hello.skills ?? false;
+    this.#takesPlugins = hello.plugins ?? false;
     this.#clonesBetweenTurns = hello.repositories ?? false;
     this.#order = order;
     this.#log = this.#log.child({
@@ -666,6 +674,7 @@ export class RuntimeConnection {
             hasActivities: this.#hasActivities,
             hasWorkspace: this.#hasWorkspace,
             takesSkills: this.#takesSkills,
+            takesPlugins: this.#takesPlugins,
             now: () => clock.now(),
             send: async (frame) => {
               const sent = await this.#send(frame);

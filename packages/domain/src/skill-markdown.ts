@@ -17,9 +17,7 @@ const INFORMATIVE = new Set(['license', 'version', 'author', 'metadata', 'compat
  * is all instructions.
  */
 export function parseSkillMarkdown(source: string): SkillMarkdown {
-  const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const match = /^---[ \t]*\n([\s\S]*?\n)?---[ \t]*(?:\n|$)/.exec(text);
-  const fields = parseFields(match?.[1] ?? '');
+  const { fields, body } = parseFrontMatter(source);
   const take = (...keys: string[]): string => {
     let value = '';
     for (const key of keys) {
@@ -32,12 +30,22 @@ export function parseSkillMarkdown(source: string): SkillMarkdown {
     name: take('name') || null,
     description: take('description'),
     whenToUse: take('when_to_use', 'when-to-use', 'whenToUse'),
-    instructions: (match ? text.slice(match[0].length) : text).trim(),
+    instructions: body,
     ignored: [...fields.keys()].filter((key) => !INFORMATIVE.has(key)),
   };
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** The fields of the front matter, each as text, and what comes after it. */
+export function parseFrontMatter(source: string): { fields: Map<string, string>; body: string } {
+  const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const match = /^---[ \t]*\n([\s\S]*?\n)?---[ \t]*(?:\n|$)/.exec(text);
+  return {
+    fields: parseFields(match?.[1] ?? ''),
+    body: (match ? text.slice(match[0].length) : text).trim(),
+  };
+}
+
+export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 function parseFields(source: string): Map<string, string> {
   const fields = new Map<string, string>();
@@ -46,8 +54,9 @@ function parseFields(source: string): Map<string, string> {
     const match = /^([A-Za-z][\w-]*)[ \t]*:(?:[ \t]+(.*))?$/.exec(lines[at++] ?? '');
     if (!match) continue;
     const more: string[] = [];
-    // Everything indented, and empty lines in between, belongs to the key.
-    while (at < lines.length && /^(?:[ \t]|$)/.test(lines[at] ?? '')) more.push((lines[at++] ?? '').trim());
+    // Everything indented, the items of a list, and empty lines in between belong to the key.
+    while (at < lines.length && /^(?:[ \t]|-[ \t]|$)/.test(lines[at] ?? ''))
+      more.push((lines[at++] ?? '').trim());
     const [, key = '', first = ''] = match;
     const block = /^[|>][-+0-9]*[ \t]*(?:#.*)?$/.test(first);
     fields.set(key, block ? more.join('\n') : scalar([first, ...more].join('\n').trim()));

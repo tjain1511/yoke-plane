@@ -5,6 +5,7 @@ import { ArrowDown, ShieldQuestion } from 'lucide-react';
 import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { AddRepositoryButton } from '../git/repositories-section.tsx';
 import { errorMessage } from '../../api/api-error.ts';
+import { useSessionPlugins } from '../../api/plugins-queries.ts';
 import { useHarnessModels } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useServices } from '../../services.tsx';
@@ -18,6 +19,7 @@ import { agentState, nextMessageNote } from './activities.ts';
 import { ActivityIndicator } from './activity-list.tsx';
 import { ChatContext, type ChatContextValue } from './chat-context.ts';
 import { Composer } from './composer.tsx';
+import { commandsOf } from './directives.ts';
 import type { Outgoing } from './drafts.ts';
 import { approvalCardId, focusComposer } from './focus.ts';
 import { keepPlace } from './keep-place.ts';
@@ -146,6 +148,8 @@ export function ChatThread({
     ({ harness }) => harness === session.harness,
   );
   const modes = models && modesOf(models, session);
+  const plugins = useSessionPlugins(org, session.id).data?.items;
+  const commands = useMemo(() => commandsOf(plugins ?? []), [plugins]);
   const { model = null, reasoningEffort = null, permissionMode = null } = session;
   const shownTurn = useShownTurns(timeline);
   const [choosing, setChoosing] = useState(false);
@@ -350,6 +354,7 @@ export function ChatThread({
                 : null
             }
             suggestDirectives={session.harness === 'fake'}
+            commands={commands}
             choices={
               blocked === null &&
               models &&

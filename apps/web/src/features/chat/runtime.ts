@@ -44,6 +44,10 @@ function toPart(part: Exclude<AssistantPart, ActivityPart>): MessagePart {
       return { type: 'data-denied', id: part.key, data: part };
     case 'skill':
       return { type: 'data-skill', id: part.key, data: part };
+    case 'command':
+      return { type: 'data-command', id: part.key, data: part };
+    case 'hook':
+      return { type: 'data-hook', id: part.key, data: part };
   }
 }
 

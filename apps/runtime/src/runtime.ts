@@ -35,7 +35,7 @@ import { type CredentialsAnswer, openCredentialEndpoint } from './credential-end
 import { watchForFreeze } from './freeze-watch.ts';
 import type { Desktop } from './desktop/desktop.ts';
 import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
-import { fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
+import { fetchPlugins, fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import { PortWatch } from './listening-ports.ts';
 import { commandFor, repositoryNamed, runPullRequestCommand } from './pull-request-command.ts';
@@ -134,7 +134,7 @@ export class Runtime {
   readonly #imageAsking = new Map<string, (answer: ImageAnswer) => void>();
   /** Files on their way to the control plane. Null: offer it again. */
   readonly #artifactAsking = new Map<string, (answer: ArtifactReply | null) => void>();
-  /** The same for skills. */
+  /** The same for skills and plugins. */
   readonly #skillAsking = new Map<string, (answer: SkillAnswer) => void>();
   readonly #repositories: SessionRepositories;
   readonly #workspace: Workspace;
@@ -327,6 +327,7 @@ export class Runtime {
         this.#imageAsking.get(frame.requestId)?.(frame.result);
         break;
       case 'skill.result':
+      case 'plugin.result':
         this.#skillAsking.get(frame.requestId)?.(frame.result);
         break;
       case 'access.open':
@@ -419,31 +420,42 @@ export class Runtime {
     this.#sendHeartbeat();
   }
 
-  /** The turn, with the skills that the session has now. */
+  /** The turn, with the skills and plugins that the session has now. */
   async #runWithSkills(options: SessionTurn): Promise<void> {
     const { start, control, emit, log } = options;
     const { turnId } = start;
-    const skills = await fetchSkills({
-      skills: start.skills ?? [],
-      directory: join(this.#options.workdir, '.yoke', 'skills'),
-      ask: (skillVersionId, offset) => this.#askForSkill({ turnId, skillVersionId, offset }),
-      signal: control.signal,
-      log,
-    }).catch((error: unknown) => {
+    const directory = join(this.#options.workdir, '.yoke');
+    const common = { signal: control.signal, log };
+    const fetched = await (async () => ({
+      skills: await fetchSkills({
+        skills: start.skills ?? [],
+        directory: join(directory, 'skills'),
+        ask: (skillVersionId, offset) =>
+          this.#askForSkill({ type: 'skill.request', turnId, skillVersionId, offset }),
+        ...common,
+      }),
+      plugins: await fetchPlugins({
+        plugins: start.plugins ?? [],
+        directory: join(directory, 'plugins'),
+        ask: (pluginVersionId, offset) =>
+          this.#askForSkill({ type: 'plugin.request', turnId, pluginVersionId, offset }),
+        ...common,
+      }),
+    }))().catch((error: unknown) => {
       if (control.signal.aborted) return INTERRUPTED;
-      log.error({ err: error }, 'could not fetch the skills of the turn');
+      log.error({ err: error }, 'could not fetch the skills and plugins of the turn');
       if (error instanceof SkillFetchError) return error.message;
-      return 'the skills of the session could not be stored on the machine';
+      return 'the skills and plugins of the session could not be stored on the machine';
     });
-    if (typeof skills === 'string') return emit({ type: 'turn.failed', error: skills });
-    return this.#runWithImages({ ...options, skills });
+    if (typeof fetched === 'string') return emit({ type: 'turn.failed', error: fetched });
+    return this.#runWithImages({ ...options, ...fetched });
   }
 
-  async #askForSkill(asked: {
-    turnId: string;
-    skillVersionId: string;
-    offset: number;
-  }): Promise<SkillAnswer> {
+  async #askForSkill(
+    asked: { turnId: string; offset: number } & (
+      { type: 'skill.request'; skillVersionId: string } | { type: 'plugin.request'; pluginVersionId: string }
+    ),
+  ): Promise<SkillAnswer> {
     if (!this.#connection.ready) return null;
     const requestId = randomUUID();
     let timer: NodeJS.Timeout | undefined;
@@ -452,7 +464,7 @@ export class Runtime {
       timer = setTimeout(() => {
         resolve(null);
       }, SKILL_TIMEOUT_MS);
-      const frame: RuntimeFrame = { type: 'skill.request', requestId, ...asked };
+      const frame: RuntimeFrame = { requestId, ...asked };
       void this.#connection.send(JSON.stringify(frame));
     });
     clearTimeout(timer);

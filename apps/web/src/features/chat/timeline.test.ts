@@ -213,6 +213,10 @@ const outlinePart = (part: AssistantPart): string => {
       return `denied ${part.reason}`;
     case 'skill':
       return `skill ${part.skill}`;
+    case 'command':
+      return `command ${part.command}`;
+    case 'hook':
+      return `hook ${part.run.event}`;
     case 'activity':
       return `${part.activity.id} ${part.activity.status} (${part.parts.map(outlinePart).join(', ')})`;
   }
@@ -274,6 +278,11 @@ it('has a rule for every event type of the contract', () => {
     status({ status: 'paused' }),
     { v: 1, type: 'connector.denied', turnId: null, connector: 'github', tool: null, reason: 'not allowed' },
     { v: 1, type: 'skill.used', turnId: TURN, skill: 'review-diff', callId: 'a' },
+    { v: 1, type: 'command.used', turnId: TURN, command: 'demo:hello' },
+    {
+      ...{ v: 1, type: 'hook.ran', turnId: TURN, plugin: 'demo', event: 'Stop' },
+      ...{ ok: false, exitCode: 1, durationMs: 5, output: 'no' },
+    },
     modelChanged,
     modeChanged,
     moved,
@@ -677,6 +686,11 @@ describe('live and after a reload', () => {
     // It went away again, which is no news.
     { v: 1, type: 'ports.changed', listening: [], opened: [] },
     { v: 1, type: 'skill.used', turnId: TURN, skill: 'review-diff', callId: 'a' },
+    { v: 1, type: 'command.used', turnId: TURN, command: 'demo:hello' },
+    {
+      ...{ v: 1, type: 'hook.ran', turnId: TURN, plugin: 'demo', event: 'Stop' },
+      ...{ ok: false, exitCode: 1, durationMs: 5, output: 'no' },
+    },
     delta('Then '),
     // Someone writes the next message while the answer streams.
     user(2, 'And then?', OTHER_TURN),

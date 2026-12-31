@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const PROTOCOL = '2025-06-18';
+export const PROTOCOL = '2025-06-18';
 
 const Answer = z.object({
   id: z.number(),
@@ -9,7 +9,7 @@ const Answer = z.object({
 });
 type Answer = z.infer<typeof Answer>;
 
-const ToolResult = z.object({
+export const ToolResult = z.object({
   content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).default([]),
   isError: z.boolean().default(false),
 });

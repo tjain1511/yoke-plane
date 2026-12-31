@@ -9,6 +9,7 @@ import {
   type BudgetScope,
   foldEvents,
   type GitCloneProblem,
+  type HookRun,
   type InterruptReason,
   type LimitHit,
   type ListeningPort,
@@ -106,7 +107,8 @@ export interface AssistantItem {
   parts: readonly AssistantPart[];
 }
 
-export type AssistantPart = TextPart | ToolPart | ApprovalPart | DeniedPart | SkillPart | ActivityPart;
+export type AssistantPart =
+  TextPart | ToolPart | ApprovalPart | DeniedPart | SkillPart | CommandPart | HookPart | ActivityPart;
 
 export interface TextPart {
   type: 'text';
@@ -163,6 +165,20 @@ export interface SkillPart {
   type: 'skill';
   key: string;
   skill: string;
+}
+
+/** The message was a command of a plugin, and the agent got its text. */
+export interface CommandPart {
+  type: 'command';
+  key: string;
+  command: string;
+}
+
+/** A hook of a plugin ran on the machine. */
+export interface HookPart {
+  type: 'hook';
+  key: string;
+  run: HookRun;
 }
 
 export type MachinePhase = 'start' | 'pause' | 'resume' | 'end';
@@ -408,6 +424,14 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
     case 'skill.used': {
       const { turnId, skill, activityId } = event;
       return appendPart(timeline, turnId, { type: 'skill', key: `skill:${String(seq)}`, skill }, activityId);
+    }
+    case 'command.used': {
+      const { turnId, command } = event;
+      return appendPart(timeline, turnId, { type: 'command', key: `command:${String(seq)}`, command });
+    }
+    case 'hook.ran': {
+      const { v: _v, type: _type, turnId, ...run } = event;
+      return appendPart(timeline, turnId, { type: 'hook', key: `hook:${String(seq)}`, run });
     }
     case 'activity.updated':
       return withActivity(timeline, event.activity);

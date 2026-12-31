@@ -12,15 +12,20 @@ import { INTERRUPTED, type TurnControl } from '../control.ts';
 import { GATEWAY, NOT_IN_PLAN_MODE } from '../cli/turn-output.ts';
 import { EventQueue } from '../cli/event-queue.ts';
 import { harnessHome } from '../cli/home.ts';
+import { PluginHooks } from '../cli/hooks.ts';
+import { pluginServers, usedCommand, writePlugins, writeServers } from '../cli/plugins.ts';
+import { SecretFilter } from '../cli/redaction.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { LimitsUnavailableError } from '../vendor-limits.ts';
 import { FakeActivities } from './activities.ts';
 import { callGatewayTool } from './gateway-client.ts';
 import { FAKE_MODELS } from './models.ts';
+import { callServerTool } from './server-client.ts';
 import { factsFrom, parseScript, type Step } from './script.ts';
 import { FakeSession } from './session.ts';
 
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'] as const;
 const SLOW_TICK_MS = 100;
 /** The names of tools that change nothing. */
 const READING = /^(read|list|get|search)/;
@@ -36,9 +41,15 @@ export function createFakeHarness(): HarnessAdapter {
       authModes: ['api_key', 'subscription_stored'],
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
+      // Has no use for subagents that somebody else wrote.
+      plugins: { agents: false, hookEvents: [...HOOK_EVENTS] },
     }),
     models: () => FAKE_MODELS,
-    prepare: (turn) => writeSkills(turn, SKILLS),
+    prepare: async (turn) => {
+      await writePlugins(turn, 'fake');
+      await writeSkills(turn, SKILLS);
+      await writeServers(turn, { kind: 'fake', login: [] });
+    },
     readLimits: readFakeLimits,
     run,
   };
@@ -60,9 +71,16 @@ async function* run(turn: TurnInput, control: TurnControl): AsyncGenerator<Harne
 async function* runScript(turn: TurnInput, control: TurnControl): AsyncGenerator<HarnessEvent> {
   const queue = new EventQueue();
   const activities = new FakeActivities(turn, control, queue);
+  const secrets = new SecretFilter(turn.secretEnv);
+  const hooks = new PluginHooks(turn, {
+    ...{ kind: 'fake', login: [], signal: control.signal },
+    report: (run) => {
+      queue.push(secrets.event({ type: 'hook.ran', ...run }));
+    },
+  });
   let failure: unknown;
   const script = (async () => {
-    for await (const event of followScript(turn, control, activities)) queue.push(event);
+    for await (const event of followScript(turn, control, activities, hooks)) queue.push(event);
   })()
     .catch((error: unknown) => {
       failure = error;
@@ -74,6 +92,7 @@ async function* runScript(turn: TurnInput, control: TurnControl): AsyncGenerator
     yield* queue.drain();
     await script;
   } finally {
+    hooks.close();
     activities.close();
   }
   if (failure !== undefined) throw failure as Error;
@@ -83,6 +102,7 @@ async function* followScript(
   turn: TurnInput,
   control: TurnControl,
   activities: FakeActivities,
+  hooks: PluginHooks,
 ): AsyncGenerator<HarnessEvent> {
   const sessionId = turn.harnessSessionId ?? `fake-${turn.turnId}`;
   const session = await FakeSession.open(
@@ -91,6 +111,10 @@ async function* followScript(
     factsFrom(turn.restore?.text ?? ''),
   );
   if (turn.harnessSessionId === null) yield { type: 'session.started', harnessSessionId: sessionId };
+  const command = usedCommand(turn.input, turn, 'fake');
+  if (command) yield { type: 'command.used', command: command.command };
+  const input = command?.text ?? turn.input;
+  const context = await hooks.beforeMessage(turn.input);
   // A turn that leaves it to the harness stays as short as it always was.
   if (turn.model !== null) yield { type: 'model.reported', model: turn.model };
 
@@ -98,8 +122,8 @@ async function* followScript(
   const usage = usageOf(turn);
   const used = { modelUsage: [usage] };
   // A message of images alone asks what the agent got.
-  const onlyImages = turn.input.trim() === '' && (turn.images ?? []).length > 0;
-  const steps: Step[] = onlyImages ? [{ kind: 'images' }] : parseScript(turn.input);
+  const onlyImages = input.trim() === '' && (turn.images ?? []).length > 0;
+  const steps: Step[] = onlyImages ? [{ kind: 'images' }] : parseScript(input);
   for (const [index, step] of steps.entries()) {
     control.signal.throwIfAborted();
     if (step.kind === 'fail') {
@@ -138,16 +162,23 @@ async function* followScript(
         step.kind === 'agent' || step.kind === 'background'
           ? yield* startActivity(step, callId, activities)
           : step.kind === 'tool'
-            ? yield* callTool(step, callId, turn, control, denied)
+            ? yield* callTool(step, callId, { turn, control, hooks, denied })
             : step.kind === 'skill'
               ? yield* openSkill(step.name, callId, turn)
-              : await answer(step, turn, session, control.signal);
+              : step.kind === 'context'
+                ? context.join('\n\n') || 'no context'
+                : await answer(step, turn, session, control.signal);
       // Several that start one after the other have nothing said between them.
       const isLast = index === steps.length - 1;
       if (!isLast && (step.kind === 'agent' || step.kind === 'background')) continue;
       for (const text of reply.match(/\s*\S+/g) ?? []) yield { type: 'message.delta', text };
     }
     yield { type: 'message.completed', text: reply, final: index === steps.length - 1 };
+  }
+  for (;;) {
+    const { block } = await hooks.ended('Stop', {});
+    if (block === undefined) break;
+    yield { type: 'message.completed', text: `Going on: ${block}`, final: true };
   }
   await activities.settled();
   yield { type: 'turn.completed', ok: true, denied, ...used };
@@ -173,7 +204,9 @@ async function* openSkill(
   turn: TurnInput,
 ): AsyncGenerator<HarnessEvent, string> {
   yield { type: 'tool.requested', callId, server: 'fake', tool: 'skill', args: { name } };
-  const text = await readFile(join(skillsOf(turn), name, 'SKILL.md'), 'utf8').catch(() => undefined);
+  const text = await readFile(join(skillsOf(turn), name.replaceAll(':', '.'), 'SKILL.md'), 'utf8').catch(
+    () => undefined,
+  );
   if (text === undefined) {
     yield { type: 'tool.completed', callId, ok: false, error: `there is no skill ${name}` };
     return `No skill ${name}`;
@@ -405,15 +438,23 @@ function runShell(
 async function* callTool(
   { server, tool, args }: Extract<Step, { kind: 'tool' }>,
   callId: string,
-  turn: TurnInput,
-  control: TurnControl,
-  denied: string[],
+  {
+    turn,
+    control,
+    hooks,
+    denied,
+  }: { turn: TurnInput; control: TurnControl; hooks: PluginHooks; denied: string[] },
 ): AsyncGenerator<HarnessEvent, string> {
   const call = { callId, server, tool, args };
   yield { type: 'tool.requested', ...call };
 
-  const effect = toolEffect(turn.toolRules, server, tool);
-  let refusal = effect === 'deny' ? 'denied by policy' : undefined;
+  // As plugins know the tools of the real ones.
+  const name = server !== 'fake' ? `mcp__${server}__${tool}` : tool === 'shell' ? 'Bash' : tool;
+  const fields = { tool_name: name, tool_input: args, tool_use_id: callId };
+  const before = await hooks.run('PreToolUse', fields, [name]);
+  const rule = toolEffect(turn.toolRules, server, tool);
+  const effect = rule === 'allow' && before.ask !== undefined ? 'ask' : rule;
+  let refusal = effect === 'deny' ? 'denied by policy' : before.block;
   // As the real ones: it only reads, and leaves the tools of the gateway to the gateway.
   const planned = turn.permissionMode === 'plan' && server !== GATEWAY && !READING.test(tool);
   if (planned) refusal ??= NOT_IN_PLAN_MODE;
@@ -427,9 +468,22 @@ async function* callTool(
     yield { type: 'tool.completed', callId, ok: false, error: refusal };
     return `${server}/${tool} was not run: ${refusal}`;
   }
+  const completed = async (ok: boolean, text: string): Promise<HarnessEvent> => {
+    const after = await hooks.run('PostToolUse', { ...fields, tool_response: text }, [name]);
+    const all = [text, ...after.context, ...(after.block === undefined ? [] : [after.block])].join('\n');
+    return { type: 'tool.completed', callId, ok, ...(ok ? { text: all } : { error: all }) };
+  };
+  const started = pluginServers(turn, 'fake').find(({ key }) => key === server);
+  if (started) {
+    const env = cleanEnv(process.env, { ...turn.env, ...turn.secretEnv });
+    const place = { cwd: turn.workdir, env, signal: control.signal };
+    const { ok, text } = await callServerTool(started, { name: tool, args }, place);
+    yield await completed(ok, text);
+    return ok ? `${server}/${tool} ran: ${text}` : `${server}/${tool} failed: ${text}`;
+  }
   if (server === 'yoke' && turn.gatewayUrl !== null) {
     const { ok, text } = await callGatewayTool(turn.gatewayUrl, { name: tool, args }, control.signal);
-    yield { type: 'tool.completed', callId, ok, ...(ok ? { text } : { error: text }) };
+    yield await completed(ok, text);
     return ok ? `${server}/${tool} ran` : `${server}/${tool} failed: ${text}`;
   }
   if (server === 'fake' && tool === 'shell') {
@@ -438,10 +492,10 @@ async function* callTool(
       turn,
       control.signal,
     );
-    yield { type: 'tool.completed', callId, ok, ...(ok ? { text } : { error: text }) };
+    yield await completed(ok, text);
     return text;
   }
   const text = `${server}:${tool}:${JSON.stringify(args)}`;
-  yield { type: 'tool.completed', callId, ok: true, text };
+  yield await completed(true, text);
   return `${server}/${tool} ran`;
 }

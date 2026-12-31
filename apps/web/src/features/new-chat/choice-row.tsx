@@ -11,6 +11,7 @@ import type { OfferedProvider } from './choices.ts';
 import { ChoicePicker } from './choice-picker.tsx';
 import { ConnectorsChoice } from './connectors-choice.tsx';
 import type { ChoiceName } from './refusals.ts';
+import { PluginsChoice } from './plugins-choice.tsx';
 import { SecretsChoice } from './secrets-choice.tsx';
 import { SkillsChoice } from './skills-choice.tsx';
 import type { Choices } from './use-choices.ts';
@@ -25,6 +26,9 @@ export interface ChoiceRowProps {
   /** Null: those that are on by default. */
   skillIds: string[] | null;
   onSkillsChange: (skillIds: string[]) => void;
+  /** The same for plugins. */
+  pluginIds: string[] | null;
+  onPluginsChange: (pluginIds: string[]) => void;
   secretBindingIds: string[];
   onSecretsChange: (secretBindingIds: string[]) => void;
   /** The choice that was refused. */
@@ -47,6 +51,8 @@ export function ChoiceRow({
   onConnectorsChange,
   skillIds,
   onSkillsChange,
+  pluginIds,
+  onPluginsChange,
   secretBindingIds,
   onSecretsChange,
   refused,
@@ -64,6 +70,8 @@ export function ChoiceRow({
       <div
         className={[
           'flex min-w-0 flex-1 items-center gap-1',
+          // All of them fit beside the message box only without their arrows.
+          '@max-3xl:[&_.lucide-chevron-down]:hidden',
           // Room for the focus ring, which the scrolling cuts off, and a fade where chips go on.
           '@max-lg:-my-1 @max-lg:-ml-1 @max-lg:overflow-x-auto @max-lg:py-1 @max-lg:pr-6 @max-lg:pl-1',
           '@max-lg:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] @max-lg:[scrollbar-width:none]',
@@ -127,6 +135,13 @@ export function ChoiceRow({
           selected={skillIds}
           onChange={onSkillsChange}
           invalid={refused === 'skills'}
+          className={countClassName}
+        />
+        <PluginsChoice
+          projectId={project?.id}
+          selected={pluginIds}
+          onChange={onPluginsChange}
+          invalid={refused === 'plugins'}
           className={countClassName}
         />
         <SecretsChoice

@@ -6,10 +6,13 @@ import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, TurnInterruptedError, type TurnControl } from '../control.ts';
 import { ChildCommands } from './child-commands.ts';
 import { EventQueue } from './event-queue.ts';
+import { HookRelay } from './hook-relay.ts';
+import { PluginHooks } from './hooks.ts';
 import { harnessHome, removeHomeFiles, writeHomeFiles, type HomeFile } from './home.ts';
 import type { JsonObject } from './json-lines.ts';
 import type { CliHarnessOptions } from './options.ts';
 import { RunningActivities } from './running-activities.ts';
+import { nativeEvents, usedCommand } from './plugins.ts';
 import { CliProcess, type CliExit } from './process.ts';
 import { SecretFilter, type LoginIdentifiers } from './redaction.ts';
 import { type SkillFormat, SkillReader } from './skills.ts';
@@ -67,6 +70,17 @@ export interface CliHome {
   /** Whether a call of a built-in tool changes nothing, for the plan mode. */
   reads: (call: ToolCall) => boolean;
   skills: SkillFormat;
+  /** The variables that it has its login in. Hooks and servers of plugins do not get them. */
+  loginVariables: readonly string[];
+  /** For a harness whose hooks are commands: answers those of the turn's plugins. */
+  relayHook?: (event: string, input: JsonObject, hooks: PluginHooks) => Promise<JsonObject>;
+}
+
+/** What is known once the hooks before the message have run. */
+export interface CliInput {
+  /** The message, with all that goes in front of it. */
+  text: string;
+  hooks: PluginHooks;
 }
 
 export interface CliTurn {
@@ -81,8 +95,17 @@ export interface CliTurn {
  * The message for the harness. Restored history goes in front of a new harness session's first one, and
  * what the agent should know about its machine right before the message.
  */
-export const turnText = ({ input, note, restore, harnessSessionId }: TurnInput): string =>
-  [restore && harnessSessionId === null ? restore.text : undefined, note, input]
+export const turnText = (
+  {
+    input,
+    note,
+    restore,
+    harnessSessionId,
+  }: Pick<TurnInput, 'input' | 'note' | 'restore' | 'harnessSessionId'>,
+  /** What plugins have to say before it. */
+  context: readonly string[] = [],
+): string =>
+  [restore && harnessSessionId === null ? restore.text : undefined, note, ...context, input]
     .filter((part) => part !== undefined)
     .join('\n\n');
 
@@ -100,8 +123,8 @@ export async function* runCliTurn(
   turn: TurnInput,
   control: TurnControl,
   options: CliHarnessOptions,
-  { kind, configFile, identifiers = {}, reads, skills }: CliHome,
-  prepareTurn: () => CliTurn | Promise<CliTurn>,
+  { kind, configFile, identifiers = {}, reads, skills, loginVariables, relayHook }: CliHome,
+  prepareTurn: (input: CliInput) => CliTurn | Promise<CliTurn>,
 ): AsyncGenerator<HarnessEvent> {
   const queue = new EventQueue();
   const secrets = new SecretFilter(turn.secretEnv, identifiers);
@@ -121,6 +144,13 @@ export async function* runCliTurn(
     followUpMs: options.followUpMs ?? 3_000,
     outputMs: options.outputMs ?? 2_000,
   });
+  const hooks = new PluginHooks(turn, {
+    ...{ kind, login: loginVariables, baseEnv: options.baseEnv, signal: control.signal },
+    report: (run) => {
+      output.hookRan(run);
+    },
+  });
+  let relay: HookRelay | undefined;
   let child: CliProcess | undefined;
   let protocol: TurnProtocol | undefined;
   const asides = new AbortController();
@@ -130,7 +160,14 @@ export async function* runCliTurn(
   let files: readonly HomeFile[] = [];
   try {
     control.signal.throwIfAborted();
-    const cli = await prepareTurn();
+    const used = usedCommand(turn.input, turn, kind);
+    if (used) output.commandUsed(used.command);
+    const context = await hooks.beforeMessage(turn.input);
+    const text = turnText({ ...turn, input: used?.text ?? turn.input }, context);
+    const cli = await prepareTurn({ text, hooks });
+    if (relayHook && nativeEvents(turn).length > 0) {
+      relay = await HookRelay.start(home, (event, input) => relayHook(event, input, hooks));
+    }
     files = cli.login.files;
     const { toolPath = [] } = turn;
     await writeHomeFiles(home, toolPath.length > 0 ? [...files, profileWith(toolPath)] : files);
@@ -212,6 +249,7 @@ export async function* runCliTurn(
     clearTimeout(forceTimer);
     asides.abort();
     protocol?.close?.();
+    hooks.close();
     activities.close();
     if (onAbort) control.signal.removeEventListener('abort', onAbort);
     // Unblocks the reader if the consumer stopped early.
@@ -220,6 +258,7 @@ export async function* runCliTurn(
       const exitGraceMs = control.signal.aborted ? 500 : (options.exitGraceMs ?? 5_000);
       await child?.stop(exitGraceMs, options.killGraceMs ?? 1_000);
     } finally {
+      await relay?.stop();
       await removeHomeFiles(home, [{ path: configFile }, ...files]);
     }
   }

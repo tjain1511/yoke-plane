@@ -8,6 +8,7 @@ const PAGES = [
   { to: '/o/$orgSlug/settings/harness-accounts', label: 'Harness accounts', needs: 'useHarnessAccounts' },
   { to: '/o/$orgSlug/settings/connectors', label: 'Connectors', needs: 'useConnectors' },
   { to: '/o/$orgSlug/settings/skills', label: 'Skills', needs: 'useSkills' },
+  { to: '/o/$orgSlug/settings/plugins', label: 'Plugins', needs: 'usePlugins' },
   { to: '/o/$orgSlug/settings/git', label: 'Git accounts', needs: 'useGitAccounts' },
   { to: '/o/$orgSlug/settings/ssh-keys', label: 'SSH keys', needs: 'openAccess' },
   { to: '/o/$orgSlug/settings/secrets', label: 'Connections', needs: 'useSecrets' },

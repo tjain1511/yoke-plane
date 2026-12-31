@@ -5,6 +5,7 @@ import {
   GitHostKind,
   HarnessKind,
   PermissionMode,
+  PluginSourceKind,
   ReasoningEffort,
   RepositoryAccess,
   type ResolvedSetting,
@@ -310,6 +311,69 @@ export const SETTINGS: SettingRegistry = {
     description: 'How large the instructions and all files of one skill may be together.',
     unit: 'bytes',
     default: 1024 * 1024,
+    scopes: DOWN_TO_ORGANIZATION,
+    timing: 'next_action',
+  },
+  'plugin.enabled': {
+    ...access,
+    title: 'Plugins',
+    description:
+      'Whether sessions may have plugins. Turned off, no turn gets one, and nobody can add any. Those that exist are kept.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'plugin.allowPersonal': {
+    ...access,
+    title: 'Personal plugins',
+    description:
+      'Whether members may add plugins of their own and use them in sessions. Turned off, only administrators add plugins.',
+    default: true,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
+  'plugin.allowHooks': {
+    ...access,
+    title: 'Hooks of plugins',
+    description:
+      'Whether the hooks of plugins run on the machines of sessions. They run commands at certain moments, and nobody is asked.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'plugin.allowServers': {
+    ...access,
+    title: 'MCP servers of plugins',
+    description:
+      'Whether the MCP servers of plugins are started on the machines of sessions. The rules for tools apply to what they offer.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'plugin.allowedSources': {
+    ...access,
+    title: 'Where plugins come from',
+    description:
+      'Whether plugins may be uploaded, or imported from a repository. Plugins that exist already stay as they are.',
+    type: 'list',
+    options: PluginSourceKind.options,
+    default: PluginSourceKind.options,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
+  'plugin.allowedOwners': {
+    ...git,
+    title: 'Owners of plugin repositories',
+    description:
+      'The users, organizations and groups whose repositories plugins may be imported from, for example github/acme or gitlab/group. Empty: all of them.',
+    type: 'list',
+    unit: 'git_owners',
+    default: [],
+    scopes: DOWN_TO_ORGANIZATION,
+    covers: coversGitOwner,
+    emptyMeansAll: true,
+  },
+  'plugin.maxBytes': {
+    ...limit,
+    title: 'Largest plugin',
+    description: 'How large all files of one plugin may be together.',
+    unit: 'bytes',
+    default: 8 * 1024 * 1024,
     scopes: DOWN_TO_ORGANIZATION,
     timing: 'next_action',
   },

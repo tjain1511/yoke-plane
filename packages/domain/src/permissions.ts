@@ -35,6 +35,10 @@ export const PERMISSIONS = [
   'skill.manage_own',
   /** Those of the organization and of its projects. */
   'skill.manage_shared',
+  /** Plugins, by the same rules as skills. */
+  'plugin.use',
+  'plugin.manage_own',
+  'plugin.manage_shared',
   /** Bindings that an admin offers for the caller's own sessions. */
   'secret_source.use',
   /** The caller's own connections, and what the caller's own sessions get from them. */
@@ -81,6 +85,8 @@ const MEMBER: readonly Permission[] = [
   'connector.manage_own',
   'skill.use',
   'skill.manage_own',
+  'plugin.use',
+  'plugin.manage_own',
   'secret_source.use',
   'secret_source.manage_own',
   'git_account.use',
@@ -98,6 +104,7 @@ const ADMIN: readonly Permission[] = [
   'harness_account.manage',
   'connector.manage_shared',
   'skill.manage_shared',
+  'plugin.manage_shared',
   'secret_source.manage',
   'git_account.read_all',
   'git_app.manage',

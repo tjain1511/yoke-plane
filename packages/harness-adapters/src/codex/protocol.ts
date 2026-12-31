@@ -11,6 +11,7 @@ import {
   ThreadTokens,
   TokensUpdated,
 } from './limits.ts';
+import { trustHooks } from './plugins.ts';
 
 const SERVER = 'codex';
 /** How much of a command's output is held. More than is shown, so that a secret at the cut is whole. */
@@ -113,6 +114,8 @@ export interface CodexTurn {
   /** The paths of files. */
   images: readonly string[];
   cwd: string;
+  /** The HOME with hooks that this turn wrote, or null without any. */
+  hooksIn: string | null;
   /** The thread to continue, or null for a new one. */
   threadId: string | null;
   /** Null: what Codex takes for a new thread. */
@@ -189,6 +192,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       capabilities: { experimentalApi: true },
     });
     io.send({ jsonrpc: '2.0', method: 'initialized' });
+    if (turn.hooksIn !== null) await trustHooks(request, cwd, turn.hooksIn);
     const chosen = model ?? (threadId === null ? null : await defaultModel());
     const settings = {
       cwd,

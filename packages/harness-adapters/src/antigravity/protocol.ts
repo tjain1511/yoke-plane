@@ -77,8 +77,8 @@ export interface AntigravityTurn {
   model: string | null;
   effort: ReasoningEffort | null;
   rules: readonly ToolRule[];
-  /** The gateway is there, whose tools the CLI has to know before the message. */
-  connectors: boolean;
+  /** The MCP servers whose tools the CLI has to know before the message. */
+  servers: readonly string[];
   /** Signed in with a plan, which has limits. */
   subscribed: boolean;
 }
@@ -247,7 +247,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     const modelId = chosenModel(turn.model, turn.effort, offered);
     if (modelId !== null) await request('session/set_model', { sessionId: id, modelId });
     defaultModel = modelId ?? offered?.models.currentModelId ?? null;
-    if (turn.connectors) await toolsKnown(turn.home, closing.signal);
+    await Promise.all(turn.servers.map((server) => toolsKnown(turn.home, server, closing.signal)));
     session = id;
     if (turn.subscribed) {
       io.ask(USAGE_ARGS)

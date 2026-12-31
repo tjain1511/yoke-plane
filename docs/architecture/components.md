@@ -575,6 +575,33 @@ sequenceDiagram
 - A skill that was removed while its turn waited is left out. When the api does not answer, or the bytes do not fit the digest, the turn fails instead of running without its instructions.
 - A runtime says `skills: true` in its `hello`. An older one gets turns without them.
 
+## Plugins of a turn
+
+[0047](decisions/0047-plugins.md) says why. They reach the machine as skills do, with `plugin.request` and a cache in `.yoke/plugins`. Then the adapter writes the files, the subagents and the start of the MCP servers, and the hooks go through one runner:
+
+```mermaid
+sequenceDiagram
+    participant C as Harness CLI
+    participant R as Relay (Codex, Antigravity)
+    participant H as Hook runner in the adapter
+    participant P as Hook of the plugin
+    H->>P: SessionStart, UserPromptSubmit, before the message
+    P-->>H: context, or a refusal
+    H->>C: context and message
+    C->>R: PreToolUse (Claude Code: control request)
+    R->>H: event over a socket of this user
+    H->>P: the command, with the event as JSON
+    P-->>H: answer
+    H->>H: drops what would give rights
+    H-->>C: refuse, ask, or nothing
+    H-->>H: hook.ran for the chat
+```
+
+- `cli/plugins.ts` writes the files and expands commands, `cli/hooks.ts` runs hooks and judges answers, `cli/hook-relay.ts` is the way from a CLI that only starts commands. What differs is in `claude-code/plugins.ts`, `codex/plugins.ts` and `antigravity/plugins.ts`.
+- MCP servers are started through `serve.mjs`, which takes the login out of the environment and fills in variables. Their name for the rules is `plugin_<plugin>_<server>`.
+- Settings that switch off hooks or servers are flags of the turn. The runtime takes those parts out before an adapter sees the plugin.
+- A runtime says `plugins: true` in its `hello`. An older one gets turns without them.
+
 ## Connector gateway
 
 One MCP endpoint per session: `https://gateway/mcp/v1/sessions/<sessionId>?token=<per-turn token>` ([ADR 0015](decisions/0015-gateway-token-and-stdio-placement.md)). The harness is configured with that URL and nothing else.
