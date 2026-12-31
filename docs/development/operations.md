@@ -74,7 +74,7 @@ Logs are JSON, one object a line. The same thing has the same name in every serv
 To find out what became of a message:
 
 1. Take `x-request-id` from the answer to the request, or `request_id` of the row in `turns`.
-2. Search all logs for it. In order: `request completed` (api), `job ended` with `turn.dispatch` (worker), `runtime started` if it needed a machine (worker), `turn sent to the machine` (api), `turn ended` (runtime), and `connector called` for each tool (gateway).
+2. Search all logs for it. In order: `request completed` (api), `job ended` with `turn.dispatch` (worker), `runtime started` if it needed a machine (worker, in the job `vm.start_runtime`), `turn sent to the machine` (api), `turn ended` (runtime), and `connector called` for each tool (gateway).
 3. The first of these that is missing tells which service to look at. Search its log for the `sessionId`.
 
 The runtime's log is on the machine and goes away with it. The audit log (**Audit** in the web app) keeps who did what, also after the logs are gone.

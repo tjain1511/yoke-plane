@@ -66,7 +66,8 @@ export interface HarnessOptions {
 /** One controller on a fake provider and a fake clock, with what the api would do done by hand. */
 export class Harness {
   readonly clock = new FakeClock();
-  readonly secrets = createSecretStore({ keyring: testKeyring(), clock: this.clock });
+  readonly keyring = testKeyring();
+  readonly secrets = createSecretStore({ keyring: this.keyring, clock: this.clock });
   readonly adapter: FakeComputeAdapter;
   readonly deps: ControllerDeps;
   readonly tenant: TestTenant;
@@ -90,6 +91,7 @@ export class Harness {
         options.credentials ??
         storedCredentials({ db, secrets: this.secrets, clock: this.clock, cacheSeconds: CACHE_SECONDS }),
       secrets: this.secrets,
+      keyring: this.keyring,
       sendEvent: options.sendEvent ?? (() => Promise.reject(new Error('no receiver'))),
       settings: {
         controlPlaneUrl: 'http://api.test:8080',

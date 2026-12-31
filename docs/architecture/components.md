@@ -656,12 +656,12 @@ sequenceDiagram
 
 | Loop | Trigger | Does |
 | --- | --- | --- |
-| Job consumer | new row in `jobs` (`NOTIFY`) or poll | `turn.dispatch` (make sure the session has a running machine), `vm.continue_provision`, `vm.boot_timeout`, `vm.pause`, `vm.destroy`; `webhook.deliver` later |
+| Job consumer | new row in `jobs` (`NOTIFY`) or poll | `turn.dispatch` (make sure the session has a running machine), `vm.continue_provision`, `vm.start_runtime` (bootstrap a machine that was created or resumed), `vm.boot_timeout`, `vm.pause`, `vm.destroy`; `webhook.deliver` later |
 | Clock | every 15 s | finds sessions past idle or lifetime deadline, enqueues pause or destroy; gives up running machines whose runtime went silent |
 | Reconciler | every 60 s and at start | compares `session_vms` with provider `list`; adopts, repairs or destroys; finishes pending teardowns |
 | Outbox | new row | delivers webhooks with retry and backoff |
 | Uploads | every hour | deletes images that no message was sent with within a day |
 
-Job keys are the machine ID, except `turn.dispatch`, which is keyed by turn. `vm.destroy` and `vm.boot_timeout` never give up; the others stop after six attempts and clean up. Waiting on another transition (for example a machine still `destroying`) defers the job without using an attempt. The clock, reconciler and maintenance loops each take a PostgreSQL advisory lock, so several workers never run the same loop at once.
+Job keys are the machine ID, except `turn.dispatch`, which is keyed by turn, and `vm.start_runtime`, which is keyed by the token of the runtime it starts. `vm.destroy` and `vm.boot_timeout` never give up; the others stop after six attempts and clean up. Waiting on another transition (for example a machine still `destroying`) defers the job without using an attempt. The clock, reconciler and maintenance loops each take a PostgreSQL advisory lock, so several workers never run the same loop at once.
 
-Every job is idempotent and keyed. A worker that dies mid-job leaves a lease that expires; another worker repeats the job safely.
+Every job is idempotent and keyed. A worker that dies mid-job leaves a lease that expires; another worker repeats the job safely. A worker that is stopped hands its jobs back at once.

@@ -34,7 +34,7 @@ export async function handleBootTimeout(
     // A runtime started late, because the provider took long to resume, still gets its whole time.
     const now = deps.clock.now();
     const dueAt =
-      (await pendingRuntimeStart(trx, tenant, { machineId, now })) ??
+      (await pendingRuntimeStart(trx, tenant, { machineId, now }))?.expiresAt ??
       secondsAfter(machine.statusChangedAt, deps.settings.bootTimeoutSeconds);
     if (now < dueAt) return { status: 'defer', runAt: dueAt, reason: 'still in time' };
     await failBoot(trx, deps, tenant, machine, bootAttempt);

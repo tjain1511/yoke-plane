@@ -181,7 +181,7 @@ Where a provider supports it (Daytona allow-lists; EC2 security groups and route
 
 ## Cleanup as a security property
 
-A machine left running holds a user's disk, tokens in memory and network access. Destruction is verified against the provider's inventory before a machine is marked destroyed, retried until it succeeds, and reported when it takes too long. Runtime bootstrap tokens expire in minutes and are revoked as soon as the runtime uses the token it was given in exchange. Connector tokens are revoked when a session ends.
+A machine left running holds a user's disk, tokens in memory and network access. Destruction is verified against the provider's inventory before a machine is marked destroyed, retried until it succeeds, and reported when it takes too long. Runtime bootstrap tokens are derived from the key-encryption key and stored only as a hash. They expire in minutes and are revoked as soon as the runtime uses the token it was given in exchange. Connector tokens are revoked when a session ends.
 
 ## Threats considered
 

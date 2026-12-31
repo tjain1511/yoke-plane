@@ -12,6 +12,25 @@ export interface RuntimeBinding extends TenantScope {
   machineId: string;
 }
 
+/** Makes a token valid. Only its hash is stored. */
+export async function recordRuntimeToken(
+  trx: Trx,
+  tenant: TenantScope,
+  input: { id: string; token: string; machineId: string; expiresAt: Date; replaces?: string },
+): Promise<void> {
+  await trx
+    .insertInto('runtime_tokens')
+    .values({
+      id: input.id,
+      organization_id: tenant.organizationId,
+      session_vm_id: input.machineId,
+      token_hash: hashToken(input.token),
+      expires_at: input.expiresAt,
+      replaces_id: input.replaces ?? null,
+    })
+    .execute();
+}
+
 /**
  * Returns the only copy of the raw token. `replaces` is the ID of the token it is given in exchange
  * for, which stays valid until this one is presented.
@@ -22,33 +41,31 @@ export async function mintRuntimeToken(
   input: { machineId: string; expiresAt: Date; replaces?: string },
 ): Promise<string> {
   const token = newToken();
-  await trx
-    .insertInto('runtime_tokens')
-    .values({
-      id: newId(),
-      organization_id: tenant.organizationId,
-      session_vm_id: input.machineId,
-      token_hash: hashToken(token),
-      expires_at: input.expiresAt,
-      replaces_id: input.replaces ?? null,
-    })
-    .execute();
+  await recordRuntimeToken(trx, tenant, { ...input, id: newId(), token });
   return token;
 }
 
+/** A runtime that was started, or is about to be, and has not connected yet. */
+export interface PendingRuntimeStart {
+  /** Of its token. */
+  id: string;
+  tokenHash: string;
+  /** Until when it may connect. */
+  expiresAt: Date;
+}
+
 /**
- * Until when a runtime that was started on this machine may still connect for the first time.
- * Undefined when none is on its way: each one has connected, or its token has expired. Hold the
+ * The newest start of a runtime on this machine that may still connect for the first time. Undefined when none is on its way: each one has connected, or its token has expired. Hold the
  * session lock to act on the answer.
  */
 export async function pendingRuntimeStart(
   trx: Trx,
   tenant: TenantScope,
   { machineId, now }: { machineId: string; now: Date },
-): Promise<Date | undefined> {
+): Promise<PendingRuntimeStart | undefined> {
   const row = await trx
     .selectFrom('runtime_tokens')
-    .select('expires_at')
+    .select(['id', 'token_hash', 'expires_at'])
     .where('organization_id', '=', tenant.organizationId)
     .where('session_vm_id', '=', machineId)
     // Tokens given to a connected runtime replace another one. Only a bootstrap brings a first one.
@@ -59,7 +76,7 @@ export async function pendingRuntimeStart(
     .orderBy('expires_at', 'desc')
     .limit(1)
     .executeTakeFirst();
-  return row?.expires_at;
+  return row && { id: row.id, tokenHash: row.token_hash, expiresAt: row.expires_at };
 }
 
 /**
