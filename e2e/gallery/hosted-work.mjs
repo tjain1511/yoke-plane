@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { antigravity } from './hosted-antigravity.mjs';
 import { skillsAndConnectors } from './hosted-skills.mjs';
+import { pluginSteps } from './hosted-plugins.mjs';
 import { connections } from './hosted-connections.mjs';
 import { workspaceSteps } from './hosted-workspace.mjs';
 import { remote } from './hosted-remote.mjs';
@@ -919,6 +920,7 @@ export async function steps(names, context) {
     'repo-picker': repository.picker,
     'repo-add-later': repository.addLater,
     ...skillsAndConnectors(context, tools),
+    ...pluginSteps(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,
     'ports-auto': ways.portsAuto,

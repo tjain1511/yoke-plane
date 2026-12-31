@@ -33,6 +33,8 @@
 #                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
 #                       `skill`, `skill-pause` and `connector` (two turns each, the last with
 #                       HOSTED_CONNECTOR_URL) are the same for every harness, each in its own session.
+#                       `plugin` (five turns) adds two public plugin repositories and a small one of its
+#                       own, uses all their parts in one session, and switches them off. See hosted-plugins.mjs
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with
@@ -100,6 +102,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-plugins.mjs:/visual/hosted-plugins.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-repositories.mjs:/visual/hosted-repositories.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-profiles.mjs:/visual/hosted-profiles.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-sweep.mjs:/visual/hosted-sweep.mjs:ro" \

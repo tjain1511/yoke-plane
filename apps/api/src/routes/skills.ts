@@ -43,7 +43,7 @@ import {
 } from '@yoke/domain';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { appendUserAction } from '../audit.ts';
+import { appendUserAction, shortHash } from '../audit.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { GitAccounts } from '../git-accounts.ts';
 import { ApiError, notFound } from '../http/errors.ts';
@@ -170,7 +170,14 @@ export function registerSkillRoutes(
         });
         if (!created.ok) throw new ApiError('conflict', 'a skill with this name already exists');
         const { id, digest } = created.value;
-        await audit(call, 'create', id, { name, scope, projectId, onByDefault, digest, origin: read.origin });
+        await audit(call, 'create', id, {
+          name,
+          scope,
+          projectId,
+          onByDefault,
+          digest: shortHash(digest),
+          origin: read.origin,
+        });
         return skillView(call, created.value);
       });
     });

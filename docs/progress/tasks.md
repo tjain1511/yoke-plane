@@ -238,7 +238,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M20-02 · review · Delivery with each turn to Claude Code, Codex, Antigravity and the scripted harness: skills, commands, subagents, hooks through one runner that never gives rights, MCP servers over stdio. After M20-01 — with the real CLIs and a stand-in for the model
 - M20-03 · review · Plugins in the web app: pages in the settings, choice beside the message box and in the details, commands after `/`, lines in the chat for hooks and commands. After M20-01
 - M20-04 · todo · MCP servers with an address: offered as "connector of plugin X", through the gateway, with the address checks, the rules and the permission to add connectors; their secrets as references. After M20-02. Done when a remote server of a plugin is called through the gateway, is refused for a private address, and is gone with the plugin
-- M20-05 · todo · Proof on a hosted installation with real models of all three harnesses (`e2e/gallery/hosted-plugins.mjs`): the start hook of superpowers is seen, a command from the menu works, a skill is used, a tool of a bundled server is called, and all of it is gone after switching off. After M20-03 and a deployment
+- M20-05 · review · Proof on a hosted installation with real models of all three harnesses (`e2e/gallery/hosted-plugins.mjs`): the start hook of superpowers is seen, a command from the menu works, a skill is used, a tool of a bundled server is called, and all of it is gone after switching off. After M20-03 and a deployment
 
 ## M4 onwards
 

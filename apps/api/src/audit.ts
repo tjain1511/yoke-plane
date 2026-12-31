@@ -18,6 +18,9 @@ export interface UserAction extends TenantScope {
   detail?: Record<string, unknown>;
 }
 
+/** Of a SHA-256: enough to compare by, and too short to look like a token in the audit log. */
+export const shortHash = (hash: string): string => hash.slice(0, 32);
+
 /** Records what a user did, themselves or through a token or webhook, in the transaction that does it. */
 export function appendUserAction(trx: Trx, action: UserAction, at: Date): Promise<void> {
   return appendAudit(trx, action, {

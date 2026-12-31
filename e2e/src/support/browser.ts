@@ -35,8 +35,14 @@ export class Browser {
   }
   static async signInAs(login: string, password: string): Promise<Browser> {
     const browser = new Browser();
-    const form = await browser.#navigate(new URL(`/auth/login?org=${ORGANIZATION}`, WEB));
-    const html = await form.response.text();
+    let form = await browser.#navigate(new URL(`/auth/login?org=${ORGANIZATION}`, WEB));
+    let html = await form.response.text();
+    // With more than one way to sign in, Dex asks for the way first.
+    const way = /<a[^>]*\shref="([^"]*)"(?:(?!<\/a>)[^])*Log in with Email/.exec(html)?.[1];
+    if (way) {
+      form = await browser.#navigate(new URL(way.replaceAll('&amp;', '&'), form.url));
+      html = await form.response.text();
+    }
     const action = /<form[^>]*\saction="([^"]*)"/.exec(html)?.[1]?.replaceAll('&amp;', '&');
     if (!html.includes('name="password"')) throw new Error(`no login form at ${form.url.href}`);
     const landed = await browser.#navigate(new URL(action ?? '', form.url), {
