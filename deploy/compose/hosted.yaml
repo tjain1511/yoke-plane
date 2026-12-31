@@ -228,7 +228,7 @@ services:
       # More people who sign in with a password, separated by commas. They share one password: the
       # administrator's unless another hash is given. Each still needs an invitation to the organization.
       YOKE_MEMBER_EMAILS: ${YOKE_MEMBER_EMAILS:-}
-      YOKE_MEMBER_PASSWORD_HASH: ${YOKE_MEMBER_PASSWORD_HASH:-${YOKE_ADMIN_PASSWORD_HASH:?}}
+      YOKE_MEMBER_PASSWORD_HASH: ${YOKE_MEMBER_PASSWORD_HASH:-}
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "sh", "/etc/yoke/healthcheck.sh"]

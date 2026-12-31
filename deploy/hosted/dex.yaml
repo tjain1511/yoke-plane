@@ -37,7 +37,7 @@ staticPasswords:
     userID: '{{ getenv "YOKE_ADMIN_ID" }}'
 {{- range (getenv "YOKE_MEMBER_EMAILS" | strings.Split ",") }}{{ if . }}
   - email: '{{ . }}'
-    hashFromEnv: YOKE_MEMBER_PASSWORD_HASH
+    hashFromEnv: {{ if getenv "YOKE_MEMBER_PASSWORD_HASH" }}YOKE_MEMBER_PASSWORD_HASH{{ else }}YOKE_ADMIN_PASSWORD_HASH{{ end }}
     username: '{{ index (. | strings.Split "@") 0 }}'
     userID: 'member-{{ crypto.SHA1 . }}'
 {{- end }}{{ end }}
