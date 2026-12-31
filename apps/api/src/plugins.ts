@@ -7,6 +7,7 @@ import {
 } from '@yoke/contracts';
 import {
   getSession,
+  listPluginConnectors,
   giveTurnPlugins,
   type GrantedPlugin,
   listSessionPlugins,
@@ -106,6 +107,12 @@ export async function grantPlugins(
   const twice = repeatedSkillName(plugins);
   if (twice !== undefined) {
     throw new ApiError('conflict', `a session cannot have two plugins with the name "${twice}"`);
+  }
+  for (const { id } of plugins) {
+    // With such a plugin the agent can call other systems, which is a right of its own.
+    if (!kept.has(id) && (await listPluginConnectors(trx, ctx, id)).length > 0) {
+      requirePermission(call, 'connector.use', { type: 'session', id: session.id });
+    }
   }
   await setAndAudit(call, session, plugins);
 }

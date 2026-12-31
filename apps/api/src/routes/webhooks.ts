@@ -27,6 +27,7 @@ import { newSigningSecret } from '@yoke/secrets';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
+import { comesWithPlugin } from '../connectors.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { chooseRepository } from '../git-repositories.ts';
 import { requiresAccount } from '../harness-accounts.ts';
@@ -93,8 +94,12 @@ async function checkConfig(
   if (providerProfileId !== null && !(await shareProviderProfile(trx, ctx, providerProfileId))) {
     throw notFound('provider profile');
   }
-  const connectors = new Set((await listConnectors(trx, ctx)).map(({ id }) => id));
-  if (input.connectorIds.some((id) => !connectors.has(id))) throw notFound('connector');
+  const connectors = new Map((await listConnectors(trx, ctx)).map((connector) => [connector.id, connector]));
+  for (const id of input.connectorIds) {
+    const connector = connectors.get(id);
+    if (!connector) throw notFound('connector');
+    if (connector.plugin) throw comesWithPlugin(connector.plugin.name);
+  }
   if (input.repository) {
     // Its sessions are the owner's, whoever changes the webhook.
     const { projectId, ownerUserId: userId } = input;

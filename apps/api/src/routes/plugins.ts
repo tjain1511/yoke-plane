@@ -43,6 +43,8 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction, shortHash } from '../audit.ts';
+import { endGrants, type EndingGrant } from '../connector-oauth.ts';
+import { removePluginConnectors } from '../connectors.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import type { GitAccounts } from '../git-accounts.ts';
 import { ApiError, notFound } from '../http/errors.ts';
@@ -76,7 +78,7 @@ const UPLOAD_BODY = Math.min(Math.ceil((MAX_PLUGIN_BYTES * 4) / 3), 10 * 1024 * 
 /** The most of a file that is shown. */
 const SHOWN_CHARS = 256 * 1024;
 
-type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'plugins'>;
+type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets' | 'plugins'>;
 
 /** Plugins: skills, commands, subagents, hooks and MCP servers of somebody else (ADR 0047). */
 export function registerPluginRoutes(
@@ -295,8 +297,9 @@ export function registerPluginRoutes(
     const { plugin: before, read } = await readAgain(request, reply, commit);
     const { runs } = read.contents;
     if (!isAcknowledged(read.contents, acknowledge, before.contents)) throw notAcknowledged(runs);
-    return runInTenant(deps, request, reply, async (call) => {
+    const updated = await runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
+      let ending: EndingGrant[] = [];
       const plugin = await manageablePlugin(call);
       if (plugin.digest !== before.digest) {
         throw new ApiError(
@@ -309,21 +312,27 @@ export function registerPluginRoutes(
           ...{ version: plugin.version + 1, origin: read.origin, ...counts(read) },
           ...(runs !== before.contents.runs && { acknowledged: runs && shortHash(runs) }),
         });
+        ending = await removePluginConnectors(deps, call, plugin.id, read.contents.remoteServers);
       }
-      return viewAgain(call, plugin.id);
+      return { ctx, ending, view: await viewAgain(call, plugin.id) };
     });
+    await endGrants(deps, updated.ctx, updated.ending, request.log);
+    return updated.view;
   });
 
-  app.delete(
-    '/plugins/:pluginId',
-    tenant(async (call) => {
+  // Its connectors go with it, and so do everybody's credentials for them.
+  app.delete('/plugins/:pluginId', async (request, reply) => {
+    const removed = await runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
       const plugin = await manageablePlugin(call);
+      const ending = await removePluginConnectors(deps, call, plugin.id);
       await removePlugin(trx, ctx, store, { id: plugin.id, now });
       await audit(call, 'remove', plugin.id, { name: plugin.name, scope: skillScope(plugin) });
-      call.reply.code(204);
-    }),
-  );
+      return { ctx, ending };
+    });
+    await endGrants(deps, removed.ctx, removed.ending, request.log);
+    return reply.code(204).send();
+  });
 
   app.get(
     '/plugins/:pluginId/versions',

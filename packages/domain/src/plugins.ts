@@ -69,12 +69,19 @@ export const pluginAllowed = (
 ): boolean =>
   settings['plugin.enabled'].value && (ownerUserId === null || settings['plugin.allowPersonal'].value);
 
+/** Whether sessions get the servers of the plugin, those on their machines and those with an address. */
+export const pluginServersAllowed = (
+  settings: Pick<ResolvedSettings, 'plugin.enabled' | 'plugin.allowPersonal' | 'plugin.allowServers'>,
+  plugin: Pick<PluginOwner, 'ownerUserId'>,
+): boolean => pluginAllowed(settings, plugin) && settings['plugin.allowServers'].value;
+
 /** Why, in words for the person. */
-export const PLUGIN_DENIALS: Record<keyof PluginSettings, string> = {
+export const PLUGIN_DENIALS: Record<keyof PluginSettings | 'plugin.allowServers', string> = {
   'plugin.enabled': 'plugins are turned off here',
   'plugin.allowPersonal': 'personal plugins are turned off here',
   'plugin.allowedSources': 'plugins cannot be added in this way here',
   'plugin.allowedOwners': 'plugins cannot be imported from repositories of this owner here',
+  'plugin.allowServers': 'MCP servers of plugins are turned off here',
 };
 
 /** Whether what somebody confirmed is what the plugin runs. A plugin that runs nothing needs no word. */
@@ -84,13 +91,21 @@ export const isAcknowledged = (
   before?: Pick<PluginContents, 'runs'>,
 ): boolean => contents.runs === null || contents.runs === acknowledge || contents.runs === before?.runs;
 
+/** The same text for the same content: the database does not keep the order of properties. */
+const textOf = (item: unknown): string =>
+  JSON.stringify(item, (_key, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+
 function difference<T>(
   before: readonly T[],
   after: readonly T[],
   keyOf: (item: T) => string,
 ): PluginDifference {
-  const old = new Map(before.map((item) => [keyOf(item), JSON.stringify(item)]));
-  const now = new Map(after.map((item) => [keyOf(item), JSON.stringify(item)]));
+  const old = new Map(before.map((item) => [keyOf(item), textOf(item)]));
+  const now = new Map(after.map((item) => [keyOf(item), textOf(item)]));
   return {
     added: [...now.keys()].filter((key) => !old.has(key)),
     changed: [...now].filter(([key, text]) => old.has(key) && old.get(key) !== text).map(([key]) => key),
@@ -108,15 +123,19 @@ export const serverLabel = ({ name, command, args }: PluginServer): string =>
 export function pluginChanges(
   before: PluginContents,
   after: PluginContents,
-): Pick<PluginUpdate, 'hooks' | 'servers' | 'scripts' | 'parts'> {
+): Pick<PluginUpdate, 'hooks' | 'servers' | 'remoteServers' | 'scripts' | 'parts'> {
   const parts = ({ skills, commands, agents }: PluginContents) => [
     ...skills.map((part) => ({ ...part, key: `skill ${part.name}` })),
     ...commands.map((part) => ({ ...part, key: `command ${part.name}` })),
     ...agents.map((part) => ({ ...part, key: `subagent ${part.name}` })),
   ];
+  // Without the headers, which older versions do not have.
+  const addresses = ({ remoteServers }: PluginContents) =>
+    remoteServers.map(({ name, url }) => ({ name, url }));
   return {
     hooks: difference(before.hooks, after.hooks, hookLabel),
     servers: difference(before.servers, after.servers, serverLabel),
+    remoteServers: difference(addresses(before), addresses(after), ({ name, url }) => `${name}: ${url}`),
     scripts: difference(before.scripts, after.scripts, ({ path }) => path),
     parts: difference(parts(before), parts(after), ({ key }) => key),
   };

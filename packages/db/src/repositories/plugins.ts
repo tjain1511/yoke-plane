@@ -10,6 +10,7 @@ import { err, ok, type Result, pluginPackageBytes } from '@yoke/domain';
 import { sql } from 'kysely';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { newId, toJson } from '../values.ts';
+import { notifyConnectorChange } from './connectors.ts';
 import type { SkillStore as ContentStore } from './skills.ts';
 
 /** The packages of plugin versions, kept as those of skills. */
@@ -226,6 +227,8 @@ export async function updatePlugin(
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', plugin.id)
     .execute();
+  // Its sessions have its connectors with it, or lose them.
+  await notifyConnectorChange(trx, tenant);
 }
 
 /**
@@ -412,6 +415,7 @@ export async function setSessionPlugins(
       )
       .execute();
   }
+  if (added.length + revoked.length > 0) await notifyConnectorChange(trx, ctx);
   return { granted: added.map(({ id }) => id), revoked };
 }
 
