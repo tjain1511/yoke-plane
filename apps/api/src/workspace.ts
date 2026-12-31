@@ -1,9 +1,10 @@
-import type {
-  Session,
-  SessionOutputs,
-  WorkspaceAnswerOf,
-  WorkspaceProblem,
-  WorkspaceQuery,
+import {
+  FILE_CHUNK_BYTES,
+  type Session,
+  type SessionOutputs,
+  type WorkspaceAnswerOf,
+  type WorkspaceProblem,
+  type WorkspaceQuery,
 } from '@yoke/contracts';
 import {
   artifactUsage,
@@ -26,7 +27,9 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiConfig } from './config.ts';
 import type { ApiDependencies } from './dependencies.ts';
 import { ApiError } from './http/errors.ts';
+import { type ByteRange, rangeOf, rangeStart } from './http/ranges.ts';
 import {
+  type Action,
   type Caller,
   runInTenant,
   sessionIdOf,
@@ -86,7 +89,65 @@ function refuse(settings: ResolvedSettings, reason: Unavailable): ApiError {
 
 interface AskOptions {
   /** Looks at the settings, before the machine is asked. */
-  check?: (settings: ResolvedSettings) => void;
+  check?: ((settings: ResolvedSettings) => void) | undefined;
+}
+interface Asked {
+  id: string;
+  ctx: Caller;
+  sessionId: string;
+}
+type QueryOf<Kind extends WorkspaceQuery['kind']> = Extract<WorkspaceQuery, { kind: Kind }>;
+
+/** Leaves a question of the caller for the machine of their session. It is sent when this is committed. */
+export async function askInTenant(
+  { config }: Pick<WorkspaceDeps, 'config'>,
+  call: Action,
+  sessionId: string,
+  query: WorkspaceQuery,
+  { check }: AskOptions = {},
+): Promise<Asked> {
+  const { trx, ctx, now } = call;
+  await stayMember(call);
+  const session = await writableSession(call, sessionId, 'workspace.read');
+  const settings = await settingsOf(trx, ctx, config, session);
+  const machine = await getCurrentMachine(trx, ctx, session.id);
+  const reason = whyUnavailable(settings, machine);
+  if (reason !== null || !machine) throw refuse(settings, reason ?? 'no_machine');
+  check?.(settings);
+  if ((await countOpenWorkspaceRequests(trx, ctx, { sessionId: session.id, now })) >= MAX_OPEN) {
+    throw failed('busy', 'the machine still works on earlier questions; try again in a moment');
+  }
+  // Somebody looks at the machine, so it must not be paused under them.
+  await touchSession(trx, ctx, session.id, now);
+  const id = await createWorkspaceRequest(trx, ctx, {
+    ...{ sessionId: session.id, machineId: machine.id, task: query, now },
+    expiresAt: new Date(now.getTime() + ANSWER_SECONDS * 1_000 + MARGIN_MS),
+  });
+  return { id, ctx, sessionId: session.id };
+}
+
+/** The answer to it. No transaction may be open while it waits. */
+export async function waitForAnswer<Kind extends WorkspaceQuery['kind']>(
+  { db, clock, answers }: WorkspaceDeps,
+  { id, ctx, sessionId }: Asked,
+  query: QueryOf<Kind>,
+  signal: AbortSignal,
+): Promise<WorkspaceAnswerOf<Kind>> {
+  const outcome = await answers.wait(db, ctx, id, { limitMs: ANSWER_SECONDS * 1_000 + MARGIN_MS, signal });
+  if (!outcome) throw failed('timed_out', 'the machine did not answer in time');
+  if (!outcome.ok) throw failed(outcome.problem, outcome.error);
+  const { answer } = outcome;
+  if (answer.kind !== query.kind) throw new Error(`the machine answered ${answer.kind} to ${query.kind}`);
+  if (answer.kind === 'overview') {
+    const { directory, repositories } = answer;
+    await withTenant(db, ctx, (trx) =>
+      setWorkspaceOverview(trx, ctx, sessionId, {
+        overview: { directory, repositories },
+        now: clock.now(),
+      }),
+    );
+  }
+  return answer as WorkspaceAnswerOf<Kind>;
 }
 
 /**
@@ -97,52 +158,72 @@ export async function askWorkspace<Kind extends WorkspaceQuery['kind']>(
   deps: WorkspaceDeps,
   request: FastifyRequest,
   reply: FastifyReply,
-  query: Extract<WorkspaceQuery, { kind: Kind }>,
-  { check }: AskOptions = {},
+  query: QueryOf<Kind>,
+  options: AskOptions = {},
 ): Promise<{ answer: WorkspaceAnswerOf<Kind>; ctx: Caller }> {
-  const { db, clock, config, answers } = deps;
-  const asked = await runInTenant(deps, request, reply, async (call) => {
-    const { trx, ctx, now } = call;
-    await stayMember(call);
-    const session = await writableSession(call, sessionIdOf(request), 'workspace.read');
-    const settings = await settingsOf(trx, ctx, config, session);
-    const machine = await getCurrentMachine(trx, ctx, session.id);
-    const reason = whyUnavailable(settings, machine);
-    if (reason !== null || !machine) throw refuse(settings, reason ?? 'no_machine');
-    check?.(settings);
-    if ((await countOpenWorkspaceRequests(trx, ctx, { sessionId: session.id, now })) >= MAX_OPEN) {
-      throw failed('busy', 'the machine still works on earlier questions; try again in a moment');
-    }
-    // Somebody looks at the machine, so it must not be paused under them.
-    await touchSession(trx, ctx, session.id, now);
-    const id = await createWorkspaceRequest(trx, ctx, {
-      ...{ sessionId: session.id, machineId: machine.id, task: query, now },
-      expiresAt: new Date(now.getTime() + ANSWER_SECONDS * 1_000 + MARGIN_MS),
-    });
-    return { id, ctx, sessionId: session.id };
-  });
+  const asked = await runInTenant(deps, request, reply, (call) =>
+    askInTenant(deps, call, sessionIdOf(request), query, options),
+  );
   const gone = new AbortController();
   const stop = () => {
     gone.abort();
   };
   reply.raw.once('close', stop);
-  const outcome = await answers
-    .wait(db, asked.ctx, asked.id, { limitMs: ANSWER_SECONDS * 1_000 + MARGIN_MS, signal: gone.signal })
-    .finally(() => reply.raw.off('close', stop));
-  if (!outcome) throw failed('timed_out', 'the machine did not answer in time');
-  if (!outcome.ok) throw failed(outcome.problem, outcome.error);
-  const { answer } = outcome;
-  if (answer.kind !== query.kind) throw new Error(`the machine answered ${answer.kind} to ${query.kind}`);
-  if (answer.kind === 'overview') {
-    const { directory, repositories } = answer;
-    await withTenant(db, asked.ctx, (trx) =>
-      setWorkspaceOverview(trx, asked.ctx, asked.sessionId, {
-        overview: { directory, repositories },
-        now: clock.now(),
-      }),
-    );
+  try {
+    return { answer: await waitForAnswer(deps, asked, query, gone.signal), ctx: asked.ctx };
+  } finally {
+    reply.raw.off('close', stop);
   }
-  return { answer: answer as WorkspaceAnswerOf<Kind>, ctx: asked.ctx };
+}
+
+export const tooLarge = (limit: number) =>
+  new ApiError('workspace_failed', `the file has more than ${String(limit)} bytes`, {
+    details: { problem: 'too_large', limit },
+  });
+
+/**
+ * A file of the machine, or the part of it that a `Range` header asks for: one piece after the other, so
+ * that neither process ever holds all of it. The first one is here already.
+ */
+export async function readMachineFile(
+  ask: (query: QueryOf<'file'>) => Promise<WorkspaceAnswerOf<'file'>>,
+  {
+    path,
+    commit,
+    range: header,
+    limit,
+  }: {
+    path: string;
+    commit: string | null;
+    range: string | undefined;
+    /** Known after the first. */ limit: () => number;
+  },
+): Promise<{
+  file: WorkspaceAnswerOf<'file'>;
+  range: ByteRange | 'unsatisfiable' | null;
+  content: AsyncIterable<Uint8Array>;
+}> {
+  const part = async (offset: number) => {
+    const answer = await ask({ kind: 'file', path, offset, length: FILE_CHUNK_BYTES, commit });
+    return { file: answer, data: Buffer.from(answer.data, 'base64') };
+  };
+  let { file, data } = await part(rangeStart(header));
+  if (file.bytes > limit()) throw tooLarge(limit());
+  const range = rangeOf(header, file.bytes);
+  const [from, to] =
+    range === null ? [0, file.bytes] : range === 'unsatisfiable' ? [0, 0] : [range.start, range.end + 1];
+  if (file.offset !== from && to > from) ({ file, data } = await part(from));
+  async function* content() {
+    for (let sent = from; sent < to;) {
+      // It got shorter meanwhile. The browser sees that something is missing.
+      if (data.length === 0) throw new Error('the file changed while it was sent');
+      const rest = data.subarray(0, to - sent);
+      sent += rest.length;
+      yield rest;
+      if (sent < to) ({ data } = await part(sent));
+    }
+  }
+  return { file, range, content: content() };
 }
 
 /** How long the runtime is told to work at most. */
@@ -178,6 +259,10 @@ export async function sessionOutputs(
       reason,
       viewBytes: settings['workspace.maxViewBytes'].value,
       downloadBytes: settings['workspace.maxDownloadBytes'].value,
+    },
+    previews: {
+      hasAddress: config.YOKE_PORTS_URL !== undefined,
+      network: settings['workspace.previewNetwork'].value,
     },
   };
 }

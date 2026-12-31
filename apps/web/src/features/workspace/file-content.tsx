@@ -1,4 +1,3 @@
-import type { FileKind } from '@yoke/contracts';
 import { Skeleton } from '@yoke/ui';
 import { useCallback, useState } from 'react';
 import { useBlob } from '../../api/workspace-queries.ts';
@@ -7,14 +6,19 @@ import { CodeView } from './code-view.tsx';
 import { TextFolderContext } from './open-workspace.ts';
 import { Failed, Quiet } from './parts.tsx';
 import { directoryOf } from './paths.ts';
+import { FileCard } from './previews/file-card.tsx';
+import { previewOf } from './previews/kinds.ts';
+import { LogPreview } from './previews/log-preview.tsx';
+import { MediaPreview } from './previews/media-preview.tsx';
+import { NotebookPreview } from './previews/notebook-preview.tsx';
+import { PagePreview } from './previews/page-preview.tsx';
+import type { PreviewedFile } from './previews/preview-types.ts';
+import { Scrolled } from './previews/scroll-area.tsx';
+import { TablePreview } from './previews/table-preview.tsx';
+import { TreePreview } from './previews/tree-preview.tsx';
 
 interface FileContentProps {
-  path: string;
-  kind: FileKind;
-  /** Null for what is not text. */
-  text: string | null;
-  /** Where the browser gets the file from. */
-  url: string;
+  file: PreviewedFile;
   /** Text as it is written, also when there is a nicer way to show it. */
   source: boolean;
   wrap: boolean;
@@ -22,40 +26,65 @@ interface FileContentProps {
   line?: number | null;
 }
 
-/** Pictures in it are too large for any screen, so they are made to fit. */
-const PICTURE_BY_NAME = /\.svg$/i;
-/** Whether there is a way to show it besides its text. */
-export const hasPreview = (kind: FileKind, path: string) => kind === 'markdown' || PICTURE_BY_NAME.test(path);
-
 /** What is in a file, as people read it. */
-export function FileContent({ path, kind, text, url, source, wrap, line = null }: FileContentProps) {
-  if (kind === 'binary')
-    return <Quiet>This is a binary file. Download it to open it on your computer.</Quiet>;
-  if (kind === 'image') return <Picture path={path} url={url} />;
-  if (kind === 'pdf') return <Pages path={path} url={url} />;
+export function FileContent({ file, source, wrap, line = null }: FileContentProps) {
+  const { path, text, url, complete } = file;
+  const preview = previewOf(file, text);
+  const code = text === null ? null : <CodeView path={path} text={text} wrap={wrap} line={line} />;
+  // A server has all of it, so it needs no text here.
+  if (preview === 'page' && !source && file.kind !== 'binary' && file.bytes > 0) {
+    return <PagePreview file={file} />;
+  }
+  switch (preview) {
+    case 'none':
+      return (
+        <FileCard file={file}>There is no preview for it. Download it to open it on your computer.</FileCard>
+      );
+    case 'video':
+    case 'audio':
+      return <MediaPreview file={file} kind={preview} />;
+    case 'picture':
+    case 'document':
+      if (url === null) return <FileCard file={file}>This is too large to show here.</FileCard>;
+      return preview === 'picture' ? <Picture path={path} url={url} /> : <Pages path={path} url={url} />;
+  }
   if (text === null) return null;
   if (text === '') return <Quiet>This file is empty.</Quiet>;
-  if (!source && kind === 'markdown') {
+  if (source || preview === null) return code;
+  // These make no sense without their end.
+  if (!complete && ['tree', 'notebook', 'drawing'].includes(preview)) {
     return (
-      <div
-        role="group"
-        aria-label={`Preview of ${path}`}
-        tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain focus-visible:-outline-offset-2"
-      >
-        <div className="mx-auto grid max-w-3xl gap-3 p-6 text-sm leading-relaxed wrap-anywhere max-md:p-4">
-          <TextFolderContext value={directoryOf(path)}>
-            <Markdown text={text} />
-          </TextFolderContext>
-        </div>
-      </div>
+      <>
+        <Quiet>Only the beginning of this file is here, so this is its text.</Quiet>
+        {code}
+      </>
     );
   }
-  if (!source && PICTURE_BY_NAME.test(path)) {
-    // As an image, a drawing can neither run anything nor load anything.
-    return <Picture path={path} url={`data:image/svg+xml,${encodeURIComponent(text)}`} />;
+  switch (preview) {
+    case 'markdown':
+      return (
+        <Scrolled path={path}>
+          <div className="mx-auto grid max-w-3xl gap-3 p-6 text-sm leading-relaxed wrap-anywhere max-md:p-4">
+            <TextFolderContext value={directoryOf(path)}>
+              <Markdown text={text} />
+            </TextFolderContext>
+          </div>
+        </Scrolled>
+      );
+    case 'drawing':
+      // As an image, a drawing can neither run anything nor load anything.
+      return <Picture path={path} url={`data:image/svg+xml,${encodeURIComponent(text)}`} />;
+    case 'table':
+      return <TablePreview path={path} text={text} complete={complete} />;
+    case 'tree':
+      return <TreePreview path={path} text={text} source={code} />;
+    case 'notebook':
+      return <NotebookPreview path={path} text={text} source={code} />;
+    case 'log':
+      return <LogPreview path={path} text={text} wrap={wrap} />;
+    default:
+      return code;
   }
-  return <CodeView path={path} text={text} wrap={wrap} line={line} />;
 }
 
 function Picture({ path, url }: { path: string; url: string }) {

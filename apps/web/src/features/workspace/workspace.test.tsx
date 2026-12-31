@@ -5,7 +5,7 @@ import {
   type StoredSessionEvent,
   type WorkspaceQuery,
 } from '@yoke/contracts';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectorDetails, listConnectors } from '../../demo/demo-connectors.ts';
@@ -182,7 +182,7 @@ describe('the files', () => {
     const workspace = await panel();
     expect(await workspace.findByText(/^The first .* of 23 MB\./)).toBeVisible();
     await router.navigate({ to: '.', search: { view: 'files', path: 'web/data/archive.zip' } });
-    expect(await workspace.findByText(/This is a binary file/)).toBeVisible();
+    expect(await workspace.findByText(/There is no preview for it/)).toBeVisible();
     await router.navigate({ to: '.', search: { view: 'files', path: 'web/gone.ts' } });
     expect(await workspace.findByText('There is nothing at this place any more.')).toBeVisible();
   });
@@ -306,6 +306,148 @@ describe('the outputs', () => {
       await workspace.findByRole('list', { name });
       expect(await axeViolations(container)).toEqual([]);
     }
+  });
+});
+
+describe('the previews', () => {
+  const kept = (number: number) =>
+    `?view=outputs&artifact=00000000-0000-4000-8041-${String(number).padStart(12, '0')}`;
+  const contents: Record<string, string> = {
+    '000000000002': 'date,name\n2026-01-01,"a, b"\n',
+    '000000000004': '<!doctype html><title>x</title><h1>Hello</h1>',
+    '000000000005': JSON.stringify({
+      cells: [{ cell_type: 'code', source: 'one()', outputs: [{ output_type: 'stream', text: '9000' }] }],
+    }),
+    '000000000006': '\u001b[31mfailed\u001b[0m',
+    '000000000007': 'report:\n  limit: 100\n',
+  };
+  beforeEach(() => {
+    // The viewers read what the control plane keeps from an address.
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      const id = /(\d{12})\?/.exec(url as string)?.[1] ?? '';
+      return Promise.resolve(new Response(contents[id] ?? 'nothing'));
+    });
+    return () => {
+      fetched.mockRestore();
+    };
+  });
+  const frameOf = async () => {
+    const workspace = await panel();
+    return workspace.findByTitle<HTMLIFrameElement>(/^Preview of/);
+  };
+
+  it('keep a page that an agent wrote in a frame without an origin', async () => {
+    await open(kept(4));
+    const frame = await frameOf();
+    const allowed = frame.getAttribute('sandbox')?.split(' ');
+    expect(allowed).toEqual(['allow-scripts', 'allow-forms', 'allow-popups', 'allow-downloads']);
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    // The rules stand before anything of the page.
+    expect(frame.srcdoc).toMatch(
+      /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none';/,
+    );
+    expect(frame.srcdoc).toContain('<h1>Hello</h1>');
+  });
+
+  it('take a page from its own address where there is one', async () => {
+    const { server } = await open('');
+    const outputs = SessionOutputs.parse(
+      await createDemoWorkspace(now).route(session, 'GET', ['outputs'], undefined).json(),
+    );
+    const url = 'http://previews.ports.example.test/v/x/quoting.html';
+    server
+      .on(`GET ${path}/outputs`, () =>
+        Response.json({ ...outputs, previews: { hasAddress: true, network: 'media' } }),
+      )
+      .on(`POST ${path}/previews`, () => Response.json({ url, expiresAt: new Date(now).toISOString() }));
+    cleanup();
+    const app = renderApp(`/o/acme/sessions/${session.id}${kept(4)}`, server);
+    await screen.findByRole('heading', { level: 1, name: session.title, hidden: true });
+    app.streams.at(-1)?.open();
+    app.streams.at(-1)?.send(snapshotOf([], { session }));
+    const frame = await frameOf();
+    expect(frame).toHaveAttribute('src', url);
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect((await panel()).getByRole('link', { name: 'Open in a new tab' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/previews/open?artifactId='),
+    );
+  });
+
+  it('copy for a page only after a click, and only for the page that is shown', async () => {
+    await open(kept(4));
+    const frame = await frameOf();
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const activation = { isActive: false };
+    Object.defineProperty(navigator, 'userActivation', { value: activation, configurable: true });
+    const say = (source: MessageEventSource | null, data: unknown) =>
+      window.dispatchEvent(new MessageEvent('message', { source, data }));
+    const asked = { yoke: 'copy', text: 'from the page' };
+    say(frame.contentWindow, asked);
+    activation.isActive = true;
+    say(window, asked);
+    say(null, asked);
+    say(frame.contentWindow, { ...asked, more: 1 });
+    say(frame.contentWindow, { yoke: 'open', text: 'x' });
+    expect(written).not.toHaveBeenCalled();
+    say(frame.contentWindow, asked);
+    expect(written).toHaveBeenCalledExactlyOnceWith('from the page');
+    written.mockRestore();
+    Reflect.deleteProperty(navigator, 'userActivation');
+  });
+
+  it('show tables, notebooks, trees and logs, and their text', async () => {
+    const { user, router } = await open(kept(2));
+    const workspace = await panel();
+    expect(await workspace.findByRole('cell', { name: 'a, b' })).toBeVisible();
+    await user.click(workspace.getByRole('button', { name: 'Source' }));
+    expect(await workspace.findByRole('group', { name: /^Text of/ })).toBeVisible();
+    const show = (number: number) =>
+      router.navigate({
+        to: '.',
+        search: { view: 'outputs', artifact: `00000000-0000-4000-8041-${String(number).padStart(12, '0')}` },
+      });
+    await show(5);
+    expect(await workspace.findByRole('group', { name: 'Output' })).toHaveTextContent('9000');
+    await show(6);
+    expect(await workspace.findByText('failed')).toHaveClass('text-destructive');
+    await show(7);
+    expect(await workspace.findByRole('button', { name: /report/ })).toBeVisible();
+  });
+
+  it('play film and sound, and offer what they cannot show to be downloaded', async () => {
+    const { router } = await open(kept(8));
+    const workspace = await panel();
+    const video = await workspace.findByLabelText('Preview of outputs/report.webm');
+    expect(video).toHaveAttribute('controls');
+    fireEvent.error(video);
+    expect(await workspace.findByText(/This browser cannot play it/)).toBeVisible();
+    await router.navigate({
+      to: '.',
+      search: { view: 'outputs', artifact: '00000000-0000-4000-8041-000000000010' },
+    });
+    expect(await workspace.findByText(/There is no preview for it/)).toBeVisible();
+    expect(workspace.getByText(/^Text document · /)).toBeVisible();
+    expect(workspace.getByRole('link', { name: 'Download it' })).toHaveAttribute('download', 'letter.docx');
+  });
+
+  it('take the whole screen, and give it back with the keyboard', async () => {
+    const { user } = await open(kept(2));
+    const workspace = await panel();
+    const button = await workspace.findByRole('button', { name: 'Full screen' });
+    await user.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'outputs/report.csv' });
+    expect(await within(dialog).findByRole('cell', { name: 'a, b' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'outputs/report.csv' })).toBeNull();
+    });
+    expect(button).toHaveFocus();
+    // A table has no page of its own, so its tab is this one.
+    expect(workspace.getByRole('link', { name: 'Open in a new tab' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/view=outputs&.*wide=true|wide=true.*view=outputs/),
+    );
   });
 });
 

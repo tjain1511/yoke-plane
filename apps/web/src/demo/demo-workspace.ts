@@ -17,6 +17,7 @@ import {
 import type { WorkspaceUrls } from '../api/workspace.ts';
 import { SESSION_IDS, timestamps, USER_ID } from './demo-data.ts';
 import { DEMO_IMAGE } from './demo-images.ts';
+import { DEMO_PREVIEWS } from './demo-previews.ts';
 
 // The workspace of every session of the demo: the repository `web`, in which the agent began an export.
 
@@ -237,13 +238,24 @@ export function createDemoWorkspace(now: number) {
     [id(1), FILES['outputs/summary.md']?.text ?? ''],
     [id(2), 'date,name,amount\n2026-01-01,first,7\n2026-01-02,second,14\n'],
     [id(3), LOGO],
+    ...DEMO_PREVIEWS.map((one, index) => [id(index + 4), 'text' in one ? one.text : ''] as [string, string]),
   ]);
+  const media = new Map(
+    DEMO_PREVIEWS.flatMap((one, index) => ('url' in one ? [[id(index + 4), one.url] as const] : [])),
+  );
   let artifacts = [
     artifact(1, 'Summary of the export', 'outputs/summary.md', {
       ...{ fileKind: 'markdown', mediaType: 'text/markdown', bytes: 96 },
     }),
     artifact(2, 'Example of a report', 'outputs/report.csv', { mediaType: 'text/csv', bytes: 61 }),
     artifact(3, 'New logo', 'outputs/logo.svg', { mediaType: 'image/svg+xml', bytes: LOGO.length }),
+    ...DEMO_PREVIEWS.map(({ title, path, fileKind, mediaType, ...content }, index) =>
+      artifact(index + 4, title, path, {
+        ...{ fileKind, mediaType },
+        bytes: 'text' in content ? new TextEncoder().encode(content.text).length : content.bytes,
+        sha256: String(index + 4).padStart(64, '0'),
+      }),
+    ),
   ];
 
   function filesOf({ ownerUserId, machine }: Session): Pick<SessionOutputs['files'], 'available' | 'reason'> {
@@ -270,6 +282,7 @@ export function createDemoWorkspace(now: number) {
       usedBytes: kept.reduce((sum, { bytes }) => sum + bytes, 0),
       limits: { enabled: true, artifactBytes: 10_485_760, sessionBytes: 104_857_600 },
       files: { ...filesOf(session), viewBytes: 1_048_576, downloadBytes: 104_857_600 },
+      previews: { hasAddress: false, network: 'media' },
     };
   }
 
@@ -398,8 +411,10 @@ export function createDemoWorkspace(now: number) {
     },
     artifact: (_org, _sessionId, { id }) => {
       const { mediaType = 'text/plain' } = artifacts.find((one) => one.id === id) ?? {};
-      return asAddress(mediaType, contents.get(id) ?? '');
+      return media.get(id) ?? asAddress(mediaType, contents.get(id) ?? '');
     },
+    // Never asked for: the demo has no address for pages, so they stand in the frame itself.
+    preview: () => 'about:blank',
   };
   return { route, urls };
 }

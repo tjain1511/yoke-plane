@@ -8,6 +8,7 @@ import { PermissionMode } from './modes.ts';
 import { MAX_PLUGIN_BYTES, PluginSourceKind } from './plugins.ts';
 import { MAX_SKILL_BYTES, SkillSourceKind } from './skills.ts';
 import { ConnectionKind } from './secret-sources.ts';
+import { PreviewNetwork } from './preview-network.ts';
 import { MAX_ARTIFACT_BYTES, MAX_DOWNLOAD_BYTES, MAX_VIEW_BYTES } from './workspace.ts';
 
 /** Where a value can be set, broadest first. The most specific one that is allowed to wins. */
@@ -164,6 +165,7 @@ export const SETTING_VALUES = {
   'workspace.filesEnabled': z.boolean(),
   'workspace.maxViewBytes': z.number().int().min(1024).max(MAX_VIEW_BYTES),
   'workspace.maxDownloadBytes': z.number().int().min(1024).max(MAX_DOWNLOAD_BYTES),
+  'workspace.previewNetwork': PreviewNetwork,
   'workspace.artifactsEnabled': z.boolean(),
   'workspace.maxArtifactBytes': z.number().int().min(1024).max(MAX_ARTIFACT_BYTES),
   'workspace.maxArtifactBytesPerSession': z.number().int().min(1024).max(MAX_DOWNLOAD_BYTES),

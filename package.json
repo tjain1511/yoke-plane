@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit -p . && pnpm -r --no-sort typecheck",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:gates": "vitest run --config vitest.integration.config.ts .gate. tenancy schema.integration access.integration clocks reconciler usage worker/src/worker.integration stream/events secrets/src/store runtime/secrets runtime/git",
+    "test:gates": "vitest run --config vitest.integration.config.ts .gate. tenancy previews.integration schema.integration access.integration clocks reconciler usage worker/src/worker.integration stream/events secrets/src/store runtime/secrets runtime/git",
     "test:plan": "node --test scripts/ci/plan.test.mjs",
     "test:live": "vitest run --config vitest.live.config.ts",
     "build": "pnpm -r build",
