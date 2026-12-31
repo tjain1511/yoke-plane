@@ -3,7 +3,7 @@ import { ChevronRight, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 
 /** The size of every line of the overview, whether it opens or not. */
-const LINE = 'flex min-h-8 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-10';
+const LINE = 'flex min-h-8 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-11';
 
 /** A fact: what it is, and what it is here. */
 export function PanelRow({

@@ -90,7 +90,8 @@ export function SessionPanel(props: SessionPanelProps) {
       <SheetContent
         id={id}
         aria-describedby={undefined}
-        className="w-full max-w-none bg-background sm:max-w-2xl max-sm:border-l-0 max-sm:data-[state=closed]:animate-slide-out-bottom max-sm:data-[state=open]:animate-slide-in-bottom"
+        fromBelowOnPhone
+        className="w-full max-w-none bg-background sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           toggle.current?.focus();

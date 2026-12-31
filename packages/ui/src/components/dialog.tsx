@@ -80,7 +80,7 @@ export const DialogContent = forwardRef<
   ComponentPropsWithoutRef<typeof RadixDialog.Content>
 >(function DialogContent({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) {
   const focus = useFocusBack(onOpenAutoFocus, onCloseAutoFocus);
-  const element = useComposedRefs(ref, useAfterimage(), useSheetDrag('bottom'));
+  const element = useComposedRefs(ref, useAfterimage(), useSheetDrag({ phone: 'bottom', wide: null }));
   return (
     <RadixDialog.Portal>
       <Overlay of={RadixDialog.Overlay} />
@@ -163,6 +163,10 @@ const sheetVariants = cva(
   },
 );
 
+/** After the side, whose animations it replaces on a phone. */
+const FROM_BELOW =
+  'max-sm:border-x-0 max-sm:data-[state=closed]:animate-slide-out-bottom max-sm:data-[state=open]:animate-slide-in-bottom';
+
 /** A dialog attached to a screen edge. */
 export const Sheet = RadixDialog.Root;
 export const SheetTrigger = RadixDialog.Trigger;
@@ -172,18 +176,26 @@ export const SheetTitle = withClass(RadixDialog.Title, TYPE.dialog, 'SheetTitle'
 export const SheetDescription = withClass(RadixDialog.Description, descriptionClassName, 'SheetDescription');
 
 export interface SheetContentProps
-  extends ComponentPropsWithoutRef<typeof RadixDialog.Content>, VariantProps<typeof sheetVariants> {}
+  extends ComponentPropsWithoutRef<typeof RadixDialog.Content>, VariantProps<typeof sheetVariants> {
+  /** For one that fills a phone: there it comes from below and leaves that way, under a finger too. */
+  fromBelowOnPhone?: boolean;
+}
 
 export const SheetContent = forwardRef<ComponentRef<typeof RadixDialog.Content>, SheetContentProps>(
-  function SheetContent({ side, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) {
+  function SheetContent(
+    { side, fromBelowOnPhone = false, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props },
+    ref,
+  ) {
+    const wide = side ?? 'right';
+    const phone = fromBelowOnPhone ? 'bottom' : wide;
     const focus = useFocusBack(onOpenAutoFocus, onCloseAutoFocus);
-    const element = useComposedRefs(ref, useAfterimage(), useSheetDrag(side ?? 'right'));
+    const element = useComposedRefs(ref, useAfterimage(), useSheetDrag({ phone, wide }));
     return (
       <RadixDialog.Portal>
         <Overlay of={RadixDialog.Overlay} />
         <RadixDialog.Content
           ref={element}
-          className={cn(sheetVariants({ side }), className)}
+          className={cn(sheetVariants({ side }), fromBelowOnPhone && FROM_BELOW, className)}
           {...focus}
           {...props}
         >

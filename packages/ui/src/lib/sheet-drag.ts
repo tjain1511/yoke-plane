@@ -22,18 +22,15 @@ function scrollsItself(from: Element, panel: HTMLElement, edge: SheetEdge): bool
 }
 
 export interface SheetDragOptions {
-  edge: SheetEdge;
-  /** Asked when a finger comes down. */
-  isSheet?: () => boolean;
+  /** Where it leaves, or null when it does not follow a finger now. Asked when a finger comes down. */
+  edgeNow: () => SheetEdge | null;
   /** May refuse, by leaving the sheet open. Then it goes back. */
   close: () => void;
 }
 
 /** Lets a finger pull a sheet back to the edge it came from. Returns how to stop. */
-export function followFinger(
-  panel: HTMLElement,
-  { edge, isSheet = () => true, close }: SheetDragOptions,
-): () => void {
+export function followFinger(panel: HTMLElement, { edgeNow, close }: SheetDragOptions): () => void {
+  let edge: SheetEdge = 'bottom';
   let start: { x: number; y: number } | null = null;
   let isDragging = false;
   let way = 0;
@@ -59,7 +56,10 @@ export function followFinger(
     way = 0;
     speed = 0;
     const { target } = event;
-    if (!touch || event.touches.length > 1 || !(target instanceof Element) || !isSheet()) return;
+    if (!touch || event.touches.length > 1 || !(target instanceof Element)) return;
+    const now = edgeNow();
+    if (!now) return;
+    edge = now;
     if (target.closest(NOT_FROM) || scrollsItself(target, panel, edge)) return;
     start = { x: touch.clientX, y: touch.clientY };
     last = { way: 0, at: event.timeStamp };
@@ -135,19 +135,18 @@ export const SHEET_CLOSE = 'data-sheet-close';
 /** From this width on a dialog stands in the middle. */
 const WIDE = '(min-width: 40rem)';
 
-/** A ref for the panel of a sheet, or of a dialog, which is a sheet on a phone. */
-export function useSheetDrag(edge: SheetEdge) {
+/** A ref for a panel that is a sheet. A dialog is one on a phone only, so it has no edge on a wide screen. */
+export function useSheetDrag({ phone, wide }: { phone: SheetEdge; wide: SheetEdge | null }) {
   return useCallback(
     (panel: HTMLElement | null) => {
       if (!panel) return;
       return followFinger(panel, {
-        edge,
-        isSheet: () => edge !== 'bottom' || !window.matchMedia(WIDE).matches,
+        edgeNow: () => (window.matchMedia(WIDE).matches ? wide : phone),
         close: () => {
           panel.querySelector<HTMLElement>(`[${SHEET_CLOSE}]`)?.click();
         },
       });
     },
-    [edge],
+    [phone, wide],
   );
 }

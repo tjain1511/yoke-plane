@@ -130,6 +130,25 @@ describe('a sheet under a finger', () => {
     pull(screen.getByRole('heading'), { x: -250 }).letGo();
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it.each([
+    { width: 390, stays: { x: 250 }, leaves: { y: 250 } },
+    { width: 800, stays: { y: 250 }, leaves: { x: 250 } },
+  ])('that fills a phone leaves downwards there only ($width)', ({ width, stays, leaves }) => {
+    setWindowWidth(width);
+    const onOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onOpenChange}>
+        <SheetContent fromBelowOnPhone aria-describedby={undefined}>
+          <SheetTitle>Session panel</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    );
+    pull(screen.getByRole('heading'), stays).letGo();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    pull(screen.getByRole('heading'), leaves).letGo();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });
 
 describe('a list whose rows glide', () => {
