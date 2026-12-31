@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   ConnectorDetail,
+  CreatedApiToken,
   ErrorEnvelope,
   FoundPlugins,
   PluginFileView,
@@ -351,6 +352,50 @@ describe('a server of a plugin with an address', () => {
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const { id } = await api.createSession(member, { projectId, pluginIds: [plugin.id] });
     expect(await connectorsOf(id)).toMatchObject([{ id: created.body.id, scope: 'organization' }]);
+  });
+
+  it('is not reached from a session whose creator may not use connectors, and the session says so', async () => {
+    const plugin = await add(admin, 'by-default', { scope: 'organization', onByDefault: true });
+    const late = await add(admin, 'late', { scope: 'organization' });
+    const shared = { scope: 'organization' };
+    const { id: connectorId } = (await connect(admin, plugin, shared)).body;
+    const token = async (scopes: string[]) => {
+      const { organizationId } = api.acme;
+      const wish = { organizationId, name: scopes.join(), scopes };
+      const { status: created, body } = await member.post<CreatedApiToken>('/api/v1/me/tokens', wish);
+      expect(created, JSON.stringify(body)).toBe(201);
+      return api.program(body.token);
+    };
+    const base = ['session.create', 'session.read_own', 'plugin.use'];
+    const program = await token(base);
+    const names = async (id: string) => (await connectorsOf(id)).map(({ name }) => name);
+    const pluginsOf = async (id: string) =>
+      (await member.get<{ items: SessionPluginView[] }>(`${ORG}/sessions/${id}/plugins`)).body.items;
+
+    const session = await api.createSession(program);
+    expect(await pluginsOf(session.id)).toMatchObject([{ name: 'by-default', withoutConnectors: true }]);
+    expect(await names(session.id)).toEqual([]);
+    // Nor when the connector is added after somebody chose the plugin.
+    const other = await api.createSession(program, { pluginIds: [late.id] });
+    expect((await connect(admin, late, shared)).status).toBe(201);
+    expect(await names(other.id)).toEqual([]);
+    // Chosen by name it is refused.
+    const wish = { projectId: api.acme.projectId, harness: 'fake', pluginIds: [plugin.id] };
+    expect(refused(await program.post(`${ORG}/sessions`, wish))).toEqual([403, 'forbidden']);
+
+    // The owner may use connectors, and gives it the plugin anew.
+    const put = (pluginIds: string[]) =>
+      member.call('PUT', `${ORG}/sessions/${session.id}/plugins`, { pluginIds });
+    await put([plugin.id]);
+    expect(await names(session.id)).toEqual([]);
+    await put([]);
+    await put([plugin.id]);
+    expect(await names(session.id)).toEqual(['by-default-far']);
+    expect(await pluginsOf(session.id)).toMatchObject([{ withoutConnectors: false }]);
+
+    const allowed = await token([...base, 'connector.use']);
+    expect(await connectorsOf((await api.createSession(allowed)).id)).toMatchObject([{ id: connectorId }]);
+    await admin.call('PATCH', `${ORG}/plugins/${plugin.id}`, { onByDefault: false });
   });
 
   it('loses its connector and the credentials when an update has it at another address', async () => {

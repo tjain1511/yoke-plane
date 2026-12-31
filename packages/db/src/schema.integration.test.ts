@@ -409,6 +409,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     plugin_name: 'text',
     granted_by: 'uuid',
     granted_at: 'timestamptz',
+    without_connectors: 'bool',
   },
   turn_plugins: {
     organization_id: 'uuid',

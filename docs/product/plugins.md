@@ -35,6 +35,7 @@ It cannot allow anything, change the permission mode, or change your settings or
 Some plugins name a server on the internet instead of a program. The page of the plugin lists it with **Add connector**. The steps are those of every [connector](../architecture/decisions/0012-connector-gateway.md), with the address filled in: choose how to sign in, give it a name, add your credential. It asks before every call until you change that.
 
 - Sessions have this connector while they have the plugin. You cannot choose it by itself.
+- A session started with an API token that has `plugin.use` but lacks `connector.use` has plugins without their connectors. The session details say so; take the plugin out and choose it again to have them. Without `plugin.use` it has no plugins.
 - For a personal plugin you add it yourself. For a shared one an administrator does.
 - A plugin of a project also needs an administrator, because its connector belongs to the organization. Everybody sees it among the connectors, but only sessions with the plugin can use it.
 - If an update moves the server to another address, or removes it, the connector is deleted, and so are all credentials for it. Add it again if you trust the new address.

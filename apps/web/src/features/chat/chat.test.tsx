@@ -27,6 +27,7 @@ import {
   TURN_COST,
 } from '../../demo/demo-data.ts';
 import { harnessModels } from '../../demo/demo-models.ts';
+import { listPlugins, pluginViews } from '../../demo/demo-plugins.ts';
 import { ACCOUNT_IDS, demoAccountLimits, harnessAccounts, harnesses } from '../../demo/demo-settings.ts';
 import { BINDING_IDS, secretBindings } from '../../demo/demo-secrets.ts';
 import { listProfiles, providerDetails } from '../../demo/demo-settings.ts';
@@ -643,6 +644,21 @@ describe('a tool of a connector', () => {
     await waitFor(() => {
       expect(server.callsTo(CONNECTORS_OF).map(({ body }) => body)).toEqual([{ connectorIds: [] }]);
     });
+  });
+
+  it('of a plugin is missing when an API token gave the plugin, and the details say why', async () => {
+    wide();
+    const [delivery] = pluginViews(now);
+    if (!delivery) throw new Error('no example plugin');
+    const grantedAt = new Date(now).toISOString();
+    const server = new FakeServer();
+    server.on('GET /api/v1/orgs/acme/plugins', () => Response.json(listPlugins([delivery])));
+    server.on(`GET ${path}/plugins`, () => page([{ ...delivery, grantedAt, withoutConnectors: true }]));
+    await openChat({ server });
+    const panel = await section('Plugins');
+    expect(await within(panel).findByText('Without the connectors of delivery')).toBeInTheDocument();
+    expect(panel).toHaveTextContent('take the plugin out and choose it again');
+    expect(await axeViolations(panel)).toEqual([]);
   });
 
   it('leads the owner to the settings when there are none, and shows nobody else an empty list', async () => {

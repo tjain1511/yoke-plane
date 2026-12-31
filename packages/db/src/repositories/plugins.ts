@@ -358,7 +358,11 @@ export async function getPluginPackage(
 
 // ------------------------------------------------------------------ Sessions and turns
 
-export type GrantedPlugin = Plugin & { grantedAt: Date };
+export type GrantedPlugin = Plugin & {
+  grantedAt: Date;
+  /** Whoever gave it to the session may not use connectors, so the session has none of the plugin's. */
+  withoutConnectors: boolean;
+};
 
 /** By name, disabled ones included. */
 export const listSessionPlugins = (
@@ -368,7 +372,7 @@ export const listSessionPlugins = (
 ): Promise<GrantedPlugin[]> =>
   currentPlugins(trx, tenant)
     .innerJoin('session_plugins as g', 'g.plugin_id', 'p.id')
-    .select('g.granted_at as grantedAt')
+    .select(['g.granted_at as grantedAt', 'g.without_connectors as withoutConnectors'])
     .where('g.session_id', '=', sessionId)
     .orderBy('p.name')
     .execute();
@@ -380,7 +384,13 @@ export const listSessionPlugins = (
 export async function setSessionPlugins(
   trx: Trx,
   ctx: TenantContext,
-  input: { sessionId: string; plugins: readonly Pick<Plugin, 'id' | 'name'>[]; now: Date },
+  input: {
+    sessionId: string;
+    plugins: readonly Pick<Plugin, 'id' | 'name'>[];
+    /** For those that are new to the session. */
+    withoutConnectors: boolean;
+    now: Date;
+  },
 ): Promise<{ granted: string[]; revoked: string[] }> {
   const before = await trx
     .selectFrom('session_plugins')
@@ -411,6 +421,7 @@ export async function setSessionPlugins(
           plugin_name: name,
           granted_by: ctx.userId,
           granted_at: input.now,
+          without_connectors: input.withoutConnectors,
         })),
       )
       .execute();

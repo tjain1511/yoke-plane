@@ -7,8 +7,9 @@ export type GrantedConnector = Connector & { grantedAt: Date };
 
 /**
  * What the session's agent may use now, disabled connectors included, by name: those that were chosen for
- * it, and those of its plugins, as long as the plugin is enabled, fits the session and is allowed by the
- * settings. Of two with one name the chosen one counts, since names begin the names of tools.
+ * it, and those of its plugins, as long as the plugin is enabled, fits the session, is allowed by the
+ * settings, and was given to the session by somebody who may use connectors. Of two with one name the
+ * chosen one counts, since names begin the names of tools.
  */
 export async function listSessionConnectors(
   trx: Trx,
@@ -37,6 +38,7 @@ export async function listSessionConnectors(
     .where('c.removed_at', 'is', null)
     .where('p.removed_at', 'is', null)
     .where('p.disabled_at', 'is', null)
+    .where('g.without_connectors', '=', false)
     .where((eb) =>
       eb.and([
         eb.or([eb('p.owner_user_id', 'is', null), eb('p.owner_user_id', '=', eb.ref('s.owner_user_id'))]),

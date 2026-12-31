@@ -18,6 +18,7 @@ import {
   type Trx,
 } from '@yoke/db';
 import {
+  allows,
   canManagePlugin,
   canSeePlugin,
   PLUGIN_DENIALS,
@@ -62,6 +63,7 @@ export const sessionPluginView = (plugin: GrantedPlugin): SessionPluginView => (
   version: plugin.version,
   contents: plugin.contents,
   grantedAt: plugin.grantedAt.toISOString(),
+  withoutConnectors: plugin.withoutConnectors,
 });
 
 /** What each harness makes of plugins. */
@@ -119,7 +121,8 @@ export async function grantPlugins(
 
 /**
  * Gives a new session what is on by default. Of two with one name the more specific one is taken: the
- * person's own, then the project's. Nobody chose these, so what does not fit is left out.
+ * person's own, then the project's. Nobody chose these, so what does not fit is left out, and so are their
+ * connectors when the caller may not use any.
  */
 export async function grantDefaultPlugins(
   call: Action,
@@ -143,7 +146,11 @@ async function setAndAudit(
   { id: sessionId }: SessionOf,
   plugins: readonly Plugin[],
 ): Promise<void> {
-  const { granted, revoked } = await setSessionPlugins(trx, ctx, { sessionId, plugins, now });
+  // Also when the plugin has none yet: somebody may add one while the session runs.
+  const withoutConnectors = !allows(ctx, 'connector.use');
+  const { granted, revoked } = await setSessionPlugins(trx, ctx, {
+    ...{ sessionId, plugins, withoutConnectors, now },
+  });
   if (granted.length + revoked.length === 0) return;
   await appendUserAction(
     trx,
@@ -151,7 +158,7 @@ async function setAndAudit(
       ...ctx,
       action: 'session.plugins',
       target: { type: 'session', id: sessionId },
-      detail: { granted, revoked },
+      detail: { granted, revoked, ...(granted.length > 0 && withoutConnectors && { withoutConnectors }) },
     },
     now,
   );

@@ -356,7 +356,15 @@ export const SessionPluginView = PluginView.pick({
   status: true,
   version: true,
   contents: true,
-}).extend({ grantedAt: Timestamp });
+}).extend({
+  grantedAt: Timestamp,
+  /**
+   * The session does not get the connectors of the plugin, because whoever gave it the plugin may not use
+   * connectors, such as an API token without `connector.use`. Taking it out and choosing it again as
+   * somebody who may use them changes that.
+   */
+  withoutConnectors: z.boolean(),
+});
 export type SessionPluginView = z.infer<typeof SessionPluginView>;
 
 /**

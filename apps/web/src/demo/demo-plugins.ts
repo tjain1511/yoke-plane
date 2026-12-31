@@ -211,7 +211,7 @@ export function createDemoPlugins(now: number) {
     const items = plugins
       .filter(({ id }) => ids.includes(id))
       .map(({ id, name, scope, status, version, contents, createdAt }): SessionPluginView => ({
-        ...{ id, name, scope, status, version, contents, grantedAt: createdAt },
+        ...{ id, name, scope, status, version, contents, grantedAt: createdAt, withoutConnectors: false },
       }));
     return json({ items, nextCursor: null });
   }

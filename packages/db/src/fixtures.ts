@@ -198,7 +198,9 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       origin: { kind: 'upload' },
     });
     if (!plugin.ok) throw new Error(plugin.error);
-    await setSessionPlugins(trx, tenant, { sessionId, plugins: [plugin.value], now });
+    await setSessionPlugins(trx, tenant, {
+      ...{ sessionId, plugins: [plugin.value], withoutConnectors: false, now },
+    });
     await giveTurnPlugins(trx, tenant, { sessionId, turnId, plugins: [plugin.value] });
     await mintRuntimeToken(trx, tenant, { machineId: machine.id, expiresAt });
     await pinSession(trx, tenant, { sessionId, now });
