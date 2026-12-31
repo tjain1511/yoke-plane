@@ -70,8 +70,9 @@ export function ChoiceRow({
       <div
         className={[
           'flex min-w-0 flex-1 items-center gap-1',
-          // All of them fit beside the message box only without their arrows.
-          '@max-3xl:[&_.lucide-chevron-down]:hidden',
+          // As wide as the message box, all of them fit only without their arrows and a little closer.
+          '@lg:@max-3xl:gap-0.5 @lg:@max-3xl:[&_.lucide-chevron-down]:hidden',
+          '@lg:@max-3xl:[&_button]:gap-1 @lg:@max-3xl:[&_button]:px-1.5',
           // Room for the focus ring, which the scrolling cuts off, and a fade where chips go on.
           '@max-lg:-my-1 @max-lg:-ml-1 @max-lg:overflow-x-auto @max-lg:py-1 @max-lg:pr-6 @max-lg:pl-1',
           '@max-lg:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] @max-lg:[scrollbar-width:none]',
