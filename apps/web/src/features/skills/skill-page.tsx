@@ -3,19 +3,20 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   CodeBlock,
   CollapsibleCard,
   EmptyState,
+  Facts,
   Field,
+  FormSection,
+  List,
+  ListRow,
   PageHeader,
+  Panel,
   RelativeTime,
+  SaveBar,
+  Section,
   Switch,
   toast,
 } from '@yoke/ui';
@@ -33,7 +34,8 @@ import {
 } from '../../api/skills-queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { EnabledBadge, Facts } from '../settings/provider-status.tsx';
+import { EndingActions } from '../settings/ending-actions.tsx';
+import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -96,78 +98,52 @@ function Skill({ skill }: { skill: SkillDetail }) {
   };
   return (
     <>
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/skills" params={{ orgSlug: slug }}>
-            Skills
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{name}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-            {name}
+        title={name}
+        status={
+          <>
             <Badge variant="outline">{SCOPE_NAMES[scope]}</Badge>
             <EnabledBadge disabled={disabled} />
-          </span>
+          </>
         }
         description={`${WHO[scope]}${manageable ? '' : ' Administrators manage it.'}`}
-        actions={
-          manageable && (
-            <>
-              <Button
-                variant="outline"
-                loading={update.isPending && update.variables.status === 'active'}
-                onClick={() => {
-                  if (disabled)
-                    update.mutate({ status: 'active' }, { onError: failed('The skill was not enabled') });
-                  else setOpen('disable');
-                }}
-              >
-                {disabled ? 'Enable' : 'Disable'}
-              </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => {
-                  setOpen('delete');
-                }}
-              >
-                Delete
-              </Button>
-            </>
+        action={
+          manageable &&
+          disabled && (
+            <Button
+              loading={update.isPending && update.variables.status === 'active'}
+              onClick={() => {
+                update.mutate({ status: 'active' }, { onError: failed('The skill was not enabled') });
+              }}
+            >
+              Enable
+            </Button>
           )
         }
       />
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-8">
         {disabled && (
           <Alert title="No agent gets this skill while it is disabled">
             Sessions keep it, and have it again as soon as it is enabled.
           </Alert>
         )}
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2">About</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <About skill={skill} />
-            {manageable && (
-              <Field
-                layout="inline"
-                label="On by default"
-                hint="New sessions have it, unless their owner takes it out."
-              >
-                <Switch
-                  checked={onByDefault}
-                  onCheckedChange={(checked) => {
-                    update.mutate({ onByDefault: checked }, { onError: failed('The skill was not changed') });
-                  }}
-                />
-              </Field>
-            )}
-          </CardContent>
-        </Card>
+        <FormSection title="About">
+          <About skill={skill} />
+          {manageable && (
+            <Field
+              layout="inline"
+              label="On by default"
+              hint="New sessions have it, unless their owner takes it out."
+            >
+              <Switch
+                checked={onByDefault}
+                onCheckedChange={(checked) => {
+                  update.mutate({ onByDefault: checked }, { onError: failed('The skill was not changed') });
+                }}
+              />
+            </Field>
+          )}
+        </FormSection>
         {editing ? (
           <EditCard
             skill={skill}
@@ -184,6 +160,25 @@ function Skill({ skill }: { skill: SkillDetail }) {
           />
         )}
         <VersionsCard skill={skill} />
+        {manageable && !editing && (
+          <EndingActions
+            what="this skill"
+            disable={
+              !disabled && {
+                description: 'Sessions have it no longer from their next turn on, until it is enabled again.',
+                onClick: () => {
+                  setOpen('disable');
+                },
+              }
+            }
+            remove={{
+              description: 'All its versions are deleted for good, and sessions no longer have it.',
+              onClick: () => {
+                setOpen('delete');
+              },
+            }}
+          />
+        )}
       </div>
       {open === 'disable' && (
         <ConfirmDialog
@@ -279,16 +274,17 @@ function About({ skill }: { skill: SkillDetail }) {
 function ContentCard({ skill, onEdit }: { skill: SkillDetail; onEdit: () => void }) {
   const { content, fileCount, manageable } = skill;
   return (
-    <Card>
-      <CardHeader className="flex items-center justify-between gap-3">
-        <CardTitle as="h2">Instructions</CardTitle>
-        {manageable && (
+    <Section
+      title="Instructions"
+      action={
+        manageable && (
           <Button size="sm" variant="outline" onClick={onEdit}>
             Edit
           </Button>
-        )}
-      </CardHeader>
-      <CardContent className="grid min-w-0 gap-4">
+        )
+      }
+    >
+      <Panel>
         <InstructionsView text={content.instructions} />
         {fileCount > 0 && (
           <ul aria-label="Files" className="grid min-w-0 gap-2">
@@ -299,8 +295,8 @@ function ContentCard({ skill, onEdit }: { skill: SkillDetail; onEdit: () => void
             ))}
           </ul>
         )}
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 
@@ -335,59 +331,54 @@ function EditCard({ skill, onDone }: { skill: SkillDetail; onDone: () => void })
   const [problems, setProblems] = useState<ContentProblems>({});
   const put = usePutSkillContent(slug, skill.id);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Edit</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form
-          noValidate
-          aria-label={`Edit ${name}`}
-          className="grid gap-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (put.isPending) return;
-            const checked = checkContent(value);
-            setProblems(checked.ok ? {} : checked.problems);
-            if (!checked.ok) return;
-            put.mutate(
-              { basedOn, content: checked.content },
-              {
-                onSuccess: ({ version }) => {
-                  toast({ variant: 'success', title: `Saved as version ${String(version)}` });
-                  onDone();
-                },
-                onError: (error) => {
-                  setProblems(problemsOf(error) ?? {});
-                },
-              },
-            );
+    <form
+      noValidate
+      aria-label={`Edit ${name}`}
+      className="grid grid-cols-1 gap-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (put.isPending) return;
+        const checked = checkContent(value);
+        setProblems(checked.ok ? {} : checked.problems);
+        if (!checked.ok) return;
+        put.mutate(
+          { basedOn, content: checked.content },
+          {
+            onSuccess: ({ version }) => {
+              toast({ variant: 'success', title: `Saved as version ${String(version)}` });
+              onDone();
+            },
+            onError: (error) => {
+              setProblems(problemsOf(error) ?? {});
+            },
+          },
+        );
+      }}
+    >
+      <FormSection title="Edit">
+        <SkillEditor
+          value={value}
+          problems={problems}
+          onChange={(change) => {
+            setValue((current) => ({ ...current, ...change }));
+            setProblems({});
           }}
-        >
-          <SkillEditor
-            value={value}
-            problems={problems}
-            onChange={(change) => {
-              setValue((current) => ({ ...current, ...change }));
-              setProblems({});
-            }}
-          />
-          {put.isError && problemsOf(put.error) === null && (
-            <Alert variant="destructive" title="The skill was not saved">
-              {reasonOf(put.error)}
-            </Alert>
-          )}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={onDone}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={put.isPending}>
-              Save as a new version
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+        />
+      </FormSection>
+      {put.isError && problemsOf(put.error) === null && (
+        <Alert variant="destructive" title="The skill was not saved">
+          {reasonOf(put.error)}
+        </Alert>
+      )}
+      <SaveBar>
+        <Button variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={put.isPending}>
+          Save as a new version
+        </Button>
+      </SaveBar>
+    </form>
   );
 }
 
@@ -396,41 +387,35 @@ function VersionsCard({ skill }: { skill: SkillDetail }) {
   const versions = useSkillVersions(slug, skill.id);
   const restore = useRestoreSkillVersion(slug, skill.id);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Versions</CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <p className="text-sm text-muted-foreground">Sessions use the newest one from their next turn on.</p>
-        <Loaded query={versions} failure="The versions could not be loaded" headingAs="h3">
-          {({ items }) => (
-            <ul aria-label="Versions" className="grid gap-3">
-              {items.map((item) => (
-                <Version
-                  key={item.version}
-                  item={item}
-                  current={item.version === skill.version}
-                  restoring={restore.isPending && restore.variables.version === item.version}
-                  onRestore={
-                    skill.manageable
-                      ? () => {
-                          if (restore.isPending) return;
-                          restore.mutate({ version: item.version, basedOn: skill.version });
-                        }
-                      : undefined
-                  }
-                />
-              ))}
-            </ul>
-          )}
-        </Loaded>
-        {restore.isError && (
-          <Alert variant="destructive" title="The version was not restored">
-            {reasonOf(restore.error)}
-          </Alert>
+    <Section title="Versions" description="Sessions use the newest one from their next turn on.">
+      <Loaded query={versions} failure="The versions could not be loaded" headingAs="h3">
+        {({ items }) => (
+          <List label="Versions">
+            {items.map((item) => (
+              <Version
+                key={item.version}
+                item={item}
+                current={item.version === skill.version}
+                restoring={restore.isPending && restore.variables.version === item.version}
+                onRestore={
+                  skill.manageable
+                    ? () => {
+                        if (restore.isPending) return;
+                        restore.mutate({ version: item.version, basedOn: skill.version });
+                      }
+                    : undefined
+                }
+              />
+            ))}
+          </List>
         )}
-      </CardContent>
-    </Card>
+      </Loaded>
+      {restore.isError && (
+        <Alert variant="destructive" title="The version was not restored">
+          {reasonOf(restore.error)}
+        </Alert>
+      )}
+    </Section>
   );
 }
 
@@ -446,25 +431,32 @@ function Version({
   onRestore: (() => void) | undefined;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <span className="font-medium">Version {version}</span>
-      {current && <Badge variant="success">In use</Badge>}
-      <span className="min-w-0 flex-1 text-xs text-muted-foreground wrap-anywhere">
-        {originText(origin)}, {filesText(fileCount).toLowerCase()}, {sizeText(bytes)}
-        {createdBy && `, by ${createdBy.displayName}`}, <RelativeTime value={createdAt} />
-      </span>
-      {!current && onRestore && (
-        <Button
-          size="sm"
-          variant="outline"
-          loading={restoring}
-          aria-label={`Restore version ${String(version)}`}
-          onClick={onRestore}
-        >
-          Restore
-        </Button>
-      )}
-    </li>
+    <ListRow
+      headingAs="h3"
+      title={`Version ${String(version)}`}
+      status={current && <Badge variant="success">In use</Badge>}
+      meta={[
+        originText(origin),
+        filesText(fileCount).toLowerCase(),
+        sizeText(bytes),
+        createdBy && `by ${createdBy.displayName}`,
+        <RelativeTime key="created" value={createdAt} />,
+      ]}
+      actions={
+        !current &&
+        onRestore && (
+          <Button
+            size="sm"
+            variant="outline"
+            loading={restoring}
+            aria-label={`Restore version ${String(version)}`}
+            onClick={onRestore}
+          >
+            Restore
+          </Button>
+        )
+      }
+    />
   );
 }
 

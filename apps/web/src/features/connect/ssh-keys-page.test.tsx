@@ -28,7 +28,7 @@ it('adds the public half of a key, and removes it after a question', async () =>
       return new Response(null, { status: 204 });
     });
   const { user, container } = renderApp('/o/acme/settings/ssh-keys', server);
-  expect(await screen.findByText('There is no key yet.')).toBeInTheDocument();
+  expect(await screen.findByText(/^There is no key yet/)).toBeInTheDocument();
   const field = screen.getByRole('textbox', { name: /^Public key/ });
   await user.type(field, 'nonsense');
   await user.click(screen.getByRole('button', { name: 'Add the key' }));
@@ -46,6 +46,6 @@ it('adds the public half of a key, and removes it after a question', async () =>
   await user.click(screen.getByRole('button', { name: 'Remove laptop' }));
   await user.click(await screen.findByRole('button', { name: 'Remove the key' }));
   await waitFor(() => {
-    expect(screen.getByText('There is no key yet.')).toBeInTheDocument();
+    expect(screen.getByText(/^There is no key yet/)).toBeInTheDocument();
   });
 });

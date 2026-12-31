@@ -5,6 +5,7 @@ import { useComposedRefs } from 'radix-ui/internal';
 import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef } from 'react';
 import { useAfterimage } from '../lib/afterimage.ts';
 import { cn } from '../lib/cn.ts';
+import { InDialogContext } from '../lib/in-dialog.ts';
 import { TYPE } from '../lib/type.ts';
 import { useFocusBack } from '../lib/focus-back.ts';
 import { SHEET_CLOSE, useSheetDrag } from '../lib/sheet-drag.ts';
@@ -89,7 +90,7 @@ export const DialogContent = forwardRef<
         {...focus}
         {...props}
       >
-        {children}
+        <InDialogContext value>{children}</InDialogContext>
         <CloseButton />
       </RadixDialog.Content>
     </RadixDialog.Portal>

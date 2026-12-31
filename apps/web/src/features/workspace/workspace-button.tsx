@@ -18,7 +18,7 @@ export const WorkspaceButton = ({ ref, panelId, open, onOpenChange }: WorkspaceB
     aria-label="Workspace"
     aria-expanded={open}
     aria-controls={open ? panelId : undefined}
-    className="max-lg:px-2 pointer-coarse:min-w-10"
+    className="max-lg:px-2 pointer-coarse:min-w-11"
     onClick={() => {
       onOpenChange(!open);
     }}

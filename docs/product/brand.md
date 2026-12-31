@@ -56,7 +56,7 @@ A bar over something that scrolls has no shadow until something is under it: `Sc
 | A hover, a press, a menu | `fast`, 100 ms, `enter` | The components have it |
 | Whatever leaves | `fast` or `normal`, `exit` | The components have it |
 | A page, a message, a dialog, a new row | `normal`, 160 ms, `enter` | `pages`, `arrive` with `useArrivals`; from page to page a fade with View Transitions, where the browser has them |
-| What takes another place: a chosen tab, the rows of a list after one left | `normal`, `standard` | `SlidingMark` (in `Tabs`, `SubNav`, `Segments`), `useGlide` |
+| What takes another place: a chosen tab, the rows of a list after one left | `normal`, `standard` | `SlidingMark` (in `Tabs` and `Segments`), `useGlide` |
 | A sheet or a drawer; a check in a box | `slow`, 240 ms, or `normal`; `spring` | `Sheet` and `Dialog`, which also follow a finger |
 | A state that has just changed | a trace of the accent, 1.2 s, which nobody waits for | `useChange` with the class `highlight` |
 

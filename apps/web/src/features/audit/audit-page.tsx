@@ -43,12 +43,12 @@ const ACTOR_KINDS: Record<AuditEntry['actorKind'], string> = {
 };
 
 export function AuditPage() {
-  useDocumentTitle('Audit');
+  useDocumentTitle('Audit log');
   const { access } = useOrg();
   if (!access.readAudit) return <NoPermission need="the admin role to read the audit log" />;
   return (
     <>
-      <PageHeader title="Audit" description="Who did what in this organization, newest first." />
+      <PageHeader title="Audit log" description="Who did what in this organization, newest first." />
       <AuditLog />
     </>
   );

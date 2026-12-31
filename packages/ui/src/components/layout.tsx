@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Avatar as RadixAvatar, ScrollArea as RadixScrollArea, Separator as RadixSeparator } from 'radix-ui';
 import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from 'react';
+import { boxClassName } from '../lib/box.ts';
 import { cn } from '../lib/cn.ts';
 import { TYPE } from '../lib/type.ts';
 import { withClass } from '../lib/with-class.tsx';
@@ -24,11 +25,7 @@ export function Separator({
   );
 }
 
-export const Card = withClass(
-  'div',
-  'flex flex-col gap-5 rounded-xl border border-border bg-card py-5 text-card-foreground shadow-xs',
-  'Card',
-);
+export const Card = withClass('div', `flex flex-col gap-5 py-5 ${boxClassName}`, 'Card');
 export const CardHeader = withClass('div', 'grid gap-1.5 px-5', 'CardHeader');
 export const CardDescription = withClass('p', 'text-sm text-muted-foreground', 'CardDescription');
 export const CardContent = withClass('div', 'px-5', 'CardContent');

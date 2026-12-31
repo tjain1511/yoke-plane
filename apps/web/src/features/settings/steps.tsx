@@ -1,4 +1,4 @@
-import { Card, CardContent, Stepper } from '@yoke/ui';
+import { Stepper } from '@yoke/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
 
 export interface StepProps {
@@ -6,22 +6,21 @@ export interface StepProps {
   /** Index of this step. Past the end when all are done. */
   index: number;
   title: string;
+  /** Panels or FormSections, and a SaveBar with the ways on. */
   children: ReactNode;
 }
 
 /** One step of a flow that adds something. */
 export function Step({ steps, index, title, children }: StepProps) {
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <Stepper label="Steps" steps={steps} current={index} />
-      <Card>
-        <CardContent className="grid grid-cols-1 gap-5">
-          <StepHeading key={index} takesFocus={index > 0}>
-            {title}
-          </StepHeading>
-          {children}
-        </CardContent>
-      </Card>
+      <section className="grid grid-cols-1 gap-4">
+        <StepHeading key={index} takesFocus={index > 0}>
+          {title}
+        </StepHeading>
+        {children}
+      </section>
     </div>
   );
 }

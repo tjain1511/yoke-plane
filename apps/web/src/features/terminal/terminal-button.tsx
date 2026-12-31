@@ -32,7 +32,7 @@ export function TerminalButton({ org, session, open, onOpenChange }: TerminalBut
         aria-disabled={disabled}
         aria-describedby={disabled ? reasonId : undefined}
         title={disabled ? (reason ?? undefined) : undefined}
-        className="max-lg:px-2 pointer-coarse:min-w-10"
+        className="max-lg:px-2 pointer-coarse:min-w-11"
         onClick={() => {
           if (!disabled) onOpenChange(!open);
         }}

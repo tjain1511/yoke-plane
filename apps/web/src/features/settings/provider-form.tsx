@@ -9,7 +9,9 @@ import {
   Alert,
   Button,
   Field,
+  FormSection,
   Input,
+  SaveBar,
   SecretInput,
   Select,
   SelectContent,
@@ -171,91 +173,88 @@ function ProviderForm<Input extends object>({
   return (
     <form
       noValidate
-      className="grid gap-5"
+      className="grid grid-cols-1 gap-6"
       onSubmit={(event) => {
         void submit(event);
       }}
     >
-      {!isVersion && (
-        <Field
-          label="Name"
-          required
-          hint="How your colleagues will recognize it, for example the team and the region."
-          error={errors.name?.message}
-        >
-          <Input {...form.register('name')} autoComplete="off" />
-        </Field>
-      )}
       {!isVersion && <ProviderNotes kind={kind} />}
-      {credentials.map(({ name, label, hint, required }, index) => (
-        <Field
-          key={name}
-          label={isVersion ? `New ${lowerFirst(label)}` : label}
-          required={required && !isVersion}
-          hint={
-            hint ??
-            (index > 0
-              ? undefined
-              : isVersion
-                ? 'Leave it empty to keep the current one.'
-                : `From your ${provider} account. It is stored encrypted and never shown again.`)
-          }
-          error={errors.credentials?.[name]?.message}
-        >
-          <SecretInput {...form.register(`credentials.${name}`)} />
-        </Field>
-      ))}
-      {isVersion && credentials.length > 0 && (
-        <Alert variant="info" title={`A new ${secretName} must belong to the same provider account`}>
-          Once this version is enabled, earlier versions use the new {secretName} too, and the old one is
-          deleted. Machines that are running can only be reached with one of the account they were created in.
-        </Alert>
-      )}
+      <FormSection>
+        {!isVersion && (
+          <Field
+            label="Name"
+            required
+            hint="How your colleagues will recognize it, for example the team and the region."
+            error={errors.name?.message}
+          >
+            <Input {...form.register('name')} autoComplete="off" />
+          </Field>
+        )}
+        {credentials.map(({ name, label, hint, required }, index) => (
+          <Field
+            key={name}
+            label={isVersion ? `New ${lowerFirst(label)}` : label}
+            required={required && !isVersion}
+            hint={
+              hint ??
+              (index > 0
+                ? undefined
+                : isVersion
+                  ? 'Leave it empty to keep the current one.'
+                  : `From your ${provider} account. It is stored encrypted and never shown again.`)
+            }
+            error={errors.credentials?.[name]?.message}
+          >
+            <SecretInput {...form.register(`credentials.${name}`)} />
+          </Field>
+        ))}
+        {isVersion && credentials.length > 0 && (
+          <Alert variant="info" title={`A new ${secretName} must belong to the same provider account`}>
+            Once this version is enabled, earlier versions use the new {secretName} too, and the old one is
+            deleted. Machines that are running can only be reached with one of the account they were created
+            in.
+          </Alert>
+        )}
+      </FormSection>
       {settings.length > 0 && (
-        <fieldset className="grid gap-5">
-          <legend className="mb-4 text-sm font-semibold">Machines</legend>
-          <div className="grid items-start gap-5 sm:grid-cols-2">
-            {settings.map(({ name, label, hint, numeric, required, choices }) => (
-              <Field
-                key={name}
-                label={label}
-                hint={hint}
-                required={required}
-                error={errors.settings?.[name]?.message}
-              >
-                {choices ? (
-                  <Controller
-                    control={form.control}
-                    name={`settings.${name}`}
-                    render={({ field }) => (
-                      <Choices choices={choices} value={field.value} onChange={field.onChange} />
-                    )}
-                  />
-                ) : (
-                  <Input
-                    {...form.register(`settings.${name}`)}
-                    autoComplete="off"
-                    {...(numeric && { inputMode: 'decimal' })}
-                  />
-                )}
-              </Field>
-            ))}
-          </div>
-        </fieldset>
+        <FormSection title="Machines" headingAs="h3">
+          {settings.map(({ name, label, hint, numeric, required, choices }) => (
+            <Field
+              key={name}
+              label={label}
+              hint={hint}
+              required={required}
+              error={errors.settings?.[name]?.message}
+            >
+              {choices ? (
+                <Controller
+                  control={form.control}
+                  name={`settings.${name}`}
+                  render={({ field }) => (
+                    <Choices choices={choices} value={field.value} onChange={field.onChange} />
+                  )}
+                />
+              ) : (
+                <Input
+                  {...form.register(`settings.${name}`)}
+                  autoComplete="off"
+                  {...(numeric && { inputMode: 'decimal' })}
+                />
+              )}
+            </Field>
+          ))}
+        </FormSection>
       )}
       {installsHarnesses && (
-        <fieldset className="grid gap-5">
-          <legend className="mb-1 text-sm font-semibold">Harnesses to install</legend>
-          <p className="text-xs text-muted-foreground">
-            Installed on every new machine at the version you choose, which makes it start later. Leave a
-            field empty when the image has the harness, or nobody needs it.
-          </p>
-          <div className="grid items-start gap-5 sm:grid-cols-2">
-            {INSTALLABLE.map((harness) => (
-              <HarnessVersionFields key={harness} form={form} harness={harness} />
-            ))}
-          </div>
-        </fieldset>
+        <FormSection
+          title="Harnesses to install"
+          headingAs="h3"
+          description="Installed on every new machine at the version you choose, which makes it start later. Leave a field empty when the image has the harness, or nobody needs it."
+        >
+          {INSTALLABLE.map((harness) => (
+            <HarnessVersionFields key={harness} form={form} harness={harness} />
+          ))}
+        </FormSection>
       )}
       {errors.root && <Alert variant="warning" title={errors.root.message} />}
       {command.error !== null && !explained && (
@@ -263,12 +262,12 @@ function ProviderForm<Input extends object>({
           {errorMessage(command.error)}
         </Alert>
       )}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <SaveBar>
         {leave}
         <Button type="submit" loading={command.isPending}>
           {submitLabel}
         </Button>
-      </div>
+      </SaveBar>
     </form>
   );
 }
@@ -317,7 +316,7 @@ function HarnessVersionFields({
   const latest = useWatch({ control: form.control, name: `latest.${harness}` });
   const name = HARNESS_NAMES[harness];
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <Field label={`${name} version`} error={errors.harnesses?.[harness]?.message}>
         <Input
           {...form.register(`harnesses.${harness}`)}

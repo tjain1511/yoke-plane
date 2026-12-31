@@ -1,4 +1,4 @@
-import { cn, menuItemClassName, Button, Input } from '@yoke/ui';
+import { Button, cn, Input, menuItemClassName } from '@yoke/ui';
 import { Check, Search } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 

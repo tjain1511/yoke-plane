@@ -1,11 +1,11 @@
 import type { SkillView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Badge, Button, Card, CardContent, EmptyState, PageHeader } from '@yoke/ui';
+import { Badge, Button, EmptyState, List, ListRow, PageHeader } from '@yoke/ui';
 import { BookOpenText, Plus } from 'lucide-react';
 import { useProjects } from '../../api/queries.ts';
 import { useSkills } from '../../api/skills-queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
-import { EnabledBadge, Facts } from '../settings/provider-status.tsx';
+import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -35,7 +35,7 @@ function Skills() {
       <PageHeader
         title="Skills"
         description="Instructions that an agent opens when a task needs them. They work the same in every harness."
-        actions={add}
+        action={skills.data?.items.length === 0 ? undefined : add}
       />
       <Loaded query={skills} failure="The skills could not be loaded">
         {({ items }) =>
@@ -48,7 +48,7 @@ function Skills() {
               action={add}
             />
           ) : (
-            <ul aria-label="Skills" className="grid gap-4">
+            <List label="Skills">
               {items.map((skill) => (
                 <SkillRow
                   key={skill.id}
@@ -56,7 +56,7 @@ function Skills() {
                   project={projects.data?.items.find(({ id }) => id === skill.projectId)?.name}
                 />
               ))}
-            </ul>
+            </List>
           )
         }
       </Loaded>
@@ -68,40 +68,25 @@ function SkillRow({ skill, project }: { skill: SkillView; project: string | unde
   const { slug } = useOrg();
   const { id, name, description, scope, status, onByDefault, version, origin, fileCount } = skill;
   return (
-    <li>
-      <Card className="relative transition-colors hover:bg-muted/50">
-        <CardContent className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 className="min-w-0 font-mono text-base font-semibold">
-              <Link
-                to="/o/$orgSlug/settings/skills/$skillId"
-                params={{ orgSlug: slug, skillId: id }}
-                // The whole card is the target; the link itself stays the only control in it.
-                className="rounded-sm wrap-anywhere after:absolute after:inset-0"
-              >
-                {name}
-              </Link>
-            </h2>
-            <span className="flex flex-wrap gap-2 sm:ml-auto">
-              {onByDefault && <Badge variant="info">On by default</Badge>}
-              <Badge variant="outline">
-                {SCOPE_NAMES[scope]}
-                {project !== undefined && `: ${project}`}
-              </Badge>
-              <EnabledBadge disabled={status === 'disabled'} />
-            </span>
-          </div>
-          <p className="text-sm wrap-anywhere">{description}</p>
-          <Facts
-            wide
-            label={`About ${name}`}
-            facts={[
-              { name: 'Source', value: originText(origin) },
-              { name: 'Version', value: `${String(version)}, ${filesText(fileCount).toLowerCase()}` },
-            ]}
-          />
-        </CardContent>
-      </Card>
-    </li>
+    <ListRow
+      linked
+      title={
+        <Link to="/o/$orgSlug/settings/skills/$skillId" params={{ orgSlug: slug, skillId: id }}>
+          <span className="font-mono">{name}</span>
+        </Link>
+      }
+      status={
+        <>
+          <Badge variant="outline">
+            {SCOPE_NAMES[scope]}
+            {project !== undefined && `: ${project}`}
+          </Badge>
+          <EnabledBadge disabled={status === 'disabled'} />
+          {onByDefault && <Badge variant="info">On by default</Badge>}
+        </>
+      }
+      description={description}
+      meta={[originText(origin), `Version ${String(version)}`, filesText(fileCount)]}
+    />
   );
 }

@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useMatchRoute } from '@tanstack/react-router';
 import { BrandLogo, BrandMark, cn, IconButton, NavItem, PRODUCT_NAME, Tooltip, useSidebar } from '@yoke/ui';
 import { type LucideIcon, MessagesSquare, PanelLeft, Search, Settings, SquarePen } from 'lucide-react';
 import type { ReactElement } from 'react';
@@ -22,6 +22,7 @@ export function AppSidebar({ preferences, onPreferencesChange, onSearch }: AppSi
   const sidebar = useSidebar();
   const collapsed = sidebar?.collapsed ?? false;
   const params = { orgSlug: slug };
+  const inAudit = Boolean(useMatchRoute()({ to: '/o/$orgSlug/audit' }));
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   return (
     <nav aria-label="Main" className="flex h-full flex-col">
@@ -101,7 +102,8 @@ export function AppSidebar({ preferences, onPreferencesChange, onSearch }: AppSi
             </SidebarItem>
           )}
           <SidebarItem icon={Settings} hint="Settings" collapsed={collapsed}>
-            <Link to="/o/$orgSlug/settings" params={params}>
+            {/* The audit log is one of its pages, with an address of its own. */}
+            <Link to="/o/$orgSlug/settings" params={params} {...(inAudit && { 'aria-current': 'page' })}>
               <ItemText label="Settings" collapsed={collapsed} />
             </Link>
           </SidebarItem>

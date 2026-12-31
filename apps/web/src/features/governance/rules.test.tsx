@@ -22,7 +22,6 @@ describe('the settings of a scope', () => {
     const locked = await setting('Longest life of an API token');
     expect(locked).toHaveTextContent('Locked by the platform. It can only be changed there.');
     expect(within(locked).queryByRole('button')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Rules and limits' })).toHaveAttribute('aria-current', 'page');
     expect(await axeViolations(container)).toEqual([]);
   });
 

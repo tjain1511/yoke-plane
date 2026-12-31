@@ -93,8 +93,14 @@ const newChatRoute = createRoute({
   path: '/new',
   component: lazyRouteComponent(() => import('./features/new-chat/new-chat-page.tsx'), 'NewChatPage'),
 });
-const auditRoute = createRoute({
+/** The audit log has its own address, and is still one of the pages of the settings. */
+const auditLayoutRoute = createRoute({
   getParentRoute: () => orgRoute,
+  id: 'audit-layout',
+  component: SettingsLayout,
+});
+const auditRoute = createRoute({
+  getParentRoute: () => auditLayoutRoute,
   path: '/audit',
   component: lazyRouteComponent(() => import('./features/audit/audit-page.tsx'), 'AuditPage'),
 });
@@ -337,7 +343,7 @@ const routeTree = rootRoute.addChildren([
     sessionsRoute,
     sessionRoute,
     newChatRoute,
-    auditRoute,
+    auditLayoutRoute.addChildren([auditRoute]),
     settingsRoute.addChildren([
       settingsIndexRoute,
       providersRoute,

@@ -1,6 +1,5 @@
 import type { ConnectorSignInStatus, ConnectorView } from '@yoke/contracts';
-import { Alert, Badge, type BadgeProps, LoadingLine } from '@yoke/ui';
-import type { Fact } from '../settings/provider-status.tsx';
+import { Alert, Badge, type BadgeProps, type Fact, LoadingLine } from '@yoke/ui';
 import { Fingerprint, LastUsed } from '../settings/provider-status.tsx';
 import { AUTH_NAMES, TRANSPORT_NAMES } from './connectors.ts';
 
@@ -23,6 +22,15 @@ const SIGN_IN_STATES: Record<ConnectorSignInStatus, { label: string; variant: Ba
 export function SignInBadge({ status }: { status: ConnectorSignInStatus }) {
   const { label, variant } = SIGN_IN_STATES[status];
   return <Badge variant={variant}>{label}</Badge>;
+}
+
+/** Only when the calls of the person would fail without doing something about it. */
+export function CredentialBadge({ connector: { auth, credential, oauth } }: { connector: ConnectorView }) {
+  if (auth === 'oauth') {
+    const status = oauth?.status ?? 'signed_out';
+    return status === 'signed_in' ? null : <SignInBadge status={status} />;
+  }
+  return auth !== 'none' && !credential ? <Badge variant="warning">Credential missing</Badge> : null;
 }
 
 /** Whether there is one and which, without showing it. */

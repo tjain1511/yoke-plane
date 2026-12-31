@@ -9,7 +9,7 @@ From top to bottom:
 - **New chat** (Alt+Shift+N, ⌥⇧N on a Mac) and **Search** (Ctrl+K, ⌘K).
 - **Sessions**: the person's own open sessions by their last activity. Pinned ones first, then by day: Today, Yesterday, Previous 7 days, Older. The small button beside the heading groups by project instead, the project with the newest activity first. More load as the list scrolls.
 - **All sessions**, the page with the filters for archived and, for admins, everybody's sessions. **Settings**.
-- The person and the organization, with a menu: switch the organization, theme, audit log for admins, sign out, and the component gallery during development.
+- The person and the organization, with a menu: switch the organization, theme, audit log for admins (which is in the settings too), sign out, and the component gallery during development.
 
 A session has one mark on its right: its machine as a small computer, which also shows what the agent does there.
 
@@ -57,6 +57,15 @@ Sent messages show the same Markdown as answers, with the line breaks that were 
 - **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry in the details with its address, a QR code, and whether it is private or public.
 - **SSH access** in the details lists who can get in with SSH now: with a one-time name or a key, since when, until when, and how many connections are open. **End access** cuts them. A key can log in again until its owner removes it.
 - **Settings → SSH keys** has the keys of the person, for programs that are set up once. Where an admin turned off one-time names (**Rules and limits**, "One-time SSH names"), a key is needed for **Open in editor** too, which then stays one click.
+
+## The settings
+
+Every page is in one of five groups: **You**, **Agents**, **Compute**, **Automation** and **Organization**. Which page is where, and what they have in common, is in [settings-layout.md](settings-layout.md).
+
+- **Where there is room** (from 1216 pixels, or 1024 with the sidebar folded) the groups stand to the left of the page and stay in sight.
+- **In a narrower window** the first page of the settings is the list of the groups, and each page has a way back: in the bar at the top of a phone, above the title otherwise. A page that a list opened leads back to the list.
+- **Find a setting** above the groups looks through the names of the pages, what is in them, and the single rules under **Rules and limits**. Enter opens the first. A rule leads to its line in the long page.
+- After a click the title of the new page has the focus, so a screen reader says where one is and Tab goes on from there.
 
 ## Search
 

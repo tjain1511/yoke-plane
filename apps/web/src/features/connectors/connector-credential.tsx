@@ -3,19 +3,18 @@ import { type ConnectorDetail, type ConnectorView, PutConnectorCredential } from
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
+  Facts,
   Field,
+  FormSection,
+  Panel,
+  SaveBar,
   SecretInput,
+  Section,
   toast,
 } from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
@@ -24,7 +23,7 @@ import { z } from 'zod';
 import { errorMessage, invalidFields } from '../../api/api-error.ts';
 import { usePutConnectorCredential, useRemoveConnectorCredential } from '../../api/queries.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { Facts } from '../settings/provider-status.tsx';
+
 import { useOrg } from '../shell/org-context.ts';
 import { credentialFacts, credentialTitle } from './connector-status.tsx';
 
@@ -86,25 +85,27 @@ export function CredentialFields({ connector, submitLabel, onSaved, leave }: Cre
         void submit(event);
       }}
     >
-      <Field
-        label={credentialTitle(connector)}
-        required
-        error={problem}
-        hint={`${HELP[connector.auth](connector)} It is stored encrypted and never shown again.`}
-      >
-        <SecretInput {...form.register('credential')} />
-      </Field>
+      <FormSection>
+        <Field
+          label={credentialTitle(connector)}
+          required
+          error={problem}
+          hint={`${HELP[connector.auth](connector)} It is stored encrypted and never shown again.`}
+        >
+          <SecretInput {...form.register('credential')} />
+        </Field>
+      </FormSection>
       {put.error !== null && !problem && (
         <Alert variant="destructive" title="The credential was not stored">
           {errorMessage(put.error)}
         </Alert>
       )}
-      <DialogFooter>
+      <SaveBar>
         {leave}
         <Button type="submit" loading={put.isPending}>
           {submitLabel}
         </Button>
-      </DialogFooter>
+      </SaveBar>
     </form>
   );
 }
@@ -123,15 +124,14 @@ export function CredentialCard({ connector }: { connector: ConnectorDetail }) {
     setOpen(null);
   };
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-        <CardDescription>
-          {auth === 'none' ? 'This connector takes calls without a sign-in.' : DESCRIPTIONS[credentialMode]}
-        </CardDescription>
-      </CardHeader>
+    <Section
+      title={title}
+      description={
+        auth === 'none' ? 'This connector takes calls without a sign-in.' : DESCRIPTIONS[credentialMode]
+      }
+    >
       {auth !== 'none' && (
-        <CardContent className="grid gap-4">
+        <Panel>
           <Facts label={title} facts={credentialFacts(connector)} />
           {canSet ? (
             <div className="flex flex-wrap gap-2">
@@ -160,7 +160,7 @@ export function CredentialCard({ connector }: { connector: ConnectorDetail }) {
           ) : (
             <p className="text-sm text-muted-foreground">Administrators manage this credential.</p>
           )}
-        </CardContent>
+        </Panel>
       )}
       {open === 'put' && (
         <Dialog
@@ -200,7 +200,7 @@ export function CredentialCard({ connector }: { connector: ConnectorDetail }) {
         </Dialog>
       )}
       {open === 'remove' && <RemoveCredentialDialog connector={connector} onClose={close} />}
-    </Card>
+    </Section>
   );
 }
 
