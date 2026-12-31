@@ -34,7 +34,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt`, `POST …/turns/:turnId/activities/:activityId/stop` | M1, M11 |
 | Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision }` | M1 |
 | Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only | M7 |
-| Providers | `GET|POST /orgs/:org/provider-profiles`, `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile) | M2, M4 |
+| Providers | `GET|POST /orgs/:org/provider-profiles`, `PATCH …/:id` `{ name }` (a new name; 409 `conflict` when another profile has it, 404 for one that is removing), `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile) | M2, M4 |
 | Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id` | M2 |
 | Connectors | `GET|POST /orgs/:org/connectors`, `POST …/:id/test`, grants, policies | M3 |
 | Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |

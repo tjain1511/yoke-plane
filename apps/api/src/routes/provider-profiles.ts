@@ -18,6 +18,7 @@ import {
   RailwayProviderConfig,
   RailwayProviderCredentials,
   SelectProfileVersion,
+  UpdateProviderProfile,
 } from '@yoke/contracts';
 import {
   addProviderProfileVersion,
@@ -39,6 +40,7 @@ import {
   lockSettings,
   type ProviderProfile,
   recordProfileCheck,
+  renameProviderProfile,
   shareCredentialWithEarlierVersions,
 } from '@yoke/db';
 import { decideRemoval, profileState, type RemovalBlocker, type RemovalFacts } from '@yoke/domain';
@@ -185,7 +187,7 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       const { kind, name } = input;
       requireKind(kind);
       const profile = await createProviderProfile(trx, ctx, { kind, name, now });
-      if (!profile.ok) throw new ApiError('conflict', 'a provider profile with this name already exists');
+      if (!profile.ok) throw nameTaken();
       const { id: profileId } = profile.value;
       const credentials = input.kind === 'local' ? undefined : input.credentials;
       const credentialSecretId = credentials
@@ -194,6 +196,25 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       await addProviderProfileVersion(trx, ctx, { profileId, config: input.config, credentialSecretId, now });
       await audit(call, 'create', profileId, { kind, name, credentials: credentials !== undefined });
       call.reply.code(201);
+      return detailOf(call, profileId);
+    }),
+  );
+
+  app.patch(
+    '/provider-profiles/:profileId',
+    tenant(async (call) => {
+      const { trx, ctx } = call;
+      requirePermission(call, 'provider.manage');
+      const profileId = profileIdOf(call);
+      const { name } = parse(UpdateProviderProfile, call.request.body);
+      await lockProviderProfile(trx, ctx, profileId);
+      const [profile] = await versionsOf(call, profileId);
+      if (!profile) throw notFound('provider profile');
+      if (name !== profile.name) {
+        const renamed = await renameProviderProfile(trx, ctx, { profileId, name });
+        if (!renamed.ok) throw nameTaken();
+        await audit(call, 'rename', profileId, { from: profile.name, to: name });
+      }
       return detailOf(call, profileId);
     }),
   );
@@ -339,6 +360,8 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
     }),
   );
 }
+
+const nameTaken = () => new ApiError('conflict', 'a provider profile with this name already exists');
 
 const counted = (count: number, one: string): string => `${String(count)} ${one}${count === 1 ? '' : 's'}`;
 const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(', ');

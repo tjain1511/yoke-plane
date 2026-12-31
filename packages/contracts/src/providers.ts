@@ -226,6 +226,10 @@ export const CreateProviderProfile = z.discriminatedUnion('kind', [
 ]);
 export type CreateProviderProfile = z.input<typeof CreateProviderProfile>;
 
+/** A name is no part of a version. The provider, its settings and its credentials stay as they are. */
+export const UpdateProviderProfile = z.strictObject({ name: ProfileName });
+export type UpdateProviderProfile = z.infer<typeof UpdateProviderProfile>;
+
 /**
  * Adds a version. What is left out stays as in the latest version. `config` and `credentials` replace
  * the whole of what they name, and must have the shape of the profile's kind.

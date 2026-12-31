@@ -160,6 +160,35 @@ export async function createProviderProfile(
   return row ? ok(row) : err('name_taken');
 }
 
+/**
+ * Refuses a name that another profile has, also one that is removing. Lock the profile first. After a
+ * refusal the transaction may be unable to go on, so end it.
+ */
+export async function renameProviderProfile(
+  trx: Trx,
+  tenant: TenantScope,
+  { profileId, name }: { profileId: string; name: string },
+): Promise<Result<undefined, 'name_taken'>> {
+  try {
+    await trx
+      .updateTable('provider_profiles')
+      .set({ name })
+      .where('organization_id', '=', tenant.organizationId)
+      .where('id', '=', profileId)
+      .where('removing_at', 'is', null)
+      .where('removed_at', 'is', null)
+      .execute();
+    return ok(undefined);
+  } catch (error) {
+    // Only the index can tell when two take the same name at once.
+    if (error instanceof Error && 'code' in error && error.code === UNIQUE_VIOLATION)
+      return err('name_taken');
+    throw error;
+  }
+}
+
+const UNIQUE_VIOLATION = '23505';
+
 /** Adds the next version as a draft and returns its number. Lock an existing profile first. */
 export async function addProviderProfileVersion(
   trx: Trx,

@@ -5,16 +5,30 @@ import {
   ErrorEnvelope,
   HarnessEvent,
   ModelId,
+  CreateProviderProfile,
   PostMessage,
   RuntimeFrame,
   SessionEvent,
   sessionState,
+  UpdateProviderProfile,
   UpdateSession,
 } from './index.ts';
 
 const id = '0193f3a0-0000-7000-8000-000000000001';
 
 describe('contracts', () => {
+  it('takes the same names when a provider profile is made and renamed, and nothing else then', () => {
+    for (const name of [' team ', 'x'.repeat(120), 'x'.repeat(121), '', '  ']) {
+      const made = CreateProviderProfile.safeParse({ kind: 'local', name });
+      const renamed = UpdateProviderProfile.safeParse({ name });
+      expect(renamed.success, name).toBe(made.success);
+      expect(renamed.data?.name).toBe(made.data?.name);
+    }
+    for (const input of [{}, { name: 'a', kind: 'local' }, { name: 'a', config: {} }]) {
+      expect(UpdateProviderProfile.safeParse(input).success).toBe(false);
+    }
+  });
+
   it('accepts every harness event shape and rejects an unknown type', () => {
     const events: unknown[] = [
       { type: 'session.started', harnessSessionId: 'h-1' },
