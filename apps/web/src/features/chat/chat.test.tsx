@@ -800,7 +800,7 @@ describe('without permission', () => {
     expect(input).toBeDisabled();
     expect(input).toHaveAccessibleDescription(noMessages);
     expect(screen.getByText(noAnswer)).toBeInTheDocument();
-    for (const name of ['Allow', 'Deny', 'Review', 'Stop', 'Rename', 'Session actions']) {
+    for (const name of ['Allow', 'Deny', 'Review', 'Stop', 'Rename']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
     expect(await axeViolations(container)).toEqual([]);
@@ -1003,8 +1003,8 @@ describe('the machine', () => {
   it('is destroyed only after a confirmation that says what is lost', async () => {
     const { server, user } = await openChat();
     server.on(`POST ${path}/end`, () => Response.json({ ...session, status: 'archived' }, { status: 202 }));
-    await user.click(screen.getByRole('button', { name: 'Session actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'End session' }));
+    await user.click(screen.getByRole('button', { name: `More options for ${session.title}` }));
+    await user.click(await screen.findByRole('menuitem', { name: 'End session…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'End this session?' });
     expect(dialog).toHaveAccessibleDescription(/machine and its disk are destroyed.*conversation is kept/);
     expect(await axeViolations(dialog)).toEqual([]);
@@ -1025,8 +1025,8 @@ it('on a phone the session has one bar, with the navigation and its name', async
   expect(screen.getAllByRole('banner')).toHaveLength(1);
   expect(screen.getAllByRole('button', { name: 'Open navigation' })).toHaveLength(1);
 
-  await user.click(screen.getByRole('button', { name: 'Session actions' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+  await user.click(screen.getByRole('button', { name: `More options for ${session.title}` }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
   const title = screen.getByRole('textbox', { name: 'Title' });
   expect(title).toHaveFocus();
   await user.clear(title);
@@ -1049,8 +1049,9 @@ it('renames, archives and shows the limits that apply', async () => {
     /15 minutes \(platform default\).*7 days \(set by the organization\)/,
   );
   await user.keyboard('{Escape}');
-  await user.click(screen.getByRole('button', { name: 'Session actions' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+  await user.click(screen.getByRole('button', { name: 'More options for A better title' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive…' }));
+  await user.click(await screen.findByRole('button', { name: 'Archive' }));
   // In the details. The bar has the machine.
   expect(await screen.findByText('Archived')).toBeInTheDocument();
   expect(server.callsTo(`PATCH ${path}`).map(({ body }) => body)).toEqual([
@@ -1661,7 +1662,7 @@ describe('moving to another provider', () => {
   const providers = (server: FakeServer, details = providerDetails(now)) =>
     server.on(PROFILES, () => Response.json(listProfiles(details)));
   const openMenu = async (user: Awaited<ReturnType<typeof openChat>>['user']) => {
-    await user.click(screen.getByRole('button', { name: 'Session actions' }));
+    await user.click(screen.getByRole('button', { name: `More options for ${session.title}` }));
     return screen.findByRole('menuitem', { name: /^Move to another provider/ });
   };
 

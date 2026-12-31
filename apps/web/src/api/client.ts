@@ -239,11 +239,15 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
         schema: SessionDefaults,
         signal,
       }),
-    /** What happened in a session before the event with this number. */
-    timeline: (org: string, sessionId: string, before: number) =>
-      authenticated('GET', withQuery(`${sessionPath(org, sessionId)}/timeline`, { before: String(before) }), {
-        schema: TimelinePage,
-      }),
+    /** What happened in a session before the event with this number, or last. */
+    timeline: (org: string, sessionId: string, before?: number) =>
+      authenticated(
+        'GET',
+        withQuery(`${sessionPath(org, sessionId)}/timeline`, { before: before?.toString() }),
+        {
+          schema: TimelinePage,
+        },
+      ),
     createSession: (org: string, body: CreateSession, idempotencyKey: string) =>
       authenticated('POST', `${orgPath(org)}/sessions`, { schema: Session, body, idempotencyKey }),
     updateSession: (org: string, sessionId: string, body: UpdateSession) =>

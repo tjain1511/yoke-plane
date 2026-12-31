@@ -9,7 +9,7 @@ const isVisible = () => document.visibilityState === 'visible';
 
 /** Says that the person has the session open: at first, after every turn, and when they come back to the tab. */
 export function useSeen(org: string, sessionId: string, timeline: Timeline) {
-  const markSeen = useMarkSessionSeen(org, sessionId);
+  const markSeen = useMarkSessionSeen(org);
   const [visible, setVisible] = useState(isVisible);
   useEffect(() => {
     const listen = () => {
@@ -25,12 +25,12 @@ export function useSeen(org: string, sessionId: string, timeline: Timeline) {
   useEffect(() => {
     if (!loaded || !visible) return undefined;
     const timer = setTimeout(() => {
-      markSeen();
+      markSeen(sessionId);
     }, SEEN_AFTER_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [loaded, visible, finished, markSeen]);
+  }, [loaded, visible, finished, markSeen, sessionId]);
 }
 
 /**

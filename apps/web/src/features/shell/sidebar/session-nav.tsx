@@ -11,17 +11,15 @@ import {
   DropdownMenuTrigger,
   IconButton,
   Skeleton,
-  toast,
   useArrivals,
 } from '@yoke/ui';
 import { ListFilter } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { errorMessage } from '../../../api/api-error.ts';
-import { usePinSession, useProjects, useSidebarSessions } from '../../../api/queries.ts';
+import { useProjects, useSidebarSessions } from '../../../api/queries.ts';
+import { useSessionActions } from '../../sessions/use-session-actions.tsx';
 import { useOrg } from '../org-context.ts';
-import { ArchiveSessionDialog, RenameSessionDialog } from './session-dialogs.tsx';
 import { groupByDay, groupByProject, type SessionGroup } from './session-groups.ts';
-import { type SessionAction, SessionRow } from './session-row.tsx';
+import { SessionRow } from './session-row.tsx';
 import type { SidebarPreferences } from './sidebar-preferences.ts';
 
 type Grouping = SidebarPreferences['grouping'];
@@ -161,57 +159,15 @@ function ByProject({ top, others }: { top: SessionGroup[]; others: SessionListIt
 
 /** One stop for Tab, at the open session or where the person was last. The arrow keys move between rows. */
 function Groups({ groups }: { groups: SessionGroup[] }) {
-  const { slug } = useOrg();
   const { sessionId: openId } = useParams({ strict: false });
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
-  const pin = usePinSession(slug);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ action: 'rename' | 'archive'; session: SessionListItem } | null>(
-    null,
-  );
-  /** The row that gets the focus after the dialog: another one when its session has left the list. */
-  const focusNext = useRef<string | undefined>(undefined);
-
   const sessions = groups.flatMap((group) => group.sessions);
   const has = (wanted: string | null | undefined) => sessions.some((session) => session.id === wanted);
   const tabStop = has(focusedId) ? focusedId : has(openId) ? openId : sessions[0]?.id;
 
-  const act = useCallback(
-    (action: SessionAction, session: SessionListItem) => {
-      if (action !== 'pin') {
-        setDialog({ action, session });
-        return;
-      }
-      pin.mutate(
-        { sessionId: session.id, pinned: !session.pinned },
-        {
-          onError: (error) => {
-            toast({
-              variant: 'destructive',
-              title: session.pinned ? 'The session is still pinned' : 'The session was not pinned',
-              description: errorMessage(error),
-            });
-          },
-        },
-      );
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the mutation is another object every time
-    [pin.mutate],
-  );
-
-  const closeDialog = (isChanged = false) => {
-    if (!dialog) return;
-    const rows = [...(container.current?.querySelectorAll<HTMLElement>('[data-session-row]') ?? [])];
-    const at = rows.findIndex(({ dataset }) => dataset['sessionRow'] === dialog.session.id);
-    const leaves = isChanged && dialog.action === 'archive';
-    focusNext.current = leaves ? (rows[at + 1] ?? rows[at - 1])?.id : rows[at]?.id;
-    setDialog(null);
-  };
-  const focusBack = () => {
-    const row = focusNext.current === undefined ? null : document.getElementById(focusNext.current);
-    (row ?? document.getElementById('content'))?.focus();
-  };
+  const { act, dialogs } = useSessionActions({ sessions, container });
 
   const onKeyDown = (event: KeyboardEvent) => {
     const { target, currentTarget, key } = event;
@@ -267,12 +223,7 @@ function Groups({ groups }: { groups: SessionGroup[] }) {
           </div>
         ))}
       </div>
-      {dialog?.action === 'rename' && (
-        <RenameSessionDialog session={dialog.session} onClose={closeDialog} onFocusBack={focusBack} />
-      )}
-      {dialog?.action === 'archive' && (
-        <ArchiveSessionDialog session={dialog.session} onClose={closeDialog} onFocusBack={focusBack} />
-      )}
+      {dialogs}
     </>
   );
 }
