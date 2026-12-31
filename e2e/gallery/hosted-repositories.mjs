@@ -159,8 +159,7 @@ export function repositories(context, tools) {
       await page.goto(`${new globalThis.URL(page.url()).origin}/o/${org}/sessions/${session()}`);
       const overview = await openTab(page, 'Overview');
       const list = overview.getByRole('region', { name: 'Repositories' });
-      await overview.getByRole('button', { name: 'Add…' }).click();
-      await page.getByRole('menuitem', { name: 'Repository', exact: true }).click();
+      await list.getByRole('button', { name: 'Add repository' }).click();
       const dialog = page.getByRole('dialog', { name: 'Add a repository' });
       await dialog
         .getByRole('combobox', { name: 'Search repositories' })

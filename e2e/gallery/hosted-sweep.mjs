@@ -2,7 +2,7 @@
 // the session of `repo-cwd`, for every harness. `gh-read` has sessions of its own.
 import assert from 'node:assert/strict';
 import { button, log, look, send } from './real-browser.mjs';
-import { closePanel, openChoices, openTab } from './session-panel.mjs';
+import { closePanel, openRow, openTab } from './session-panel.mjs';
 
 const START = 90_000;
 
@@ -94,7 +94,7 @@ export function sweep(context, tools, { openDesktop, startIn }) {
     const wanted = [['Skills', name, 'skills']];
     if (context.connector) wanted.push(['Connectors', context.connector.displayName, 'connectors']);
     for (const [region, label, path] of wanted) {
-      const row = await openChoices(page, region);
+      const row = await openRow(page, region);
       const box = (checked) => row.getByRole('checkbox', { name: label, exact: true, checked });
       if ((await box(true).count()) === 0) await box(false).click();
       await box(true).waitFor();

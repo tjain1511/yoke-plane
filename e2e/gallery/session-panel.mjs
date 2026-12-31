@@ -19,28 +19,12 @@ export async function openTab(page, name) {
   return content;
 }
 
-/** Opens a row of the overview that is there because the session has something of its kind. */
+/** Opens a row of the overview if it is closed. */
 export async function openRow(page, name) {
   const overview = await openTab(page, 'Overview');
   const row = overview.getByRole('button', { name: new RegExp(`^${name}`) });
   await row.waitFor();
   if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
-  const content = overview.getByRole('group', { name, exact: true });
-  await content.waitFor();
-  return content;
-}
-
-const CHOICES = {
-  Connectors: 'Connector',
-  Skills: 'Skill',
-  Plugins: 'Plugin',
-  Connections: 'Connection',
-};
-/** The same from the menu, which also has what the session has nothing of yet. */
-export async function openChoices(page, name) {
-  const overview = await openTab(page, 'Overview');
-  await overview.getByRole('button', { name: 'Add…' }).click();
-  await page.getByRole('menuitem', { name: CHOICES[name], exact: true }).click();
   const content = overview.getByRole('group', { name, exact: true });
   await content.waitFor();
   return content;

@@ -1,17 +1,8 @@
 import type { Session } from '@yoke/contracts';
-import {
-  Button,
-  CopyButton,
-  Countdown,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@yoke/ui';
-import { Blocks, Bot, Cable, FolderGit2, GraduationCap, type LucideIcon, Plug, Plus } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { Button, CopyButton, Countdown } from '@yoke/ui';
+import { Bot, Plus } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
-import { useSecretBindings } from '../../api/secrets-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { formatDateTime, shortId } from '../../lib/format.ts';
 import { cloneOf, type Timeline } from '../chat/timeline.ts';
@@ -44,29 +35,42 @@ interface OverviewProps {
 /** What the session works in and what its agent has. Its state is in the header, its model in the composer. */
 export function Overview({ org, session, access, timeline, isBusy }: OverviewProps) {
   const [opened, setOpened] = useState<Partial<Record<Row, boolean>>>({});
-  const root = useRef<HTMLDivElement>(null);
+  const hasHost = useHasGitHost();
+  const count = repositoriesOf(session).length;
   const { repositorySeq } = timeline;
-  const canChange = access === 'write' && session.status === 'open';
-  const show = (row: Row, open: boolean) => {
-    setOpened((before) => ({ ...before, [row]: open }));
-  };
-  const idOf = (row: Row) => `${session.id}-${row}`;
+  const canAdd = hasHost && access === 'write' && session.status === 'open';
   const rowOf = (row: Row) => ({
-    id: idOf(row),
     open: opened[row] ?? false,
     onOpenChange: (open: boolean) => {
-      show(row, open);
+      setOpened((before) => ({ ...before, [row]: open }));
     },
   });
   const shared = { org, session, access };
   return (
-    <div ref={root} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      {repositoriesOf(session).length > 0 && (
-        <PanelSection title="Repositories" count={repositoriesOf(session).length}>
-          <RepositoryList
-            {...{ ...shared, isBusy, repositorySeq }}
-            progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
-          />
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {(count > 0 || canAdd) && (
+        <PanelSection
+          title="Repositories"
+          count={count}
+          action={
+            canAdd && (
+              <AddRepository org={org} session={session}>
+                {(open) => (
+                  <Button size="sm" variant="ghost" className="-mr-2 px-2" onClick={open}>
+                    <Plus aria-hidden />
+                    Add repository
+                  </Button>
+                )}
+              </AddRepository>
+            )
+          }
+        >
+          {count > 0 && (
+            <RepositoryList
+              {...{ ...shared, isBusy, repositorySeq }}
+              progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
+            />
+          )}
         </PanelSection>
       )}
       <PanelSection title="Agent">
@@ -84,21 +88,6 @@ export function Overview({ org, session, access, timeline, isBusy }: OverviewPro
           />
           <SessionUsageRow {...{ org, session, isBusy }} {...rowOf('usage')} />
         </div>
-        {canChange && (
-          <Add
-            org={org}
-            session={session}
-            onAdd={(row) => {
-              show(row, true);
-              // Once it is there. The menu gives the focus back before.
-              requestAnimationFrame(() => {
-                const button = document.getElementById(idOf(row));
-                button?.focus();
-                button?.scrollIntoView({ block: 'nearest' });
-              });
-            }}
-          />
-        )}
       </PanelSection>
       <div className="border-t border-border px-4 py-2 text-sm">
         <ExpandableRow {...rowOf('details')} label="Details">
@@ -123,89 +112,6 @@ function Harness({ org, session }: Pick<OverviewProps, 'org' | 'session'>) {
         </>
       )}
     </PanelRow>
-  );
-}
-
-type Addable = Extract<Row, 'connectors' | 'skills' | 'plugins' | 'connections'>;
-const ADDABLE: readonly { row: Addable; name: string; icon: LucideIcon }[] = [
-  { row: 'connectors', name: 'Connector', icon: Cable },
-  { row: 'skills', name: 'Skill', icon: GraduationCap },
-  { row: 'plugins', name: 'Plugin', icon: Blocks },
-  { row: 'connections', name: 'Connection', icon: Plug },
-];
-
-/** The one way to give a session more. What it has already, it takes away where it is listed. */
-function Add({
-  org,
-  session,
-  onAdd,
-}: Pick<OverviewProps, 'org' | 'session'> & { onAdd: (row: Addable) => void }) {
-  const hasHost = useHasGitHost();
-  const connections = useSecretBindings(org, { projectId: session.projectId }).data?.items;
-  const canConnect = connections?.some(({ mode }) => mode === 'optional') ?? false;
-  const trigger = useRef<HTMLButtonElement>(null);
-  const added = useRef(false);
-  return (
-    <AddRepository
-      org={org}
-      session={session}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        trigger.current?.focus();
-      }}
-    >
-      {(openRepositories) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={trigger}
-              variant="ghost"
-              size="sm"
-              // Its picture is below those of the rows.
-              className="-ml-2 justify-self-start px-2 text-sm text-muted-foreground [&_svg]:size-4"
-            >
-              <Plus aria-hidden />
-              Add…
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            onCloseAutoFocus={(event) => {
-              // It goes to what was opened.
-              if (added.current) event.preventDefault();
-              added.current = false;
-            }}
-          >
-            {hasHost && (
-              <DropdownMenuItem
-                onSelect={() => {
-                  added.current = true;
-                  openRepositories();
-                }}
-              >
-                <FolderGit2 aria-hidden />
-                Repository
-              </DropdownMenuItem>
-            )}
-            {ADDABLE.map(
-              ({ row, name, icon: Icon }) =>
-                (row !== 'connections' || canConnect) && (
-                  <DropdownMenuItem
-                    key={row}
-                    onSelect={() => {
-                      added.current = true;
-                      onAdd(row);
-                    }}
-                  >
-                    <Icon aria-hidden />
-                    {name}
-                  </DropdownMenuItem>
-                ),
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </AddRepository>
   );
 }
 

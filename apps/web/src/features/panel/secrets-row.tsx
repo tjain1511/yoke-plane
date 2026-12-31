@@ -1,5 +1,5 @@
 import type { SecretBindingView, Session } from '@yoke/contracts';
-import { Alert } from '@yoke/ui';
+import { Alert, LoadingRows } from '@yoke/ui';
 import { Plug } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import {
@@ -27,28 +27,31 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
   const offered = useSecretBindings(org, { projectId: session.projectId, enabled: canChange });
   const given = bindings.data?.items;
   if (!given) {
-    if (!bindings.isError) return null;
+    if (!canChange && !bindings.isError) return null;
     return (
       <ExpandableRow
         {...row}
         icon={Plug}
         label="Connections"
-        summary="Not loaded"
-        problem="They could not be loaded"
+        summary={bindings.isError ? 'Not loaded' : ''}
+        problem={bindings.isError ? 'They could not be loaded' : null}
       >
-        <Alert variant="destructive" title="The secrets could not be loaded">
-          {errorMessage(bindings.error)}
-        </Alert>
+        {bindings.isError ? (
+          <Alert variant="destructive" title="The secrets could not be loaded">
+            {errorMessage(bindings.error)}
+          </Alert>
+        ) : (
+          <LoadingRows label="Loading the connections" rows={2} />
+        )}
       </ExpandableRow>
     );
   }
+  if (given.length === 0 && !canChange) return null;
   const always = given.filter(({ mode }) => mode === 'always');
   const optional = given.filter(({ mode }) => mode === 'optional');
   // What can be chosen may not have loaded. What the session has can be taken away all the same.
   const choices = offered.data?.items.filter(({ mode }) => mode === 'optional') ?? optional;
   const cannotOffer = canChange && offered.isError && !offered.data;
-  // One that has nothing is only there while somebody adds something.
-  if (given.length === 0 && !row.open) return null;
   return (
     <ExpandableRow
       {...row}
@@ -61,6 +64,14 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       }
     >
       {always.length > 0 && <Names label="Given to every session here" bindings={always} />}
+      {given.length === 0 &&
+        !cannotOffer &&
+        choices.length === 0 &&
+        (offered.isPending ? (
+          <LoadingRows label="Loading the connections" rows={2} />
+        ) : (
+          <p>There are no connections available for this session.</p>
+        ))}
       {cannotOffer && (
         <Alert variant="destructive" title="Other secrets could not be loaded">
           {errorMessage(offered.error)}

@@ -665,20 +665,12 @@ describe('a tool of a connector', () => {
     expect(await axeViolations(panel)).toEqual([]);
   });
 
-  it('leads the owner to the settings when there are none, and shows nobody else an empty list', async () => {
+  it('leads the owner straight to settings from an empty Connectors row', async () => {
     wide();
     const server = new FakeServer();
-    const { queryClient, user } = await openChat({ server, connectors: [] });
+    const { queryClient } = await openChat({ server, connectors: [] });
     server.on(CONNECTORS, () => page([]));
     await act(() => queryClient.resetQueries());
-    await openTab('Overview');
-    // What it does not have is only in the menu.
-    expect(screen.queryByRole('button', { name: /^Connectors/ })).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'Add…' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Connector' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^Connectors/ })).toHaveFocus();
-    });
     expect(
       await within(await openRow('Connectors')).findByRole('link', { name: 'Open connectors' }),
     ).toHaveAttribute('href', '/o/acme/settings/connectors');
@@ -1684,12 +1676,32 @@ describe('the panel of a session', () => {
     expect(await within(agent).findByRole('button', { name: /^Connections.*DEPLOY_TOKEN/ })).toBeVisible();
     expect(await within(agent).findByRole('button', { name: /^Usage.* tokens · \$0\.02/ })).toBeVisible();
     expect(within(agent).queryByRole('checkbox')).toBeNull();
-    // It has none of these.
-    expect(within(agent).queryByRole('button', { name: /^(Skills|Plugins|Private networks)/ })).toBeNull();
+    expect(within(agent).queryByRole('button', { name: /^Private networks/ })).toBeNull();
     const details = await openRow('Details');
     expect(details).toHaveTextContent('ProviderDaytona: team-eu');
     expect(await within(details).findByText('Shop')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('shows all four Agent choices directly, even before the first selection', async () => {
+    wide();
+    const { user } = await openChat({ server: answers(), connectors: [] });
+    const agent = within(await section('Agent'));
+    for (const name of ['Connectors', 'Skills', 'Plugins', 'Connections']) {
+      expect(await agent.findByRole('button', { name, expanded: false })).toBeVisible();
+    }
+    expect(agent.queryByRole('button', { name: /Add/ })).toBeNull();
+    const choices = await openRow('Connections');
+    expect(await within(choices).findByRole('checkbox', { name: /^PGPASSWORD/ })).not.toBeChecked();
+    await user.click(agent.getByRole('button', { name: 'Connections' }));
+    expect(agent.getByRole('button', { name: 'Connections', expanded: false })).toBeVisible();
+  });
+
+  it('explains when no connections are available', async () => {
+    wide();
+    const { server } = await openChat({ server: answers() });
+    server.on(BINDINGS, () => page([]));
+    expect(await within(await openRow('Connections')).findByText(/no connections available/)).toBeVisible();
   });
 
   it('leaves nothing beside the conversation until somebody opens it, and remembers that and the tab', async () => {
