@@ -121,7 +121,9 @@ function Kept({ artifact, back }: { artifact: Artifact; back: ReactNode }) {
       ) : needsText && text.data === undefined ? (
         <LoadingRows label="Loading the artifact" rows={12} />
       ) : (
-        <FileContent file={file} source={source} wrap={preferences.wrap} line={line} />
+        <div className="flex min-h-0 flex-1 flex-col bg-background">
+          <FileContent file={file} source={source} wrap={preferences.wrap} line={line} />
+        </div>
       )}
       {deleting && (
         <DeleteDialog

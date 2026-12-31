@@ -78,6 +78,7 @@ const asked = (server: FakeServer) => server.callsTo(ASK).map(({ body }) => body
 describe('the workspace', () => {
   it('opens beside the conversation, and its address leads to the same place', async () => {
     const { user, router } = await open('');
+    await user.click(await screen.findByRole('button', { name: 'Session panel' }));
     await user.click(await screen.findByRole('tab', { name: 'Files' }));
     const workspace = await panel();
     await workspace.findByRole('tree', { name: 'Files of the workspace' });
@@ -100,7 +101,8 @@ describe('the workspace', () => {
 
   it('opens as without an address when the address makes no sense', async () => {
     await open('?view=nothing&commit=x');
-    expect(await screen.findByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('log', { name: 'Conversation' })).toBeVisible();
+    expect(screen.queryByRole('complementary', { name: 'Session panel' })).toBeNull();
   });
 
   it('says why there are no files, and leads to the outputs', async () => {

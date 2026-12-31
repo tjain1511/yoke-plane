@@ -1,10 +1,13 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 
-/** What is beside the conversation of a session. A sheet has the same name. */
+/** What is beside the conversation of a session while it is open. A sheet has the same name. */
 export const sessionPanel = () => screen.findByRole('complementary', { name: 'Session panel' });
 
-/** Goes to one of its tabs. */
+/** Goes to one of its tabs, and opens it for that. */
 export async function openTab(name: 'Overview' | 'Files' | 'Changes' | 'Outputs' | 'Access') {
+  if (!screen.queryByRole('tablist', { name: 'Session panel' })) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Session panel' }));
+  }
   const tabs = await screen.findByRole('tablist', { name: 'Session panel' });
   const tab = within(tabs).getByRole('tab', { name });
   if (tab.getAttribute('aria-selected') !== 'true') fireEvent.mouseDown(tab);

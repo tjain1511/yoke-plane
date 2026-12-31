@@ -10,6 +10,7 @@ import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { DesktopPanel } from '../desktop/desktop-panel.tsx';
 import { useOrg } from '../shell/org-context.ts';
+import { PanelToggle } from '../panel/panel-toggle.tsx';
 import { SessionPanel } from '../panel/session-panel.tsx';
 import { usePanel } from '../panel/use-panel.ts';
 import { useFreshWorkspace } from '../../api/workspace-queries.ts';
@@ -166,10 +167,9 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
               // It is beside the conversation, which a panel on the whole page would hide.
               toConversation();
             }}
-            panelId={panelId}
-            panelOpen={place !== null}
-            onPanelOpen={panel.open}
-            panelToggle={panelToggle}
+            panelToggle={
+              <PanelToggle {...{ org: slug, session, panel, panelId }} ref={panelToggle} timeline={shown} />
+            }
             onChanged={(changed) => {
               dispatch({ type: 'session', session: changed });
             }}

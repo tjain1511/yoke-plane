@@ -4,6 +4,7 @@
 // contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile", or several of these
 // with commas between them.
 /* global axe, document, getComputedStyle, sessionStorage */
+import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -855,8 +856,35 @@ const PAGES = [
     path: chat(2),
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow' }).waitFor();
+      await openTab(page, 'Overview');
       await closePanel(page);
-      return page.getByRole('tab', { name: 'Overview', selected: false });
+      // All that is left of it.
+      return page.getByRole('button', { name: 'Session panel', expanded: false });
+    },
+  },
+  // Nothing of the panel, and what its button says about it.
+  {
+    name: 'panel-toggle',
+    milestone: 'm11',
+    laptop: true,
+    path: chat(4),
+    ready: async (page) => {
+      const toggle = page.getByRole('button', { name: 'Session panel', expanded: false });
+      await toggle.waitFor();
+      assert.equal(await page.getByRole('complementary', { name: 'Session panel' }).count(), 0);
+      await toggle.hover();
+      return page.getByRole('tooltip').getByText('Changes: some work is only on the machine');
+    },
+  },
+  {
+    name: 'panel-row-menu',
+    milestone: 'm11',
+    laptop: true,
+    mobile: true,
+    path: `${chat(4)}?view=overview`,
+    ready: async (page) => {
+      await sessionPanel(page).getByRole('button', { name: 'More for acme/web' }).click();
+      return page.getByRole('menuitem', { name: 'Remove from this session…' });
     },
   },
   {

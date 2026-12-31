@@ -48,6 +48,7 @@ export function PreviewActions({ file, source, onSourceChange, children }: Previ
       )}
       <IconButton
         label="Full screen"
+        data-full-screen
         className="size-7"
         onClick={() => {
           setFull(true);

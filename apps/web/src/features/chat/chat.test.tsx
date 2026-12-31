@@ -34,7 +34,7 @@ import { listProfiles, providerDetails } from '../../demo/demo-settings.ts';
 import { formatDateTime } from '../../lib/format.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
-import { openRow, sessionPanel } from '../../testing/session-panel.ts';
+import { openRow, openTab, sessionPanel } from '../../testing/session-panel.ts';
 import {
   CONNECTORS,
   HARNESSES,
@@ -163,7 +163,7 @@ const wide = () => {
     setWindowWidth(1440);
   });
 };
-const section = async (name: string) => within(await sessionPanel()).findByRole('region', { name });
+const section = async (name: string) => within(await openTab('Overview')).findByRole('region', { name });
 
 it('opens the stream of the session, names the page and closes the stream on leaving', async () => {
   const { stream, user, container } = await openChat({
@@ -671,6 +671,7 @@ describe('a tool of a connector', () => {
     const { queryClient, user } = await openChat({ server, connectors: [] });
     server.on(CONNECTORS, () => page([]));
     await act(() => queryClient.resetQueries());
+    await openTab('Overview');
     // What it does not have is only in the menu.
     expect(screen.queryByRole('button', { name: /^Connectors/ })).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Add…' }));
@@ -1545,6 +1546,8 @@ describe('the panel of a session', () => {
   const provider = { id: session.id, kind: 'daytona', name: 'team-eu' } as const;
   const tab = (name: string) => screen.getByRole('tab', { name });
   const shown = () => screen.queryByRole('tabpanel');
+  const toggle = () => screen.getByRole('button', { name: 'Session panel' });
+  const panel = () => screen.queryByRole('complementary', { name: 'Session panel' });
   const inRepository: Session = {
     ...session,
     ...{ harness: 'claude-code', provider },
@@ -1592,47 +1595,73 @@ describe('the panel of a session', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it('is closed and opened by its tabs, and remembers that and the last one', async () => {
+  it('leaves nothing beside the conversation until somebody opens it, and remembers that and the tab', async () => {
     wide();
     const { user, unmount, router } = await openChat();
-    expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    expect(panel()).toBeNull();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(shown()).toHaveAccessibleName('Overview');
     await user.click(tab('Access'));
     expect(shown()).toHaveAccessibleName('Access');
     expect(router.state.location.search).toEqual({ view: 'access' });
-    await user.click(tab('Access'));
-    expect(shown()).toBeNull();
-    expect(tab('Access')).toHaveFocus();
-    expect(router.state.location.search).toEqual({});
     unmount();
 
     const again = await openChat();
-    expect(shown()).toBeNull();
-    await again.user.click(tab('Access'));
+    expect(shown()).toHaveAccessibleName('Access');
+    await again.user.click(screen.getByRole('button', { name: 'Hide the panel' }));
+    expect(panel()).toBeNull();
+    expect(toggle()).toHaveFocus();
+    expect(again.router.state.location.search).toEqual({});
     again.unmount();
 
     const last = await openChat();
+    expect(panel()).toBeNull();
+    await last.user.click(toggle());
     expect(shown()).toHaveAccessibleName('Access');
-    await last.user.click(screen.getByRole('button', { name: 'Hide the panel' }));
-    expect(shown()).toBeNull();
-    expect(tab('Access')).toHaveFocus();
+    await last.user.click(toggle());
+    expect(panel()).toBeNull();
   });
 
   it('opens a tab with the keyboard, and not each one that the focus passes', async () => {
     wide();
     const { user } = await openChat();
+    await user.click(toggle());
     act(() => {
       tab('Overview').focus();
     });
-    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
     expect(tab('Access')).toHaveFocus();
     expect(shown()).toHaveAccessibleName('Overview');
     await user.keyboard('{Enter}');
     expect(shown()).toHaveAccessibleName('Access');
   });
 
+  it('is as wide in every tab, also on the whole page', async () => {
+    wide();
+    const { user, router } = await openChat();
+    await user.click(toggle());
+    const widthOf = () => panel()?.style.width;
+    const before = widthOf();
+    expect(before).toContain('rem');
+    for (const name of ['Files', 'Changes', 'Outputs', 'Access']) {
+      await user.click(tab(name));
+      expect(widthOf()).toBe(before);
+    }
+    await user.click(tab('Files'));
+    await user.click(screen.getByRole('button', { name: 'Use the whole page' }));
+    await user.click(tab('Overview'));
+    expect(router.state.location.search).toEqual({ view: 'overview', wide: true });
+    expect(widthOf()).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Show the conversation beside it' }));
+    expect(widthOf()).toBe(before);
+  });
+
   it('gets wider with the arrow keys, and remembers it', async () => {
     wide();
     const { user, unmount } = await openChat();
+    await user.click(toggle());
     const handle = () => screen.getByRole('separator', { name: 'Width of the panel' });
     const before = Number(handle().getAttribute('aria-valuenow'));
     handle().focus();
@@ -1664,12 +1693,15 @@ describe('the panel of a session', () => {
   it('marks what needs somebody, and nothing else', async () => {
     wide();
     const { unmount } = await openChat();
-    expect(tab('Overview')).not.toHaveAccessibleDescription();
+    expect(toggle()).not.toHaveAccessibleDescription();
     unmount();
-    await openChat({ connectors: [{ ...granted, needsCredential: true }] });
+    const { user } = await openChat({ connectors: [{ ...granted, needsCredential: true }] });
+    // While it is closed, its button says it.
     await waitFor(() => {
-      expect(tab('Overview')).toHaveAccessibleDescription('Something here does not work yet');
+      expect(toggle()).toHaveAccessibleDescription('Overview: something here does not work yet');
     });
+    await user.click(toggle());
+    expect(tab('Overview')).toHaveAccessibleDescription('Something here does not work yet');
     expect(tab('Outputs')).not.toHaveAccessibleDescription();
   });
 });
@@ -1872,7 +1904,7 @@ it('shows its status once, in its bar', async () => {
   expect(bar()).toEqual(['Needs approval', 'Waits for approval · machine running']);
   stream.send({ v: 1, type: 'turn.failed', turnId: TURN, error: 'It broke.' });
   expect(bar()).toEqual(['Failed', 'The last turn failed: It broke. · machine running']);
-  expect((await sessionPanel()).querySelector('.glyph')).toBeNull();
+  expect((await openTab('Overview')).querySelector('.glyph')).toBeNull();
 });
 
 describe('what runs next to the agent', () => {

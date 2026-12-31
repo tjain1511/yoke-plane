@@ -4,7 +4,9 @@ Everything about a session that is not its conversation is in one panel on its r
 
 ## What it is
 
-From 1024 pixels on, a column of five tabs stands at the right edge, each a picture with its name. It never moves. Clicking a tab opens it to the left of the column; clicking the open one closes it, as does **Hide the panel**. Below 1024 pixels one button in the header opens the same tabs in a sheet as high as the screen, which always starts closed.
+One button in the header, **Session panel**, opens and closes it. While it is closed nothing of it is on the page, and the conversation has the whole width. The button then has a dot when a tab has a mark, and its tooltip says which and why.
+
+The five tabs are a row at the top of the panel, each a picture with its name. Where the panel is narrow, the names are below the pictures. At the end of the row are the buttons that a tab needs and **Hide the panel**. From 1024 pixels on the panel is beside the conversation. Below that it is a sheet as high as the screen with the same content, which always starts closed.
 
 | Tab | What is there | Its mark |
 | --- | --- | --- |
@@ -21,8 +23,11 @@ Rules for what is added later:
 - **A row is one line:** what it is, what is in it, how many. It opens in place to everything there is about it. Rows are not cards, and there are no cards within a section.
 - **A mark means that somebody may have to do something.** News does not get one.
 - **What only helps support** goes into **Details**.
+- **It never opens by itself.** The person opens it, or follows something into it: a link to a file, a card of an output, work that was not pushed.
+- **One notice for each tab.** When the machine does not run, one line at the top says why and what helps. Below it is what is kept, and what is off says only "Available when the machine runs".
+- **It lies one step above the page** (`SURFACE` in `session-panel.tsx`). What is there to be read, a file or a diff, has the colour of the page again.
 
-The address has what is shown (`?view=`), so a link leads to the same. Without it the panel has the tab that the person had last, open or closed as they left it; it opens by itself from 1280 pixels on. The browser keeps that per person, with two widths: one for lists (Overview, Outputs, Access) and one for reading (Files, Changes, an open artifact). What is read can also have the whole page.
+The address has what is shown (`?view=`), so a link leads to the same. Without it the panel is as the person left it, open or closed, with the tab they had last. At first it is closed. The browser keeps that per person, with one width for all tabs, so that going from one to another never moves the conversation. **Use the whole page** gives a file or a diff all the room, and keeps it until **Show the conversation beside it**. A preview has **Full screen** in its place.
 
 With the keyboard, the arrow keys move between the tabs, Enter opens one, and the edge of the panel is a separator that the arrow keys move.
 
@@ -43,7 +48,7 @@ Before, there were a column "Session details" and, beside it, a panel "Workspace
 | "Git reaches these repositories only" | – | Details | A fact about rights, not about the work |
 | Activity: subagents and background tasks | Cards in the conversation, indicator above the composer | Removed | The indicator is there while anything runs and has the same list; the cards stay |
 | Summary of the changes, commit, push, pull request | Workspace had the same files | Changes, above the files | One place to look and to act |
-| Not committed, not pushed | Outputs listed the commits too | Overview, one line that leads to Changes | It is what gets lost with the machine |
+| Not committed, not pushed | Outputs listed the commits too | Overview, a small mark by the branch that leads to Changes | It is what gets lost with the machine |
 | Changed files | Workspace → Changes | Changes, once | While the machine sleeps, the list of the last turn is there instead |
 | History | – | Changes → Commits | The same work, seen another way |
 | Connectors, skills, plugins, connections: every one that exists, with a box | Settings | One row for each kind that the session has. Open, it has the boxes | The lists pushed everything else out of sight |

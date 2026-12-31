@@ -6,16 +6,11 @@ const ViewPreferences = z.object({
   wrap: z.boolean().catch(false),
   /** Also what git ignores. */
   ignored: z.boolean().catch(false),
-  /** Of the panel while there is something to read, in percent of the page beside the menu. */
-  width: z.number().min(30).max(75).catch(55),
-  /** Of the panel with its lists, in rem. */
-  lists: z.number().min(18).max(36).catch(21),
+  /** Of the panel in rem, the same for all of its tabs. */
+  panelWidth: z.number().min(22).max(64).catch(31),
 });
 export type ViewPreferences = z.infer<typeof ViewPreferences>;
-export const WIDTHS = {
-  width: { smallest: 30, largest: 75, step: 5, unit: '%' },
-  lists: { smallest: 18, largest: 36, step: 1, unit: 'rem' },
-} as const;
+export const PANEL_WIDTH = { smallest: 22, largest: 64 } as const;
 
 const storageKey = (userId: string) => `yoke.workspace.v1:${userId}`;
 

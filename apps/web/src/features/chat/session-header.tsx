@@ -1,8 +1,8 @@
 import { type Session, type SessionState, UpdateSession } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Alert, Button, IconButton, Input, NavigationButton, SessionStatusBadge } from '@yoke/ui';
-import { ArrowLeft, PanelRight, Pencil } from 'lucide-react';
-import { type RefObject, type SubmitEvent, useRef, useState } from 'react';
+import { ArrowLeft, Pencil } from 'lucide-react';
+import { type ReactNode, type SubmitEvent, useRef, useState } from 'react';
 import { useIsPinned } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useNow } from '../../lib/use-now.ts';
@@ -30,19 +30,15 @@ export interface SessionHeaderProps {
   onTerminalOpenChange: (open: boolean) => void;
   desktopOpen: boolean;
   onDesktopOpenChange: (open: boolean) => void;
-  panelId: string;
-  /** As a sheet. Beside the conversation the panel has its own tabs, and the button is not there. */
-  panelOpen: boolean;
-  onPanelOpen: () => void;
-  panelToggle: RefObject<HTMLButtonElement | null>;
+  /** The button of the session panel. */
+  panelToggle: ReactNode;
   /** The session after a change made here. */
   onChanged: (session: Session) => void;
 }
 
 export function SessionHeader(props: SessionHeaderProps) {
   const { org, session, state, turnFailure, access, terminalOpen, onTerminalOpenChange, onChanged } = props;
-  const { desktopOpen, onDesktopOpenChange } = props;
-  const { panelId, panelOpen, onPanelOpen, panelToggle } = props;
+  const { desktopOpen, onDesktopOpenChange, panelToggle } = props;
   const { me } = useOrg();
   const bar = useRef<HTMLElement>(null);
   const pinned = useIsPinned(org, session, session.ownerUserId === me.user.id) ?? null;
@@ -115,17 +111,7 @@ export function SessionHeader(props: SessionHeaderProps) {
                 open={desktopOpen}
                 onOpenChange={onDesktopOpenChange}
               />
-              <IconButton
-                ref={panelToggle}
-                label="Session panel"
-                className="size-8 lg:hidden"
-                aria-haspopup="dialog"
-                aria-expanded={panelOpen}
-                aria-controls={panelOpen ? panelId : undefined}
-                onClick={onPanelOpen}
-              >
-                <PanelRight aria-hidden />
-              </IconButton>
+              {panelToggle}
               <SessionMenuButton
                 session={listed}
                 isOpen
