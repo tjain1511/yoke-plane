@@ -2,13 +2,15 @@
 // Started by hosted-work.mjs. Whatever they make is theirs alone and goes away at the end.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { button, chooseMode, details, log, look, send } from './real-browser.mjs';
+import { button, chooseMode, log, look, send } from './real-browser.mjs';
+import { openRow } from './session-panel.mjs';
 
 export const marker = (name) => `${name}-${randomBytes(4).toString('hex')}`;
 
 /** What the steps for skills and for plugins share: a turn that may ask, and what came of it. */
 export function turns({ page, api, eventually, picture }, { note, events, messages, session }) {
-  const box = (name) => details(page).getByRole('checkbox', { name, exact: true });
+  /** What a session has of a kind, by its name. */
+  const box = async (kind, name) => (await openRow(page, kind)).getByRole('checkbox', { name, exact: true });
 
   /** Waits for the turn, and answers what it asks. */
   async function finished(what, answer) {
@@ -97,8 +99,12 @@ export function skillsAndConnectors(context, tools) {
     await check('switched off in the running session, it is gone', async () => {
       // With another code, so that the answer cannot come from the conversation.
       await change(made, second);
-      await box(name).click();
-      await details(page).getByRole('checkbox', { name, exact: true, checked: false }).waitFor();
+      await (await box('Skills', name)).click();
+      await (
+        await openRow(page, 'Skills')
+      )
+        .getByRole('checkbox', { name, exact: true, checked: false })
+        .waitFor();
       await eventually('the change', 10_000, async () => {
         const { items } = await api('GET', `/sessions/${session()}/skills`);
         return items.length === 0;
@@ -166,7 +172,7 @@ export function skillsAndConnectors(context, tools) {
       await look(page, picture('connector'));
     });
     await check('switched off in the running session, its tools are gone', async () => {
-      await box(displayName).click();
+      await (await box('Connectors', displayName)).click();
       await eventually('the change', 10_000, async () => {
         const { items } = await api('GET', `/sessions/${session()}/connectors`);
         return items.length === 0;

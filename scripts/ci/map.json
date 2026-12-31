@@ -29,7 +29,11 @@
     },
     "apps/web/src/features/models/": { "demo": ["model", "mode-menu", "new-session"], "steps": ["chat"] },
     "apps/web/src/features/new-chat/": { "demo": ["new-session"], "steps": ["chat"] },
-    "apps/web/src/features/ports/": { "demo": ["ports"], "steps": ["chat"] },
+    "apps/web/src/features/panel/": {
+      "demo": ["panel", "chat", "workspace", "ports", "ssh", "activity"],
+      "steps": ["chat", "repositories"]
+    },
+    "apps/web/src/features/ports/": { "demo": ["ports", "panel"], "steps": ["chat"] },
     "apps/web/src/features/providers/": {
       "demo": ["provider", "new-session", "chat-move"],
       "steps": ["repositories"]
@@ -41,9 +45,9 @@
     "apps/web/src/features/skills/": { "demo": ["skill"], "steps": ["chat"] },
     "apps/web/src/features/plugins/": { "demo": ["plugin"], "steps": ["chat"] },
     "apps/web/src/features/terminal/": { "demo": ["terminal"], "steps": ["chat"] },
-    "apps/web/src/features/usage/": { "demo": ["usage", "limits", "details"], "steps": ["costs"] },
+    "apps/web/src/features/usage/": { "demo": ["usage", "limits", "panel"], "steps": ["costs"] },
     "apps/web/src/features/workspace/": {
-      "demo": ["workspace", "chat-changes", "chat-details"],
+      "demo": ["workspace", "chat-changes", "panel"],
       "steps": ["chat", "repositories"]
     },
     "apps/web/src/api/workspace": { "demo": ["workspace"], "steps": ["chat"] },
@@ -89,7 +93,7 @@
         "sessions",
         "sidebar",
         "chat-approval",
-        "chat-details",
+        "panel",
         "chat-changes",
         "connector-tools",
         "provider-add",
@@ -172,6 +176,7 @@
     "e2e/gallery/hosted.mjs": { "hosted": true },
     "e2e/gallery/hosted-": {},
     "e2e/gallery/real-browser.mjs": { "steps": true, "hosted": true },
+    "e2e/gallery/session-panel.mjs": { "demo": ["panel"], "steps": true, "hosted": true },
     "e2e/gallery/walk-through.mjs": { "steps": true },
     "e2e/src/harness/": {},
     "e2e/src/hosted/": {},

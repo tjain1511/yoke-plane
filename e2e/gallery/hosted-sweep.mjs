@@ -1,7 +1,8 @@
 // Steps of `HOSTED_CHECK=experience` that look once at much of the page of a session. `sweep` goes on with
 // the session of `repo-cwd`, for every harness. `gh-read` has sessions of its own.
 import assert from 'node:assert/strict';
-import { button, details, log, look, send } from './real-browser.mjs';
+import { button, log, look, send } from './real-browser.mjs';
+import { closePanel, openChoices, openTab } from './session-panel.mjs';
 
 const START = 90_000;
 
@@ -38,14 +39,12 @@ export function sweep(context, tools, { openDesktop, startIn }) {
   }
 
   async function files() {
-    await button(page, 'Workspace').click();
-    const panel = page.getByRole('region', { name: 'Workspace' });
+    const panel = await openTab(page, 'Files');
     const tree = panel.getByRole('tree', { name: 'Files of the workspace' });
     await tree.getByRole('treeitem').first().waitFor({ timeout: START });
     note(`files: ${(await tree.innerText()).replace(/\s+/g, ' ')}`);
     await look(page, picture('sweep-files'));
-    await button(page, 'Workspace').click();
-    await panel.waitFor({ state: 'detached' });
+    await closePanel(page);
   }
 
   /** Opened again without a pause, which closed it before. */
@@ -82,7 +81,7 @@ export function sweep(context, tools, { openDesktop, startIn }) {
     await page.keyboard.press('Escape');
   }
 
-  /** Ones of this run, chosen in the details of the running session. */
+  /** Ones of this run, chosen in the panel of the running session. */
   async function choices() {
     const name = `sweep-${tag}`;
     const made = await api('POST', '/skills', {
@@ -92,15 +91,11 @@ export function sweep(context, tools, { openDesktop, startIn }) {
     undo.push([`the skill ${name}`, () => api('DELETE', `/skills/${made.id}`)]);
     await page.reload();
     await log(page).waitFor();
-    const toggle = button(page, 'Session details');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     const wanted = [['Skills', name, 'skills']];
     if (context.connector) wanted.push(['Connectors', context.connector.displayName, 'connectors']);
     for (const [region, label, path] of wanted) {
-      const box = (checked) =>
-        details(page)
-          .getByRole('region', { name: region, exact: true })
-          .getByRole('checkbox', { name: label, exact: true, checked });
+      const row = await openChoices(page, region);
+      const box = (checked) => row.getByRole('checkbox', { name: label, exact: true, checked });
       if ((await box(true).count()) === 0) await box(false).click();
       await box(true).waitFor();
       const has = await eventually(`${label} in the session`, 10_000, async () =>
@@ -130,7 +125,7 @@ export function sweep(context, tools, { openDesktop, startIn }) {
     await check('the files of the workspace open', files);
     await check('the menu for the model stays open when it is opened again at once', menu);
     await check('the limits say how old they are', limits);
-    await check('a skill and a connector are listed in the details', choices);
+    await check('a skill and a connector are listed in the panel', choices);
     if (kind === 'claude-code') {
       await check('the button Desktop leads to a picture', async () => {
         await openDesktop();

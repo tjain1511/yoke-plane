@@ -15,6 +15,7 @@ import { repositoryView, workRepository } from '../../demo/demo-repository.ts';
 import { createDemoWorkspace } from '../../demo/demo-workspace.ts';
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+import { sessionPanel } from '../../testing/session-panel.ts';
 import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { Markdown } from '../chat/markdown.tsx';
@@ -71,15 +72,13 @@ async function open(
   stream?.send(snapshotOf(says === null ? [] : [answer(says)], { session: shown }));
   return { ...app, server };
 }
-const panel = async () => within(await screen.findByRole('region', { name: 'Workspace' }));
+const panel = async () => within(await sessionPanel());
 const asked = (server: FakeServer) => server.callsTo(ASK).map(({ body }) => body);
 
 describe('the workspace', () => {
   it('opens beside the conversation, and its address leads to the same place', async () => {
     const { user, router } = await open('');
-    const button = await screen.findByRole('button', { name: 'Workspace' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    await user.click(button);
+    await user.click(await screen.findByRole('tab', { name: 'Files' }));
     const workspace = await panel();
     await workspace.findByRole('tree', { name: 'Files of the workspace' });
     expect(router.state.location.search).toEqual({ view: 'files' });
@@ -87,29 +86,26 @@ describe('the workspace', () => {
     await user.click(workspace.getByRole('tab', { name: 'Outputs' }));
     expect(await workspace.findByRole('list', { name: 'Artifacts' })).toBeVisible();
     expect(router.state.location.search).toMatchObject({ view: 'outputs' });
-    await user.click(workspace.getByRole('button', { name: 'Close the workspace' }));
-    expect(screen.queryByRole('region', { name: 'Workspace' })).toBeNull();
-    expect(button).toHaveFocus();
+    await user.click(workspace.getByRole('button', { name: 'Hide the panel' }));
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(router.state.location.search).toEqual({});
   });
 
   it('is a sheet on a small screen', async () => {
     setWindowWidth(390);
     await open('?view=files');
-    const sheet = await screen.findByRole('dialog', { name: 'Workspace' });
+    const sheet = await screen.findByRole('dialog', { name: 'Session panel' });
     expect(await within(sheet).findByRole('tree')).toBeInTheDocument();
   });
 
-  it('opens with nothing when the address makes no sense', async () => {
+  it('opens as without an address when the address makes no sense', async () => {
     await open('?view=nothing&commit=x');
-    expect(await screen.findByRole('button', { name: 'Workspace' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    expect(await screen.findByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('says why there are no files, and leads to the outputs', async () => {
     const paused = { ...session, machine: machine(now, { status: 'paused' }) };
-    const { user, server } = await open('?view=changes', { shown: paused });
+    const { user, server } = await open('?view=files', { shown: paused });
     const workspace = await panel();
     expect(await workspace.findByText('The machine is paused')).toBeVisible();
     await user.click(workspace.getByRole('button', { name: 'Show the outputs' }));
@@ -229,14 +225,13 @@ describe('changes and history', () => {
 });
 
 describe('the outputs', () => {
-  it('names the branches, commits and images, and shows and deletes an artifact', async () => {
+  it('names the branches, and shows and deletes an artifact', async () => {
     const { user, server } = await open('?view=outputs');
     const workspace = await panel();
     const branches = await workspace.findByRole('list', { name: 'Branches' });
     expect(within(branches).getAllByRole('listitem')[0]).toHaveTextContent(
       /csv-exportOnly here2 commits ahead of main, 2 not pushed/,
     );
-    expect(workspace.getByRole('img', { name: 'sign-in-page.png' })).toBeVisible();
     await user.click(workspace.getByRole('button', { name: /^New logo/ }));
     const id = '00000000-0000-4000-8041-000000000003';
     expect(await workspace.findByRole('link', { name: 'Download' })).toHaveAttribute(
@@ -407,7 +402,7 @@ describe('a link to a file in a message', () => {
     setWindowWidth(390);
     const { user } = await open('', { says: '[summary.md](outputs/summary.md)' });
     await user.click(await link('Open summary.md in the workspace'));
-    const sheet = await screen.findByRole('dialog', { name: 'Workspace' });
+    const sheet = await screen.findByRole('dialog', { name: 'Session panel' });
     expect(await within(sheet).findByRole('group', { name: 'Preview of outputs/summary.md' })).toBeVisible();
   });
 

@@ -1,29 +1,43 @@
 import type { Session, SessionSkillView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Alert, LoadingRows } from '@yoke/ui';
+import { GraduationCap } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import { usePutSessionSkills, useSessionSkills, useSkills } from '../../api/skills-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { type SkillChoice, SkillChoices } from '../skills/skill-choices.tsx';
 import { fitsProject, SCOPE_NAMES } from '../skills/skills.ts';
-import { DetailsSection } from './details-section.tsx';
+import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
-interface SkillsSectionProps {
+interface SkillsRowProps extends RowState {
   org: string;
   session: Session;
   access: SessionAccess;
 }
 
 /** What the agent of this session knows how to do, and for its owner a way to change that. */
-export function SkillsSection({ org, session, access }: SkillsSectionProps) {
+export function SkillsRow({ org, session, access, ...row }: SkillsRowProps) {
   const skills = useSessionSkills(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = skills.data?.items;
-  // Nothing to see and nothing to do.
-  if (!canChange && !skills.isError && !granted?.length) return null;
+  // One that has nothing is only there while somebody adds something.
+  if (!row.open && !skills.isError && !granted?.length) return null;
+  const problem =
+    !granted && skills.isError
+      ? 'They could not be loaded'
+      : granted?.some(({ status }) => status === 'disabled')
+        ? 'Not all of them can be used'
+        : null;
   return (
-    <DetailsSection title="Skills">
+    <ExpandableRow
+      {...row}
+      icon={GraduationCap}
+      label="Skills"
+      summary={granted ? namesOf(granted.map(({ name }) => name)) : skills.isError ? 'Not loaded' : ''}
+      count={granted?.length ?? 0}
+      problem={problem}
+    >
       {skills.isError && !granted ? (
         <Alert variant="destructive" title="The skills could not be loaded">
           {errorMessage(skills.error)}
@@ -35,7 +49,7 @@ export function SkillsSection({ org, session, access }: SkillsSectionProps) {
       ) : (
         <Granted granted={granted} />
       )}
-    </DetailsSection>
+    </ExpandableRow>
   );
 }
 

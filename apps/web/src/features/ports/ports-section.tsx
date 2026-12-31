@@ -34,8 +34,9 @@ import {
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { sentence } from '../../lib/format.ts';
-import { DetailsSection } from '../chat/details-section.tsx';
+import { PanelSection } from '../panel/panel-section.tsx';
 import { useMachine } from '../connect/machine-context.ts';
+import { useOrg } from '../shell/org-context.ts';
 import { allowedHint, isAllowed, PAGE_REFUSALS, portProblem } from './port-texts.ts';
 import { QrDialog } from './qr-dialog.tsx';
 import type { Pages } from './use-pages.ts';
@@ -57,11 +58,11 @@ export function PortsSection({ ports }: PortsSectionProps) {
   if (!access.data) {
     if (!access.isError) return null;
     return (
-      <DetailsSection title="Ports">
+      <PanelSection title="Ports">
         <p className="text-muted-foreground">
           The ports could not be loaded. {sentence(errorMessage(access.error))}
         </p>
-      </DetailsSection>
+      </PanelSection>
     );
   }
   const { listening, allowedPorts } = access.data;
@@ -73,7 +74,7 @@ export function PortsSection({ ports }: PortsSectionProps) {
         )
       : [];
   return (
-    <DetailsSection title="Ports">
+    <PanelSection title="Ports">
       <div
         ref={list}
         role="group"
@@ -166,7 +167,7 @@ export function PortsSection({ ports }: PortsSectionProps) {
           {PAGE_REFUSALS[refusal]}
         </p>
       )}
-    </DetailsSection>
+    </PanelSection>
   );
 }
 
@@ -184,7 +185,7 @@ function FoundPort({
   onOpen: () => void;
 }) {
   return (
-    <li className="flex min-w-0 arrive items-center gap-2 rounded-md border border-dashed border-border p-3">
+    <li className="flex min-w-0 arrive items-center gap-2">
       <span className="mr-auto min-w-0 wrap-anywhere">
         <span className="font-medium">Port {port}</span>
         {process !== null && <span className="text-muted-foreground"> {process}</span>}
@@ -217,13 +218,14 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
   const { address } = page;
   const name = nameOf(page);
   const machine = useMachine();
+  const { me } = useOrg();
   const [shown, setShown] = useState<'qr' | 'public' | null>(null);
   const hide = () => {
     setShown(null);
   };
   const canForward = machine?.ports.access.data?.ssh.available === true && page.port !== null;
   return (
-    <li className="grid gap-1 rounded-md border border-border p-3">
+    <li className="grid gap-0.5">
       <div className="flex min-w-0 items-center gap-1">
         {address !== null ? (
           <a
@@ -294,19 +296,27 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
           <X aria-hidden />
         </IconButton>
       </div>
-      <p className="text-xs text-muted-foreground wrap-anywhere">
-        Opened by {page.user?.displayName ?? 'a former member'} <RelativeTime value={page.createdAt} />
-        {program?.process != null && `. ${program.process} listens there`}
-      </p>
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
         {page.public ? (
           <Globe aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
         ) : (
           <Lock aria-hidden className="mt-px size-3.5 shrink-0" />
         )}
-        {page.public
-          ? 'Public: everybody who has the address can use it.'
-          : 'Private: only people who may use this machine, after they sign in.'}
+        <span className="min-w-0 wrap-anywhere">
+          <span
+            title={
+              page.public
+                ? 'Everybody who has the address can use it.'
+                : 'Only people who may use this machine, after they sign in.'
+            }
+          >
+            {page.public ? 'Public' : 'Private'}
+          </span>
+          {program?.process != null && ` · ${program.process}`}
+          {' · '}
+          {page.user?.id !== me.user.id && `${page.user?.displayName ?? 'a former member'}, `}
+          <RelativeTime value={page.createdAt} />
+        </span>
       </p>
       {shown === 'qr' && address !== null && (
         <QrDialog name={name} address={address} isPublic={page.public} onClose={hide} />

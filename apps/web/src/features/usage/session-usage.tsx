@@ -1,17 +1,27 @@
 import type { Session, SessionUsage, TokenUsage } from '@yoke/contracts';
+import { ChartNoAxesColumn } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useSessionUsage } from '../../api/governance-queries.ts';
 import { useHarnessModels } from '../../api/queries.ts';
-import { DetailsSection } from '../chat/details-section.tsx';
 import { modelLabel, reportedEffort, withEffort } from '../models/models.ts';
-import { formatCount, formatUsd, partialText, tokensIn } from './amounts.ts';
+import { ExpandableRow, type RowState } from '../panel/panel-row.tsx';
+import {
+  formatCount,
+  formatTokens,
+  formatUsd,
+  LIST_PRICE_NOTE,
+  partialText,
+  tokensIn,
+  totalTokens,
+} from './amounts.ts';
 
 /** What the turns of a session used so far. Not there before the first one reported it. */
-export function SessionUsageSection({
+export function SessionUsageRow({
   org,
   session,
   isBusy,
-}: {
+  ...row
+}: RowState & {
   org: string;
   session: Session;
   isBusy: boolean;
@@ -25,15 +35,27 @@ export function SessionUsageSection({
     withEffort(modelLabel(catalogue, model), reportedEffort(catalogue, model));
   if (usage.data ? usage.data.total.turns === 0 : !usage.isError) return null;
   return (
-    <DetailsSection title="Usage">
+    <ExpandableRow
+      {...row}
+      icon={ChartNoAxesColumn}
+      label="Usage"
+      summary={usage.data ? inShort(usage.data.total) : 'Not loaded'}
+    >
       {usage.data ? (
         <Usage usage={usage.data} nameOf={nameOf} />
       ) : (
         <p className="text-muted-foreground">The tokens could not be loaded. {errorMessage(usage.error)}</p>
       )}
-    </DetailsSection>
+    </ExpandableRow>
   );
 }
+
+/** Tokens, and what they cost or would have. */
+const inShort = (total: TokenUsage) => {
+  const micros = total.costMicros > 0 ? total.costMicros : total.listPriceMicros;
+  const price = micros > 0 && `${formatUsd(micros)}${total.costMicros > 0 ? '' : ` ${LIST_PRICE_NOTE}`}`;
+  return [`${formatTokens(totalTokens(total))} tokens`, price].filter(Boolean).join(' · ');
+};
 
 function Usage({
   usage: { total, models },
@@ -70,7 +92,7 @@ function Amounts({ title, usage }: { title: string; usage: TokenUsage }) {
   ];
   return (
     <section className="grid gap-1.5">
-      <h3 className="text-sm font-medium wrap-anywhere">{title}</h3>
+      <h5 className="text-sm font-medium wrap-anywhere">{title}</h5>
       <dl className="grid gap-1 text-xs">
         {facts.map(([name, value]) => (
           <div key={name} className="flex justify-between gap-3">

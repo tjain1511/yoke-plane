@@ -15,7 +15,6 @@ import {
   button,
   chooseMode,
   content,
-  details,
   done,
   log,
   look,
@@ -26,6 +25,7 @@ import {
   WEB_URL,
 } from './real-browser.mjs';
 import { steps } from './hosted-work.mjs';
+import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 
 const {
   HOSTED_USER,
@@ -421,28 +421,22 @@ async function chooseEffort(name) {
 
 /** The column beside the chat against what the api says. */
 async function sections(connector, profile) {
-  const column = details(page);
   const { items: projects } = await api('GET', '/projects');
   const now = await session();
-  const environment = column.getByRole('region', { name: 'Environment' });
-  for (const text of [
-    `Daytona: ${profile.name}`,
-    harness.label,
-    REPOSITORY,
-    now.repository.branch,
-    projects.find(({ id }) => id === now.projectId).name,
-  ]) {
-    await environment.getByText(text, { exact: true }).waitFor();
+  const overview = await openTab(page, 'Overview');
+  for (const text of [harness.label, REPOSITORY, now.repository.branch]) {
+    await overview.getByText(text, { exact: true }).waitFor();
+  }
+  const details = await openRow(page, 'Details');
+  for (const text of [`Daytona: ${profile.name}`, projects.find(({ id }) => id === now.projectId).name]) {
+    await details.getByText(text, { exact: true }).waitFor();
   }
   assert.equal(now.machine.status, 'running');
-  await environment.getByText('Running', { exact: true }).waitFor();
-  await environment.getByText(/^Pauses in/).waitFor();
-  await environment.getByRole('button', { name: 'Limits' }).click();
-  await page.getByRole('dialog', { name: 'Limits of this session' }).waitFor();
-  await page.keyboard.press('Escape');
+  await details.getByText(/^Pauses in/).waitFor();
+  await details.getByText('Pauses when idle for', { exact: true }).waitFor();
 
   const { total } = await api('GET', `/sessions/${sessionId}/usage`);
-  const usage = column.getByRole('region', { name: 'Usage' });
+  const usage = await openRow(page, 'Usage');
   const count = new Intl.NumberFormat('en');
   await usage.getByText(count.format(total.outputTokens), { exact: true }).first().waitFor();
   const tokensIn = total.inputTokens + total.cacheReadTokens + total.cacheWriteTokens;
@@ -451,8 +445,9 @@ async function sections(connector, profile) {
   assert.equal(accounts.find(({ label }) => label === HOSTED_ACCOUNT).id, now.harnessAccountId);
 
   if (connector) {
+    const connectors = await openRow(page, 'Connectors');
     const box = (checked) =>
-      column.getByRole('checkbox', { name: connector.displayName, exact: true, checked });
+      connectors.getByRole('checkbox', { name: connector.displayName, exact: true, checked });
     const granted = async () =>
       (await api('GET', `/sessions/${sessionId}/connectors`)).items.map(({ id }) => id);
     await box(true).waitFor();
@@ -465,16 +460,16 @@ async function sections(connector, profile) {
     await eventually('the connector to be back', 10_000, async () => (await granted()).length === 1);
   }
   await look(page, picture('details'));
-  await button(page, 'Session details').click();
-  await column.waitFor({ state: 'detached' });
-  await button(page, 'Session details').click();
-  await column.waitFor();
+  await closePanel(page);
+  await openTab(page, 'Overview');
 }
 
-const changed = () => details(page).getByRole('region', { name: 'Changes' });
-const file = (name) => changed().getByRole('list', { name: 'Changed files' }).getByRole('button', { name });
+const changed = () => page.getByRole('tabpanel', { name: 'Changes', exact: true });
+const file = (name) =>
+  changed().getByRole('list', { name: 'Files that differ' }).getByRole('button', { name });
 
 async function changes() {
+  await openTab(page, 'Changes');
   await file(/README/).waitFor({ timeout: 30_000 });
   await file(/today\.md/).waitFor();
   await changed()
@@ -485,12 +480,11 @@ async function changes() {
     [/README/, `heron ${tag}`],
     [/today\.md/, 'Written by the agent'],
   ]) {
-    await file(name).click();
-    const sheet = page.getByRole('dialog', { name });
-    await sheet.getByText(`+${words}`).waitFor({ timeout: 30_000 });
-    await look(page, picture(`diff-${words.split(' ')[0].toLowerCase()}`), '[role=dialog]');
-    await page.keyboard.press('Escape');
-    await sheet.waitFor({ state: 'detached' });
+    // Those of a few files are open already.
+    if ((await file(name).first().getAttribute('aria-expanded')) === 'false')
+      await file(name).first().click();
+    await changed().getByRole('group', { name }).getByText(words).first().waitFor({ timeout: 30_000 });
+    await look(page, picture(`diff-${words.split(' ')[0].toLowerCase()}`));
   }
 }
 
@@ -511,6 +505,7 @@ async function marks() {
 }
 
 async function committed() {
+  await openTab(page, 'Changes');
   await changed()
     .getByText(/1 commit ahead of/i)
     .waitFor({ timeout: 30_000 });
@@ -603,15 +598,10 @@ async function phone() {
     await small.getByRole('link', { name: title, exact: true }).waitFor();
     await look(small, picture('phone-drawer'));
     await small.keyboard.press('Escape');
-    await button(small, 'Session details').click();
-    const sheet = small.getByRole('dialog', { name: 'Session details' });
-    await sheet
-      .getByRole('region', { name: 'Environment' })
-      .getByText(harness.label, { exact: true })
-      .waitFor();
+    await (await openTab(small, 'Overview')).getByText(harness.label, { exact: true }).waitFor();
     await look(small, picture('phone-details'));
     await small.keyboard.press('Escape');
-    await sheet.waitFor({ state: 'detached' });
+    await sessionPanel(small).waitFor({ state: 'detached' });
     await button(small, /^Model:/).click();
     await small.getByRole('menuitem', { name: /^Effort/ }).click();
     await small.getByRole('menuitemradio', { name: /^Low/ }).waitFor();

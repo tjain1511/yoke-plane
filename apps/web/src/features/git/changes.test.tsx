@@ -1,11 +1,12 @@
-import type {
-  GitHostView,
-  RepositoryAction,
-  RepositoryOperation,
-  RepositoryOutcome,
-  Role,
-  Session,
-  SessionRepositoryView,
+import {
+  type GitHostView,
+  type RepositoryAction,
+  type RepositoryOperation,
+  type RepositoryOutcome,
+  type Role,
+  type Session,
+  SessionOutputs,
+  type SessionRepositoryView,
 } from '@yoke/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
@@ -21,8 +22,10 @@ import {
   repositoryView,
   workRepository,
 } from '../../demo/demo-repository.ts';
+import { createDemoWorkspace } from '../../demo/demo-workspace.ts';
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+import { openRow, openTab } from '../../testing/session-panel.ts';
 import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
 
@@ -46,12 +49,15 @@ async function openPanel({
   shown = session,
   role = 'member',
   hosts = [],
+  compares = false,
   outcome = () => ({ ok: true, changes: view.changes, diff: null, commit: null, pushed: null }),
 }: {
   view?: SessionRepositoryView;
   shown?: Session;
   role?: Role;
   hosts?: GitHostView[];
+  /** Whether the machine can say what differs. Otherwise there is what the platform remembers. */
+  compares?: boolean;
   outcome?: (action: RepositoryAction) => RepositoryOutcome;
 } = {}) {
   let current = view;
@@ -65,6 +71,9 @@ async function openPanel({
     expiresAt: new Date(now + 60_000).toISOString(),
   });
   const organizations = ME.organizations.map((organization) => ({ ...organization, role }));
+  const workspace = createDemoWorkspace(now);
+  const outputs = SessionOutputs.parse(await workspace.route(shown, 'GET', ['outputs'], undefined).json());
+  const files = compares ? outputs.files : { ...outputs.files, available: false, reason: 'machine_too_old' };
   const server = new FakeServer({ ...ME, activeOrganizationSlug: 'acme', organizations })
     .on(`GET ${path}`, () => Response.json(shown))
     .on(`GET ${path}/connectors`, () => page([]))
@@ -76,6 +85,10 @@ async function openPanel({
     .on('GET /api/v1/orgs/acme/git/hosts', () => page(hosts))
     .on(MODELS, () => page(harnessModels()))
     .on('GET /api/v1/orgs/acme/sessions', () => page([listed(shown)]))
+    .on(`GET ${path}/outputs`, () => Response.json({ ...outputs, files }))
+    .on(`POST ${path}/workspace/query`, ({ body }) =>
+      workspace.route(shown, 'POST', ['workspace', 'query'], body),
+    )
     .on(`GET ${path}/repository`, () => Response.json(current))
     .on(REFRESH, () => Response.json(current))
     .on(OPERATIONS, ({ body }) => {
@@ -90,7 +103,7 @@ async function openPanel({
   const stream = app.streams.at(-1);
   stream?.open();
   stream?.send(snapshotOf([], { session: shown }));
-  const section = await screen.findByRole('region', { name: 'Changes' });
+  const section = await openTab('Changes');
   return {
     ...app,
     server,
@@ -229,11 +242,10 @@ describe('the changes of a session', () => {
     expect(await dialog.findByText('The git host did not open it')).toBeInTheDocument();
     refuses = false;
     await user.click(dialog.getByRole('button', { name: 'Open merge request' }));
-    expect(await panel.findByRole('link', { name: 'Export the report as CSV' })).toHaveAttribute(
+    expect(await panel.findByRole('link', { name: /^#128 Draft/ })).toHaveAttribute(
       'href',
       'https://github.com/acme/web/pull/128',
     );
-    expect(panel.getByText('Checks failed')).toBeInTheDocument();
     expect(server.callsTo(PULL_REQUEST).at(-1)?.body).toMatchObject({ title: 'Export', draft: false });
     expect(panel.queryByRole('button', { name: /^Open/ })).toBeNull();
   });
@@ -252,7 +264,7 @@ describe('the changes of a session', () => {
   it('offers nothing to others, and says why it has to wait', async () => {
     const reader = await openPanel({ role: 'viewer' });
     expect(await reader.panel.findByText(/3 files not committed/)).toBeInTheDocument();
-    expect(reader.panel.queryByRole('button')).toBeNull();
+    expect(reader.panel.queryByRole('button', { name: /^(Commit|Push|Open|Look)/ })).toBeNull();
     reader.unmount();
 
     const paused = await openPanel({ shown: { ...session, machine: machine(now, { status: 'paused' }) } });
@@ -284,9 +296,24 @@ describe('the changes of a session', () => {
     });
     expect(server.callsTo(OPERATIONS)[0]?.query.get('repositoryId')).toBe(OTHER);
     expect(await axeViolations(section)).toEqual([]);
-    const list = within(await screen.findByRole('region', { name: 'Repositories' }));
+    expect(await openRow('Details')).toHaveTextContent('Git reachesThese repositories only');
+    const list = within(await screen.findByRole('list', { name: 'Repositories' }));
     expect(list.getByRole('link', { name: 'acme/api' })).toBeInTheDocument();
-    expect(await list.findByText('Git reaches these repositories only')).toBeInTheDocument();
+  });
+
+  it('are compared by the machine when it can be asked, below what there is to do', async () => {
+    const { user, panel, section, router } = await openPanel({
+      compares: true,
+      shown: { ...session, repository: workRepository({ directory: 'web' }) },
+    });
+    expect(await panel.findByRole('list', { name: 'Files that differ' })).toBeVisible();
+    expect(await panel.findByRole('button', { name: 'Commit' })).toBeEnabled();
+    // One list of files is enough.
+    expect(panel.queryByRole('list', { name: 'Changed files' })).toBeNull();
+    expect(await axeViolations(section)).toEqual([]);
+    await openTab('Overview');
+    await user.click(await button('Changes of acme/web: 3 files not committed, 1 commit not pushed'));
+    expect(router.state.location.search).toMatchObject({ view: 'changes' });
   });
 
   it('has nothing to do on the base branch', async () => {
@@ -321,7 +348,10 @@ describe('the repositories of a session', () => {
   });
   const shown = { ...session, repository: web, repositories: [web, failed] };
   const REPOSITORIES = `${path}/repositories`;
-  const section = async () => within(await screen.findByRole('region', { name: 'Repositories' }));
+  const section = async () => {
+    await openTab('Overview');
+    return within(await screen.findByRole('region', { name: 'Repositories' }));
+  };
 
   it('can be tried again after a failure', async () => {
     const { user, server } = await openPanel({ shown });
@@ -348,7 +378,7 @@ describe('the repositories of a session', () => {
     expect(server.callsTo(`DELETE ${REPOSITORIES}/${ID}`)[0]?.query.get('files')).toBe('delete');
   });
 
-  it('get another one from the details and from the composer', async () => {
+  it('get another one from the panel, next to the composer’s own button', async () => {
     const { user, server } = await openPanel({ shown, hosts: [gitHost()] });
     const accountId = GIT_ACCOUNT_IDS.app;
     let answer = () => apiError(409, 'session_closed', 'the session is archived');
@@ -359,10 +389,10 @@ describe('the repositories of a session', () => {
       )
       .on(`GET /api/v1/orgs/acme/git/accounts/${accountId}/branches`, () => page([]))
       .on(`POST ${REPOSITORIES}`, () => answer());
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Add repository' })).toHaveLength(2);
-    });
-    await user.click((await section()).getByRole('button', { name: 'Add repository' }));
+    expect(await button('Add repository')).toBeVisible();
+    await section();
+    await user.click(await button('Add…'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Repository' }));
     const picker = within(await screen.findByRole('dialog', { name: 'Add a repository' }));
     expect(await picker.findByRole('option', { name: 'acme/web Is there already' })).toHaveAttribute(
       'aria-disabled',

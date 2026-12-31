@@ -15,7 +15,7 @@ import type {
 } from '@yoke/contracts';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTOR_IDS, connectorDetails, grantedOf, listConnectors } from '../../demo/demo-connectors.ts';
 import {
   COLLEAGUE_ID,
@@ -34,6 +34,7 @@ import { listProfiles, providerDetails } from '../../demo/demo-settings.ts';
 import { formatDateTime } from '../../lib/format.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+import { openRow, sessionPanel } from '../../testing/session-panel.ts';
 import {
   CONNECTORS,
   HARNESSES,
@@ -107,6 +108,10 @@ const snapshotWith = ({
     { session, ...rest },
   );
 
+beforeEach(() => {
+  localStorage.clear();
+});
+
 async function openChat({
   role = 'member',
   server = new FakeServer(),
@@ -152,14 +157,13 @@ async function openChat({
 }
 const log = () => screen.getByRole('log', { name: 'Conversation' });
 
-/** Wide enough for the details beside the conversation. */
+/** Wide enough for the panel to open by itself. */
 const wide = () => {
   act(() => {
     setWindowWidth(1440);
   });
 };
-const details = () => screen.getByRole('complementary', { name: 'Session details' });
-const section = (name: string) => within(details()).findByRole('region', { name });
+const section = async (name: string) => within(await sessionPanel()).findByRole('region', { name });
 
 it('opens the stream of the session, names the page and closes the stream on leaving', async () => {
   const { stream, user, container } = await openChat({
@@ -506,7 +510,7 @@ describe('a tool of a connector', () => {
   it('keeps its raw name when the connector is unknown or the name was cut', async () => {
     wide();
     const { stream } = await openChat({ activeTurn: { id: TURN, status: 'running' } });
-    await within(await section('Connectors')).findByRole('checkbox', { name: 'GitHub' });
+    await within(await openRow('Connectors')).findByRole('checkbox', { name: 'GitHub' });
     stream.send(
       started,
       { ...reported, tool: 'elsewhere__push' },
@@ -581,7 +585,7 @@ describe('a tool of a connector', () => {
           .map((connector) => grantedOf(connector, new Date(now).toISOString())),
       );
     });
-    const panel = await section('Connectors');
+    const panel = await openRow('Connectors');
     expect(await within(panel).findByRole('checkbox', { name: 'GitHub' })).toBeChecked();
     expect(within(panel).getByText(/applies from the next tool call/)).toBeInTheDocument();
     expect(within(panel).getByRole('checkbox', { name: 'Issue tracker' })).toBeDisabled();
@@ -619,7 +623,7 @@ describe('a tool of a connector', () => {
       ...options,
       connectors: [{ ...granted, needsCredential: true }],
     });
-    const panel = await section('Connectors');
+    const panel = await openRow('Connectors');
     expect(panel).toHaveTextContent('GitHub');
     expect(panel).toHaveTextContent('without a credential');
     expect(within(panel).queryByRole('checkbox')).toBeNull();
@@ -635,7 +639,7 @@ describe('a tool of a connector', () => {
     const server = new FakeServer();
     server.on(CONNECTORS_OF, () => page([ofPlugin]));
     const { user } = await openChat({ server, connectors: [granted, ofPlugin] });
-    const panel = await section('Connectors');
+    const panel = await openRow('Connectors');
     const list = await within(panel).findByRole('list', { name: 'Connectors of plugins' });
     expect(list).toHaveTextContent('of the plugin delivery, without a credential');
     expect(within(panel).queryByRole('checkbox', { name: 'Delivery board' })).toBeNull();
@@ -655,7 +659,7 @@ describe('a tool of a connector', () => {
     server.on('GET /api/v1/orgs/acme/plugins', () => Response.json(listPlugins([delivery])));
     server.on(`GET ${path}/plugins`, () => page([{ ...delivery, grantedAt, withoutConnectors: true }]));
     await openChat({ server });
-    const panel = await section('Plugins');
+    const panel = await openRow('Plugins');
     expect(await within(panel).findByText('Without the connectors of delivery')).toBeInTheDocument();
     expect(panel).toHaveTextContent('take the plugin out and choose it again');
     expect(await axeViolations(panel)).toEqual([]);
@@ -664,11 +668,18 @@ describe('a tool of a connector', () => {
   it('leads the owner to the settings when there are none, and shows nobody else an empty list', async () => {
     wide();
     const server = new FakeServer();
-    const { queryClient } = await openChat({ server, connectors: [] });
+    const { queryClient, user } = await openChat({ server, connectors: [] });
     server.on(CONNECTORS, () => page([]));
     await act(() => queryClient.resetQueries());
+    // What it does not have is only in the menu.
+    expect(screen.queryByRole('button', { name: /^Connectors/ })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Add…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Connector' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^Connectors/ })).toHaveFocus();
+    });
     expect(
-      await within(await section('Connectors')).findByRole('link', { name: 'Open connectors' }),
+      await within(await openRow('Connectors')).findByRole('link', { name: 'Open connectors' }),
     ).toHaveAttribute('href', '/o/acme/settings/connectors');
   });
 
@@ -679,6 +690,7 @@ describe('a tool of a connector', () => {
     await act(() =>
       queryClient.resetQueries({ queryKey: ['org', 'acme', 'session', session.id, 'connectors'] }),
     );
+    expect(await openRow('Connectors')).toHaveTextContent('The database is resting.');
     expect(await screen.findByText('The database is resting.')).toBeInTheDocument();
   });
 });
@@ -698,7 +710,7 @@ describe('the private networks of a machine', () => {
   it('are shown with their routes', async () => {
     wide();
     await openChat({ networks: [office] });
-    const panel = await section('Private networks');
+    const panel = await openRow('Private networks');
     expect(panel).toHaveTextContent('Office networkConnectedRoutes 10.20.0.0/16, as 10.70.0.10');
     expect(within(panel).queryByRole('button')).toBeNull();
   });
@@ -714,7 +726,7 @@ describe('the private networks of a machine', () => {
     const { server, user } = await openChat({
       networks: [failed, { ...failed, sourceId: TURN, required: true }],
     });
-    const panel = await section('Private networks');
+    const panel = await openRow('Private networks');
     expect(panel).toHaveTextContent('Its server did not answer. The session goes on without it.');
     expect(panel).toHaveTextContent('Turns do not start without it.');
     const JOIN = `POST ${path}/networks/join`;
@@ -733,7 +745,7 @@ describe('the secrets of a session', () => {
   it('are listed by name, and the owner chooses the optional ones for the next turn', async () => {
     wide();
     const { server, user } = await openChat({ secrets: [given] });
-    const panel = await section('Connections');
+    const panel = await openRow('Connections');
     const every = within(panel).getByRole('list', { name: 'Given to every session here' });
     expect(every).toHaveTextContent('DEPLOY_TOKENFrom Deploy token');
     expect(panel).toHaveTextContent(/read anew for every turn/);
@@ -764,7 +776,7 @@ describe('the secrets of a session', () => {
   it('are only listed for somebody else', async () => {
     wide();
     const { server } = await openChat({ role: 'viewer', secrets: [{ ...optional, chosen: true }] });
-    const panel = await section('Connections');
+    const panel = await openRow('Connections');
     expect(within(panel).getByRole('list', { name: 'Chosen for this session' })).toHaveTextContent('PGUSER');
     expect(within(panel).queryByRole('checkbox')).toBeNull();
     expect(server.callsTo(BINDINGS)).toEqual([]);
@@ -960,9 +972,10 @@ describe('a long conversation', () => {
 });
 
 describe('the machine', () => {
-  it('is followed in the details and in the conversation, across a replacement', async () => {
+  it('is followed in the panel and in the conversation, across a replacement', async () => {
     wide();
     const { stream, container } = await openChat();
+    const details = await openRow('Details');
     expect(screen.getByRole('timer', { name: 'Pauses in' })).toBeInTheDocument();
     expect(screen.getByRole('timer', { name: 'Expires in' })).toHaveTextContent('6d 21h');
     stream.send(machineIs({ working: true }));
@@ -977,7 +990,7 @@ describe('the machine', () => {
     expect(screen.getByRole('separator', { name: 'New machine' })).toHaveTextContent(
       'files from the previous one are gone',
     );
-    expect(screen.getByText('Machine 2')).toBeInTheDocument();
+    expect(details).toHaveTextContent('MachineNumber 2');
     expect(await axeViolations(container)).toEqual([]);
   });
 
@@ -1044,15 +1057,13 @@ it('renames, archives and shows the limits that apply', async () => {
   await user.type(title, 'A better title{Enter}');
   expect(await screen.findByRole('heading', { level: 1, name: 'A better title' })).toBeInTheDocument();
 
-  await user.click(within(details()).getByRole('button', { name: 'Limits' }));
-  expect(await screen.findByRole('dialog', { name: 'Limits of this session' })).toHaveTextContent(
+  expect(await openRow('Details')).toHaveTextContent(
     /15 minutes \(platform default\).*7 days \(set by the organization\)/,
   );
-  await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Session actions' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
-  // In the details. The bar has the machine.
-  expect(await screen.findByText('Archived')).toBeInTheDocument();
+  // Below the conversation. The bar has the machine.
+  expect(await screen.findAllByText('This session is archived. Reopen it to continue.')).not.toEqual([]);
   expect(server.callsTo(`PATCH ${path}`).map(({ body }) => body)).toEqual([
     { title: 'A better title' },
     { status: 'archived' },
@@ -1373,23 +1384,15 @@ describe('what turns use', () => {
     expect(within(dialog).getAllByText(/^Seen/)[0]).toHaveTextContent(/^Seen \d+ minutes ago$/);
   });
 
-  it('names the account in the details, and has its limits there', async () => {
+  it('names the account in the panel, and leaves its limits to the button by the message', async () => {
     const server = new FakeServer()
       .on(LIMITS, () => page([plan]))
-      .on(HARNESSES, () => page(harnesses(harnessAccounts(now))))
-      .on(REFRESH, () => Response.json({ outcome: 'unsupported', limits: plan }));
-    const { user } = await openChat({ server, session: onPlan });
-    await user.click(screen.getByRole('button', { name: 'Session details' }));
-    const environment = await screen.findByRole('region', { name: 'Environment' });
-    expect(await within(environment).findByText('My Claude plan')).toBeInTheDocument();
-    expect(server.callsTo(REFRESH)).toEqual([]);
-    await user.click(within(environment).getByRole('button', { name: 'Limits' }));
-    const limits = await screen.findByRole('dialog', { name: 'Limits of this session' });
-    const ofPlan = within(limits).getByRole('region', { name: 'Usage limits' });
-    expect(ofPlan).toHaveTextContent('My Claude plan');
-    expect(within(ofPlan).getByRole('meter', { name: 'Weekly limit' })).toBeInTheDocument();
-    expect(server.callsTo(REFRESH)).toHaveLength(1);
-    expect(await axeViolations(limits)).toEqual([]);
+      .on(HARNESSES, () => page(harnesses(harnessAccounts(now))));
+    wide();
+    await openChat({ server, session: onPlan });
+    expect(await within(await section('Agent')).findByText('My Claude plan')).toBeInTheDocument();
+    expect(within(await sessionPanel()).queryByRole('meter')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Usage limits/ })).toBeInTheDocument();
   });
 
   it('shows nothing about a plan for an account that has none', async () => {
@@ -1421,8 +1424,8 @@ describe('what turns use', () => {
     const server = new FakeServer().on(usage, () => Response.json(sessionUsage()));
     const { user, stream } = await openChat({ server, messages: [message(1, 'user', 'Hi')] });
     expect(server.callsTo(usage)).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Session details' }));
-    const panel = await screen.findByRole('region', { name: 'Usage' });
+    await user.click(screen.getByRole('button', { name: 'Session panel' }));
+    const panel = await openRow('Usage');
     expect(within(panel).getByText('15,500')).toBeInTheDocument();
     expect(panel).toHaveTextContent('Cost$0.02');
     expect(panel).not.toHaveTextContent('list price');
@@ -1451,8 +1454,8 @@ describe('what turns use', () => {
       ],
     });
     expect(await within(log()).findByText(/at least 16\.1K tokens/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Session details' }));
-    const panel = await screen.findByRole('region', { name: 'Usage' });
+    await user.click(screen.getByRole('button', { name: 'Session panel' }));
+    const panel = await openRow('Usage');
     expect(panel).toHaveTextContent('1 turn was cut off before the harness reported everything.');
   });
 
@@ -1464,7 +1467,7 @@ describe('what turns use', () => {
     }));
     const server = new FakeServer().on(`GET ${path}/usage`, () => Response.json({ total, models }));
     await openChat({ server, session: { ...session, harness: 'antigravity' } });
-    const panel = await screen.findByRole('region', { name: 'Usage' });
+    const panel = await openRow('Usage');
     expect(await within(panel).findByText('Gemini Helium, high')).toBeInTheDocument();
     expect(within(panel).getByText('Gemini Helium, low')).toBeInTheDocument();
   });
@@ -1476,8 +1479,8 @@ describe('what turns use', () => {
       Response.json({ ...none, total: { ...none.total, turns: 0 } }),
     );
     await openChat({ server });
-    await section('Connectors');
-    expect(screen.queryByRole('region', { name: 'Usage' })).toBeNull();
+    await openRow('Connectors');
+    expect(screen.queryByRole('button', { name: /^Usage/ })).toBeNull();
   });
 });
 
@@ -1537,9 +1540,10 @@ it('offers the way back to the latest message after scrolling up', async () => {
   expect(scrollTo).toHaveBeenCalled();
 });
 
-describe('the details of a session', () => {
+describe('the panel of a session', () => {
   const provider = { id: session.id, kind: 'daytona', name: 'team-eu' } as const;
-  const toggle = () => screen.getByRole('button', { name: 'Session details' });
+  const tab = (name: string) => screen.getByRole('tab', { name });
+  const shown = () => screen.queryByRole('tabpanel');
   const inRepository: Session = {
     ...session,
     ...{ harness: 'claude-code', provider },
@@ -1552,84 +1556,120 @@ describe('the details of a session', () => {
   const answers = () =>
     new FakeServer()
       .on(`GET ${path}/usage`, () => Response.json(sessionUsage()))
+      .on(`GET ${path}/skills`, () => page([]))
+      .on(`GET ${path}/plugins`, () => page([]))
       .on('GET /api/v1/orgs/acme/projects', () => page([project]));
 
-  it('stand beside the conversation on a wide screen, in sections', async () => {
+  it('stands beside the conversation on a wide screen, with what matters first', async () => {
     wide();
     const { container } = await openChat({
       server: answers(),
       session: inRepository,
       secrets: [{ ...always, chosen: false }],
     });
-    const environment = await section('Environment');
-    expect(environment).toHaveTextContent('Provider: Daytona: team-eu');
-    expect(environment).toHaveTextContent('Running');
-    expect(environment).toHaveTextContent('Harness: Claude Code');
     const repositories = await section('Repositories');
     expect(repositories).toHaveTextContent('Branch: feature/checkout');
     expect(within(repositories).getByRole('link', { name: 'acme/web' })).toHaveAttribute(
       'href',
       'https://github.com/acme/web',
     );
-    expect(await within(environment).findByText('Shop')).toBeInTheDocument();
-    await section('Connectors');
-    await section('Connections');
-    await section('Usage');
-    const headings = within(details()).getAllByRole('heading', { level: 2 });
-    expect(headings.map(({ textContent }) => textContent)).toEqual(
-      expect.arrayContaining(['Environment', 'Connectors', 'Connections', 'Usage']),
+    const agent = await section('Agent');
+    expect(agent).toHaveTextContent('Claude Code');
+    // One line each, closed.
+    expect(await within(agent).findByRole('button', { name: /^Connectors.*GitHub/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
     );
+    expect(await within(agent).findByRole('button', { name: /^Connections.*DEPLOY_TOKEN/ })).toBeVisible();
+    expect(await within(agent).findByRole('button', { name: /^Usage.* tokens · \$0\.02/ })).toBeVisible();
+    expect(within(agent).queryByRole('checkbox')).toBeNull();
+    // It has none of these.
+    expect(within(agent).queryByRole('button', { name: /^(Skills|Plugins|Private networks)/ })).toBeNull();
+    const details = await openRow('Details');
+    expect(details).toHaveTextContent('ProviderDaytona: team-eu');
+    expect(await within(details).findByText('Shop')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it('are hidden and shown by the button in the header, which is remembered', async () => {
+  it('is closed and opened by its tabs, and remembers that and the last one', async () => {
     wide();
-    const { user, unmount } = await openChat();
-    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
-    expect(toggle()).toHaveAttribute('aria-controls', details().id);
-    await user.click(toggle());
-    expect(screen.queryByRole('complementary', { name: 'Session details' })).toBeNull();
-    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
-    expect(toggle()).toHaveFocus();
+    const { user, unmount, router } = await openChat();
+    expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    await user.click(tab('Access'));
+    expect(shown()).toHaveAccessibleName('Access');
+    expect(router.state.location.search).toEqual({ view: 'access' });
+    await user.click(tab('Access'));
+    expect(shown()).toBeNull();
+    expect(tab('Access')).toHaveFocus();
+    expect(router.state.location.search).toEqual({});
     unmount();
 
     const again = await openChat();
-    expect(screen.queryByRole('complementary', { name: 'Session details' })).toBeNull();
-    await again.user.click(toggle());
-    expect(details()).toBeInTheDocument();
+    expect(shown()).toBeNull();
+    await again.user.click(tab('Access'));
     again.unmount();
 
-    await openChat();
-    expect(details()).toBeInTheDocument();
+    const last = await openChat();
+    expect(shown()).toHaveAccessibleName('Access');
+    await last.user.click(screen.getByRole('button', { name: 'Hide the panel' }));
+    expect(shown()).toBeNull();
+    expect(tab('Access')).toHaveFocus();
   });
 
-  it('are a sheet on a narrow screen, closed at first', async () => {
+  it('opens a tab with the keyboard, and not each one that the focus passes', async () => {
+    wide();
+    const { user } = await openChat();
+    act(() => {
+      tab('Overview').focus();
+    });
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(tab('Access')).toHaveFocus();
+    expect(shown()).toHaveAccessibleName('Overview');
+    await user.keyboard('{Enter}');
+    expect(shown()).toHaveAccessibleName('Access');
+  });
+
+  it('gets wider with the arrow keys, and remembers it', async () => {
+    wide();
+    const { user, unmount } = await openChat();
+    const handle = () => screen.getByRole('separator', { name: 'Width of the panel' });
+    const before = Number(handle().getAttribute('aria-valuenow'));
+    handle().focus();
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(handle()).toHaveAttribute('aria-valuenow', String(before + 2));
+    unmount();
+    await openChat();
+    expect(handle()).toHaveAttribute('aria-valuenow', String(before + 2));
+  });
+
+  it('is a sheet on a narrow screen, closed at first', async () => {
+    setWindowWidth(820);
     const { user } = await openChat({ session: inRepository });
+    const toggle = screen.getByRole('button', { name: 'Session panel' });
     expect(screen.queryByText('acme/web')).toBeNull();
-    await user.click(toggle());
-    const sheet = await screen.findByRole('dialog', { name: 'Session details' });
+    await user.click(toggle);
+    const sheet = await screen.findByRole('dialog', { name: 'Session panel' });
     expect(sheet).toContainElement(document.activeElement as HTMLElement);
     expect(within(sheet).getByRole('region', { name: 'Repositories' })).toHaveTextContent('acme/web');
-    expect(await within(sheet).findByRole('checkbox', { name: 'GitHub' })).toBeChecked();
+    expect(within(await openRow('Connectors')).getByText('GitHub')).toBeInTheDocument();
     expect(await axeViolations(sheet)).toEqual([]);
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(toggle()).toHaveFocus();
+    expect(toggle).toHaveFocus();
   });
 
-  it('do not come back as a sheet when the window gets narrow again', async () => {
-    const { user } = await openChat();
-    await user.click(toggle());
-    await screen.findByRole('dialog', { name: 'Session details' });
+  it('marks what needs somebody, and nothing else', async () => {
     wide();
-    expect(details()).toBeInTheDocument();
-    act(() => {
-      setWindowWidth(1024);
+    const { unmount } = await openChat();
+    expect(tab('Overview')).not.toHaveAccessibleDescription();
+    unmount();
+    await openChat({ connectors: [{ ...granted, needsCredential: true }] });
+    await waitFor(() => {
+      expect(tab('Overview')).toHaveAccessibleDescription('Something here does not work yet');
     });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('complementary', { name: 'Session details' })).toBeNull();
+    expect(tab('Outputs')).not.toHaveAccessibleDescription();
   });
 });
 
@@ -1694,7 +1734,7 @@ describe('moving to another provider', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(server.callsTo(MOVE).map(({ body }) => body)).toEqual([{ providerProfileId: team.id }]);
-    expect(screen.getByText('Daytona: team-eu')).toBeInTheDocument();
+    expect(await openRow('Details')).toHaveTextContent('Daytona: team-eu');
     stream.send({ v: 1, type: 'session.moved', from: here, to: there });
     expect(log()).toHaveTextContent(
       'Moved from Local to Daytona: team-eu. Files on the old machine were not copied.',
@@ -1815,30 +1855,23 @@ describe('the row of the open session in the sidebar', () => {
   });
 });
 
-it('shows one status in its bar, and the agent apart from the machine in its details', async () => {
+it('shows its status once, in its bar', async () => {
   wide();
   const { stream } = await openChat();
+  await openRow('Details');
   const bar = () => {
     const [glyph, ...others] = document.querySelectorAll('main header .glyph');
     expect(others).toEqual([]);
     return [glyph?.parentElement?.textContent, glyph?.parentElement?.title];
   };
-  const shown = (kind: string) => details().querySelector(kind)?.parentElement?.textContent;
-  const session = () => shown('[data-session-state]');
-  const machineNow = () => shown('.glyph:not([data-session-state] *)');
-  expect([session(), machineNow()]).toEqual(['Idle', 'Running']);
   expect(bar()).toEqual(['Running', 'Machine running · agent is idle']);
   stream.send(started);
-  expect([session(), machineNow()]).toEqual(['Working', 'Running']);
   expect(bar()).toEqual(['Working', 'Machine running · agent is working']);
   stream.send(required);
-  expect(session()).toBe('Needs approval');
   expect(bar()).toEqual(['Needs approval', 'Waits for approval · machine running']);
   stream.send({ v: 1, type: 'turn.failed', turnId: TURN, error: 'It broke.' });
-  expect([session(), machineNow()]).toEqual(['Failed', 'Running']);
   expect(bar()).toEqual(['Failed', 'The last turn failed: It broke. · machine running']);
-  stream.send({ v: 1, type: 'machine.status', machine: machine(now, { status: 'paused' }) });
-  expect([session(), machineNow()]).toEqual(['Failed', 'Paused']);
+  expect((await sessionPanel()).querySelector('.glyph')).toBeNull();
 });
 
 describe('what runs next to the agent', () => {
@@ -1966,18 +1999,6 @@ describe('what runs next to the agent', () => {
       expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
     });
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-  });
-
-  it('is in the details of the session too, also when it is over', async () => {
-    wide();
-    const { stream } = await openChat({
-      activities: [activityOf({ turnId: TURN, id: 'a', title: 'Old', ...ended })],
-    });
-    expect(await section('Activity')).toHaveTextContent('Main agentIdle');
-    // Its start is not among the events, so there is no place to go to.
-    expect(within(await section('Activity')).queryByRole('button', { name: /Old/ })).toBeNull();
-    stream.send(is('b', { title: 'New' }));
-    expect(within(await section('Activity')).getByRole('list', { name: 'Running' })).toHaveTextContent('New');
   });
 
   it('cannot be stopped by somebody who only reads', async () => {

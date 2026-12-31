@@ -13,8 +13,10 @@ import type {
 } from '@yoke/contracts';
 import {
   keepPreviousData,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -167,14 +169,40 @@ export function useGitBranches(org: string, accountId: string, repository: strin
 const workOf = (org: string, { sessionId, repositoryId = '' }: RepositoryPlace) =>
   [...all(org), 'session', sessionId, repositoryId] as const;
 
-/** Read again after every event about the repository, which `seq` counts. */
-export function useSessionRepository(org: string, place: RepositoryPlace, seq: number) {
-  const { api } = useServices();
-  return useQuery({
+const workQuery = (api: ApiClient, org: string, place: RepositoryPlace, seq: number) =>
+  queryOptions({
     queryKey: [...workOf(org, place), seq],
     queryFn: ({ signal }) => api.sessionRepository(org, place, signal),
-    placeholderData: (previous) => previous,
     staleTime: 0,
+  });
+
+/** Read again after every event about the repository, which `seq` counts. */
+export function useSessionRepository(
+  org: string,
+  place: RepositoryPlace,
+  seq: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  const { api } = useServices();
+  return useQuery({
+    ...workQuery(api, org, place, seq),
+    enabled,
+    placeholderData: (previous: SessionRepositoryView | undefined) => previous,
+  });
+}
+
+/** Whether something in one of them is only on the machine. Null until all have answered. */
+export function useHasUnsavedWork(org: string, places: RepositoryPlace[], seq: number): boolean | null {
+  const { api } = useServices();
+  return useQueries({
+    queries: places.map((place) => workQuery(api, org, place, seq)),
+    combine: (answers) =>
+      answers.some(({ isPending }) => isPending)
+        ? null
+        : answers.some(({ data }) => {
+            const { uncommitted = 0, unpushed = 0 } = data?.changes?.counts ?? {};
+            return uncommitted + unpushed > 0;
+          }),
   });
 }
 
