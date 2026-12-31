@@ -211,7 +211,7 @@ const HISTORY: Record<DemoSessionName, readonly (readonly [Message['role'], stri
     ],
     [
       'assistant',
-      'The prototype works: `npm run export -- --out report.csv` writes the file. It is on the branch `csv-export`, which is **not pushed yet**.',
+      'The prototype works: `npm run export -- --out report.csv` writes the file. It is on the branch `csv-export`, which is **not pushed yet**.\n\nThe format is chosen in [report.ts](/workspace/web/src/export/report.ts:8), the quotes are in [`src/export/csv.ts`](src/export/csv.ts), and [the summary](/workspace/outputs/summary.md) says what is tested.',
     ],
   ],
   replaced: [

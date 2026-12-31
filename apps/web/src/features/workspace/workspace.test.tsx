@@ -1,9 +1,15 @@
-import { type Role, type Session, SessionOutputs, type WorkspaceQuery } from '@yoke/contracts';
-import { screen, waitFor, within } from '@testing-library/react';
+import {
+  type Role,
+  type Session,
+  SessionOutputs,
+  type StoredSessionEvent,
+  type WorkspaceQuery,
+} from '@yoke/contracts';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectorDetails, listConnectors } from '../../demo/demo-connectors.ts';
-import { listed, machine, ME, SESSION_IDS, sessions } from '../../demo/demo-data.ts';
+import { listed, machine, ME, SESSION_IDS, sessions, TURN_ID } from '../../demo/demo-data.ts';
 import { harnessModels } from '../../demo/demo-models.ts';
 import { repositoryView, workRepository } from '../../demo/demo-repository.ts';
 import { createDemoWorkspace } from '../../demo/demo-workspace.ts';
@@ -11,6 +17,7 @@ import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
+import { Markdown } from '../chat/markdown.tsx';
 
 const now = Date.now();
 const example = sessions(now).find(({ id }) => id === SESSION_IDS.expiring);
@@ -24,10 +31,22 @@ beforeEach(() => {
   setWindowWidth(1440);
 });
 
+const answer = (body: string): StoredSessionEvent => ({
+  ...{ v: 1, type: 'message.completed', turnId: TURN_ID },
+  message: {
+    ...{ id: '00000000-0000-4000-8005-000000000001', seq: 1, turnId: TURN_ID, role: 'assistant', body },
+    createdAt: new Date(now).toISOString(),
+  },
+});
+
 /** The app with the files of the demo. */
 async function open(
   search: string,
-  { shown = session, role = 'member' }: { shown?: Session; role?: Role } = {},
+  {
+    shown = session,
+    role = 'member',
+    says = null,
+  }: { shown?: Session; role?: Role; says?: string | null } = {},
 ) {
   const workspace = createDemoWorkspace(now);
   const organizations = ME.organizations.map((organization) => ({ ...organization, role }));
@@ -49,7 +68,7 @@ async function open(
   await screen.findByRole('heading', { level: 1, name: shown.title, hidden: true });
   const stream = app.streams.at(-1);
   stream?.open();
-  stream?.send(snapshotOf([], { session: shown }));
+  stream?.send(snapshotOf(says === null ? [] : [answer(says)], { session: shown }));
   return { ...app, server };
 }
 const panel = async () => within(await screen.findByRole('region', { name: 'Workspace' }));
@@ -303,5 +322,108 @@ it('reads again when a turn ends', async () => {
   streams.at(-1)?.send({ v: 1, type: 'artifact.saved', turnId: null, artifact });
   await waitFor(() => {
     expect(count()).toBeGreaterThan(before);
+  });
+});
+
+describe('a link to a file in a message', () => {
+  const paused = { ...session, machine: machine(now, { status: 'paused' }) };
+  // The viewer reads what the control plane keeps from an address.
+  beforeEach(() => {
+    const kept = () => Promise.resolve(new Response('# Summary\n\nThe report can be exported.\n'));
+    const reading = vi.spyOn(globalThis, 'fetch').mockImplementation(kept);
+    return () => {
+      reading.mockRestore();
+    };
+  });
+  const link = (name: string) => screen.findByRole('button', { name });
+  const text = (name: string) => screen.findByRole('group', { name });
+
+  it('opens an output beside the conversation, and leads nowhere else', async () => {
+    const { user, router, server } = await open('', {
+      says: 'Created [summary.md](/workspace/outputs/summary.md) with text.',
+    });
+    const button = await link('Open summary.md in the workspace');
+    expect(within(screen.getByRole('log')).queryByRole('link')).toBeNull();
+    const { pathname } = router.state.location;
+    await user.click(button);
+    expect(await text('Preview of outputs/summary.md')).toHaveTextContent('The report can be exported');
+    expect(router.state.location.pathname).toBe(pathname);
+    expect(router.state.location.search).toMatchObject({ view: 'outputs' });
+    // The control plane has it, so the machine is not asked.
+    expect(asked(server)).toEqual([]);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('opens a file at its line, with the keyboard, wherever the path begins', async () => {
+    const { user, router } = await open('', {
+      says: '[one](/workspace/web/src/export/csv.ts:12) [two](src/index.ts#L1) [three](file:///workspace/web/README.md)',
+    });
+    (await link('one: open csv.ts at line 12 in the workspace')).focus();
+    await user.keyboard('{Enter}');
+    const shown = await text('Text of web/src/export/csv.ts');
+    expect(shown.querySelector('.bg-accent [data-number]')).toHaveAttribute('data-number', '12');
+    await user.click(await link('two: open index.ts at line 1 in the workspace'));
+    expect(await text('Text of web/src/index.ts')).toBeVisible();
+    await user.click(await link('three: open README.md in the workspace'));
+    expect(await text('Preview of web/README.md')).toBeVisible();
+    expect(router.state.location.search).toEqual({ view: 'files', path: 'web/README.md' });
+  });
+
+  it('opens a folder in the tree', async () => {
+    const { user } = await open('', { says: 'See [the export](web/src/export/).' });
+    await user.click(await link('the export: open export in the workspace'));
+    const workspace = await panel();
+    expect(await workspace.findByRole('treeitem', { name: /^export/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(await workspace.findByRole('treeitem', { name: 'csv.ts' })).toBeVisible();
+  });
+
+  it.each([
+    ['/etc/passwd', 'This file is not in the session’s workspace'],
+    ['../../secret.md', 'This file is not in the session’s workspace'],
+    ['web/gone.ts', 'This file no longer exists'],
+  ])('says why %s does not open', async (target, reason) => {
+    const { user, router } = await open('', { says: `[it](${target})` });
+    await user.click(await screen.findByRole('button', { name: /^it: open/ }));
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it('opens a kept file without the machine, and says why another cannot be read', async () => {
+    const { user, server } = await open('', {
+      shown: paused,
+      says: '[kept](/elsewhere/outputs/summary.md) [other](src/index.ts)',
+    });
+    await user.click(await link('kept: open summary.md in the workspace'));
+    expect(await text('Preview of outputs/summary.md')).toBeVisible();
+    await user.click(await link('other: open index.ts in the workspace'));
+    expect(await screen.findByText('The machine is paused')).toBeVisible();
+    expect(asked(server)).toEqual([]);
+  });
+
+  it('opens the sheet on a small screen', async () => {
+    setWindowWidth(390);
+    const { user } = await open('', { says: '[summary.md](outputs/summary.md)' });
+    await user.click(await link('Open summary.md in the workspace'));
+    const sheet = await screen.findByRole('dialog', { name: 'Workspace' });
+    expect(await within(sheet).findByRole('group', { name: 'Preview of outputs/summary.md' })).toBeVisible();
+  });
+
+  it('is only text where there is no session', () => {
+    render(<Markdown text="[a](docs/a.md) [b](/workspace/b.md) ![c](c.png)" />);
+    expect(screen.getByText('a')).toBeVisible();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('leaves the addresses of the web as they are', async () => {
+    await open('', { says: '[web](https://example.test/a.ts:12) and <https://example.test/>' });
+    for (const one of await within(screen.getByRole('log')).findAllByRole('link')) {
+      expect(one).toHaveAttribute('target', '_blank');
+      expect(one).toHaveAttribute('rel', 'noreferrer noopener');
+    }
+    expect(screen.getByRole('link', { name: 'web' })).toHaveAttribute('href', 'https://example.test/a.ts:12');
   });
 });

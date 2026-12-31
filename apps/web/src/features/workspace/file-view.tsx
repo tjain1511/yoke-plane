@@ -15,16 +15,18 @@ interface FileViewProps {
   path: string;
   /** As it was then. Null: as it is now. */
   commit: string | null;
+  /** Where to begin to read. Null: at the top. */
+  line: number | null;
   onBack: () => void;
 }
 
 /** One file, to read. */
-export function FileView({ path, commit, onBack }: FileViewProps) {
+export function FileView({ path, commit, line, onBack }: FileViewProps) {
   const { org, session, outputs, preferences, go, mention, openTerminal } = useWorkspaceContext();
   const { workspaceUrls } = useServices();
   const { viewBytes, downloadBytes } = outputs.files;
   const file = useFile(org, session.id, { path, commit }, viewBytes);
-  const [source, setSource] = useState(false);
+  const [source, setSource] = useState(line !== null);
   const pages = file.data?.pages;
   const first = pages?.[0];
   const kind = first?.fileKind;
@@ -151,6 +153,7 @@ export function FileView({ path, commit, onBack }: FileViewProps) {
             url={url(false)}
             source={source}
             wrap={preferences.wrap}
+            line={line}
           />
           {isText && loaded < first.bytes && (
             <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-muted px-3 py-2 text-xs">

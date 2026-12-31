@@ -4,7 +4,9 @@ import { useCallback, useState } from 'react';
 import { useBlob } from '../../api/workspace-queries.ts';
 import { Markdown } from '../chat/markdown.tsx';
 import { CodeView } from './code-view.tsx';
+import { TextFolderContext } from './open-workspace.ts';
 import { Failed, Quiet } from './parts.tsx';
+import { directoryOf } from './paths.ts';
 
 interface FileContentProps {
   path: string;
@@ -16,6 +18,8 @@ interface FileContentProps {
   /** Text as it is written, also when there is a nicer way to show it. */
   source: boolean;
   wrap: boolean;
+  /** Where to begin to read. */
+  line?: number | null;
 }
 
 /** Pictures in it are too large for any screen, so they are made to fit. */
@@ -24,7 +28,7 @@ const PICTURE_BY_NAME = /\.svg$/i;
 export const hasPreview = (kind: FileKind, path: string) => kind === 'markdown' || PICTURE_BY_NAME.test(path);
 
 /** What is in a file, as people read it. */
-export function FileContent({ path, kind, text, url, source, wrap }: FileContentProps) {
+export function FileContent({ path, kind, text, url, source, wrap, line = null }: FileContentProps) {
   if (kind === 'binary')
     return <Quiet>This is a binary file. Download it to open it on your computer.</Quiet>;
   if (kind === 'image') return <Picture path={path} url={url} />;
@@ -40,7 +44,9 @@ export function FileContent({ path, kind, text, url, source, wrap }: FileContent
         className="min-h-0 flex-1 overflow-auto overscroll-contain focus-visible:-outline-offset-2"
       >
         <div className="mx-auto grid max-w-3xl gap-3 p-6 text-sm leading-relaxed wrap-anywhere max-md:p-4">
-          <Markdown text={text} />
+          <TextFolderContext value={directoryOf(path)}>
+            <Markdown text={text} />
+          </TextFolderContext>
         </div>
       </div>
     );
@@ -49,7 +55,7 @@ export function FileContent({ path, kind, text, url, source, wrap }: FileContent
     // As an image, a drawing can neither run anything nor load anything.
     return <Picture path={path} url={`data:image/svg+xml,${encodeURIComponent(text)}`} />;
   }
-  return <CodeView path={path} text={text} wrap={wrap} />;
+  return <CodeView path={path} text={text} wrap={wrap} line={line} />;
 }
 
 function Picture({ path, url }: { path: string; url: string }) {

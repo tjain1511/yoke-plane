@@ -1,6 +1,8 @@
 import type { WorkspaceAnswerOf, WorkspaceQuery, WorkspaceQueryInput } from '@yoke/contracts';
 import {
+  infiniteQueryOptions,
   keepPreviousData,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -9,6 +11,7 @@ import {
 import { useEffect, useRef } from 'react';
 import { useServices } from '../services.tsx';
 import { errorFromResponse } from './api-error.ts';
+import type { ApiClient } from './client.ts';
 
 export const workspaceKey = (org: string, sessionId: string) => ['org', org, 'workspace', sessionId] as const;
 const asked = (org: string, sessionId: string) => [...workspaceKey(org, sessionId), 'ask'] as const;
@@ -20,6 +23,18 @@ const isFixed = (query: WorkspaceQueryInput) =>
   query.kind === 'commit' ||
   (query.kind === 'file' && query.commit != null) ||
   (query.kind === 'diff' && query.range.kind === 'commit');
+
+export const workspaceQuery = <Kind extends WorkspaceQuery['kind']>(
+  api: ApiClient,
+  org: string,
+  sessionId: string,
+  query: WorkspaceQueryInput & { kind: Kind },
+) =>
+  queryOptions<WorkspaceAnswerOf<Kind>>({
+    queryKey: [...asked(org, sessionId), query],
+    queryFn: ({ signal }) => api.askWorkspace<Kind>(org, sessionId, query, signal),
+    ...ON_THE_MACHINE,
+  });
 
 /** Asks the machine. Give null while there is nothing to ask. */
 export function useWorkspace<Kind extends WorkspaceQuery['kind']>(
@@ -80,12 +95,15 @@ export function useLog(org: string, sessionId: string, of: LogOf | null) {
   });
 }
 
-export function useOutputs(org: string, sessionId: string) {
-  const { api } = useServices();
-  return useQuery({
+export const outputsQuery = (api: ApiClient, org: string, sessionId: string) =>
+  queryOptions({
     queryKey: [...workspaceKey(org, sessionId), 'outputs'],
     queryFn: ({ signal }) => api.outputs(org, sessionId, signal),
   });
+
+export function useOutputs(org: string, sessionId: string) {
+  const { api } = useServices();
+  return useQuery(outputsQuery(api, org, sessionId));
 }
 
 export function useDeleteArtifact(org: string, sessionId: string) {
@@ -146,14 +164,14 @@ export function useText(url: string | null) {
 }
 
 /** A file in pieces, so that the page never holds more of it than somebody asked for. */
-export function useFile(
+export const fileQuery = (
+  api: ApiClient,
   org: string,
   sessionId: string,
   { path, commit }: { path: string; commit: string | null },
   viewBytes: number,
-) {
-  const { api } = useServices();
-  return useInfiniteQuery({
+) =>
+  infiniteQueryOptions({
     queryKey: [...asked(org, sessionId), 'file', path, commit],
     queryFn: ({ pageParam, signal }) =>
       api.askWorkspace(org, sessionId, { kind: 'file', path, commit, offset: pageParam }, signal),
@@ -166,6 +184,15 @@ export function useFile(
     ...ON_THE_MACHINE,
     ...(commit !== null && { staleTime: Infinity }),
   });
+
+export function useFile(
+  org: string,
+  sessionId: string,
+  of: { path: string; commit: string | null },
+  viewBytes: number,
+) {
+  const { api } = useServices();
+  return useInfiniteQuery(fileQuery(api, org, sessionId, of, viewBytes));
 }
 
 export const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
