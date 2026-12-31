@@ -8,6 +8,7 @@ import { skillsAndConnectors } from './hosted-skills.mjs';
 import { pluginSteps } from './hosted-plugins.mjs';
 import { connections } from './hosted-connections.mjs';
 import { workspaceSteps } from './hosted-workspace.mjs';
+import { previewSteps } from './hosted-previews.mjs';
 import { remote } from './hosted-remote.mjs';
 import { desktop } from './hosted-desktop.mjs';
 import { repositories } from './hosted-repositories.mjs';
@@ -902,6 +903,7 @@ export async function steps(names, context) {
   const ways = remote(context, tools);
   const connected = connections(context, tools);
   const workspace = workspaceSteps(context, tools);
+  const previews = previewSteps(context, tools);
   const screen = desktop(context, tools);
   const repository = repositories(context, tools);
   const provider = profiles(context, tools);
@@ -943,6 +945,8 @@ export async function steps(names, context) {
     'history-view': workspace.history,
     'outputs-asked': workspace.saved,
     'outputs-view': workspace.outputs,
+    'previews-view': previews.view,
+    'claude-tools': previews.offered,
   };
   for (const name of names) {
     assert.ok(known[name], `there is no step ${name}`);

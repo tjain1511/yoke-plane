@@ -48,6 +48,9 @@
 #                       `files-view` (two turns), `history-view` and `outputs-view` (one between them) look
 #                       at two public repositories, in this order: the last one ends the session.
 #                       `outputs-asked` (one turn), alone: where the agent saves a file by itself
+#                       `previews-view` (one turn), alone: a page, a film, a table and a tree in Files and
+#                       in Outputs, also after the end; it ends the session and deletes the outputs
+#                       `claude-tools` (one turn), alone: which tools Claude Code offers in a session
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
 #                       two public ones), `repo-scope` (one: git may not sign in for a repository that nobody
@@ -110,6 +113,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-sweep.mjs:/visual/hosted-sweep.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-workspace.mjs:/visual/hosted-workspace.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-previews.mjs:/visual/hosted-previews.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
     sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \
