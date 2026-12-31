@@ -357,7 +357,7 @@ The Desktop button in a session's header shows the screen of its machine ([ADR 0
   | Others | An image that has `Xvnc`, `jwm` and `xterm` works | A browser of the image is used |
 
 - **On the machine:** `/run/yoke-desktop/state` says how far it is and `/run/yoke-desktop/log` has the output and the times of the installation.
-- **Browser sign-in.** Programs in the desktop terminal can open web links through `BROWSER` or `xdg-open`. If a command prints a sign-in link while the browser is still installing, leave the command running and paste the link into **Browser** on that desktop once it opens. A callback to `127.0.0.1` goes to the machine running the browser. If the command times out, start sign-in again for a fresh link.
+- **Browser sign-in.** Open Desktop first. New Terminal tabs and SSH shells then inherit `DISPLAY` and, on machines with a browser installed or expected, `BROWSER`. Existing shells keep their earlier environment. The graphical terminal also has an `xdg-open` fallback. If a command prints a sign-in link while the browser is still installing, leave the command running and paste the link into **Browser** on that desktop once it opens. A callback to `127.0.0.1` goes to the machine running the browser. If the command times out, start sign-in again for a fresh link.
 - **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. The keyboard button brings up the keyboard of a phone.
 - **The agent** has the desktop from the next turn on. The scripted harness opens a window there with `/show #336699`.
 - **A picture of it** goes into your next message with the camera button.

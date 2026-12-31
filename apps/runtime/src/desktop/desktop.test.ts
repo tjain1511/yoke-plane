@@ -66,9 +66,15 @@ describe('a desktop', () => {
     await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$DISPLAY $# $1" >>calls\n', { mode: 0o755 });
     const launch = `xdg-open "${url}" && "$BROWSER" "${url}"`;
     await writeFile(join(bin, 'jwm'), `#!/bin/sh\n${launch}\nexec sleep 600\n`);
-    await desktop().connect(DRIVE, nothing);
+    const made = desktop();
+    expect(made.shellEnv).toEqual({});
+    await made.connect(DRIVE, nothing);
+    await promisify(execFile)('/bin/sh', ['-c', '"$BROWSER" "$1"', 'sh', url], {
+      cwd: root,
+      env: { PATH: bin, ...made.shellEnv },
+    });
     const line = `:7 1 ${url}\n`;
-    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === line + line);
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === line.repeat(3));
   });
 
   it('starts when somebody opens it, only once, and is reached by nobody else', async () => {
@@ -86,6 +92,7 @@ describe('a desktop', () => {
     ]);
     expect(steps).toEqual(['starting']);
     expect(made.env).toEqual({ DISPLAY: ':7' });
+    expect(made.shellEnv).toEqual(made.env);
     const starts = (await readFile(log, 'utf8')).trim().split('\n');
     expect(starts).toHaveLength(1);
     expect(starts[0]).toContain('-nolisten tcp -rfbport -1');
