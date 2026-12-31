@@ -21,6 +21,10 @@ case $project in
     exit 2
     ;;
 esac
+# The optional settings of sign-in, which the stack below does not use: a wrong one stops every sign-in.
+sh deploy/hosted/configure.test.sh
+YOKE_CONTAINER_ENGINE=$engine sh deploy/hosted/dex.test.sh
+
 work=$(mktemp -d)
 password=$(
   YOKE_PUBLIC_HOST=yoke.test YOKE_TLS=internal YOKE_IMAGE_TAG="${YOKE_IMAGE_TAG:-hosted-e2e}" \

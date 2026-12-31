@@ -17,6 +17,9 @@
 #   YOKE_TLS                         acme; `internal` makes certificates that nobody trusts
 #   YOKE_ACME_CA                     the production directory of Let's Encrypt
 #   YOKE_MEMBER_EMAILS               none; more people who sign in with a password, separated by commas
+#   YOKE_GOOGLE_CLIENT_ID            none; turns on sign-in with Google (docs/development/hosted.md)
+#   YOKE_GOOGLE_CLIENT_SECRET        required with the client ID; a secret
+#   YOKE_GOOGLE_DOMAINS              none: every Google account; else Workspace domains, separated by commas
 #
 # Needs openssl and htpasswd.
 set -eu
@@ -87,6 +90,22 @@ members=${YOKE_MEMBER_EMAILS:-$(stored YOKE_MEMBER_EMAILS)}
 if [ -n "$members" ]; then
   email='[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+'
   setting YOKE_MEMBER_EMAILS "$members" '' "$email(,$email)*"
+fi
+
+# Optional: sign-in with Google. A client ID alone would stop the identity provider, so the secret is required with it.
+google_id=${YOKE_GOOGLE_CLIENT_ID:-$(stored YOKE_GOOGLE_CLIENT_ID)}
+if [ -n "$google_id" ]; then
+  google_secret=${YOKE_GOOGLE_CLIENT_SECRET:-$(stored YOKE_GOOGLE_CLIENT_SECRET)}
+  [ -n "$google_secret" ] || fail 'YOKE_GOOGLE_CLIENT_SECRET is required with YOKE_GOOGLE_CLIENT_ID'
+  # The value of a secret is not repeated in a message.
+  if [ "$(printf '%s\n' "$google_secret" | wc -l)" -ne 1 ] || ! printf '%s\n' "$google_secret" | grep -Eq '^[A-Za-z0-9._~-]+$'; then
+    fail 'YOKE_GOOGLE_CLIENT_SECRET is not valid'
+  fi
+  google_domains=${YOKE_GOOGLE_DOMAINS:-$(stored YOKE_GOOGLE_DOMAINS)}
+  domain="$label(\\.$label)+"
+  if [ -n "$google_domains" ]; then setting YOKE_GOOGLE_DOMAINS "$google_domains" '' "$domain(,$domain)*"; fi
+  setting YOKE_GOOGLE_CLIENT_ID "$google_id" '' '[A-Za-z0-9._-]+'
+  store YOKE_GOOGLE_CLIENT_SECRET "$google_secret"
 fi
 
 secret YOKE_POSTGRES_PASSWORD "$(random 24)"

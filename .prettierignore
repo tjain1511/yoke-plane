@@ -5,3 +5,5 @@ pnpm-lock.yaml
 # Owned outside the product workspace.
 docs/
 *.md
+# A template of Dex, not YAML until its variables are filled in.
+deploy/hosted/dex.yaml

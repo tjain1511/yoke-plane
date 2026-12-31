@@ -85,8 +85,34 @@ sudo yoke-hosted exec api node -e 'fetch("http://127.0.0.1:8080/metrics", { head
   A snapshot of the disk has both.
 
   An upgrade makes the dump by itself before it stops the stack, in `/var/backups/yoke/before-upgrade-<time>.dump`, and keeps the five newest. It stops without changing anything when the dump fails. The settings file is not copied there.
-- **More people:** for a trial, set `YOKE_MEMBER_EMAILS` (addresses separated by commas) at an upgrade, or add that line to `/var/lib/yoke/hosted.env`. They sign in with the administrator's password, or with another one whose hash is in `YOKE_MEMBER_PASSWORD_HASH`. Each still needs an invitation under **Settings → Members**, which their first sign-in accepts. A team connects a real identity provider instead.
+- **More people:** see [People who sign in](#people-who-sign-in).
 - **Tear down:** end all sessions in the web app and wait until their machines are gone, because nothing else removes them at the provider. Then terminate the instance, and release its address and its security group.
+
+## People who sign in
+
+The product keeps no passwords. People sign in at the identity provider of the stack, and an invitation under **Settings → Members** decides who belongs to an organization. Somebody who signs in without one sees "No organization" and nothing else. An invitation is accepted at the first sign-in with its address; no email is sent, so tell the person.
+
+There are three ways to sign in:
+
+- **The administrator's password**, always. It is also the way in when one of the others is set up wrongly.
+- **More people with a password**, for a trial: `YOKE_MEMBER_EMAILS`, addresses separated by commas. They share the administrator's password, or another one whose hash is in `YOKE_MEMBER_PASSWORD_HASH`.
+- **Google**, for a team.
+
+### Sign-in with Google
+
+1. In the Google Cloud console, create a project and set up the consent screen. For a Workspace choose **Internal**. For personal accounts choose **External** and add every person as a test user; that list holds 100 people and ends when you publish the app.
+2. Create an OAuth client of type **Web application** with the redirect address `https://<host>/dex/callback`.
+3. Give its values at an upgrade, or add them to `/var/lib/yoke/hosted.env` and restart:
+
+   ```sh
+   sudo YOKE_GOOGLE_CLIENT_ID=<client id> YOKE_GOOGLE_CLIENT_SECRET=<client secret> sh install.sh yoke-hosted.tar.gz
+   ```
+
+4. Invite each person with the address of their Google account.
+
+The sign-in page then offers Google and the password. `YOKE_GOOGLE_DOMAINS` (Workspace domains, separated by commas) limits Google to accounts of those domains. **Without it every Google account can sign in**, and only the invitation decides what they reach; personal accounts have no domain, so it has to stay empty for them.
+
+`deploy/hosted/dex.test.sh` starts the identity provider with every combination of these settings; the check of the hosted stack runs it.
 
 ## Provider profiles for real harnesses
 
