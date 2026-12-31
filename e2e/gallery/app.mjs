@@ -6,7 +6,7 @@
 /* global axe, document, getComputedStyle, sessionStorage */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
@@ -17,6 +17,7 @@ import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs'
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/app';
 const AXE_PATH = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+const AXE = readFileSync(AXE_PATH, 'utf8');
 const touch = { hasTouch: true, isMobile: true };
 /** An entry with a `height` is as wide as the narrowest phones, and that high. */
 const SIZES = {
@@ -2715,12 +2716,22 @@ async function check(
     }
     await page.addScriptTag({ path: AXE_PATH });
     const violations = await page.evaluate(
-      // Without what is in frames: those are pages of an agent, which nothing of ours gets into.
+      // Its messages to frames without an origin are errors for the browser. Frames are looked at below.
       async (scope) => (await axe.run(scope, { iframes: false })).violations,
       scope ?? 'html',
     );
     for (const { id, nodes } of violations) {
       for (const node of nodes) problems.push(`${where}: ${id}: ${node.html}\n    ${node.failureSummary}`);
+    }
+    // From the page above, axe never sees what is in a frame. In the demo we wrote that too.
+    for (const element of await page.locator('iframe[title^="Preview of"]').elementHandles()) {
+      const frame = await element.contentFrame();
+      await frame.evaluate(AXE);
+      const inside = await frame.evaluate(async () => (await axe.run()).violations);
+      for (const { id, nodes } of inside) {
+        for (const node of nodes) problems.push(`${where}: in the frame: ${id}: ${node.html}`);
+      }
+      console.error(`${where}: looked into the frame`);
     }
     console.error(`${where}: ${violations.length} axe violations`);
   } catch (error) {

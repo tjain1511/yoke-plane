@@ -66,7 +66,8 @@ export function profiles(context, tools) {
     await button(page.getByRole('alertdialog'), 'Enable').click();
     // The last step leads to the page of the profile by itself.
     await page.waitForURL(/\/providers\/[0-9a-f-]{36}$/, { timeout: START });
-    await page.getByRole('heading', { level: 1, name: new RegExp(`^${name}\\s*Enabled$`) }).waitFor();
+    await page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
+    await page.getByText('Enabled', { exact: true }).waitFor();
     const made = await find(name);
     assert.equal(made?.disabled, false);
     return made;

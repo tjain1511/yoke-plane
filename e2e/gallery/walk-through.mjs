@@ -13,6 +13,7 @@ import {
   chooseMode,
   content,
   done,
+  expectMessages,
   log,
   look,
   open,
@@ -948,6 +949,16 @@ const all = async () => {
 all();
 `.replaceAll('\n', ' ');
 
+/** What the browser says about that page, each of them once whenever the page runs in a frame. */
+const REFUSALS = [
+  `Connecting to '${WEB_URL}/api/v1/me' violates the following Content Security Policy directive: "connect-src 'none'"`,
+  `Fetch API cannot load ${WEB_URL}/api/v1/me. Refused to connect because it violates the document's Content Security`,
+  `Connecting to 'https://example.com/' violates the following Content Security Policy directive: "connect-src 'none'"`,
+  "Fetch API cannot load https://example.com/. Refused to connect because it violates the document's Content Security",
+  `Unsafe attempt to initiate navigation for frame with URL '${WEB_URL}/`,
+  `Sending form data to '${WEB_URL}/auth/logout' violates the following Content Security Policy directive: "form-action 'none'"`,
+];
+
 /** A page that an agent wrote is shown, with what is beside it, and gets out of nothing. */
 async function previews(member) {
   const page = [
@@ -969,6 +980,23 @@ async function previews(member) {
   await answered.waitFor({ timeout: START });
   await button(member, 'Send').waitFor();
   const at = member.url();
+  const refusals = REFUSALS.map(() => 0);
+  const stopExpecting = expectMessages(member, (message) => {
+    const which = REFUSALS.findIndex((start) => message.text().startsWith(start));
+    if (which < 0 || !message.location().url.startsWith('http://previews.ports.localhost:8080/'))
+      return false;
+    refusals[which] += 1;
+    return true;
+  });
+  /** The last of them can arrive after the page has written down what came of it. */
+  const ran = async (times) => {
+    for (const end = Date.now() + START; refusals.some((count) => count < times) && Date.now() < end;)
+      await member.waitForTimeout(50);
+    assert.deepEqual(
+      refusals,
+      REFUSALS.map(() => times),
+    );
+  };
   await answered.getByRole('button', { name: /^page: open index\.html/ }).click();
   const workspace = sessionPanel(member);
   const frame = workspace.frameLocator('iframe[title^="Preview of"]');
@@ -981,6 +1009,7 @@ async function previews(member) {
     ...{ api: 'TypeError', elsewhere: 'TypeError' },
   };
   assert.deepEqual(await read(frame), { ...refused, parent: 'SecurityError', top: 'SecurityError' });
+  await ran(1);
   const colour = (seen) =>
     seen.locator('h1').evaluate((heading) => globalThis.getComputedStyle(heading).color);
   assert.equal(await colour(frame), 'rgb(1, 2, 3)');
@@ -1018,19 +1047,18 @@ async function previews(member) {
   await button(workspace, 'Full screen').click();
   const full = member.getByRole('dialog', { name: /site\/index\.html$/ });
   await read(full.frameLocator('iframe'));
+  await ran(2);
   await look(member, 'm21-real-page-full', '[role=dialog]');
   await button(full, 'Close').click();
   await full.waitFor({ state: 'hidden' });
 
-  // The browser says what it refused. Anything else is still a problem.
-  const isRefusal = (one) =>
-    /Content Security Policy|sandbox|Unsafe attempt|permission to navigate/i.test(one);
-  const said = problems.splice(0);
-  problems.push(...said.filter((one) => !isRefusal(one)));
-  assert.ok(said.some(isRefusal), 'the browser reported no refusal');
   // Still signed in: the form went nowhere.
   assert.equal((await member.request.get(`${WEB_URL}/api/v1/me`)).status(), 200);
   await closePanel(member);
+  // Nothing ran it once more, such as the picture of a dialog that closes.
+  await member.waitForTimeout(1_000);
+  await ran(2);
+  stopExpecting();
   done(
     'a page of the agent was shown with its files, and reached neither the product, its origin nor a site',
   );
