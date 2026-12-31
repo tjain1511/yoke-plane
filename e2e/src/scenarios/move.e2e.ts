@@ -58,4 +58,15 @@ it('moves a session to another provider profile, with its conversation only (M9-
     const keys = [...(await localMachines()).keys()].filter((key) => key.startsWith(conversation.id));
     return keys.length === 1 && keys[0] === machines[1]?.machine_key;
   });
+
+  // Sessions refer to the profile, so they have its new name. What was moved keeps the name of then.
+  const patch = (name: string) => ({ ...post({ name }), method: 'PATCH' });
+  expect(await admin.refusal(`${PROFILES}/${second.id}`, patch('local'))).toBe('409 conflict');
+  expect(await member.refusal(`${PROFILES}/${second.id}`, patch('mine'))).toBe('403 forbidden');
+  expect(await admin.refusal(`${PROFILES}/${second.id}`, patch('second-renamed'))).toBe('ok');
+  expect((await conversation.session()).provider).toEqual({
+    id: second.id,
+    kind: 'local',
+    name: 'second-renamed',
+  });
 });
