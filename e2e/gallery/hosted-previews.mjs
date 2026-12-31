@@ -2,6 +2,7 @@
 // certificate of the previews, and for the tools that Claude Code is offered.
 import assert from 'node:assert/strict';
 import { button, log, look } from './real-browser.mjs';
+import { sessionPanel } from './session-panel.mjs';
 
 const START = 90_000;
 const PAGE = [
@@ -26,7 +27,7 @@ const WORK = [
 export function previewSteps(context, tools) {
   const { page, api, check, picture, tag, end } = context;
   const { start, note, ended, lastTurn, session, openTerminal } = tools;
-  const panel = () => page.getByRole('region', { name: 'Workspace' });
+  const panel = () => sessionPanel(page);
   const outputs = async () => (await api('GET', `/sessions/${session()}/outputs`)).artifacts;
   const open = async (search) => {
     const url = new globalThis.URL(page.url());
