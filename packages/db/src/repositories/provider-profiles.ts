@@ -366,13 +366,15 @@ export async function getRemovalFacts(
     .execute();
   const settings = await trx
     .selectFrom('settings_values as s')
-    .leftJoin('projects as p', 'p.id', 's.scope_id')
+    .leftJoin('projects as p', (join) =>
+      join.onRef('p.id', '=', 's.scope_id').onRef('p.organization_id', '=', 's.organization_id'),
+    )
     .select(['s.key', 'p.name as project'])
     .where('s.organization_id', '=', organizationId)
     .where('s.key', 'in', PROFILE_SETTINGS)
     .where('s.has_value', '=', true)
-    // True for the ID itself and for a list with it.
-    .where(sql<boolean>`s.value @> to_jsonb(${profileId}::text)`)
+    // True for the ID itself and for a list with it. As a uuid first: the caller's may be in capitals.
+    .where(sql<boolean>`s.value @> to_jsonb(${profileId}::uuid::text)`)
     .orderBy('s.scope')
     .orderBy('p.name')
     .orderBy('s.key')
@@ -539,7 +541,8 @@ export async function hasReplacedCredentials(
     .select('id')
     .where('organization_id', '=', tenant.organizationId)
     .where('target_type', '=', 'provider_profile')
-    .where('target_id', '=', profileId)
+    // Text, as the request had it, so either may be in capitals.
+    .where(sql<boolean>`lower(target_id) = lower(${profileId})`)
     .where('action', '=', 'provider_profile.rotate_credentials')
     .limit(1)
     .executeTakeFirst();

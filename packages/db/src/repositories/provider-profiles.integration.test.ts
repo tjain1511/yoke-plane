@@ -237,11 +237,13 @@ describe('removing provider profiles', () => {
         actorKind: 'user',
         action: 'provider_profile.rotate_credentials',
         targetType: 'provider_profile',
-        targetId: profileId,
+        // As the api writes it when the path has it in capitals.
+        targetId: profileId.toUpperCase(),
         outcome: 'ok',
         detail: {},
       });
       expect(await hasReplacedCredentials(trx, acme, profileId)).toBe(true);
+      expect(await hasReplacedCredentials(trx, acme, profileId.toUpperCase())).toBe(true);
       expect(await hasReplacedCredentials(trx, acme, acme.profileId)).toBe(false);
       expect(await listRemovingProfiles(trx, acme)).toEqual([
         { ...removing, error: 'unreachable', credentialsReplaced: true },
@@ -359,6 +361,8 @@ describe('removing provider profiles', () => {
       ...UNUSED,
       settings: ['Provider profiles (organization)', 'Default provider profile (project Default project)'],
     });
+    // An ID in a path may be in capitals.
+    expect(await factsOf(id.toUpperCase())).toEqual(await factsOf(id));
     await set('organization', 'provider.allowedProfileIds');
     await set('project', 'provider.defaultProfileId', null);
     expect(await factsOf(id)).toEqual(UNUSED);

@@ -8,7 +8,9 @@ ALTER TABLE provider_profiles
 GRANT DELETE, UPDATE (removing_at, removed_at, removal_error) ON provider_profiles TO yoke_app;
 GRANT DELETE ON provider_profile_versions TO yoke_app;
 
--- A removed profile gives its name free.
+-- A removed profile gives its name free. This contracts in the same release, not one later: an api or a
+-- development seed of the previous release names the old constraint, and cannot create a provider profile
+-- after this. Stop the old services first, as the hosted installer does.
 ALTER TABLE provider_profiles DROP CONSTRAINT provider_profiles_organization_id_name_key;
 CREATE UNIQUE INDEX provider_profiles_name ON provider_profiles (organization_id, name)
   WHERE removed_at IS NULL;
