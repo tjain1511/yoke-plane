@@ -488,7 +488,7 @@ async function chat(browser, admin, member) {
   await button(member, 'Session actions').click();
   await member.getByRole('menuitem', { name: 'End session' }).click();
   await member.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
-  await member.getByText('Archived', { exact: true }).first().waitFor();
+  await member.getByText('This session is archived. Reopen it to continue.').first().waitFor();
   await log(member).getByText('The machine was shut down').waitFor({ timeout: START });
   assert.equal(await member.getByRole('textbox', { name: 'Message' }).isDisabled(), true);
   await look(member, 'm1-real-chat-ended');
@@ -799,12 +799,11 @@ async function repositories(admin, member) {
   done('a session of theirs worked in the repository and branch that they chose');
 
   await send(member, '/write notes/today.md Written by the agent');
-  const changes = member.getByRole('list', { name: 'Changed files' });
-  await changes.getByRole('button', { name: /today\.md/ }).click();
-  const diff = member.getByRole('dialog', { name: /today\.md/ });
-  await diff.getByText('Written by the agent').waitFor();
-  await look(member, 'm10-real-diff', '[role=dialog]');
-  await member.keyboard.press('Escape');
+  await button(member, /^Changes of acme\/web: .*not committed/).click();
+  const files = sessionPanel(member).getByRole('list', { name: 'Files that differ' });
+  await files.getByRole('button', { name: /today\.md/, expanded: false }).click();
+  await files.getByText('Written by the agent').waitFor();
+  await look(member, 'm10-real-diff');
   await button(member, 'Commit').click();
   const committing = member.getByRole('dialog', { name: 'Commit all changes' });
   await committing.getByRole('textbox', { name: 'Message' }).fill('Add notes');
