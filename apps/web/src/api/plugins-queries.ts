@@ -62,6 +62,8 @@ function useRefreshPlugins(org: string) {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.list(org) }),
       queryClient.invalidateQueries({ queryKey: keys.one(org, id) }),
+      // An update can take connectors along.
+      queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org) }),
     ]);
 }
 
@@ -103,7 +105,11 @@ export function useRemovePlugin(org: string, pluginId: string) {
   return useMutation({
     mutationFn: () => api.removePlugin(org, pluginId),
     // Not the plugin itself: its page is still open, and it would answer "not found".
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.list(org) }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.list(org) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org) }),
+      ]),
   });
 }
 
@@ -133,6 +139,8 @@ export function usePutSessionPlugins(org: string, sessionId: string) {
     mutationFn: (pluginIds: string[]) => api.putSessionPlugins(org, sessionId, pluginIds),
     onSuccess: (plugins) => {
       queryClient.setQueryData(keys.ofSession(org, sessionId), plugins);
+      // Its connectors come and go with it.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sessionConnectors(org, sessionId) });
     },
   });
 }

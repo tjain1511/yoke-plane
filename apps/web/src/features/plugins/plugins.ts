@@ -25,7 +25,7 @@ export const partsText = (contents: PluginContents): string =>
     ...counted(contents.commands.length, 'command'),
     ...counted(contents.agents.length, 'subagent'),
     ...counted(contents.hooks.length, 'hook'),
-    ...counted(contents.servers.length, 'MCP server'),
+    ...counted(contents.servers.length + contents.remoteServers.length, 'MCP server'),
   ].join(', ') || 'Nothing that a session gets';
 
 /** What each harness leaves out of the plugin. The scripted one is only for tests. */

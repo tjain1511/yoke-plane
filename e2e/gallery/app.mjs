@@ -1347,6 +1347,46 @@ const PAGES = [
     },
   },
   {
+    name: 'plugin-servers',
+    milestone: 'm20',
+    path: `/o/acme/settings/plugins/${demoId('026', 1)}`,
+    mobile: true,
+    ready: async (page) => {
+      const add = page.getByRole('link', { name: 'Add a connector for metrics' });
+      await add.scrollIntoViewIfNeeded();
+      return add;
+    },
+  },
+  {
+    name: 'plugin-connector-add',
+    milestone: 'm20',
+    path: `/o/acme/settings/connectors/new?plugin=${demoId('026', 1)}&server=metrics`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByText('Sessions with the plugin delivery have it').waitFor();
+      return page.getByRole('radio', { name: 'Everybody adds their own' });
+    },
+  },
+  {
+    name: 'plugin-connector',
+    milestone: 'm20',
+    path: `/o/acme/settings/connectors/${demoId('012', 8)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('table', { name: 'Tools' }),
+  },
+  {
+    name: 'chat-plugin-connectors',
+    milestone: 'm20',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      const list = (await openDetails(page)).getByRole('list', { name: 'Connectors of plugins' });
+      await list.scrollIntoViewIfNeeded();
+      return list;
+    },
+  },
+  {
     name: 'plugin-add',
     milestone: 'm20',
     path: '/o/acme/settings/plugins/new',

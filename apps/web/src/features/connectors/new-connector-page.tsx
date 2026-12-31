@@ -21,6 +21,7 @@ import {
 } from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
 import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
+import { usePlugin } from '../../api/plugins-queries.ts';
 import { useConnector, useConnectors, useCreateConnector } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
@@ -38,10 +39,12 @@ import {
   EMPTY,
   isField,
   type NewConnectorValues,
+  type OfPlugin,
   type Problems,
   problemsIn,
   stepOf,
   suggestName,
+  valuesFor,
 } from './new-connector-values.ts';
 
 const STEPS = ['Access', 'Connection', 'Sign-in', 'Name', 'Credential', 'Tools'] as const;
@@ -52,7 +55,7 @@ const stepsFor = (auth: ConnectorAuth) => (auth === 'oauth' ? OAUTH_STEPS : STEP
 export function NewConnectorPage() {
   useDocumentTitle('Add a connector');
   const { slug, access } = useOrg();
-  const { connector } = useSearch({ from: '/o/$orgSlug/settings/connectors/new' });
+  const { connector, plugin, server } = useSearch({ from: '/o/$orgSlug/settings/connectors/new' });
   if (!access.useConnectors) return <NoPermission need="the member role to use connectors" />;
   return (
     <div className="max-w-3xl">
@@ -68,7 +71,13 @@ export function NewConnectorPage() {
         title="Add a connector"
         description="An MCP server whose tools agents can call. They ask before every call until you change that."
       />
-      {connector ? <SavedSteps connectorId={connector} /> : <LoadTransports />}
+      {connector ? (
+        <SavedSteps connectorId={connector} />
+      ) : plugin && server !== undefined ? (
+        <LoadServer pluginId={plugin} server={server} />
+      ) : (
+        <LoadTransports />
+      )}
     </div>
   );
 }
@@ -83,14 +92,38 @@ function LoadTransports() {
   );
 }
 
+/** For a server that a plugin has at an address. The plugin decides where it is and who has it. */
+function LoadServer({ pluginId, server: name }: { pluginId: string; server: string }) {
+  const { slug, access } = useOrg();
+  const found = usePlugin(slug, pluginId);
+  return (
+    <Loaded query={found} failure="The plugin could not be loaded">
+      {(plugin) => {
+        const server = plugin.contents.remoteServers.find((one) => one.name === name);
+        if (!server) {
+          return (
+            <Alert variant="destructive" title="The plugin has no such server">
+              {plugin.name} has no MCP server {name} with an address. It may have been updated meanwhile.
+            </Alert>
+          );
+        }
+        if (plugin.scope !== 'personal' && !access.manageSharedConnectors) {
+          return <NoPermission need="the administrator role to add a connector for a shared plugin" />;
+        }
+        return <FirstSteps transports={['http']} of={{ plugin, server }} />;
+      }}
+    </Loaded>
+  );
+}
+
 /** What belongs to the connector itself. Nothing is stored before the end of the last of these. */
-function FirstSteps({ transports }: { transports: ConnectorTransport[] }) {
+function FirstSteps({ transports, of }: { transports: ConnectorTransport[]; of?: OfPlugin }) {
   const { slug, access } = useOrg();
   const navigate = useNavigate();
   const create = useCreateConnector(slug);
   const idempotencyKey = useIdempotencyKey();
   const [step, setStep] = useState(0);
-  const [values, setValues] = useState<NewConnectorValues>(EMPTY);
+  const [values, setValues] = useState<NewConnectorValues>(of ? valuesFor(of) : EMPTY);
   const [problems, setProblems] = useState<Problems>({});
   const { scope, transport, auth } = values;
 
@@ -106,7 +139,7 @@ function FirstSteps({ transports }: { transports: ConnectorTransport[] }) {
     if (place >= 0) setStep(place);
   };
   const next = () => {
-    const checked = check(values);
+    const checked = check(values, of);
     const here = checked.ok ? {} : problemsIn(step, checked.problems);
     setProblems(here);
     if (Object.keys(here).length > 0) return;
@@ -131,8 +164,11 @@ function FirstSteps({ transports }: { transports: ConnectorTransport[] }) {
           });
         },
         onError: (error) => {
-          if (hasCode(error, 'conflict')) show({ name: sentence(errorMessage(error)) });
-          else if (hasCode(error, 'connector_not_allowed')) {
+          if (hasCode(error, 'conflict')) {
+            // About the plugin, of which nothing can be corrected here.
+            const aboutName = !of || errorMessage(error).includes('name');
+            if (aboutName) show({ name: sentence(errorMessage(error)) });
+          } else if (hasCode(error, 'connector_not_allowed')) {
             show({ [transport === 'http' ? 'url' : 'command']: sentence(errorMessage(error)) });
           } else {
             const found = invalidFields(error).flatMap(({ path, message }) => {
@@ -149,9 +185,10 @@ function FirstSteps({ transports }: { transports: ConnectorTransport[] }) {
 
   const titles = ['Who can use it?', 'Where is the server?', 'How does it sign in?', 'What is it called?'];
   const fields: ReactNode[] = [
-    <AccessFields key="access" values={values} problems={problems} onChange={change} />,
+    <AccessFields key="access" of={of} values={values} problems={problems} onChange={change} />,
     <ConnectionFields
       key="connection"
+      of={of}
       values={values}
       problems={problems}
       canRunCommands={
@@ -199,38 +236,53 @@ function FirstSteps({ transports }: { transports: ConnectorTransport[] }) {
 }
 
 interface FieldsProps {
+  of?: OfPlugin | undefined;
   values: NewConnectorValues;
   problems: Problems;
   onChange: (change: Partial<NewConnectorValues>) => void;
 }
 
-function AccessFields({ values, problems, onChange }: FieldsProps) {
+/** Not a choice: whoever has the plugin has its connector. */
+const WHO_WITH_PLUGIN: Record<OfPlugin['plugin']['scope'], string> = {
+  personal: 'Only you see it, as the plugin.',
+  organization: 'Everyone in the organization sees it among the connectors.',
+  project:
+    'The plugin belongs to a project, but connectors belong to the organization: everyone in it sees this one among the connectors.',
+};
+
+function AccessFields({ of, values, problems, onChange }: FieldsProps) {
   const { access } = useOrg();
   const { scope, credentialMode } = values;
   return (
     <>
-      <Field label="Who can use it" error={problems.scope}>
-        <RadioGroup
-          value={scope}
-          onValueChange={(value) => {
-            const next = value as ConnectorScope;
-            // Only a shared connector can run a command.
-            onChange({ scope: next, ...(next === 'personal' && { transport: 'http' }) });
-          }}
-        >
-          <RadioGroupItem value="personal" label="Only me" description="Nobody else sees it." />
-          <RadioGroupItem
-            value="organization"
-            label="Everyone in the organization"
-            disabled={!access.manageSharedConnectors}
-            description={
-              access.manageSharedConnectors
-                ? 'Members can select it for their sessions.'
-                : 'Only administrators can add a shared connector.'
-            }
-          />
-        </RadioGroup>
-      </Field>
+      {of ? (
+        <Alert title={`Sessions with the plugin ${of.plugin.name} have it, and no others`}>
+          {WHO_WITH_PLUGIN[of.plugin.scope]}
+        </Alert>
+      ) : (
+        <Field label="Who can use it" error={problems.scope}>
+          <RadioGroup
+            value={scope}
+            onValueChange={(value) => {
+              const next = value as ConnectorScope;
+              // Only a shared connector can run a command.
+              onChange({ scope: next, ...(next === 'personal' && { transport: 'http' }) });
+            }}
+          >
+            <RadioGroupItem value="personal" label="Only me" description="Nobody else sees it." />
+            <RadioGroupItem
+              value="organization"
+              label="Everyone in the organization"
+              disabled={!access.manageSharedConnectors}
+              description={
+                access.manageSharedConnectors
+                  ? 'Members can select it for their sessions.'
+                  : 'Only administrators can add a shared connector.'
+              }
+            />
+          </RadioGroup>
+        </Field>
+      )}
       {scope === 'organization' && (
         <Field label="Whose credential" error={problems.credentialMode}>
           <RadioGroup
@@ -257,6 +309,7 @@ function AccessFields({ values, problems, onChange }: FieldsProps) {
 }
 
 function ConnectionFields({
+  of,
   values,
   problems,
   canRunCommands,
@@ -286,11 +339,16 @@ function ConnectionFields({
         <Field
           label="Address"
           required
-          hint="Streamable HTTP. Everybody who can use the connector can read it, so put no key in it."
+          hint={
+            of
+              ? `From the plugin ${of.plugin.name}. Your credentials go there, so check that it is the server you expect.`
+              : 'Streamable HTTP. Everybody who can use the connector can read it, so put no key in it.'
+          }
           error={problems.url}
         >
           <Input
             type="url"
+            readOnly={of !== undefined}
             autoComplete="off"
             placeholder="https://mcp.example.com/mcp"
             value={url}

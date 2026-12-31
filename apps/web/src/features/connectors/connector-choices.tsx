@@ -70,8 +70,29 @@ export function ConnectorChoices({
   );
 }
 
+/** To where the person can solve the problem, if they can. */
+export function CredentialLink({
+  choice: { id, displayName, canAddCredential, signsIn = false },
+}: {
+  choice: ConnectorChoice;
+}) {
+  const { slug } = useOrg();
+  return (
+    canAddCredential && (
+      <Link
+        to="/o/$orgSlug/settings/connectors/$connectorId"
+        params={{ orgSlug: slug, connectorId: id }}
+        aria-label={signsIn ? `Sign in to ${displayName}` : `Add a credential for ${displayName}`}
+        className="touch-target relative justify-self-start rounded-sm text-xs text-foreground underline underline-offset-4"
+      >
+        {signsIn ? 'Sign in' : 'Add a credential'}
+      </Link>
+    )
+  );
+}
+
 function Choice({
-  choice: { id, name, displayName, scope, problem, canAddCredential, signsIn = false },
+  choice,
   checked,
   busy,
   inRow,
@@ -83,7 +104,7 @@ function Choice({
   inRow: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
-  const { slug } = useOrg();
+  const { name, displayName, scope, problem } = choice;
   const inputId = useId();
   const hintId = `${inputId}-hint`;
   const box = (
@@ -111,16 +132,7 @@ function Choice({
           <span className="font-mono">{name}</span>, {SCOPE_NAMES[scope].toLowerCase()}
           {problem && `, ${problem}`}
         </p>
-        {canAddCredential && (
-          <Link
-            to="/o/$orgSlug/settings/connectors/$connectorId"
-            params={{ orgSlug: slug, connectorId: id }}
-            aria-label={signsIn ? `Sign in to ${displayName}` : `Add a credential for ${displayName}`}
-            className="touch-target relative justify-self-start rounded-sm text-xs text-foreground underline underline-offset-4"
-          >
-            {signsIn ? 'Sign in' : 'Add a credential'}
-          </Link>
-        )}
+        <CredentialLink choice={choice} />
         {inRow && notUsable}
       </div>
       {inRow ? box : notUsable && <div className="ml-auto shrink-0">{notUsable}</div>}

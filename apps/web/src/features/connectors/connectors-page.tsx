@@ -61,7 +61,7 @@ function Connectors() {
 
 function ConnectorRow({ connector }: { connector: ConnectorView }) {
   const { slug } = useOrg();
-  const { id, name, displayName, scope, status, discovery } = connector;
+  const { id, name, displayName, scope, status, plugin, discovery } = connector;
   return (
     <li>
       <Card className="relative transition-colors hover:bg-muted/50">
@@ -81,6 +81,7 @@ function ConnectorRow({ connector }: { connector: ConnectorView }) {
             <span className="flex flex-wrap gap-2 sm:ml-auto">
               {hasToolChanges(discovery) && <Badge variant="info">Tools changed</Badge>}
               {discovery.problem !== null && <Badge variant="destructive">Last refresh failed</Badge>}
+              {plugin && <Badge variant="secondary">Of the plugin {plugin.name}</Badge>}
               <Badge variant="outline">{SCOPE_NAMES[scope]}</Badge>
               <EnabledBadge disabled={status === 'disabled'} />
             </span>

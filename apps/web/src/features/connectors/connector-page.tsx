@@ -114,9 +114,28 @@ function FindConnector({ cameFromSignIn }: { cameFromSignIn: boolean }) {
 
 const code = (text: string) => <code className="font-mono text-xs wrap-anywhere">{text}</code>;
 
-function aboutFacts(connector: ConnectorDetail): Fact[] {
-  const { url, command, args, environment, headerName, credentialVariable, name } = connector;
+function aboutFacts(connector: ConnectorDetail, slug: string): Fact[] {
+  const { plugin, url, command, args, environment, headerName, credentialVariable, name } = connector;
   return [
+    ...(plugin
+      ? [
+          {
+            name: 'Plugin',
+            value: (
+              <>
+                <Link
+                  to="/o/$orgSlug/settings/plugins/$pluginId"
+                  params={{ orgSlug: slug, pluginId: plugin.id }}
+                  className="rounded-sm underline underline-offset-4"
+                >
+                  {plugin.name}
+                </Link>
+                , its server {code(plugin.server)}
+              </>
+            ),
+          },
+        ]
+      : []),
     ...connectionFacts(connector),
     ...(url === null ? [] : [{ name: 'Address', value: code(url) }]),
     ...(command === null ? [] : [{ name: 'Command', value: code([command, ...args].join(' ')) }]),
@@ -133,7 +152,7 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
   const update = useUpdateConnector(slug, connector.id);
   const [open, setOpen] = useState<'disable' | 'delete' | null>(null);
-  const { displayName, scope, status, manageable, auth } = connector;
+  const { displayName, scope, status, manageable, auth, plugin } = connector;
   const disabled = status === 'disabled';
   const close = () => {
     setOpen(null);
@@ -157,11 +176,11 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
           </span>
         }
         description={
-          scope === 'personal'
-            ? 'Only you can use this connector.'
-            : manageable
-              ? 'Every member can use this connector.'
-              : 'Every member can use this connector. Administrators manage it.'
+          (plugin
+            ? `Sessions have this connector while they have the plugin ${plugin.name}.`
+            : scope === 'personal'
+              ? 'Only you can use this connector.'
+              : 'Every member can use this connector.') + (manageable ? '' : ' Administrators manage it.')
         }
         actions={
           manageable && (
@@ -215,7 +234,7 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
               <CardTitle as="h2">Connection</CardTitle>
             </CardHeader>
             <CardContent>
-              <Facts label="Connection" facts={aboutFacts(connector)} />
+              <Facts label="Connection" facts={aboutFacts(connector, slug)} />
             </CardContent>
           </Card>
           {auth === 'oauth' ? <SignInCard connector={connector} /> : <CredentialCard connector={connector} />}

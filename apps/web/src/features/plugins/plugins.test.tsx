@@ -2,6 +2,7 @@ import type { Me, PluginView, Role } from '@yoke/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
 import { describe, expect, it } from 'vitest';
+import { CONNECTOR_IDS } from '../../demo/demo-connectors.ts';
 import { ME } from '../../demo/demo-data.ts';
 import { createDemoPlugins, PLUGIN_IDS, pluginViews } from '../../demo/demo-plugins.ts';
 import { apiError, FakeServer, type RecordedCall } from '../../testing/fake-server.ts';
@@ -35,8 +36,10 @@ function open(
   answer('POST');
   answer('POST', 'look');
   answer('POST', 'read');
-  for (const { id } of plugins) {
-    answer('GET', id);
+  for (const plugin of plugins) {
+    const { id } = plugin;
+    if (views.includes(plugin)) answer('GET', id);
+    else server.on(`GET ${API}/${id}`, () => Response.json(plugin));
     answer('PATCH', id);
     answer('DELETE', id);
     answer('GET', id, 'versions');
@@ -56,7 +59,7 @@ describe('the list of plugins', () => {
     const rows = within(await screen.findByRole('list', { name: 'Plugins' })).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(
-        /delivery.*On by default.*Shared.*2 skills, 2 commands, 1 subagent, 2 hooks, 1 MCP/,
+        /delivery.*On by default.*Shared.*2 skills, 2 commands, 1 subagent, 2 hooks, 3 MCP/,
       ),
       expect.stringMatching(/notes.*Personal.*1 skill.*Uploaded/),
     ]);
@@ -120,6 +123,60 @@ describe('a new plugin', () => {
     expect(form.queryByRole('checkbox')).toBeNull();
     await user.click(form.getByRole('button', { name: 'Add plugin' }));
     expect(await form.findByText(/already exists/)).toBeInTheDocument();
+  });
+});
+
+describe('a server of a plugin with an address', () => {
+  it('leads to its connector, or to a new one', async () => {
+    const { container } = open(`/${PLUGIN_IDS.delivery}`);
+    const servers = within(await screen.findByRole('list', { name: 'MCP servers with an address' }));
+    expect(await servers.findByRole('link', { name: 'Open the connector for board' })).toHaveAttribute(
+      ...['href', `/o/acme/settings/connectors/${CONNECTOR_IDS.board}`],
+    );
+    expect(servers.getByRole('link', { name: 'Add a connector for metrics' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/connectors/new?plugin=${PLUGIN_IDS.delivery}&server=metrics`),
+    );
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('is for administrators to connect when the plugin is shared, also of a project', async () => {
+    const plugin = { ...delivery, scope: 'project' as const, projectId: PLUGIN_IDS.notes };
+    const { unmount } = open(`/${plugin.id}`, { role: 'member', plugins: [plugin] });
+    expect(await screen.findByText('An administrator can add a connector for it.')).toBeInTheDocument();
+    unmount();
+    open(`/${plugin.id}`, { plugins: [plugin] });
+    expect(await screen.findByText(/one of the organization, not only of the project/)).toBeInTheDocument();
+  });
+
+  it('gets a connector whose address and place are not a choice', async () => {
+    const { server, user, router, container } = open(`/${PLUGIN_IDS.delivery}`);
+    const connectors = '/api/v1/orgs/acme/connectors';
+    server.on(`POST ${connectors}`, () => apiError(500, 'internal', 'Not in this test.'));
+    await user.click(await screen.findByRole('link', { name: 'Add a connector for metrics' }));
+    expect(router.state.location.pathname).toBe('/o/acme/settings/connectors/new');
+    const next = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    };
+    expect(await screen.findByText(/Sessions with the plugin delivery have it/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Only me' })).toBeNull();
+    await next();
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveAttribute('readonly');
+    expect(await axeViolations(container)).toEqual([]);
+    await next();
+    expect(screen.getByRole('textbox', { name: 'Name of the header' })).toHaveValue('X-Metrics-Key');
+    await next();
+    await user.click(screen.getByRole('button', { name: 'Create connector' }));
+    await waitFor(() => {
+      expect(bodies(server.callsTo(`POST ${connectors}`))).toEqual([
+        {
+          ...{ name: 'delivery-metrics', displayName: 'delivery metrics', scope: 'organization' },
+          ...{ transport: 'http', url: 'https://metrics.example.test/mcp', credentialMode: 'per_user' },
+          ...{ auth: 'static_header', headerName: 'X-Metrics-Key' },
+          plugin: { id: PLUGIN_IDS.delivery, server: 'metrics' },
+        },
+      ]);
+    });
   });
 });
 

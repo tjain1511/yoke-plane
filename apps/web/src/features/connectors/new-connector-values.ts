@@ -4,6 +4,8 @@ import {
   type ConnectorScope,
   type ConnectorTransport,
   CreateConnector,
+  type PluginRemoteServer,
+  type PluginView,
 } from '@yoke/contracts';
 import { sentence } from '../../lib/format.ts';
 
@@ -42,6 +44,26 @@ export const EMPTY: NewConnectorValues = {
   name: '',
 };
 
+/** The server of a plugin that the connector is for. */
+export interface OfPlugin {
+  plugin: Pick<PluginView, 'id' | 'name' | 'scope'>;
+  server: PluginRemoteServer;
+}
+
+/** What is known from the plugin. Of the headers it wants, the names say how it is signed in to. */
+export function valuesFor({ plugin, server }: OfPlugin): NewConnectorValues {
+  const displayName = `${plugin.name} ${server.name}`;
+  const [header, ...others] = server.headers ?? [];
+  const own = header !== undefined && others.length === 0 && header.toLowerCase() !== 'authorization';
+  return {
+    ...EMPTY,
+    ...{ url: server.url, displayName, name: suggestName(displayName) },
+    scope: plugin.scope === 'personal' ? 'personal' : 'organization',
+    ...(own && { auth: 'static_header', headerName: header }),
+    ...(server.headers?.length === 0 && { auth: 'oauth' }),
+  };
+}
+
 /** The steps before the connector exists, and what is asked in each. */
 export const FIELDS_OF_STEP: readonly (readonly NewConnectorField[])[] = [
   ['scope', 'credentialMode'],
@@ -60,7 +82,7 @@ const variables = (text: string) =>
     }),
   );
 
-function toCandidate(values: NewConnectorValues) {
+function toCandidate(values: NewConnectorValues, of?: OfPlugin) {
   const { scope, transport, auth, displayName, name } = values;
   const common = {
     scope,
@@ -74,6 +96,7 @@ function toCandidate(values: NewConnectorValues) {
         ...common,
         transport,
         url: values.url.trim(),
+        ...(of && { plugin: { id: of.plugin.id, server: of.server.name } }),
         ...(auth === 'static_header' && { headerName: values.headerName.trim() }),
       }
     : {
@@ -101,8 +124,9 @@ export const isField = (path: unknown): path is NewConnectorField =>
 /** What the contract does not accept, at the field where it can be corrected. */
 export function check(
   values: NewConnectorValues,
+  of?: OfPlugin,
 ): { ok: true; input: CreateConnector } | { ok: false; problems: Problems } {
-  const parsed = CreateConnector.safeParse(toCandidate(values));
+  const parsed = CreateConnector.safeParse(toCandidate(values, of));
   if (parsed.success) return { ok: true, input: parsed.data };
   const problems: Problems = {};
   for (const { path, message } of parsed.error.issues) {

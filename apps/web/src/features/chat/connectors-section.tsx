@@ -1,10 +1,16 @@
 import type { Session, SessionConnectorView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Alert, Avatar, LoadingRows } from '@yoke/ui';
+import type { ReactNode } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useConnectors, usePutSessionConnectors, useSessionConnectors } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
-import { choiceOf, type ConnectorChoice, ConnectorChoices } from '../connectors/connector-choices.tsx';
+import {
+  choiceOf,
+  type ConnectorChoice,
+  ConnectorChoices,
+  CredentialLink,
+} from '../connectors/connector-choices.tsx';
 import { SCOPE_NAMES } from '../connectors/connectors.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { DetailsSection } from './details-section.tsx';
@@ -41,32 +47,45 @@ export function ConnectorsSection({ org, session, access }: ConnectorsSectionPro
 
 const Loading = () => <LoadingRows label="Loading the connectors" rows={2} />;
 
-function Granted({ granted }: { granted: SessionConnectorView[] }) {
-  return (
-    <>
-      <ul aria-label="Connectors" className="grid gap-3">
-        {granted.map(({ id, name, displayName, scope, status, needsCredential }) => (
-          <li key={id} className="flex items-start gap-2">
-            <Avatar decorative size="sm" name={displayName} />
-            <div className="grid min-w-0 gap-0.5 pt-0.5">
-              <span className="font-medium wrap-anywhere">{displayName}</span>
-              <span className="text-xs text-muted-foreground wrap-anywhere">
-                <span className="font-mono">{name}</span>, {SCOPE_NAMES[scope].toLowerCase()}
-                {status === 'disabled' ? ', disabled' : needsCredential && ', without a credential'}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="text-xs text-muted-foreground">Only the owner of an open session can change them.</p>
-    </>
-  );
-}
+const Granted = ({ granted }: { granted: SessionConnectorView[] }) => (
+  <>
+    <List label="Connectors" granted={granted} />
+    <p className="text-xs text-muted-foreground">Only the owner of an open session can change them.</p>
+  </>
+);
+
+/** What cannot be changed here. */
+const List = ({
+  label,
+  granted,
+  children,
+}: {
+  label: string;
+  granted: SessionConnectorView[];
+  children?: (id: string) => ReactNode;
+}) => (
+  <ul aria-label={label} className="grid gap-3">
+    {granted.map(({ id, name, displayName, scope, status, plugin, needsCredential }) => (
+      <li key={id} className="flex items-start gap-2">
+        <Avatar decorative size="sm" name={displayName} />
+        <div className="grid min-w-0 gap-0.5 pt-0.5">
+          <span className="font-medium wrap-anywhere">{displayName}</span>
+          <span className="text-xs text-muted-foreground wrap-anywhere">
+            <span className="font-mono">{name}</span>, {SCOPE_NAMES[scope].toLowerCase()}
+            {plugin && `, of the plugin ${plugin.name}`}
+            {status === 'disabled' ? ', disabled' : needsCredential && ', without a credential'}
+          </span>
+          {children?.(id)}
+        </div>
+      </li>
+    ))}
+  </ul>
+);
 
 function Change({
   org,
   sessionId,
-  granted,
+  granted: all,
 }: {
   org: string;
   sessionId: string;
@@ -76,7 +95,12 @@ function Change({
   const catalogue = useConnectors(org);
   const put = usePutSessionConnectors(org, sessionId);
   if (catalogue.isPending) return <Loading />;
-  const known = catalogue.data?.items ?? [];
+  const [granted, ofPlugins] = [
+    all.filter(({ plugin }) => plugin === null),
+    all.filter(({ plugin }) => plugin !== null),
+  ];
+  const connectors = catalogue.data?.items ?? [];
+  const known = connectors.filter(({ plugin }) => plugin === null);
   const choices: ConnectorChoice[] = [
     ...known.map(choiceOf),
     // The catalogue may not have loaded. What the session has can be taken away all the same.
@@ -91,7 +115,7 @@ function Change({
           {errorMessage(catalogue.error)}
         </Alert>
       )}
-      {choices.length === 0 ? (
+      {choices.length === 0 && ofPlugins.length > 0 ? null : choices.length === 0 ? (
         <p>
           There are no connectors yet.{' '}
           <Link
@@ -118,6 +142,14 @@ function Change({
         <Alert variant="destructive" title="The connectors were not changed">
           {errorMessage(put.error)}
         </Alert>
+      )}
+      {ofPlugins.length > 0 && (
+        <List label="Connectors of plugins" granted={ofPlugins}>
+          {(id) => {
+            const connector = connectors.find((one) => one.id === id);
+            return connector && <CredentialLink choice={choiceOf(connector)} />;
+          }}
+        </List>
       )}
       {choices.length > 0 && (
         <p className="text-xs text-muted-foreground">

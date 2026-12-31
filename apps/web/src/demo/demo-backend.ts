@@ -515,7 +515,10 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       return json({ items, nextCursor: hasMore ? String(items[0]?.seq) : null });
     }
     if (resource === 'usage') return json(data.sessionUsage(target.session.harness));
-    if (resource === 'connectors') return connectors.sessionRoute(target.session.id, method, body);
+    if (resource === 'connectors') {
+      const { id } = target.session;
+      return connectors.sessionRoute(id, method, body, plugins.of(id));
+    }
     if (resource === 'skills') return skills.sessionRoute(target.session.id, method, body);
     if (resource === 'plugins') return plugins.sessionRoute(target.session.id, method, body);
     if (resource === 'access' || resource === 'pages' || resource === 'ssh') {

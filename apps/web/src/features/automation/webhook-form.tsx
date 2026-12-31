@@ -558,12 +558,12 @@ function ConnectorFields({ values: { connectorIds }, problems, onChange }: Field
       </Alert>
       <Loaded query={connectors} failure="The connectors could not be loaded" headingAs="h3">
         {({ items }) =>
-          items.length === 0 ? (
+          items.every(({ plugin }) => plugin !== null) ? (
             <p className="text-sm text-muted-foreground">There are none yet. The agent works without.</p>
           ) : (
             <ConnectorChoices
               label="Connectors"
-              choices={items.map(choiceOf)}
+              choices={items.filter(({ plugin }) => plugin === null).map(choiceOf)}
               selected={connectorIds}
               onChange={(selected) => {
                 onChange({ connectorIds: selected });

@@ -69,6 +69,7 @@ describe('the catalogue', () => {
       expect.stringMatching(/Customer database.*OAuth.*Sign-in of the organizationSign-in ended/),
       expect.stringMatching(/Design files.*OAuth.*Your sign-inSigned in/),
       expect.stringMatching(/Team calendar.*OAuth.*Your sign-inNot signed in/),
+      expect.stringMatching(/Delivery board.*Of the plugin delivery.*Shared/),
     ]);
     expect(rows[1]).not.toHaveTextContent('Tools changed');
     expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute(

@@ -17,4 +17,7 @@ export const NewProviderSearch = z.object({
 export const NewConnectorSearch = z.object({
   /** The connector that the first steps created, so that a reload goes on from there. */
   connector: Id.optional().catch(undefined),
+  /** The plugin whose server the connector is for, and the plugin's name for it. */
+  plugin: Id.optional().catch(undefined),
+  server: z.string().optional().catch(undefined),
 });

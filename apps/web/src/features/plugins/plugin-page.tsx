@@ -1,4 +1,10 @@
-import type { PluginDifference, PluginUpdate, PluginView } from '@yoke/contracts';
+import {
+  hasPlaceholder,
+  type PluginDifference,
+  type PluginRemoteServer,
+  type PluginUpdate,
+  type PluginView,
+} from '@yoke/contracts';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Alert,
@@ -17,6 +23,7 @@ import {
   LoadingLine,
   PageHeader,
   RelativeTime,
+  Skeleton,
   Switch,
   toast,
 } from '@yoke/ui';
@@ -33,7 +40,10 @@ import {
   useRemovePlugin,
   useUpdatePlugin,
 } from '../../api/plugins-queries.ts';
+import { useConnectors } from '../../api/queries.ts';
+import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { connectorProblem } from '../connectors/connectors.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { EnabledBadge, Facts } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
@@ -182,6 +192,7 @@ function Plugin({ plugin }: { plugin: PluginView }) {
               contents={contents}
               harnesses={harnesses}
               script={(path) => <FileView plugin={plugin} path={path} />}
+              remote={(server) => <ServerConnector plugin={plugin} server={server} />}
             />
           </CardContent>
         </Card>
@@ -276,9 +287,64 @@ function About({ plugin }: { plugin: PluginView }) {
   );
 }
 
+/** The connector for a server with an address, or the way to one. */
+function ServerConnector({ plugin, server }: { plugin: PluginView; server: PluginRemoteServer }) {
+  const { slug, access } = useOrg();
+  const connectors = useConnectors(slug, { enabled: access.useConnectors });
+  const text = (value: string) => <span className="text-xs text-muted-foreground">{value}</span>;
+  if (hasPlaceholder(server)) {
+    return text('Its address has a value of the machine in it. Add a connector of its own instead.');
+  }
+  if (!access.useConnectors) return null;
+  if (connectors.isPending) return <Skeleton className="w-24" />;
+  // Whether there is one is not known, so none is offered.
+  if (!connectors.data) return text('The connectors could not be loaded.');
+  const connector = connectors.data.items.find(
+    (one) => one.plugin?.id === plugin.id && one.plugin.server === server.name,
+  );
+  if (connector) {
+    const problem = connectorProblem(connector);
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <Badge variant={problem === null ? 'success' : 'warning'}>
+          {problem === null ? 'Connected' : sentence(problem)}
+        </Badge>
+        <Button asChild size="sm" variant="outline">
+          <Link
+            to="/o/$orgSlug/settings/connectors/$connectorId"
+            params={{ orgSlug: slug, connectorId: connector.id }}
+            aria-label={`Open the connector for ${server.name}`}
+          >
+            Open connector
+          </Link>
+        </Button>
+      </span>
+    );
+  }
+  if (plugin.scope !== 'personal' && !access.manageSharedConnectors) {
+    return text('An administrator can add a connector for it.');
+  }
+  return (
+    <span className="grid gap-1 justify-items-start">
+      <Button asChild size="sm" variant="outline">
+        <Link
+          to="/o/$orgSlug/settings/connectors/new"
+          params={{ orgSlug: slug }}
+          search={{ plugin: plugin.id, server: server.name }}
+          aria-label={`Add a connector for ${server.name}`}
+        >
+          Add connector
+        </Link>
+      </Button>
+      {plugin.scope === 'project' && text('It is one of the organization, not only of the project.')}
+    </span>
+  );
+}
+
 const CHANGES = [
   ['hooks', 'Hooks'],
   ['servers', 'MCP servers'],
+  ['remoteServers', 'MCP servers with an address'],
   ['scripts', 'Files that can be run'],
   ['parts', 'Skills, commands and subagents'],
 ] as const;
@@ -309,6 +375,12 @@ function Update({
         <p>Only texts and files changed that nothing runs.</p>
       ) : (
         changes.map(([key, title]) => <Difference key={key} title={title} difference={update[key]} />)
+      )}
+      {update.remoteServers.removed.length > 0 && (
+        <p>
+          A connector for a server that is gone or has moved is deleted with the update, and so are
+          everybody&apos;s credentials for it.
+        </p>
       )}
       {asks && <Acknowledge checked={seen} shared={plugin.scope !== 'personal'} onChange={setSeen} />}
       {refresh.isError && (
@@ -426,7 +498,13 @@ function VersionsCard({ plugin }: { plugin: PluginView }) {
   );
 }
 
-function DeleteDialog({ plugin: { id, name }, onClose }: { plugin: PluginView; onClose: () => void }) {
+function DeleteDialog({
+  plugin: { id, name, contents },
+  onClose,
+}: {
+  plugin: PluginView;
+  onClose: () => void;
+}) {
   const { slug } = useOrg();
   const navigate = useNavigate();
   const remove = useRemovePlugin(slug, id);
@@ -447,8 +525,9 @@ function DeleteDialog({ plugin: { id, name }, onClose }: { plugin: PluginView; o
         });
       }}
     >
-      Sessions that have it lose it from their next turn on. All its versions are deleted for good. To stop it
-      for a while, disable it instead.
+      Sessions that have it lose it from their next turn on. All its versions are deleted for good
+      {contents.remoteServers.length > 0 && ', with its connectors and everybody’s credentials for them'}. To
+      stop it for a while, disable it instead.
     </ConfirmDialog>
   );
 }
