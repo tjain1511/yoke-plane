@@ -64,7 +64,11 @@ export interface CredentialFieldsProps {
 export function CredentialFields({ connector, submitLabel, onSaved, leave }: CredentialFieldsProps) {
   const { slug } = useOrg();
   const put = usePutConnectorCredential(slug, connector.id);
-  const form = useForm({ resolver: zodResolver(CredentialForm), defaultValues: { credential: '' } });
+  const form = useForm({
+    mode: 'onChange',
+    resolver: zodResolver(CredentialForm),
+    defaultValues: { credential: '' },
+  });
   const problem = form.formState.errors.credential?.message;
   const submit = form.handleSubmit(({ credential }) => {
     // Whatever comes of it, the credential does not stay in the page.

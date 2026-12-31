@@ -138,6 +138,7 @@ function ProviderForm<Input extends object>({
   const { settings, credentials, credentialName, installsHarnesses } = PROVIDER_FORMS[kind];
   const secretName = lowerFirst(credentialName);
   const form = useForm<ProviderFormValues>({
+    mode: 'onChange',
     resolver: zodResolver(providerFormSchema(kind, { isVersion })),
     defaultValues: initial,
   });
