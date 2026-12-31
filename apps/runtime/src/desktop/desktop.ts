@@ -9,8 +9,9 @@ import type { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DesktopProblem, type DesktopStep } from '@yoke/contracts';
 import type { Logger } from 'pino';
+import { SessionBrowser } from './browser.ts';
 import { joinVnc, newVncPassword, type VncConnection, vncPasswordFile } from './rfb.ts';
-import { BROWSER_SCRIPT, windowManagerConfig } from './session.ts';
+import { BROWSER_SCRIPT, MANAGED_BROWSER_SCRIPT, windowManagerConfig } from './session.ts';
 
 export interface DesktopOptions {
   /** `always`: from the start of the machine on. `off`: never. */
@@ -81,6 +82,33 @@ export class Desktop {
   readonly #listeners = new Set<(step: DesktopStep) => void>();
   #step: DesktopStep | undefined;
   #closed = false;
+  #browser: SessionBrowser | undefined;
+  #launcher: string | undefined;
+
+  get browserPort(): number | undefined {
+    return this.#browser?.port;
+  }
+
+  get offersBrowser(): boolean {
+    return this.#browser !== undefined;
+  }
+
+  async enableBrowser(): Promise<void> {
+    const { installerDir, env } = this.#options;
+    if (!installerDir || !this.isOffered) return;
+    const launcher = join(installerDir, 'user/open');
+    await writeFile(launcher, MANAGED_BROWSER_SCRIPT, { mode: 0o700 });
+    const browser = new SessionBrowser();
+    await browser.listen(installerDir, async () => {
+      if (this.#running && this.#installerState('browser') === 'failed') {
+        if (await this.#askInstaller()) await sleep(this.#timing.pollMs);
+      }
+      const { display } = await this.#ensure();
+      return { ...env(), DISPLAY: display };
+    });
+    this.#browser = browser;
+    this.#launcher = launcher;
+  }
 
   constructor(options: DesktopOptions) {
     this.#options = options;
@@ -100,7 +128,7 @@ export class Desktop {
 
   /** Browser discovery for terminal and SSH clients without changing the harness PATH. */
   get shellEnv(): Record<string, string> {
-    const browser = this.#running?.browser;
+    const browser = this.#launcher ?? this.#running?.browser;
     return browser ? { ...this.env, BROWSER: browser } : this.env;
   }
 
@@ -141,6 +169,7 @@ export class Desktop {
 
   async close(): Promise<void> {
     this.#closed = true;
+    this.#browser?.close();
     // What is being installed is of no use any more, and ends with the machine.
     const running = this.#running;
     if (running) await this.#end(running);
@@ -188,11 +217,11 @@ export class Desktop {
     return running;
   }
 
-  #installerState(): string {
+  #installerState(file = 'state'): string {
     const { installerDir } = this.#options;
     if (installerDir === undefined) return '';
     try {
-      return readFileSync(join(installerDir, 'state'), 'utf8').trim();
+      return readFileSync(join(installerDir, file), 'utf8').trim();
     } catch {
       return '';
     }
@@ -250,7 +279,8 @@ export class Desktop {
     const file = (name: string) => join(directory, name);
     const passwords = { drive: newVncPassword(), watch: newVncPassword() };
     await writeFile(file('passwords'), vncPasswordFile(passwords), { mode: 0o600 });
-    await writeFile(file('browser'), BROWSER_SCRIPT, { mode: 0o700 });
+    if (this.#launcher) await symlink(this.#launcher, file('browser'));
+    else await writeFile(file('browser'), BROWSER_SCRIPT, { mode: 0o700 });
     const hasBrowser = this.#options.installerDir !== undefined || BROWSERS.some(onPath);
     if (hasBrowser) {
       await mkdir(file('bin'));
@@ -283,7 +313,10 @@ export class Desktop {
       }
       server.once('exit', (code, signal) => {
         if (!this.#closed) log.warn({ code, signal }, 'the desktop ended');
-        if (this.#running === running) this.#running = undefined;
+        if (this.#running === running) {
+          this.#browser?.stop();
+          this.#running = undefined;
+        }
         rm(directory, { recursive: true, force: true }).catch(() => undefined);
       });
       this.#manageWindows(running, workdir());

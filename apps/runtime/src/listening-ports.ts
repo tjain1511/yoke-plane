@@ -89,6 +89,21 @@ function ownersOf(inodes: ReadonlySet<string>): Map<string, Owner> {
   return owners;
 }
 
+function listeners(): Socket[] {
+  return ['tcp', 'tcp6'].flatMap((table) => parseListening(read(`/proc/net/${table}`)));
+}
+
+/** agent-browser also binds a private WebSocket for streaming. Even a manually named port must skip it. */
+export function isBrowserControllerPort(port: number): boolean {
+  const inodes = new Set(
+    listeners()
+      .filter((item) => item.port === port)
+      .map(({ inode }) => inode),
+  );
+  if (!inodes.size) return false;
+  return [...ownersOf(inodes).values()].some(({ name }) => name === 'agent-browser');
+}
+
 function descendsFrom(pid: number, ancestor: number): boolean {
   let current = pid;
   for (let depth = 0; depth < 100 && current > 1; depth++) {
@@ -136,9 +151,7 @@ export class PortWatch {
   }
 
   #look(isFirst: boolean): void {
-    const sockets = ['tcp', 'tcp6']
-      .flatMap((table) => parseListening(read(`/proc/net/${table}`)))
-      .filter(({ port }) => this.#isInteresting(port));
+    const sockets = listeners().filter(({ port }) => this.#isInteresting(port));
     const fresh = new Set(sockets.map(({ inode }) => inode).filter((inode) => !this.#owners.has(inode)));
     if (fresh.size > 0) {
       const owners = ownersOf(fresh);
@@ -154,6 +167,7 @@ export class PortWatch {
     const now = new Map<number, ListeningPort>();
     for (const { port, inode } of sockets) {
       const owner = this.#owners.get(inode) ?? null;
+      if (owner?.name === 'agent-browser') continue;
       if (this.#services.has(inode) || !this.#isOurs(owner)) continue;
       const name = owner?.name === '' ? undefined : owner?.name;
       now.set(port, { port, process: name ?? now.get(port)?.process ?? null });

@@ -348,16 +348,17 @@ The Terminal button in a session's header opens a shell on its machine. It works
 
 The Desktop button in a session's header shows the screen of its machine ([ADR 0040](../architecture/decisions/0040-desktop-of-a-machine.md)). It works in the Compose stack with the local provider, whose image (`localhost/yoke-plane-local-machine`, the target `machine` of `Containerfile.dev`) has the programs, but no browser.
 
-- **On other machines** they are installed when somebody opens the desktop for the first time. **Desktop** in the provider profile changes that to "with every machine" or "never".
+- **On other machines** they are installed on the first request from Desktop, a browser link or `agent-browser`. **Desktop** in the provider profile changes that to "with every machine" or "never".
 
   | Machine | From the distribution | Beside it |
   | --- | --- | --- |
-  | Debian, Ubuntu (`apt-get`) | `tigervnc-standalone-server`, `tigervnc-common`, `jwm`, `xterm`, `fonts-dejavu-core`; for the browser `libgtk-3-0`, `libasound2` (with `t64` where it is called so), `libdbus-1-3`, `libx11-xcb1`, `libxtst6`, `xz-utils`, `ca-certificates`; `curl` where there is neither that nor `wget` | Firefox ESR, version and SHA-256 in `packages/compute-adapters/src/desktop-install.ts` |
+  | Debian, Ubuntu (`apt-get`) | `tigervnc-standalone-server`, `tigervnc-common`, `jwm`, `xterm`, `fonts-dejavu-core`; for the browser `libgtk-3-0`, `libasound2` (with `t64` where it is called so), `libdbus-1-3`, `libx11-xcb1`, `libxtst6`, `xz-utils`, `ca-certificates`; `curl` where there is neither that nor `wget` | Firefox ESR and agent-browser 0.45.1, versions and SHA-256 in `packages/compute-adapters/src/desktop-install.ts` |
   | Alpine (local provider) | `tigervnc`, `jwm`, `xterm`, `font-dejavu`, in the image | nothing |
-  | Others | An image that has `Xvnc`, `jwm` and `xterm` works | A browser of the image is used |
+  | Others | An image that has `Xvnc`, `jwm` and `xterm` works | Control needs Firefox 150+, glibc, tar and curl or wget on x64 or arm64 |
 
 - **On the machine:** `/run/yoke-desktop/state` says how far it is and `/run/yoke-desktop/log` has the output and the times of the installation.
-- **Browser sign-in.** Open Desktop first. New Terminal tabs and SSH shells then inherit `DISPLAY` and, on machines with a browser installed or expected, `BROWSER`. Existing shells keep their earlier environment. The graphical terminal also has an `xdg-open` fallback. If a command prints a sign-in link while the browser is still installing, leave the command running and paste the link into **Browser** on that desktop once it opens. A callback to `127.0.0.1` goes to the machine running the browser. If the command times out, start sign-in again for a fresh link.
+- **Shared browser.** On supported isolated machines with Desktop enabled, use `agent-browser open https://example.com`, then `agent-browser snapshot -i`. Open **Desktop** to see or operate the same Firefox. Run `agent-browser tab` to list tabs and `agent-browser tab t1` to select the tab with ID `t1`. The first request can take several minutes to install the software. Check `/run/yoke-desktop/browser` for installation progress. Do not run `agent-browser install`.
+- **Sign-in.** The agent can see and use signed-in tabs. Only sign in to accounts you intend to share with the session. The Browser button and OAuth links from programs using `BROWSER` use this same Firefox. If a command prints a link, leave the command running and paste the link into that Firefox. A callback to `127.0.0.1` goes to the machine running the browser.
 - **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. The keyboard button brings up the keyboard of a phone.
 - **The agent** has the desktop from the next turn on. The scripted harness opens a window there with `/show #336699`.
 - **A picture of it** goes into your next message with the camera button.

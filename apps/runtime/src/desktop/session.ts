@@ -6,6 +6,17 @@ const escape = (text: string): string =>
 const TERMINAL =
   "xterm -xrm 'XTerm*selectToClipboard: true' -fa 'DejaVu Sans Mono' -fs 11 -bg '#16181d' -fg '#e6e8ec' -geometry 100x28";
 
+/** The tray and OAuth links attach to the same Firefox as the agent. */
+export const MANAGED_BROWSER_SCRIPT = `#!/bin/sh
+if [ "$#" -eq 0 ]; then
+  agent-browser tab >/dev/null 2>&1 && exit 0
+  exec ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "Could not start the session browser. Try again."; sleep 6'
+fi
+[ "$#" -eq 1 ] || exit 1
+case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
+agent-browser tab new "$1" </dev/null >/dev/null 2>&1 &
+`;
+
 /** Starts whatever browser there is. One that is still being installed says so instead. */
 export const BROWSER_SCRIPT = `#!/bin/sh
 if [ "$#" -gt 0 ]; then

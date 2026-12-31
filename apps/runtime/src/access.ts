@@ -17,6 +17,7 @@ import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
 import { runtimeUrl } from './connection.ts';
 import { type Desktop, DesktopError } from './desktop/desktop.ts';
+import { isBrowserControllerPort } from './listening-ports.ts';
 import { openProcess, type ProcessEnd } from './process.ts';
 import { openTerminal, terminalsWork } from './terminal.ts';
 
@@ -202,6 +203,9 @@ export class AccessTunnels {
       };
     }
     if (port === null) throw new Error('a port grant has no port');
+    if (port === desktop?.browserPort || (desktop?.offersBrowser && isBrowserControllerPort(port))) {
+      throw new Error('private desktop browser port');
+    }
     return openPort(port);
   }
 }
