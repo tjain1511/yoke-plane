@@ -185,14 +185,14 @@ export class AccessTunnels {
     const { workdir, desktop } = this.#options;
     if (kind === 'terminal') {
       const { output, input, resize, close } = await openTerminal(workdir(), undefined, {
-        extraEnv: desktop?.env,
+        extraEnv: desktop?.shellEnv,
       });
       return { input, outputs: [{ stream: output }], resize, close };
     }
     if (kind === 'desktop') return openDesktop(desktop, request, onStep);
     if (kind === 'exec') {
       if (!start) throw new Error('nobody said what to run');
-      const { stdout, stderr, ...process } = await openProcess(start, workdir(), desktop?.env);
+      const { stdout, stderr, ...process } = await openProcess(start, workdir(), desktop?.shellEnv);
       return {
         ...process,
         outputs: [
