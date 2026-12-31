@@ -10,6 +10,10 @@ export interface WorkspaceContextValue {
   session: Session;
   access: SessionAccess;
   outputs: SessionOutputs;
+  /** Whether a turn is queued, running or waiting for an approval. */
+  isBusy: boolean;
+  /** Changes with every event about the repositories. */
+  repositorySeq: number;
   place: Place;
   go: Go;
   preferences: ViewPreferences;
@@ -24,6 +28,6 @@ export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null
 
 export function useWorkspaceContext(): WorkspaceContextValue {
   const value = useContext(WorkspaceContext);
-  if (!value) throw new Error('useWorkspaceContext must be used inside WorkspacePanel');
+  if (!value) throw new Error('useWorkspaceContext must be used inside WorkspaceViews');
   return value;
 }

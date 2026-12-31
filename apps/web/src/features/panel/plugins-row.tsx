@@ -1,6 +1,7 @@
 import type { Session, SessionPluginView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Alert, LoadingRows } from '@yoke/ui';
+import { Blocks } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import { usePutSessionPlugins, useSessionPlugins, usePlugins } from '../../api/plugins-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
@@ -8,23 +9,36 @@ import { useOrg } from '../shell/org-context.ts';
 import { SkillChoices } from '../skills/skill-choices.tsx';
 import { choiceOf } from '../plugins/plugins.ts';
 import { fitsProject, SCOPE_NAMES } from '../skills/skills.ts';
-import { DetailsSection } from './details-section.tsx';
+import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
-interface PluginsSectionProps {
+interface PluginsRowProps extends RowState {
   org: string;
   session: Session;
   access: SessionAccess;
 }
 
 /** The plugins of this session, and for its owner a way to change them. */
-export function PluginsSection({ org, session, access }: PluginsSectionProps) {
+export function PluginsRow({ org, session, access, ...row }: PluginsRowProps) {
   const plugins = useSessionPlugins(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = plugins.data?.items;
-  // Nothing to see and nothing to do.
-  if (!canChange && !plugins.isError && !granted?.length) return null;
+  // One that has nothing is only there while somebody adds something.
+  if (!row.open && !plugins.isError && !granted?.length) return null;
+  const problem =
+    !granted && plugins.isError
+      ? 'They could not be loaded'
+      : granted?.some((plugin) => plugin.status === 'disabled' || isWithoutConnectors(plugin))
+        ? 'Not all of them can be used'
+        : null;
   return (
-    <DetailsSection title="Plugins">
+    <ExpandableRow
+      {...row}
+      icon={Blocks}
+      label="Plugins"
+      summary={granted ? namesOf(granted.map(({ name }) => name)) : plugins.isError ? 'Not loaded' : ''}
+      count={granted?.length ?? 0}
+      problem={problem}
+    >
       {plugins.isError && !granted ? (
         <Alert variant="destructive" title="The plugins could not be loaded">
           {errorMessage(plugins.error)}
@@ -36,17 +50,18 @@ export function PluginsSection({ org, session, access }: PluginsSectionProps) {
       ) : (
         <Granted granted={granted} />
       )}
-    </DetailsSection>
+    </ExpandableRow>
   );
 }
 
 const Loading = () => <LoadingRows label="Loading the plugins" rows={2} />;
 
+const isWithoutConnectors = ({ withoutConnectors, contents }: SessionPluginView) =>
+  withoutConnectors && contents.remoteServers.length > 0;
+
 /** Why the agent does not have what the page of the plugin promises. */
 const WithoutConnectors = ({ granted, canChange }: { granted: SessionPluginView[]; canChange: boolean }) => {
-  const names = granted
-    .filter(({ withoutConnectors, contents }) => withoutConnectors && contents.remoteServers.length > 0)
-    .map(({ name }) => name);
+  const names = granted.filter(isWithoutConnectors).map(({ name }) => name);
   return (
     names.length > 0 && (
       <Alert title={`Without the connectors of ${names.join(', ')}`}>
