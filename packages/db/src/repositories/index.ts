@@ -45,6 +45,7 @@ export * from './skills.ts';
 export * from './turn-usage.ts';
 export * from './turns.ts';
 export * from './usage.ts';
+export * from './ssh-connections.ts';
 export * from './ssh-keys.ts';
 export * from './web-sessions.ts';
 export * from './webhooks.ts';

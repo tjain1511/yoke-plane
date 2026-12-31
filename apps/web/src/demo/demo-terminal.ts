@@ -11,6 +11,7 @@ import {
   OpenAccess,
   OpenPage,
   type Session,
+  type SshEnded,
   type SshKey,
   type SshOpened,
   type SshServer,
@@ -25,6 +26,8 @@ const DEMO_SSH: SshServer = {
   port: 2222,
   hostKey: { type: 'ssh-ed25519', fingerprint: 'SHA256:pZ0madeUpForTheDemoAndOfNoUseAnywhere0000000' },
 };
+/** `?ssh=` in the address: `open` (people are connected), `keys` (no names) or `no-key` (nor a key). */
+const demoSsh = () => new URLSearchParams(location.search).get('ssh');
 let demoKeys: SshKey[] = [
   {
     id: '00000000-0000-4000-8000-0000000000b1',
@@ -57,6 +60,41 @@ export function sshKeyRoute(method: string, id: string | undefined, body: unknow
   return Response.json(key, { status: 201 });
 }
 
+const at = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+const newGrant = (session: Session): AccessGrant => ({
+  id: crypto.randomUUID(),
+  sessionId: session.id,
+  generation: session.machine?.generation ?? 1,
+  kind: 'terminal',
+  port: null,
+  viewOnly: false,
+  clipboard: false,
+  label: null,
+  userId: ME.user.id,
+  user: ME.user,
+  createdAt: at(0),
+  expiresAt: at(3_600),
+  connectedAt: null,
+  endedAt: null,
+  endReason: null,
+  openedHere: true,
+  address: null,
+  public: false,
+  ssh: null,
+});
+/** An editor with a one-time name, and a shell with a key. */
+const demoLogins = (session: Session): AccessGrant[] => {
+  const login = {
+    ...newGrant(session),
+    ...({ kind: 'ssh', createdAt: at(-900), connectedAt: at(-890), expiresAt: at(27_900) } as const),
+  };
+  const key = { name: 'laptop', fingerprintEnd: '00000000' };
+  return [
+    { ...login, ssh: { by: 'name', key: null, connections: 2 } },
+    { ...login, id: crypto.randomUUID(), openedHere: false, ssh: { by: 'key', key, connections: 1 } },
+  ];
+};
+
 /** Answers what the terminal and the ports ask, as the API does for the owner of a session. */
 export function accessRoute(
   session: Session,
@@ -71,8 +109,14 @@ export function accessRoute(
         : session.machine?.status === 'running'
           ? null
           : 'machine_not_running';
+  if (demoSsh() === 'open' && !DEMO_PAGES.has(session.id)) DEMO_PAGES.set(session.id, demoLogins(session));
   const pages = DEMO_PAGES.get(session.id) ?? [];
   if (method === 'DELETE') {
+    if (resource === 'ssh') {
+      const rest = pages.filter(({ kind }) => kind !== 'ssh');
+      DEMO_PAGES.set(session.id, rest);
+      return Response.json({ ended: pages.length - rest.length } satisfies SshEnded);
+    }
     const page = pages.find(({ id }) => id === grantId);
     DEMO_PAGES.set(
       session.id,
@@ -86,7 +130,12 @@ export function accessRoute(
       terminal: offer,
       port: offer,
       page: offer,
-      ssh: offer,
+      ssh: {
+        ...offer,
+        names: demoSsh() !== 'keys' && demoSsh() !== 'no-key',
+        hasKey: demoKeys.length > 0 && demoSsh() !== 'no-key',
+        directory: '/home/yoke/work',
+      },
       desktop: { ...offer, mayDrive: refusal === null, watchFirst: false },
       allowedPorts: ['1-65535'],
       publicPages: true,
@@ -106,31 +155,14 @@ export function accessRoute(
     const error = { code: 'machine_not_running', message: 'the machine of the session is not running' };
     return Response.json({ error }, { status: 409 });
   }
-  const now = Date.now();
-  const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
-  const id = crypto.randomUUID();
-  const grant: AccessGrant = {
-    id,
-    sessionId: session.id,
-    generation: session.machine?.generation ?? 1,
-    kind: 'terminal',
-    port: null,
-    viewOnly: false,
-    clipboard: false,
-    label: null,
-    userId: ME.user.id,
-    user: ME.user,
-    createdAt: at(0),
-    expiresAt: at(3_600),
-    connectedAt: null,
-    endedAt: null,
-    endReason: null,
-    openedHere: true,
-    address: null,
-    public: false,
-  };
+  const grant = newGrant(session);
+  const { id } = grant;
   if (resource === 'ssh') {
-    const login: AccessGrant = { ...grant, kind: 'ssh' };
+    const login: AccessGrant = {
+      ...grant,
+      kind: 'ssh',
+      ssh: { by: 'name', key: null, connections: 0 },
+    };
     DEMO_PAGES.set(session.id, [...pages, login]);
     return Response.json(
       {

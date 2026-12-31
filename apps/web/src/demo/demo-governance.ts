@@ -455,6 +455,11 @@ const REGISTRY: Record<SettingKey, Described> = {
     'Whether people may reach the machines of their sessions with SSH and with an editor on their computer. Needs the web terminal to be allowed too. Turned off, open connections end at once.',
     { ...access, scopes: TO_PROJECT },
   ),
+  'access.sshNamesEnabled': described(
+    'One-time SSH names',
+    'Whether Open in editor and the SSH command work without a key: they then use a name that lets in whoever has it, until it ends. Turned off, only SSH keys that people registered open a session, each person has to add one first, and names given out before stop working at once.',
+    { ...access, scopes: TO_PROJECT },
+  ),
   'access.maxGrantSeconds': described(
     'Longest access',
     'How long a terminal, a shared port or an SSH login may stay open before it has to be opened anew.',

@@ -300,6 +300,17 @@ export async function findSshLogin(
   return rows[0];
 }
 
+/** Cross-tenant: the SSH grant of a name that a setting ended before its time. It logs nobody in. */
+export async function findDisabledSshLogin(
+  db: Db,
+  { login, now }: { login: string; now: Date },
+): Promise<GrantPlace | undefined> {
+  const { rows } = await sql<GrantPlace>`
+    select id, organization_id as "organizationId"
+    from disabled_ssh_login(${hashToken(login)}, ${now})`.execute(db);
+  return rows[0];
+}
+
 /** Cross-tenant: for logins with a key, which name only the session. */
 export async function organizationOfSession(db: Db, sessionId: string): Promise<string | undefined> {
   const { rows } = await sql<{ id: string | null }>`

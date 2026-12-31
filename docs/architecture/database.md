@@ -102,6 +102,7 @@ erDiagram
 | `session_activities` | Subagents and background commands, as they are now (M11) | primary key (`turn_id`, `id`), `session_id`, `status`, `activity jsonb`, `updated_at`, `stop_requested_at`, `stop_delivered_at` |
 | `access_grants` | Terminals, ports, SSH logins and desktops that somebody opened (M7, M15, M16) | `session_id`, `session_vm_id`, `generation`, `user_id`, `web_session_id`, `kind` (`terminal|port|page|ssh|exec|desktop`), `target_port`, `view_only` and `clipboard` (of a desktop), `label`, `page_grant_id` (the page or SSH login a connection belongs to), `page_name` and `is_public` (pages), `ssh_key_id` (SSH with a key), `ticket_hash` and `machine_token_hash` with when they were used, `dial_url`, `expires_at`, `connected_at`, `ended_at`, `end_reason`, byte counts |
 | `access_page_visits` | Browsers that a page was opened in | `grant_id`, `user_id`, `web_session_id`, `ticket_hash`, `ticket_expires_at`, `cookie_hash` (null until the ticket was used) |
+| `access_ssh_connections` | SSH connections that are open now, to show them. Deleted when they close | `grant_id`, `opened_at`, `seen_at` (one that was not seen for 90 seconds does not count) |
 | `user_ssh_keys` | Public SSH keys of people, in all their organizations (M15) | `user_id`, `name`, `type`, `public_key`, `fingerprint`, `last_used_at`, `removed_at` |
 | `runtime_tokens` | Bootstrap and resume tokens of runtimes | `session_vm_id`, `token_hash`, `expires_at`, `used_at`, `replaces_id`, `revoked_at` |
 

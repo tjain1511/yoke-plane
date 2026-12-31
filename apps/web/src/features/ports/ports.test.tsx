@@ -24,6 +24,7 @@ const path = `/api/v1/orgs/acme/sessions/${session.id}`;
 const ADDRESS = 'https://3000-abcdefghijklmnop.ports.example.test/';
 const OPEN = `POST ${path}/pages`;
 
+const NO_SSH = { names: true, hasKey: false, directory: null };
 const grant = (changes: Partial<AccessGrant> = {}): AccessGrant => ({
   id: '00000000-0000-4000-8000-000000000077',
   sessionId: session.id,
@@ -43,6 +44,7 @@ const grant = (changes: Partial<AccessGrant> = {}): AccessGrant => ({
   openedHere: true,
   address: ADDRESS,
   public: false,
+  ssh: null,
   ...changes,
 });
 
@@ -57,7 +59,7 @@ async function openPanel({
     terminal: { available: false, refusal: 'disabled' },
     port: { available: refusal === null, refusal },
     page: { available: refusal === null, refusal },
-    ssh: { available: false, refusal: 'not_configured' },
+    ssh: { ...NO_SSH, available: false, refusal: 'not_configured' },
     desktop: { available: false, refusal: 'disabled', mayDrive: false, watchFirst: false },
     allowedPorts,
     publicPages: true,
@@ -89,7 +91,7 @@ async function openPanel({
     await app.user.click(within(panel).getByRole('button', { name: 'Add a port' }));
     return panel;
   };
-  return { ...app, server, has, show, showForm };
+  return { ...app, server, has, show, showForm, state: () => state };
 }
 
 describe('opening a port', () => {
@@ -309,10 +311,14 @@ describe('programs of the person', () => {
     port: 2222,
     hostKey: { type: 'ssh-ed25519', fingerprint: 'SHA256:abc' },
   };
-  const ssh = { ssh: { available: true, refusal: null }, sshServer: server };
+  const ssh = { ssh: { ...NO_SSH, available: true, refusal: null }, sshServer: server };
   const SSH = `POST ${path}/ssh`;
+  const SSH_END = `DELETE ${path}/ssh`;
   const opened: SshOpened = {
-    grant: grant({ kind: 'ssh', port: null, address: null }),
+    grant: grant({
+      ...{ kind: 'ssh', port: null, address: null },
+      ssh: { by: 'name', key: null, connections: 0 },
+    }),
     server,
     username: 'y-secret',
     directory: '/work/app',
@@ -352,11 +358,87 @@ describe('programs of the person', () => {
       app.has([]);
       return Response.json(opened.grant);
     });
-    await app.user.click(await screen.findByRole('button', { name: 'End SSH' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('list', { name: 'Open for SSH' })).not.toBeInTheDocument();
-    });
+    expect(await screen.findByText('Not used yet')).toBeInTheDocument();
+    await app.user.click(await screen.findByRole('button', { name: /^End access: One-time name/ }));
+    expect(await screen.findByText('Nobody has SSH access now.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Open for SSH' })).not.toBeInTheDocument();
+    // The button is gone, and the keyboard is still in the same place.
+    expect(screen.getByRole('group', { name: 'SSH access' })).toHaveFocus();
     expect(app.server.callsTo(remove)).toHaveLength(1);
+  });
+
+  it('are listed with their way in and their connections, and all shut out at once', async () => {
+    const byKey = {
+      ...opened.grant,
+      id: '00000000-0000-4000-8000-000000000078',
+      ssh: { by: 'key' as const, key: { name: 'laptop', fingerprintEnd: 'x7Kq90Zz' }, connections: 1 },
+    };
+    const byName = { ...opened.grant, ssh: { by: 'name' as const, key: null, connections: 2 } };
+    const app = await openPanel({ ...ssh, grants: [byName, byKey] });
+    const list = await screen.findByRole('list', { name: 'Open for SSH' });
+    expect(within(list).getByText('2 connections open')).toBeInTheDocument();
+    expect(within(list).getByText(/^1 connection open/)).toHaveTextContent('x7Kq90Zz');
+    expect(within(list).getAllByText(new RegExp(`Opened by ${ME.user.displayName}.*Ends`))).toHaveLength(2);
+    expect(screen.getByText(/the key can log in again/)).toBeInTheDocument();
+    expect(await axeViolations(app.container)).toEqual([]);
+    app.server.on(SSH_END, () => {
+      app.has([]);
+      return Response.json({ ended: 2 });
+    });
+    await app.user.click(screen.getByRole('button', { name: 'End all SSH access' }));
+    expect(await screen.findByText('Nobody has SSH access now.')).toBeInTheDocument();
+    expect(app.server.callsTo(SSH_END)).toHaveLength(1);
+  });
+
+  it('that were not shut out are still there, with the reason', async () => {
+    const app = await openPanel({ ...ssh, grants: [opened.grant] });
+    app.server.on(`DELETE ${path}/access/${opened.grant.id}`, () => apiError(500, 'internal'));
+    await app.user.click(await screen.findByRole('button', { name: /^End access: One-time name/ }));
+    expect(await screen.findByText('SSH access was not ended')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Open for SSH' })).toBeInTheDocument();
+  });
+
+  it('get in with the key of the person where names are turned off, in one click', async () => {
+    const app = await openPanel({
+      ...ssh,
+      ssh: { available: true, refusal: null, names: false, hasKey: true, directory: '/work/app' },
+    });
+    const [button] = await screen.findAllByRole('button', { name: 'Open in editor' });
+    if (button) await app.user.click(button);
+    expect(await screen.findByText(`ssh -p 2222 ${session.id}@ssh.example.test`)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open VS Code again' })).toHaveAttribute(
+      'href',
+      `vscode://vscode-remote/ssh-remote+${session.id}@ssh.example.test:2222/work/app?windowId=_blank`,
+    );
+    // No secret was asked for.
+    expect(app.server.callsTo(SSH)).toHaveLength(0);
+  });
+
+  it('say that a key is needed, and where to add one', async () => {
+    const app = await openPanel({
+      ...ssh,
+      ssh: { available: true, refusal: null, names: false, hasKey: false, directory: '/work/app' },
+    });
+    await app.user.click(await screen.findByRole('button', { name: 'SSH command' }));
+    expect(await screen.findByText(/^SSH needs a key here/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Settings → SSH keys' })).toHaveAttribute(
+      'href',
+      '/o/acme/settings/ssh-keys',
+    );
+    expect(app.server.callsTo(SSH)).toHaveLength(0);
+    expect(await axeViolations(app.baseElement)).toEqual([]);
+  });
+
+  it('get in with the key when names were turned off since the page asked', async () => {
+    const app = await openPanel({ ...ssh, ssh: { ...ssh.ssh, hasKey: true } });
+    app.server.on(SSH, () => {
+      app.server.on(`GET ${path}/access`, () =>
+        Response.json({ ...app.state(), ssh: { ...ssh.ssh, names: false, hasKey: true } }),
+      );
+      return apiError(422, 'not_allowed_by_policy', 'one-time SSH names are turned off');
+    });
+    await app.user.click(await screen.findByRole('button', { name: 'SSH command' }));
+    expect(await screen.findByText(`ssh -p 2222 ${session.id}@ssh.example.test`)).toBeInTheDocument();
   });
 });
 

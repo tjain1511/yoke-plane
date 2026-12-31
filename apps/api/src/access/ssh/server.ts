@@ -2,25 +2,34 @@ import { once } from 'node:events';
 import { createServer, type Server, type Socket } from 'node:net';
 import { Id, ProcessStart } from '@yoke/contracts';
 import {
+  addSshConnection,
   createSshGrant,
+  findDisabledSshLogin,
   findSshKeyOwners,
   findSshLogin,
   getAccessGrant,
   getMembershipRole,
+  getSession,
+  type GrantPlace,
   organizationOfSession,
+  removeSshConnection,
+  SSH_SEEN_EVERY_MS,
   type StoredGrant,
   type TenantContext,
   type TenantScope,
+  touchSshConnection,
   touchSshKey,
   withTenant,
 } from '@yoke/db';
 import type { FastifyBaseLogger } from 'fastify';
 import ssh2, { type AuthContext, type Connection, type PublicKeyAuthContext, type ServerChannel } from 'ssh2';
 import type { ApiDependencies } from '../../dependencies.ts';
+import { appendUserAction } from '../../audit.ts';
 import { ApiError } from '../../http/errors.ts';
+import { loadSettings } from '../../settings.ts';
 import { type AccessHub, endShared } from '../hub.ts';
 import { type MachineConnection, MachineConnectionError, type ProcessEnd } from '../machine-connection.ts';
-import { allowAccess, auditOpened } from '../open.ts';
+import { allowAccess, auditOpened, NAME_REFUSED } from '../open.ts';
 import { sharedStanding } from '../policy.ts';
 import { fingerprintOf, type SshAddress } from './address.ts';
 
@@ -33,6 +42,8 @@ const CLOSE_GRACE_MS = 1_000;
 const MAX_CHANNELS = 64;
 /** An SSH program tries all the keys that it has. */
 const MAX_ATTEMPTS = 12;
+/** Names whose refusal is on record already, in this process. */
+const MAX_REFUSED_NAMES = 1_000;
 const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0', '::']);
 const DEFAULT_SIZE = { cols: 80, rows: 24 };
 
@@ -59,6 +70,8 @@ export class SshFront {
   /** By address and port of the other side, in the order in which they came. */
   readonly #sockets = new Map<string, { socket: Socket; limit: NodeJS.Timeout; isIn: boolean }>();
   readonly #visits = new Set<Visit>();
+  /** Editors try again every few seconds, which is one refusal and not hundreds. */
+  readonly #refusedNames = new Set<string>();
 
   constructor(deps: Deps, hub: AccessHub, { hostKey }: SshAddress, log: FastifyBaseLogger) {
     this.#deps = deps;
@@ -140,7 +153,12 @@ export class SshFront {
       arrived.isIn = true;
       clearTimeout(limit);
     };
-    const visit = new Visit({ client, socket, loggedIn }, this.#deps, this.#hub, this.#log);
+    const visit = new Visit(
+      { client, socket, loggedIn, refusedNames: this.#refusedNames },
+      this.#deps,
+      this.#hub,
+      this.#log,
+    );
     this.#visits.add(visit);
     client.once('close', () => {
       this.#visits.delete(visit);
@@ -157,6 +175,7 @@ class Visit {
   readonly #client: Connection;
   readonly #socket: Socket;
   readonly #loggedIn: () => void;
+  readonly #refusedNames: Set<string>;
   readonly #deps: Deps;
   readonly #hub: AccessHub;
   #log: FastifyBaseLogger;
@@ -171,9 +190,17 @@ class Visit {
   #checking = false;
   #checkAgain = false;
   #timer: NodeJS.Timeout | undefined;
+  /** Its ID in the list of open connections, once it is there. */
+  #connection: Promise<string | undefined> | undefined;
+  #seenAt = performance.now();
 
   constructor(
-    { client, socket, loggedIn }: { client: Connection; socket: Socket; loggedIn: () => void },
+    {
+      client,
+      socket,
+      loggedIn,
+      refusedNames,
+    }: { client: Connection; socket: Socket; loggedIn: () => void; refusedNames: Set<string> },
     deps: Deps,
     hub: AccessHub,
     log: FastifyBaseLogger,
@@ -181,6 +208,7 @@ class Visit {
     this.#client = client;
     this.#socket = socket;
     this.#loggedIn = loggedIn;
+    this.#refusedNames = refusedNames;
     this.#deps = deps;
     this.#hub = hub;
     this.#log = log;
@@ -228,11 +256,46 @@ class Visit {
     const { db, clock } = this.#deps;
     if (!/^y-[a-z2-7]{32}$/.test(login)) return undefined;
     const found = await findSshLogin(db, { login, now: clock.now() });
-    if (!found) return undefined;
+    if (!found) {
+      const disabled = await findDisabledSshLogin(db, { login, now: clock.now() });
+      if (disabled) await this.#recordRefusedName(disabled);
+      return undefined;
+    }
     const tenant = { organizationId: found.organizationId };
     const grant = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, found.id));
-    if (!grant || (await sharedStanding(this.#deps, tenant, grant)).end) return undefined;
-    return { tenant, grant };
+    if (!grant) return undefined;
+    const { end } = await sharedStanding(this.#deps, tenant, grant);
+    if (end === 'disabled') await this.#recordRefusedName(found);
+    return end ? undefined : { tenant, grant };
+  }
+
+  /** Somebody still uses a name although names were turned off. The name itself is nowhere in it. */
+  async #recordRefusedName({ id, organizationId }: GrantPlace): Promise<void> {
+    if (this.#refusedNames.has(id)) return;
+    const { db, clock, config } = this.#deps;
+    const tenant = { organizationId };
+    await withTenant(db, tenant, async (trx) => {
+      const grant = await getAccessGrant(trx, tenant, id);
+      const session = grant && (await getSession(trx, tenant, grant.sessionId));
+      if (!session) return;
+      const settings = await loadSettings(trx, tenant, config, { projectId: session.projectId });
+      // It was another setting then.
+      if (settings['access.sshNamesEnabled'].value) return;
+      await appendUserAction(
+        trx,
+        {
+          ...tenant,
+          userId: grant.userId,
+          action: NAME_REFUSED,
+          target: { type: 'session', id: session.id },
+          outcome: 'denied',
+          detail: { grantId: id, kind: 'ssh', refusal: 'names_off' },
+        },
+        clock.now(),
+      );
+      if (this.#refusedNames.size >= MAX_REFUSED_NAMES) this.#refusedNames.clear();
+      this.#refusedNames.add(id);
+    });
   }
 
   /** A key says who it is, and the name says which session they want. */
@@ -308,10 +371,12 @@ class Visit {
       grantId: grant.id,
     });
     this.#log.info('SSH connected');
+    this.#connection = this.#announce(outcome);
     this.#timer = setInterval(() => {
       const silentMs = performance.now() - this.#heardAt;
       if (silentMs > this.#deps.config.YOKE_ACCESS_IDLE_TIMEOUT_SECONDS * 1000) this.end();
       else this.#recheck(outcome);
+      if (performance.now() - this.#seenAt >= SSH_SEEN_EVERY_MS) this.#stayThere(outcome);
     }, this.#deps.timings.accessCheckMs);
     this.#client.on('session', (accept, reject) => {
       if (this.#isEnding || this.#channels >= MAX_CHANNELS) reject();
@@ -325,6 +390,34 @@ class Visit {
     });
     // Everything else that a client can ask for has no listener, so ssh2 refuses it: ports that lead back to
     // the person's computer, sockets in the file system, agent forwarding and X11.
+  }
+
+  /** So that the session shows that somebody is connected. SSH works without it. */
+  async #announce({ tenant, grant }: Login): Promise<string | undefined> {
+    const { db, clock } = this.#deps;
+    try {
+      return await withTenant(db, tenant, (trx) =>
+        addSshConnection(trx, tenant, { grantId: grant.id, now: clock.now() }),
+      );
+    } catch (error) {
+      this.#log.warn({ err: error }, 'could not list an SSH connection');
+      return undefined;
+    }
+  }
+  #stayThere({ tenant }: Login): void {
+    this.#seenAt = performance.now();
+    void this.#withConnection(async (id) => {
+      const { db, clock } = this.#deps;
+      await withTenant(db, tenant, (trx) => touchSshConnection(trx, tenant, { id, now: clock.now() }));
+    });
+  }
+  async #withConnection(work: (id: string) => Promise<void>): Promise<void> {
+    try {
+      const id = await this.#connection;
+      if (id !== undefined) await work(id);
+    } catch (error) {
+      this.#log.warn({ err: error }, 'could not update the list of SSH connections');
+    }
   }
 
   /** Says in the terminal of the person why there is nothing to see. */
@@ -522,6 +615,10 @@ class Visit {
     clearInterval(this.#timer);
     if (!this.#outcome || 'refusal' in this.#outcome) return;
     this.#log.info('SSH disconnected');
+    const { tenant } = this.#outcome;
+    void this.#withConnection((id) =>
+      withTenant(this.#deps.db, tenant, (trx) => removeSshConnection(trx, tenant, id)),
+    );
     if (!this.#isOwnGrant) return;
     this.#endGrant(this.#outcome).catch((error: unknown) => {
       this.#log.warn({ err: error }, 'could not end the grant of an SSH connection');

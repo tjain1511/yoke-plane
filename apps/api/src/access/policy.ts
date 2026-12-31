@@ -30,6 +30,8 @@ interface Wanted {
   isPublic?: boolean;
   /** A desktop to watch only. */
   viewOnly?: boolean;
+  /** SSH with a one-time name. */
+  byName?: boolean;
 }
 
 /** Everything that decides whether `actor` may reach the machine of a session now. */
@@ -44,11 +46,22 @@ export async function accessRequest(
     port = null,
     isPublic = false,
     viewOnly = false,
+    byName = false,
   }: Wanted & { actor: Actor; session: Session },
 ) {
   const machine = await getCurrentMachine(trx, tenant, session.id);
   const settings = await loadSettings(trx, tenant, config, { projectId: session.projectId });
-  return { actor, session, machine, settings, kind, port, isPublic, viewOnly } satisfies AccessRequest;
+  return {
+    actor,
+    session,
+    machine,
+    settings,
+    kind,
+    port,
+    isPublic,
+    viewOnly,
+    byName,
+  } satisfies AccessRequest;
 }
 
 export interface Standing {
@@ -59,6 +72,9 @@ export interface Standing {
   /** How long a desktop may stay open without somebody who uses it. */
   desktopIdleMs?: number;
 }
+
+/** Whether somebody logs in to it with a name from the product. */
+export const isByName = ({ kind, sshKeyId }: StoredGrant): boolean => kind === 'ssh' && sshKeyId === null;
 
 export interface PolicyDeps {
   db: Db;
@@ -92,6 +108,8 @@ export async function standingOf(
         port: wanted.port ?? null,
         isPublic: grant.isPublic,
         viewOnly: grant.viewOnly,
+        // Of the login, also when one of its connections is asked about.
+        byName: isByName(grant),
       }));
     const settings = request?.settings;
     // Whoever watches the session of somebody else is not at work in it.

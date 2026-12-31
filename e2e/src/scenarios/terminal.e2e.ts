@@ -1,4 +1,14 @@
-import { AccessGrant, AccessOpened, AccessServerFrame, AuditEntry, page } from '@yoke/contracts';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  AccessGrant,
+  AccessOpened,
+  AccessServerFrame,
+  AccessState,
+  AuditEntry,
+  page,
+  SshOpened,
+} from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
@@ -66,5 +76,47 @@ describe.each([
       expect.arrayContaining(['access.opened', 'access.connected', 'access.ended', 'access.revoked']),
     );
     expect(JSON.stringify(items)).not.toContain('said-');
+  });
+});
+
+/** The client of OpenSSH, straight to the port of the api, as from the computer of a person. */
+function openssh(username: string, command: string) {
+  const options = ['StrictHostKeyChecking=no', 'UserKnownHostsFile=/dev/null', 'LogLevel=ERROR'];
+  const program = spawn('ssh', [
+    ...['-F', 'none', '-T', '-p', '2222', ...options.flatMap((option) => ['-o', option])],
+    `${username}@api`,
+    command,
+  ]);
+  const seen = { out: '', err: '' };
+  program.stdout.on('data', (data: Buffer) => (seen.out += data.toString()));
+  program.stderr.on('data', (data: Buffer) => (seen.err += data.toString()));
+  return { seen, ended: once(program, 'close').then(([code]) => code as number | null) };
+}
+
+describe('SSH with a one-time name', () => {
+  it('shows in the session while somebody is connected, and is over once an admin ends it', async () => {
+    const conversation = await Conversation.start(member, 'hello');
+    await conversation.answer(await conversation.firstTurn());
+    const access = `${conversation.path}/access`;
+    const opened = await member.post(`${conversation.path}/ssh`, SshOpened);
+    const open = openssh(opened.username, 'while :; do echo tick; sleep 0.2; done');
+    await until('the output', PROMPT, () => open.seen.out.includes('tick'));
+
+    const connected = await until('the open connection', PROMPT, async () => {
+      const state = await admin.get(access, AccessState);
+      return state.grants.find(({ ssh }) => ssh?.connections === 1);
+    });
+    expect(connected).toMatchObject({ id: opened.grant.id, ssh: { by: 'name', key: null } });
+
+    expect((await admin.call(`${access}/${opened.grant.id}`, { method: 'DELETE' })).status).toBe(200);
+    expect(await open.ended).toBe(255);
+    const again = openssh(opened.username, 'echo here');
+    expect(await again.ended).toBe(255);
+    expect(again.seen.out).toBe('');
+    expect((await member.get(access, AccessState)).grants).toEqual([]);
+
+    const { items } = await admin.get(`${ORG}/audit?limit=100`, page(AuditEntry));
+    expect(JSON.stringify(items)).not.toContain(opened.username);
+    expect(admin.received.join('')).not.toContain(opened.username);
   });
 });

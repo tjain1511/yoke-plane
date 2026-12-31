@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AccessClientFrame,
+  AccessGrant,
   AccessMachineCommand,
   AccessMachineFrame,
   AccessServerFrame,
@@ -25,6 +26,14 @@ describe('access', () => {
     ]) {
       expect(OpenAccess.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('describes an SSH login without the name that opens it', () => {
+    const ssh = { by: 'name', key: null, connections: 1 };
+    const { ssh: login } = AccessGrant.pick({ ssh: true }).parse({ ssh: { ...ssh, username: 'y-secret' } });
+    expect(login).toEqual(ssh);
+    expect(AccessGrant.shape.ssh.safeParse({ ...ssh, connections: -1 }).success).toBe(false);
+    expect(AccessGrant.shape.ssh.parse(null)).toBeNull();
   });
 
   it('reads ports and ranges', () => {

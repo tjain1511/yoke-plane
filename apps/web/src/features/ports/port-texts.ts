@@ -24,6 +24,7 @@ export const PAGE_REFUSALS: Record<AccessRefusal, string | null> = {
   permission: null,
   not_owner: 'Only the owner of a session can open ports of its machine.',
   disabled: 'Port forwarding is turned off by a setting of your organization or project.',
+  names_off: null,
   port_not_allowed: 'This port is not allowed here.',
   public_not_allowed: 'A setting of your organization does not allow public ports.',
   session_ended: 'The session has ended.',

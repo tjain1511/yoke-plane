@@ -22,6 +22,7 @@ import {
   TokenScope,
   type WebhookAccepted,
   type WebhookEndpointView,
+  type SshOpened,
 } from '@yoke/contracts';
 import { withTenant } from '@yoke/db';
 import { dumpDatabase } from '@yoke/db/testing';
@@ -153,9 +154,19 @@ beforeAll(async () => {
     daytona: { platformId: 'gate' },
     machineAddresses: { YOKE_CONTROL_PLANE_URL: 'https://yoke.example.com' },
   });
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port: sshPort } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
   gateway = await startTestGateway({
     kek: kek.old,
-    apiEnv: { YOKE_GITHUB_URL: gitHost.url, YOKE_STS_ENDPOINT: sts.url, YOKE_AWS_SSO_ENDPOINT: sso.url },
+    apiEnv: {
+      YOKE_GITHUB_URL: gitHost.url,
+      YOKE_STS_ENDPOINT: sts.url,
+      YOKE_AWS_SSO_ENDPOINT: sso.url,
+      YOKE_SSH_URL: `ssh://ssh.example.test:${String(sshPort)}`,
+      YOKE_SSH_PORT: String(sshPort),
+    },
     computeAdapterFor: adapterFor,
   });
   const { api } = gateway;
@@ -430,6 +441,11 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     terminal.addEventListener('message', ({ data }) => (shown += String(data)));
     await until(() => shown.includes('"ready"'), 'the terminal');
     terminal.close();
+
+    // A name that logs in with SSH, for as long as its grant lasts.
+    const ssh = await ask<SshOpened>(admin, 'POST', `/sessions/${first.id}/ssh`);
+    issued['ssh name'] = ssh.username;
+    expect(ssh.username).toMatch(/^y-[a-z2-7]{32}$/);
 
     // A page of a port, whose address has a ticket that becomes a cookie.
     const pages = `/sessions/${first.id}/pages`;

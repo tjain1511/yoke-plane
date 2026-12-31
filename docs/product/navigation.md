@@ -55,7 +55,8 @@ Sent messages show the same Markdown as answers, with the line breaks that were 
 - **Terminal** in the header opens a shell in the directory of the session, below the conversation. Several are tabs. They are there again after a reload.
 - **Open in editor** in the header starts VS Code on the person's computer, connected to that directory. The details have the same, and the plain `ssh` command.
 - **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry in the details with its address, a QR code, and whether it is private or public.
-- **Settings → SSH keys** has the keys of the person, for programs that are set up once.
+- **SSH access** in the details lists who can get in with SSH now: with a one-time name or a key, since when, until when, and how many connections are open. **End access** cuts them. A key can log in again until its owner removes it.
+- **Settings → SSH keys** has the keys of the person, for programs that are set up once. Where an admin turned off one-time names (**Rules and limits**, "One-time SSH names"), a key is needed for **Open in editor** too, which then stays one click.
 
 ## Search
 

@@ -373,6 +373,119 @@ describe('SSH with a name from the product', () => {
   });
 });
 
+describe('SSH access in the session', () => {
+  const stateOf = async (browser: TestBrowser, sessionId: string) =>
+    (await browser.get<AccessState>(`${ORG}/sessions/${sessionId}/access`)).body;
+  const connections = async (sessionId: string) =>
+    (await stateOf(member, sessionId)).grants.map(({ ssh }) => ssh?.connections);
+
+  it('says who has it, how, and how many connections are open, and never the name', async () => {
+    const { sessionId, opened, client } = await loggedIn();
+    expect(opened.grant.ssh).toEqual({ by: 'name', key: null, connections: 0 });
+    await until(async () => (await connections(sessionId))[0] === 1, 'the first connection');
+    const second = await connect({ username: opened.username });
+    await until(async () => (await connections(sessionId))[0] === 2, 'the second connection');
+    // Admins see that it exists, and may not open any.
+    const seen = await stateOf(admin, sessionId);
+    expect(seen.ssh).toMatchObject({ available: false, refusal: 'not_owner', directory: null });
+    expect(seen.grants).toMatchObject([
+      { id: opened.grant.id, kind: 'ssh', ssh: { by: 'name', key: null, connections: 2 } },
+    ]);
+    expect(JSON.stringify([seen, await stateOf(member, sessionId)])).not.toContain(opened.username);
+    client.end();
+    second.end();
+    await until(async () => (await connections(sessionId))[0] === 0, 'both to be gone');
+    expect(await api.db.owner.selectFrom('access_ssh_connections').selectAll().execute()).toEqual([]);
+  });
+
+  it('does not count a connection whose api instance died', async () => {
+    const { sessionId } = await loggedIn();
+    await until(async () => (await connections(sessionId))[0] === 1, 'the connection');
+    const seen_at = new Date(api.clock.now().getTime() - 10 * 60_000);
+    await api.db.owner.updateTable('access_ssh_connections').set({ seen_at }).execute();
+    expect(await connections(sessionId)).toEqual([0]);
+  });
+
+  it('ends all at once, for the owner and for admins, and for nobody else', async () => {
+    const { sessionId, opened, client } = await loggedIn();
+    // Of another sign-in, so that the first name is not replaced.
+    const elsewhere = await openSsh(await api.browser('member@example.test'), sessionId);
+    const second = await connect({ username: elsewhere.username });
+    const stranger = await api.browser('member2@example.test');
+    expect((await stranger.call('DELETE', `${ORG}/sessions/${sessionId}/ssh`)).status).toBe(404);
+    const from = performance.now();
+    const cut = Promise.all([once(client, 'close'), once(second, 'close')]);
+    const { status, body } = await admin.call('DELETE', `${ORG}/sessions/${sessionId}/ssh`);
+    expect([status, body]).toEqual([200, { ended: 2 }]);
+    await cut;
+    expect(performance.now() - from).toBeLessThan(1_500);
+    for (const { username, grant } of [opened, elsewhere]) {
+      await expect(connect({ username })).rejects.toThrow(/authentication/i);
+      expect(await auditOf(grant.id)).toEqual(expect.arrayContaining(['access.revoked', 'access.ended']));
+    }
+    expect((await stateOf(member, sessionId)).grants).toEqual([]);
+    expect((await member.call('DELETE', `${ORG}/sessions/${sessionId}/ssh`)).body).toEqual({ ended: 0 });
+  });
+});
+
+describe('without one-time names', () => {
+  it('ends those that were given out, gives out no more, and has both on record', async () => {
+    const { sessionId, opened, client } = await loggedIn();
+    const cut = once(client, 'close');
+    const from = performance.now();
+    await setOrganization('access.sshNamesEnabled', false);
+    await cut;
+    expect(performance.now() - from).toBeLessThan(1_500);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(connect({ username: opened.username })).rejects.toThrow(/authentication/i);
+    }
+    const { status, body } = await member.post(`${ORG}/sessions/${sessionId}/ssh`);
+    expect([status, body.error]).toMatchObject([
+      422,
+      {
+        code: 'not_allowed_by_policy',
+        message: 'one-time SSH names are turned off; add an SSH key in your settings',
+        details: { setting: 'access.sshNamesEnabled', scope: 'organization' },
+      },
+    ]);
+    const { ssh } = (await member.get<AccessState>(`${ORG}/sessions/${sessionId}/access`)).body;
+    expect(ssh).toMatchObject({ available: true, refusal: null, names: false });
+
+    const refused = (await api.audit()).filter(({ action }) => action === 'access.ssh_name_refused');
+    // The login, once although it was tried again, and the request for a new name.
+    expect(refused).toHaveLength(2);
+    expect(refused.every(({ outcome }) => outcome === 'denied')).toBe(true);
+    expect(refused.map(({ detail }) => (detail as { grantId?: string }).grantId)).toContain(opened.grant.id);
+    expect(JSON.stringify(await api.audit()) + api.logs.join('')).not.toContain(opened.username);
+
+    // Turned on again, the old name stays dead.
+    await setOrganization('access.sshNamesEnabled', true);
+    await expect(connect({ username: opened.username })).rejects.toThrow(/authentication/i);
+  });
+
+  it('refuses a name at the login too, before anything ended it', async () => {
+    const { sessionId } = await machines.start(api, member);
+    const { username, grant } = await openSsh(member, sessionId);
+    const organization_id = (
+      await api.db.owner
+        .selectFrom('access_grants')
+        .select('organization_id')
+        .where('id', '=', grant.id)
+        .executeTakeFirstOrThrow()
+    ).organization_id;
+    await setOrganization('access.sshNamesEnabled', false);
+    await until(async () => (await auditOf(grant.id)).includes('access.ended'), 'the end');
+    // As if the notification had been lost.
+    await api.db.owner
+      .updateTable('access_grants')
+      .set({ ended_at: null, end_reason: null })
+      .where('organization_id', '=', organization_id)
+      .where('id', '=', grant.id)
+      .execute();
+    await expect(connect({ username })).rejects.toThrow(/authentication/i);
+  });
+});
+
 /** Unlike the library above, it sends the input without waiting for the answer to its request. */
 describe('the client of OpenSSH', () => {
   const programs: ReturnType<typeof spawn>[] = [];
@@ -416,6 +529,55 @@ describe('the client of OpenSSH', () => {
     const command = openssh(username, [], ['echo here']);
     command.program.stdin.end();
     expect(await command.ended).toEqual({ out: 'here\n', err: '', code: 0 });
+  });
+
+  it('is cut and refused with a name once names are turned off, and goes on with a key', async () => {
+    const { username, sessionId } = await machineWithName();
+    const key = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'laptop' });
+    const added = await member.post<SshKey>(KEYS, { publicKey: key.public });
+    const file = join(machines.baseDir, `key-${added.body.id}`);
+    await writeFile(file, key.private, { mode: 0o600 });
+    const withKey = ['-i', file, '-o', 'IdentitiesOnly=yes'];
+
+    const byName = openssh(username, [], ['while :; do echo tick; sleep 0.05; done']);
+    const byKey = openssh(sessionId, withKey, ['echo here; read line; echo "still $line"']);
+    await until(() => byName.seen.out !== '' && byKey.seen.out !== '', 'both to be connected', 10_000);
+    const { body } = await member.get<AccessState>(`${ORG}/sessions/${sessionId}/access`);
+    expect(body.ssh.hasKey).toBe(true);
+    expect(body.grants.map(({ ssh }) => ssh)).toEqual(
+      expect.arrayContaining([
+        { by: 'name', key: null, connections: 1 },
+        {
+          by: 'key',
+          key: { name: 'laptop', fingerprintEnd: added.body.fingerprint.slice(-8) },
+          connections: 1,
+        },
+      ]),
+    );
+
+    await setOrganization('access.sshNamesEnabled', false);
+    expect((await byName.ended).code).toBe(255);
+    const again = openssh(username, [], ['echo here']);
+    expect(await again.ended).toMatchObject({
+      out: '',
+      err: expect.stringContaining('Permission denied') as string,
+      code: 255,
+    });
+    byKey.program.stdin.end('there\n');
+    expect(await byKey.ended).toMatchObject({ out: 'here\nstill there\n', code: 0 });
+    const fresh = openssh(sessionId, withKey, ['echo new']);
+    fresh.program.stdin.end();
+    expect(await fresh.ended).toMatchObject({ out: 'new\n', code: 0 });
+    await member.call('DELETE', `${KEYS}/${added.body.id}`);
+  });
+
+  it('is cut by End access, and the name does not work again', async () => {
+    const { username, sessionId, grant } = await machineWithName();
+    const open = openssh(username, [], ['while :; do echo tick; sleep 0.05; done']);
+    await until(() => open.seen.out !== '', 'the output', 10_000);
+    await member.call('DELETE', `${ORG}/sessions/${sessionId}/access/${grant.id}`);
+    expect((await open.ended).code).toBe(255);
+    expect((await openssh(username, [], ['echo here']).ended).code).toBe(255);
   });
 
   it('gets output while the script goes on, and reaches ports beside it, as an editor does', async () => {
@@ -507,7 +669,7 @@ describe('SSH with a key of the person', () => {
     // Each connection has a grant of its own, which goes with it.
     const state = async () =>
       (await member.get<AccessState>(`${ORG}/sessions/${sessionId}/access`)).body.grants;
-    expect(await state()).toMatchObject([{ kind: 'ssh', openedHere: false }]);
+    expect(await state()).toMatchObject([{ kind: 'ssh', openedHere: false, ssh: { by: 'key' } }]);
     client.end();
     await until(async () => (await state()).length === 0, 'the grant to end');
 

@@ -11,6 +11,8 @@ import { explainWait } from './waiting-tab.ts';
 
 /** Nothing tells the browser that a page has ended, so the list is asked for again. */
 const REFRESH_MS = { watched: 3_000, open: 15_000 };
+/** While nothing is open, for a login with a key, which nobody asked for in the browser. */
+const LOGIN_REFRESH_MS = 10_000;
 
 export interface EndedPage {
   grant: AccessGrant;
@@ -31,6 +33,7 @@ export function usePages(org: string, session: Session, { enabled, watched, port
   const { api } = useServices();
   const queryClient = useQueryClient();
   const isPage = ({ kind }: AccessGrant) => kind === 'page';
+  const isSsh = ({ kind }: AccessGrant) => kind === 'ssh';
   const access = useQuery({
     // The same as for the terminal: another state of the machine is another answer.
     queryKey: [...queryKeys.access(org, session.id), session.status, session.machine?.status],
@@ -38,8 +41,12 @@ export function usePages(org: string, session: Session, { enabled, watched, port
     enabled,
     placeholderData: (before) => before,
     // The list is on the screen for as long as the chat is, so it is not asked for when it is empty.
-    refetchInterval: ({ state }) =>
-      state.data?.grants.some(isPage) ? REFRESH_MS[watched ? 'watched' : 'open'] : false,
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.grants.some(isPage) || (watched && data?.grants.some(isSsh))) {
+        return REFRESH_MS[watched ? 'watched' : 'open'];
+      }
+      return watched && data?.ssh.available ? LOGIN_REFRESH_MS : false;
+    },
   });
   const pages = access.isPlaceholderData ? undefined : access.data?.grants.filter(isPage);
 
@@ -81,6 +88,7 @@ export function usePages(org: string, session: Session, { enabled, watched, port
     },
     onSettled: refresh,
   });
+  const endSsh = useMutation({ mutationFn: () => api.endSsh(org, session.id), onSettled: refresh });
   const change = useMutation({
     mutationFn: ({ id, isPublic }: { id: string; isPublic: boolean }) =>
       api.changePage(org, session.id, id, { public: isPublic }),
@@ -118,7 +126,7 @@ export function usePages(org: string, session: Session, { enabled, watched, port
       },
     );
   };
-  return { access, pages: shown, ended, open, close, change, visit };
+  return { access, pages: shown, ended, open, close, endSsh, change, visit };
 }
 
 export type Pages = ReturnType<typeof usePages>;

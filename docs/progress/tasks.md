@@ -201,6 +201,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M15-04 · review · SSH through the control plane: shell, commands, SFTP, ports to the person's computer; a name for one click or a key of the person. Decision 0039 (owner's request of 2026-12-30) — shell, SFTP, a name and a key on the hosted installation (Daytona, real accounts, 2026-12-31), and a port through `ssh -D`
 - M15-05 · review · Open in editor: one click from a session to VS Code in the directory of the session (owner's request of 2026-12-30) — VS Code 1.151.1 for Linux opened a session on the hosted installation (Daytona, 2026-12-31), in a container with a virtual screen. Missing: a click on a person's own computer, where the browser hands the link to the editor
 - M15-06 · review · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint` passed on Daytona with Claude Code on 2026-12-31. The first three passed again at `fc462b4`, where the new tab says "Opening port 4173" and why it takes about ten seconds. `ssh-endpoint` passed again at `9a2cccd`, as an editor uses it. VS Code on a person's own computer is left
+- M15-07 · review · One-time SSH names can be turned off, so that only registered keys open a session; names from before end at once (owner's request of 2026-12-31). Decision 0039, point 8. After M15-04
+- M15-08 · review · SSH access in the details of a session: who, how, since when, until when, and open connections, with End access for each and for all (owner's request of 2026-12-31). Decision 0039, point 9. After M15-04
 
 ## M16 · Desktop
 

@@ -1,4 +1,11 @@
-import type { AccessEndReason, AccessGrant, AccessKind, MachineAccessKind, UserRef } from '@yoke/contracts';
+import type {
+  AccessEndReason,
+  AccessGrant,
+  AccessKind,
+  MachineAccessKind,
+  SshLogin,
+  UserRef,
+} from '@yoke/contracts';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
 import type { Database } from '../schema.ts';
@@ -74,7 +81,12 @@ const toGrant = (row: Selectable<Database['access_grants']>): StoredGrant => ({
 /** `webSessionId`: the sign-in of the person who sees it. */
 export const toAccessGrant = (
   grant: StoredGrant,
-  { user, webSessionId, address }: { user: UserRef | null; webSessionId: string; address: string | null },
+  {
+    user,
+    webSessionId,
+    address,
+    ssh,
+  }: { user: UserRef | null; webSessionId: string; address: string | null; ssh: SshLogin | null },
 ): AccessGrant => ({
   id: grant.id,
   sessionId: grant.sessionId,
@@ -86,6 +98,7 @@ export const toAccessGrant = (
   label: grant.label,
   address,
   public: grant.isPublic,
+  ssh,
   userId: grant.userId,
   user,
   createdAt: grant.createdAt.toISOString(),
