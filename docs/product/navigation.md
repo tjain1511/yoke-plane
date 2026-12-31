@@ -28,7 +28,7 @@ A session has one mark on its right: its machine as a small computer, which also
 
 The first that holds counts, from the top; only a queued message gives way to a machine that is on its way. A dot on the mark is an answer that the person has not seen; never for the open session. All sessions and the bar of a session show the same status with its word, such as "Working" or "Paused". The tooltip has the whole of it, such as "Machine running · agent is idle", and why something failed. In All sessions a warning sign follows the status when the machine will be destroyed within 48 hours.
 
-The menu of a session, which appears on hover and on focus and is always there on a touch screen, pins, renames and archives. Archiving asks first. Pins and what is unread belong to the person ([how the API keeps them](../architecture/api.md#pins-and-what-is-unread)). The sidebar shows up to 100 pinned sessions.
+The menu of a session, which appears on hover and on focus and is always there on a touch screen, pins, renames and archives. The list shows the change at once. When the server refuses it, the session is as it was, and a message says why. Archiving asks first, and can be undone from the message that follows. Pins and what is unread belong to the person ([how the API keeps them](../architecture/api.md#pins-and-what-is-unread)). The sidebar shows up to 100 pinned sessions.
 
 Ctrl+B (⌘B) or the button beside the logo folds the sidebar to a rail with the icons of New chat, Search, Settings and the person. While a message is being written, the same keys make text bold; see [Writing a message](#writing-a-message). That and the grouping are kept in the browser, per person. Below 768 pixels the sidebar is a drawer, opened from the one bar at the top; see [On a phone](#on-a-phone). The drawer closes when a page opens.
 
@@ -67,12 +67,12 @@ Finds the person's own sessions by a part of their title, also archived ones, an
 Every page works from 360 pixels on, without scrolling sideways.
 
 - There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the desktop, the details, and the menu, which also renames there.
-- Dialogs come from the bottom edge and are as wide as the screen. Their buttons stay in sight while a long form scrolls. Search fills the screen. The details of a session come from the right, as on a tablet.
+- Dialogs come from the bottom edge and are as wide as the screen. A finger can pull them down to close them, and the drawer to the left. Questions that need an answer stay. Their buttons stay in sight while a long form scrolls. Search fills the screen. The details of a session come from the right, as on a tablet.
 - A table turns into a list: each row a block with the names of the columns beside the values. This follows the width that the table has, not the window, so it also happens beside a wide sidebar.
 - The terminal covers the conversation. A row of keys above it has those that the keyboard of a phone lacks: Ctrl for the next key, Esc, Tab, Ctrl+C and the arrows. A keyboard and a mouse get neither. The desktop covers the conversation as well, and has the same row, with more of the keys that programs with windows use.
 - The composer ends above the keyboard and the home bar of the phone.
 
-Under a finger everything is at least 40 pixels in each direction, on a large tablet too: that depends on the pointer, not on the width. How to keep it so is in the [conventions](../development/conventions.md#ui).
+Under a finger everything is at least 44 pixels in each direction, on a large tablet too: that depends on the pointer, not on the width. How to keep it so is in the [conventions](../development/conventions.md#ui).
 
 ## With the keyboard
 
