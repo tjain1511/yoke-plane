@@ -10,15 +10,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   EmptyState,
-  Field,
-  Input,
   PageHeader,
   RelativeTime,
   LoadingLine,
@@ -40,6 +32,7 @@ import { formatDuration, sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { EnabledBadge, type Fact, Facts, Fingerprint, LastUsed } from '../settings/provider-status.tsx';
+import { RenameDialog } from '../settings/rename-dialog.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -198,7 +191,7 @@ function Source({ source }: { source: SecretSourceView }) {
           </>
         )}
       </div>
-      {open === 'rename' && <RenameDialog source={source} onClose={close} />}
+      {open === 'rename' && <RenameSourceDialog source={source} onClose={close} />}
       {open === 'disable' && (
         <ConfirmDialog
           title={`Disable ${name}?`}
@@ -515,57 +508,23 @@ function GivenTo({ source }: { source: SecretSourceView }) {
 
 const NAME_LIMIT = UpdateSecretSource.shape.name.unwrap().maxLength ?? undefined;
 
-function RenameDialog({ source, onClose }: { source: SecretSourceView; onClose: () => void }) {
+function RenameSourceDialog({ source, onClose }: { source: SecretSourceView; onClose: () => void }) {
   const { slug } = useOrg();
   const update = useUpdateSecretSource(slug, source.id);
-  const [name, setName] = useState(source.name);
-  const [empty, setEmpty] = useState(false);
-  const problem = empty ? 'Enter a name.' : update.isError ? sentence(errorMessage(update.error)) : undefined;
   return (
-    <Dialog
-      open
-      onOpenChange={(isOpen) => {
-        if (!isOpen) onClose();
+    <RenameDialog
+      name={source.name}
+      limit={NAME_LIMIT}
+      isPending={update.isPending}
+      error={update.error}
+      onEdit={update.reset}
+      onClose={onClose}
+      onRename={(name) => {
+        update.mutate({ name }, { onSuccess: onClose });
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Rename {source.name}</DialogTitle>
-          <DialogDescription>Sessions keep what they get from it.</DialogDescription>
-        </DialogHeader>
-        <form
-          noValidate
-          className="grid grid-cols-1 gap-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setEmpty(name.trim() === '');
-            if (name.trim() === '' || update.isPending) return;
-            update.mutate({ name: name.trim() }, { onSuccess: onClose });
-          }}
-        >
-          <Field label="Name" required error={problem}>
-            <Input
-              autoComplete="off"
-              maxLength={NAME_LIMIT}
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setEmpty(false);
-                update.reset();
-              }}
-            />
-          </Field>
-          <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={update.isPending}>
-              Rename
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      Sessions keep what they get from it.
+    </RenameDialog>
   );
 }
 

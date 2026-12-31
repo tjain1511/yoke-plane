@@ -230,6 +230,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 
 - M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. On the hosted installation (Daytona, real accounts, 2026-12-31) each of the three was installed as `latest` and answered; Codex was newer than the supported version. Missing: EC2 and Railway (M4-03)
 - M19-02 · review · Delete provider profiles: refused while a machine, turn, webhook or setting needs one, leftover machines destroyed before its credentials are revoked, and **Remove anyway** to skip that. Decision 0046 (owner's request of 2026-12-30) — checked with the integration tests of the database, the api and the worker that belong to it, and in a browser on the hosted installation (Daytona, 2026-12-31): refused while a session has a machine, and gone otherwise. Missing there: a leftover machine, **Remove anyway**, and a webhook or a setting in the way
+- M19-03 · review · Rename provider profiles, on their page and with `PATCH …/provider-profiles/:id` (owner's request of 2026-12-31) — checked with the tests that belong to it and in CI with invented data. Missing: on the hosted installation
 
 ## M20 · Plugins
 

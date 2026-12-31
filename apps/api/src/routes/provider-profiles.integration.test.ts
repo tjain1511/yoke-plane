@@ -105,6 +105,12 @@ async function enabled(input: object = {}): Promise<ProviderProfileDetail> {
   expect(status).toBe(200);
   return body;
 }
+const rename = (id: string, name: string, browser = admin, org = ORG) =>
+  browser.call<ProviderProfileDetail & { error: { code: string; message: string } }>(
+    'PATCH',
+    `${org}/provider-profiles/${id}`,
+    { name },
+  );
 const session = (providerProfileId: string, harness = 'fake') =>
   member.post<Session & { error: { code: string; message: string } }>(`${ORG}/sessions`, {
     projectId: api.acme.projectId,
@@ -221,6 +227,40 @@ describe('provider profiles', () => {
     expect((await act(id, 'enable', { version: 9 })).status).toBe(404);
   });
 
+  it('are renamed, and sessions show the new name', async () => {
+    const before = await enabled({ config: codex });
+    const other = await create();
+    const { id } = before;
+    const started = (await session(id)).body;
+    const name = `Renamed ${id}`;
+    // The ID in a path may be in capitals. The audit log has it as everywhere else.
+    const { status, body } = await rename(id.toUpperCase(), ` ${name} `);
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(ProviderProfileDetail.strict().parse(body)).toEqual({ ...before, name });
+    expect((await member.get<Session>(`${ORG}/sessions/${started.id}`)).body.provider).toEqual({
+      ...{ id, kind: 'daytona', name },
+    });
+
+    // Again changes nothing and is not audited.
+    expect((await rename(id, name)).status).toBe(200);
+    const taken = await rename(id, other.name);
+    expect(taken.status).toBe(409);
+    expect(taken.body.error).toMatchObject({
+      code: 'conflict',
+      message: 'a provider profile with this name already exists',
+    });
+    const renames = (await api.audit()).filter(({ action }) => action === 'provider_profile.rename');
+    expect(renames).toMatchObject([{ detail: { from: before.name, to: name } }]);
+    // The old name is free again.
+    expect((await rename(other.id, before.name)).status).toBe(200);
+  });
+
+  it('give a name to one of two that ask for it at once', async () => {
+    const [one, two] = [await create(), await create()];
+    const answers = await Promise.all([one, two].map(({ id }) => rename(id, 'Wanted by both')));
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+  });
+
   it('replace a credential for every version once the new one is enabled', async () => {
     const { id, credential } = await enabled();
     const old = await secretOf(id, 1);
@@ -268,12 +308,15 @@ describe('provider profiles', () => {
       [`${PROFILES}/${id}/versions`, { config: {} }],
     ];
     for (const [path, body] of attempts) expect((await member.post(path, body)).status, path).toBe(403);
+    expect((await rename(id, 'Mine', member)).status).toBe(403);
     expect((await member.get(`${PROFILES}/${id}`)).status).toBe(200);
     const elsewhere = `/api/v1/orgs/globex/provider-profiles/${id}`;
     expect((await admin.get(elsewhere)).status).toBe(404);
     for (const action of ['validate', 'enable', 'disable']) {
       expect((await admin.post(`${elsewhere}/${action}`)).status, action).toBe(404);
     }
+    expect((await rename(id, 'Mine', admin, '/api/v1/orgs/globex')).status).toBe(404);
+    expect((await rename(crypto.randomUUID(), 'Mine')).status).toBe(404);
     expect((await admin.post(`${elsewhere}/versions`, { config: {} })).status).toBe(404);
   });
 
@@ -293,6 +336,7 @@ describe('provider profiles', () => {
       expect((await admin.post(PROFILES, input)).status).toBe(400);
     }
     expect((await admin.post(PROFILES, { ...base, name })).status).toBe(409);
+    expect((await rename(id, '  ')).status).toBe(400);
     expect((await act(id, 'versions', {})).status).toBe(400);
     expect((await act(id, 'versions', { config: { cpu: -1 } })).status).toBe(400);
     const local = await create({ kind: 'local', name: 'Local 2', credentials: undefined });
@@ -532,6 +576,8 @@ describe('deleting a provider profile', () => {
       },
     ]);
     expect(await secretsRevoked([secret])).toEqual([false]);
+    // Its name is taken until then.
+    expect((await rename(other.id, name)).status).toBe(409);
 
     const answers = {
       detail: await admin.get(`${PROFILES}/${id}`),
@@ -539,6 +585,7 @@ describe('deleting a provider profile', () => {
       validate: await act(id, 'validate'),
       enable: await act(id, 'enable'),
       disable: await act(id, 'disable'),
+      rename: await rename(id, 'Too late'),
       again: await remove(id),
       start: await start(id),
       move: await admin.post(`${ORG}/sessions/${sessionId}/move`, { providerProfileId: id }),

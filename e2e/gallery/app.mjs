@@ -1059,6 +1059,20 @@ const PAGES = [
     ready: (page) => page.getByRole('list', { name: 'Versions' }),
   },
   {
+    name: 'provider-rename',
+    milestone: 'm19',
+    path: `/o/acme/settings/providers/${demoId('010', 1)}`,
+    mobile: true,
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Rename' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Rename team-eu' });
+      await dialog.getByRole('textbox', { name: 'Name' }).fill('sandbox-us');
+      await dialog.getByRole('button', { name: 'Rename' }).click();
+      return dialog.getByText('A provider profile with this name already exists.');
+    },
+  },
+  {
     name: 'provider-rotate-key',
     milestone: 'm2',
     path: `/o/acme/settings/providers/${demoId('010', 1)}`,
