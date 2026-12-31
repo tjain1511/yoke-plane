@@ -738,11 +738,11 @@ describe('compute providers', () => {
 describe('harness accounts', () => {
   it('are listed by whose they are', async () => {
     const { container } = open('/harness-accounts');
-    const [yours] = await screen.findAllByRole('table', { name: 'Yours' });
+    const [yours] = await screen.findAllByRole('list', { name: 'Yours' });
     expect(yours).toHaveTextContent(
-      /My Claude plan.*Claude Code.*Stored subscription.*91c40e7b.*4 minutes ago.*Active/,
+      /My Claude plan.*Active.*Claude Code.*Stored subscription.*91c40e7b.*4 minutes ago/,
     );
-    const [shared] = screen.getAllByRole('table', { name: 'The organization’s' });
+    const [shared] = screen.getAllByRole('list', { name: 'The organization’s' });
     expect(shared).toHaveTextContent(/Acme shared key.*API key.*0d5e22a8.*Never/);
     expect(await axeViolations(container)).toEqual([]);
   });
@@ -802,12 +802,12 @@ describe('harness accounts', () => {
         : account,
     );
     const { container } = open('/harness-accounts', { accounts });
-    const table = await screen.findByRole('table', { name: 'The organization’s' });
+    const table = await screen.findByRole('list', { name: 'The organization’s' });
     expect(within(table).getByText('Resting')).toBeInTheDocument();
     expect(table).toHaveTextContent(
       `Until ${formatDateTime(until)}, because its vendor reported a limit. Pools skip it.`,
     );
-    expect(within(screen.getByRole('table', { name: 'Yours' })).getByText('Active')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Yours' })).getByText('Active')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 

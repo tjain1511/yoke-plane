@@ -104,7 +104,7 @@ function Keys({ keys }: { keys: readonly SshKey[] }) {
               ]}
               actions={
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   className="text-destructive"
                   aria-label={`Remove ${key.name}`}

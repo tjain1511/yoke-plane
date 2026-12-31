@@ -1,20 +1,6 @@
 import type { HarnessAccountView } from '@yoke/contracts';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  Badge,
-  Button,
-  EmptyState,
-  PageHeader,
-  Section,
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-  toast,
-} from '@yoke/ui';
+import { Badge, Button, EmptyState, List, ListRow, PageHeader, Panel, Section, toast } from '@yoke/ui';
 import { KeyRound, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useHarnessAccounts, useRemoveHarnessAccount } from '../../api/queries.ts';
@@ -77,7 +63,7 @@ function HarnessAccounts() {
             />
           ) : (
             <div className="grid grid-cols-1 gap-8">
-              <AccountTable
+              <AccountList
                 title="Yours"
                 description="Only you can use these."
                 empty="You have added no account of your own."
@@ -85,7 +71,7 @@ function HarnessAccounts() {
                 canChange
                 onOpen={setOpen}
               />
-              <AccountTable
+              <AccountList
                 title="The organization’s"
                 description="Every member can use these. Administrators manage them."
                 empty="The organization has no account."
@@ -112,7 +98,7 @@ function HarnessAccounts() {
   );
 }
 
-interface AccountTableProps {
+interface AccountListProps {
   title: string;
   description: string;
   empty: string;
@@ -121,93 +107,84 @@ interface AccountTableProps {
   onOpen: (open: Open) => void;
 }
 
-const COLUMNS = ['Label', 'Harness', 'Signs in with', 'Credential', 'Last used', 'Status'];
-
-function AccountTable({ title, description, empty, accounts, canChange, onOpen }: AccountTableProps) {
+function AccountList({ title, description, empty, accounts, canChange, onOpen }: AccountListProps) {
   return (
     <Section title={title} description={description}>
-      <Table label={title}>
-        <TableHeader>
-          <TableRow>
-            {COLUMNS.map((column) => (
-              <TableHead key={column} scope="col">
-                {column}
-              </TableHead>
-            ))}
-            {canChange && (
-              <TableHead scope="col">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            )}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {accounts.length === 0 && (
-            <TableEmpty colSpan={COLUMNS.length + (canChange ? 1 : 0)}>{empty}</TableEmpty>
-          )}
+      {accounts.length === 0 ? (
+        <Panel>
+          <p className="text-sm text-muted-foreground">{empty}</p>
+        </Panel>
+      ) : (
+        <List label={title}>
           {accounts.map((account) => (
-            <TableRow key={account.id}>
-              <TableCell className="min-w-32 font-medium">{account.label}</TableCell>
-              <TableCell label="Harness" className="whitespace-nowrap">
-                {HARNESS_NAMES[account.harness]}
-              </TableCell>
-              <TableCell label="Signs in with" className="whitespace-nowrap">
-                {AUTH_MODE_NAMES[account.mode]}
-              </TableCell>
-              <TableCell label="Credential" className="whitespace-nowrap">
-                <Fingerprint credential={account.credential} />
-              </TableCell>
-              <TableCell label="Last used" className="whitespace-nowrap">
-                <LastUsed at={account.credential.lastUsedAt} />
-              </TableCell>
-              <TableCell label="Status">
-                <AccountStatus account={account} />
-              </TableCell>
-              {canChange && (
-                <TableCell>
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Rotate ${account.label}`}
-                      onClick={() => {
-                        onOpen({ dialog: 'rotate', account });
-                      }}
-                    >
-                      Rotate
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive"
-                      aria-label={`Remove ${account.label}`}
-                      onClick={() => {
-                        onOpen({ dialog: 'remove', account });
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </TableCell>
-              )}
-            </TableRow>
+            <AccountRow key={account.id} account={account} canChange={canChange} onOpen={onOpen} />
           ))}
-        </TableBody>
-      </Table>
+        </List>
+      )}
     </Section>
   );
 }
 
-function AccountStatus({ account: { status, rest } }: { account: HarnessAccountView }) {
-  if (status === 'revoked') return <Badge variant="outline">Removed</Badge>;
-  if (!rest) return <Badge variant="success">Active</Badge>;
+function AccountRow({
+  account,
+  canChange,
+  onOpen,
+}: Pick<AccountListProps, 'canChange' | 'onOpen'> & { account: HarnessAccountView }) {
+  const { label, harness, mode, credential, status, rest } = account;
   return (
-    <div className="grid min-w-48 justify-items-start gap-1 @max-xl/table:min-w-0 @max-xl/table:justify-items-end">
-      <Badge variant="warning">Resting</Badge>
-      <span className="text-xs text-muted-foreground">
-        {`Until ${formatDateTime(rest.until)}, because ${COOLING_REASONS[rest.reason]}. Pools skip it.`}
-      </span>
-    </div>
+    <ListRow
+      headingAs="h3"
+      title={label}
+      status={
+        status === 'revoked' ? (
+          <Badge variant="outline">Removed</Badge>
+        ) : rest ? (
+          <Badge variant="warning">Resting</Badge>
+        ) : (
+          <Badge variant="success">Active</Badge>
+        )
+      }
+      meta={[
+        HARNESS_NAMES[harness],
+        AUTH_MODE_NAMES[mode],
+        <>
+          Credential <Fingerprint credential={credential} />
+        </>,
+        <>
+          Last used: <LastUsed at={credential.lastUsedAt} />
+        </>,
+        status !== 'revoked' &&
+          rest &&
+          `Until ${formatDateTime(rest.until)}, because ${COOLING_REASONS[rest.reason]}. Pools skip it.`,
+      ]}
+      actions={
+        canChange && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Rotate ${label}`}
+              onClick={() => {
+                onOpen({ dialog: 'rotate', account });
+              }}
+            >
+              Rotate
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive"
+              aria-label={`Remove ${label}`}
+              onClick={() => {
+                onOpen({ dialog: 'remove', account });
+              }}
+            >
+              Remove
+            </Button>
+          </>
+        )
+      }
+    />
   );
 }
 

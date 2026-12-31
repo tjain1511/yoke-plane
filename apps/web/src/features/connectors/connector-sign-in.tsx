@@ -125,7 +125,7 @@ export function SignInCard({ connector }: { connector: ConnectorDetail }) {
             )}
             {status !== 'signed_out' && (
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 className="text-destructive"
                 onClick={() => {

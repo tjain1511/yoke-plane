@@ -26,7 +26,7 @@ Before: `Overview · Git accounts · Harness accounts · SSH keys · Compute pro
 | | Overview | Report: harnesses |
 | **You** | Git accounts | List of hosts |
 | | SSH keys | List, and a form to add one |
-| **Agents** | Harness accounts | Tables with what each account has left |
+| **Agents** | Harness accounts | Lists, and what each subscription has left |
 | | Account pools | List of accounts for each pool |
 | | Connectors | List with detail |
 | | Skills | List with detail |

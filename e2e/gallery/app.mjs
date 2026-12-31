@@ -1171,7 +1171,7 @@ const PAGES = [
     milestone: 'm2',
     path: '/o/acme/settings/harness-accounts',
     mobile: true,
-    ready: (page) => page.getByRole('table', { name: 'Yours' }),
+    ready: (page) => page.getByRole('list', { name: 'Yours' }),
   },
   {
     name: 'harness-account-add',
