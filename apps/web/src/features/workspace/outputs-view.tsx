@@ -1,14 +1,12 @@
-import type { Artifact, SentImage, WorkspaceRepository } from '@yoke/contracts';
+import type { Artifact, WorkspaceRepository } from '@yoke/contracts';
 import { Badge, buttonVariants, cn, RelativeTime } from '@yoke/ui';
-import { Download, ExternalLink, File, FileImage, FileText, GitBranch, type LucideIcon } from 'lucide-react';
+import { Download, File, FileImage, FileText, GitBranch, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
-import { PullRequestLine } from '../git/changes-section.tsx';
+import { PullRequestLine } from '../git/repository-work.tsx';
 import { counted, repositoriesOf } from '../git/repositories.ts';
-import { useMachine } from '../connect/machine-context.ts';
 import { ArtifactView } from './artifact-view.tsx';
-import { CommitRow } from './history-view.tsx';
 import { nameOf } from './paths.ts';
 import { useWorkspaceContext } from './workspace-context.ts';
 
@@ -20,24 +18,26 @@ const ICONS: Record<Artifact['fileKind'], LucideIcon> = {
   binary: File,
 };
 
+/** From here on, the part of the room that is taken is worth a word. */
+const NEARLY_FULL = 0.8;
+
 /** What came out of the session. The control plane has all of it, so it is there without the machine too. */
 export function OutputsView() {
   const { session, outputs, place } = useWorkspaceContext();
-  const { artifacts, images, overview, overviewAt, limits, usedBytes, files } = outputs;
-  const ports = useMachine()?.ports;
-  const pages = ports?.pages ?? [];
+  const { artifacts, overview, overviewAt, limits, usedBytes, files } = outputs;
   if (place.artifact !== undefined) {
     return <ArtifactView id={place.artifact} artifact={artifacts.find(({ id }) => id === place.artifact)} />;
   }
   const pullRequests = repositoriesOf(session).flatMap(({ pullRequest }) => pullRequest ?? []);
   const repositories = overview?.repositories ?? [];
   const branches = repositories.filter((one) => one.branches.length > 0);
-  const unpushed = repositories.filter((one) => one.unpushed.length > 0);
+  // While the machine can answer, they are among the changes.
+  const unpushed = files.available ? [] : repositories.filter((one) => one.unpushed.length > 0);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {pullRequests.length > 0 && (
         <Group title="Pull requests">
-          <div className="grid gap-2">
+          <div className="grid gap-4">
             {pullRequests.map((pullRequest) => (
               <PullRequestLine key={pullRequest.url} pullRequest={pullRequest} />
             ))}
@@ -47,7 +47,7 @@ export function OutputsView() {
       <Group
         title="Artifacts"
         note={
-          artifacts.length > 0
+          usedBytes > NEARLY_FULL * limits.sessionBytes
             ? `${formatBytes(usedBytes)} of ${formatBytes(limits.sessionBytes)}`
             : undefined
         }
@@ -73,55 +73,18 @@ export function OutputsView() {
       ))}
       {unpushed.map((repository) => (
         <Group key={repository.path} title={titled('Commits not pushed', repository, repositories)}>
-          {files.available ? (
-            <ul className="-mx-3 divide-y divide-border">
-              {repository.unpushed.map((commit) => (
-                <li key={commit.commit}>
-                  <CommitRow repository={repository.path} commit={commit} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ul className="grid gap-2 text-sm">
-              {repository.unpushed.map(({ commit, subject, at }) => (
-                <li key={commit} className="flex min-w-0 items-baseline gap-2">
-                  <code className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {commit.slice(0, 8)}
-                  </code>
-                  <span className="min-w-0 flex-1 truncate">{subject}</span>
-                  <RelativeTime value={at} className="shrink-0 text-xs text-muted-foreground" />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Group>
-      ))}
-      {pages.length > 0 && (
-        <Group title="Open ports">
           <ul className="grid gap-2 text-sm">
-            {pages.map(({ id, port, label }) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  className="touch-target relative inline-flex items-center gap-2 rounded-sm underline-offset-4 hover:underline"
-                  onClick={() => {
-                    if (port !== null) ports?.visit(port);
-                  }}
-                >
-                  <ExternalLink aria-hidden className="size-4 text-muted-foreground" />
-                  {label ?? 'Port'} {port}
-                </button>
+            {repository.unpushed.map(({ commit, subject, at }) => (
+              <li key={commit} className="flex min-w-0 items-baseline gap-2">
+                <code className="shrink-0 font-mono text-xs text-muted-foreground">{commit.slice(0, 8)}</code>
+                <span className="min-w-0 flex-1 truncate">{subject}</span>
+                <RelativeTime value={at} className="shrink-0 text-xs text-muted-foreground" />
               </li>
             ))}
           </ul>
         </Group>
-      )}
-      {images.length > 0 && (
-        <Group title="Images of the conversation">
-          <Images images={images} />
-        </Group>
-      )}
-      {overview && overviewAt !== null && (
+      ))}
+      {!files.available && overview && overviewAt !== null && (
         <p className="border-t border-border p-4 text-xs text-muted-foreground">
           Branches and commits as of <RelativeTime value={overviewAt} />.
         </p>
@@ -229,33 +192,6 @@ function Branches({ repository, linked }: { repository: WorkspaceRepository; lin
           </li>
         );
       })}
-    </ul>
-  );
-}
-
-function Images({ images }: { images: readonly SentImage[] }) {
-  const { org, session } = useWorkspaceContext();
-  const { imageUrl } = useServices();
-  return (
-    <ul className="grid grid-cols-[repeat(auto-fill,minmax(calc(var(--space-unit)*28),1fr))] gap-3">
-      {images.map(({ id, name }) => (
-        <li key={id}>
-          <a
-            href={imageUrl(org, session.id, id)}
-            target="_blank"
-            rel="noreferrer noopener"
-            title={name}
-            className="block overflow-hidden rounded-md border border-border"
-          >
-            <img
-              src={imageUrl(org, session.id, id)}
-              alt={name}
-              loading="lazy"
-              className="aspect-square w-full bg-muted object-cover"
-            />
-          </a>
-        </li>
-      ))}
     </ul>
   );
 }

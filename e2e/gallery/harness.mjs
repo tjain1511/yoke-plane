@@ -10,7 +10,6 @@ import {
   chooseAgent,
   chooseMode,
   content,
-  details,
   done,
   log,
   look,
@@ -20,6 +19,7 @@ import {
   startSession,
   WEB_URL,
 } from './real-browser.mjs';
+import { openChoices } from './session-panel.mjs';
 
 const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
 assert.ok(token, 'needs CLAUDE_CODE_OAUTH_TOKEN');
@@ -90,10 +90,9 @@ async function walk(browser) {
   await addMarkerConnector(page, { access: 'Only me', token: markerToken });
   await page.goto(session);
   const marker = { name: 'Marker', exact: true };
-  await details(page).getByRole('checkbox', marker).click();
-  await details(page)
-    .getByRole('checkbox', { ...marker, checked: true })
-    .waitFor();
+  const connectors = await openChoices(page, 'Connectors');
+  await connectors.getByRole('checkbox', marker).click();
+  await connectors.getByRole('checkbox', { ...marker, checked: true }).waitFor();
   await send(
     page,
     'Call the MCP tool marker__whoami_marker once, with {"marker":"claude"}, and reply with its result only.',

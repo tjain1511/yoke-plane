@@ -14,7 +14,7 @@ import { desktop } from './hosted-desktop.mjs';
 import { repositories } from './hosted-repositories.mjs';
 import { profiles } from './hosted-profiles.mjs';
 import { sweep } from './hosted-sweep.mjs';
-import { button, details, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
+import { button, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
 /** For one turn, with a new machine and its installation before it. */
 const TURN = 420_000;
@@ -606,39 +606,32 @@ export async function steps(names, context) {
   async function activity() {
     let unwatch;
     let turnId;
-    await check(
-      'two subagents and a command at once: cards, the indicator, the panel and the details',
-      async () => {
-        if (id === undefined) await start(() => page.keyboard.insertText(`batch5 ${tag}: ${TOGETHER}`));
-        else await send(page, TOGETHER);
-        unwatch = await watch();
-        turnId = await eventually('the turn', START, lastTurn);
-        const indicator = page.getByRole('button', { name: /^\d+ (subagent|background)/ });
-        await indicator.waitFor({ timeout: 2 * START });
-        await eventually('three things that run', 60_000, async () => {
-          const all = await activities(turnId);
-          return all.filter(({ status }) => status === 'running').length >= 3;
-        }).catch((error) => note(error.message));
-        await glyph('tool').catch((error) => note(`the wrench: ${error.message}`));
-        await light('running', /Running/).catch((error) => note(`the light: ${error.message}`));
-        await look(page, picture('activity-running'));
-        await indicator.click();
-        const panel = page.getByRole('dialog', { name: 'Activity in this session' });
-        await panel.getByRole('list', { name: 'Running' }).waitFor();
-        note(`panel: ${JSON.stringify(await panel.innerText())}`);
-        await look(page, picture('activity-panel'));
-        await page.keyboard.press('Escape');
-        const section = details(page).getByRole('region', { name: 'Activity' });
-        if (!(await details(page).isVisible())) await button(page, 'Session details').click();
-        await section.getByRole('list', { name: 'Running' }).waitFor();
-        note(`details: ${JSON.stringify(await section.innerText())}`);
-        for (const one of await activities(turnId)) note(`now: ${tell(one)}`);
+    await check('two subagents and a command at once: cards, the indicator and its list', async () => {
+      if (id === undefined) await start(() => page.keyboard.insertText(`batch5 ${tag}: ${TOGETHER}`));
+      else await send(page, TOGETHER);
+      unwatch = await watch();
+      turnId = await eventually('the turn', START, lastTurn);
+      const indicator = page.getByRole('button', { name: /^\d+ (subagent|background)/ });
+      await indicator.waitFor({ timeout: 2 * START });
+      await eventually('three things that run', 60_000, async () => {
         const all = await activities(turnId);
-        assert.equal(all.filter(({ kind }) => kind === 'subagent').length, 2);
-        assert.equal(all.filter(({ kind }) => kind === 'background_command').length, 1);
-        await log(page).getByRole('region', { name: '2 subagents' }).waitFor();
-      },
-    );
+        return all.filter(({ status }) => status === 'running').length >= 3;
+      }).catch((error) => note(error.message));
+      await glyph('tool').catch((error) => note(`the wrench: ${error.message}`));
+      await light('running', /Running/).catch((error) => note(`the light: ${error.message}`));
+      await look(page, picture('activity-running'));
+      await indicator.click();
+      const panel = page.getByRole('dialog', { name: 'Activity in this session' });
+      await panel.getByRole('list', { name: 'Running' }).waitFor();
+      note(`panel: ${JSON.stringify(await panel.innerText())}`);
+      await look(page, picture('activity-panel'));
+      await page.keyboard.press('Escape');
+      for (const one of await activities(turnId)) note(`now: ${tell(one)}`);
+      const all = await activities(turnId);
+      assert.equal(all.filter(({ kind }) => kind === 'subagent').length, 2);
+      assert.equal(all.filter(({ kind }) => kind === 'background_command').length, 1);
+      await log(page).getByRole('region', { name: '2 subagents' }).waitFor();
+    });
     await check('a reload brings back what runs', async () => {
       const before = await page.evaluate(shownNow);
       await unwatch?.();

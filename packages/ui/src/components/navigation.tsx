@@ -1,6 +1,14 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  type LucideIcon,
+} from 'lucide-react';
 import { Tabs as RadixTabs } from 'radix-ui';
-import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from 'react';
+import { type ComponentPropsWithoutRef, forwardRef, type ReactNode, useId } from 'react';
 import { cn } from '../lib/cn.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { Button } from './button.tsx';
@@ -23,6 +31,77 @@ export const TabsTrigger = withClass(
   ].join(' '),
   'TabsTrigger',
 );
+/**
+ * For a few places that are always the same, each with a picture above its name: down the edge of a page, or
+ * across the top of a sheet when `Tabs` lies on its side. Give it an `aria-label`.
+ */
+export const RailTabsList = withClass(
+  RadixTabs.List,
+  [
+    'flex shrink-0 gap-1 p-1',
+    'data-[orientation=vertical]:w-18 data-[orientation=vertical]:flex-col',
+    'data-[orientation=horizontal]:w-full',
+  ].join(' '),
+  'RailTabsList',
+);
+
+export interface RailTabsTriggerProps extends ComponentPropsWithoutRef<typeof RadixTabs.Trigger> {
+  icon: LucideIcon;
+  /** Its name. */
+  children: string;
+  /** Something there wants to be seen: a number, or `true` for a dot. */
+  mark?: number | boolean | undefined;
+  /** What the mark means, for those who do not see it. */
+  markLabel?: string | undefined;
+}
+
+export function RailTabsTrigger({
+  icon: Icon,
+  children,
+  mark = false,
+  markLabel,
+  className,
+  ...props
+}: RailTabsTriggerProps) {
+  const markId = useId();
+  const marked = mark !== false && mark !== 0;
+  return (
+    <RadixTabs.Trigger
+      {...props}
+      {...(marked && markLabel !== undefined && { 'aria-describedby': markId, title: markLabel })}
+      className={cn(
+        'flex min-h-13 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-xs font-medium text-muted-foreground',
+        'data-[orientation=horizontal]:flex-1 data-[orientation=vertical]:w-full',
+        'transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-offset-0',
+        'data-[state=active]:bg-accent data-[state=active]:text-foreground data-[state=active]:[&_svg]:text-brand',
+        className,
+      )}
+    >
+      <span className="relative">
+        <Icon aria-hidden className="size-5" />
+        {marked && (
+          <span
+            aria-hidden
+            className={cn(
+              'absolute rounded-full bg-brand text-brand-foreground ring-2 ring-background',
+              mark === true
+                ? '-top-0.5 -right-1 size-2'
+                : '-top-1.5 left-3 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums',
+            )}
+          >
+            {mark === true ? null : mark}
+          </span>
+        )}
+      </span>
+      {children}
+      {marked && markLabel !== undefined && (
+        <span id={markId} hidden>
+          {markLabel}
+        </span>
+      )}
+    </RadixTabs.Trigger>
+  );
+}
 export const TabsContent = withClass(RadixTabs.Content, 'rounded-md', 'TabsContent');
 
 export interface StepperProps {

@@ -36,9 +36,9 @@ The transcript says what happens, with how far a longer clone is, and then: "Clo
 
 A new session can have up to ten repositories: after the first, **Add repository** is there again. They are cloned side by side, and the agent starts in the first and is told where the others are. If the first cannot be cloned, the turn fails; without one of the others it goes on, and you both are told. Webhooks start sessions with one.
 
-**While a session is open** you can add a repository and remove one, in its details or with the folder below the message. An added one is cloned at once if the machine runs, also while the agent works, and otherwise with the next message; the agent is told with the next message. From a removed one git gets nothing more, at once. Its files stay on the machine unless you choose to delete them too, which needs a running machine and an agent that is not working. If you remove the repository where the agent started, it goes on in the same directory.
+**While a session is open** you can add a repository and remove one, under **Overview** in its panel or with the folder below the message. An added one is cloned at once if the machine runs, also while the agent works, and otherwise with the next message; the agent is told with the next message. From a removed one git gets nothing more, at once. Its files stay on the machine unless you choose to delete them too, which needs a running machine and an agent that is not working. If you remove the repository where the agent started, it goes on in the same directory.
 
-By default git in a session signs in to the repositories that were chosen for it and to no other, whatever your account reaches. A setting (**Repositories that a session reaches**) can open everything that your account reaches. The details of the session say which of the two counts.
+By default git in a session signs in to the repositories that were chosen for it and to no other, whatever your account reaches. A setting (**Repositories that a session reaches**) can open everything that your account reaches. **Details** at the end of the **Overview** say which of the two counts.
 
 - Commits have your name and the address of your account that hides the real one, unless a setting says otherwise.
 - **Push what you want to keep.** When a machine is replaced, the repository is cloned again at the branch where you were. What was not pushed is lost.
@@ -49,7 +49,7 @@ By default git in a session signs in to the repositories that were chosen for it
 
 The agent and the terminal start in the repository, with several in the first: `~/work/<name>`, or `<name>-2` when something else has that name on the machine. That holds for every harness, after a pause, and after a move to another provider.
 
-You can ask the agent to commit, push and open the pull request. `git push` signs in by itself. For the pull request there is a command under the name that agents know, `gh pr create` (`glab mr create` at GitLab), although neither program is installed and nothing is signed in on the machine. The pull request is opened with your account, and is the same one that you see in the details. The command also shows how it stands. It cannot merge, comment, or set labels and reviewers.
+You can ask the agent to commit, push and open the pull request. `git push` signs in by itself. For the pull request there is a command under the name that agents know, `gh pr create` (`glab mr create` at GitLab), although neither program is installed and nothing is signed in on the machine. The pull request is opened with your account, and is the same one that you see in the panel. The command also shows how it stands. It cannot merge, comment, or set labels and reviewers.
 
 ### From a change to a pull request
 
@@ -57,23 +57,23 @@ A session with a git account works on a new branch, for example `yoke/1f0c9a3e-f
 
 With several repositories, all of this is there for each of them.
 
-The details beside the chat have the section **Changes**: the files that differ from the base branch, how many commits the branch is ahead or behind, and what is not committed or not pushed yet. It is looked up after each turn, and again when you ask for it. Choose a file to see its changes. Binary files are only named, and long changes are cut.
+The panel beside the chat has the tab **Changes**: the files that differ from the base branch, how many commits the branch is ahead or behind, and what is not committed or not pushed yet. It is looked up after each turn, and again when you ask for it. Choose a file to see its changes. While the machine sleeps, the list of the last turn is there. Binary files are only named, and long changes are cut.
 
 - **Commit** takes everything that changed, new files too. The message starts as the title of the session. Hooks of the repository run, and what one says when it refuses is shown.
 - **Push** sends the branch. It never replaces what is at the host.
 - **Open pull request** (**merge request** at GitLab) goes from the branch of the session to its base branch, with your account. Title and description are filled in, and the description links to the session. It is a draft unless you choose otherwise. **The title, the description and the link are visible to everybody who can read the repository**; opening the link still needs access to the session.
 
-The state of the pull request (draft, open, merged, closed, and its checks) is in the details and in the list of sessions. It is asked for when somebody with the right to change the session opens it, after a turn and after a push. The host does not tell the product by itself, so the list can be behind.
+The state of the pull request (draft, open, merged, closed, and its checks) is under **Changes** and **Outputs** and in the list of sessions. It is asked for when somebody with the right to change the session opens it, after a turn and after a push. The host does not tell the product by itself, so the list can be behind.
 
 The agent can commit and push itself if you ask it to; the section shows that too. The buttons wait while the agent works and while the machine is not running, and they never commit or push on the base branch. Only the owner of the session has them. Others who may read the session see the list of changes, but not what is in the files.
 
 ### Files, history and outputs
 
-**Workspace** in the header of a session opens a panel beside the chat, or over it on a small screen. Its address says what it shows, so a file or a commit can be linked.
+**Files**, **Changes** and **Outputs** are tabs of the panel beside the chat, which on a small screen is over it. The address says what it shows, so a file or a commit can be linked.
 
 - **Files** has the tree of the workspace with the marks of git, a search by name, and the file with line numbers and colors. Markdown, images and PDF have a preview. What git ignores is hidden until you ask for it. Of a long file you see the beginning, and you can download the rest. A file can be mentioned in the message, and a terminal can be opened in its folder.
 - **Changes** compares the files with the base branch or the last commit, one below the other or side by side.
-- **History** lists the commits of a branch or of one file. Choose one to see its message and what it changed.
+- **Commits**, within **Changes**, lists the commits of a branch or of one file. Choose one to see its message and what it changed.
 - **Outputs** has the branches, the pull request, the commits that were not pushed, open ports, images, and **artifacts**: files that the agent put into the folder `outputs` or handed over by name. Copies of them are kept with the session.
 
 The first three read from the machine, so it has to run, and only the owner of the session has them. Outputs stay when the machine sleeps or is gone. An administrator can turn both off and set the sizes under **Rules and limits** (`workspace.*`).

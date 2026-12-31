@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { describeEnd } from '../../lib/end-reasons.ts';
 import { formatBytes, formatDateTime, sentence } from '../../lib/format.ts';
-import { CloneAgain } from '../git/repositories-section.tsx';
+import { CloneAgain } from '../git/repository-list.tsx';
 import {
   checkedOut,
   CLONE_PROBLEMS,

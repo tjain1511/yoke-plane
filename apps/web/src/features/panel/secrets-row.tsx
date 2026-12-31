@@ -1,5 +1,6 @@
 import type { SecretBindingView, Session } from '@yoke/contracts';
 import { Alert } from '@yoke/ui';
+import { Plug } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import {
   usePutSessionSecretBindings,
@@ -10,17 +11,17 @@ import type { SessionAccess } from '../../lib/access.ts';
 import { sentence } from '../../lib/format.ts';
 import { Delivered } from '../secrets/binding-list.tsx';
 import { SecretChoices } from '../secrets/secret-choices.tsx';
-import { bindingProblem, EXPOSURE } from '../secrets/secrets.ts';
-import { DetailsSection } from './details-section.tsx';
+import { bindingProblem, deliveryText, EXPOSURE } from '../secrets/secrets.ts';
+import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
-interface SecretsSectionProps {
+interface SecretsRowProps extends RowState {
   org: string;
   session: Session;
   access: SessionAccess;
 }
 
 /** The names of what the next turn gets, never a value, and for the owner a way to choose. */
-export function SecretsSection({ org, session, access }: SecretsSectionProps) {
+export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
   const bindings = useSessionSecretBindings(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const offered = useSecretBindings(org, { projectId: session.projectId, enabled: canChange });
@@ -28,11 +29,17 @@ export function SecretsSection({ org, session, access }: SecretsSectionProps) {
   if (!given) {
     if (!bindings.isError) return null;
     return (
-      <DetailsSection title="Connections">
+      <ExpandableRow
+        {...row}
+        icon={Plug}
+        label="Connections"
+        summary="Not loaded"
+        problem="They could not be loaded"
+      >
         <Alert variant="destructive" title="The secrets could not be loaded">
           {errorMessage(bindings.error)}
         </Alert>
-      </DetailsSection>
+      </ExpandableRow>
     );
   }
   const always = given.filter(({ mode }) => mode === 'always');
@@ -40,10 +47,19 @@ export function SecretsSection({ org, session, access }: SecretsSectionProps) {
   // What can be chosen may not have loaded. What the session has can be taken away all the same.
   const choices = offered.data?.items.filter(({ mode }) => mode === 'optional') ?? optional;
   const cannotOffer = canChange && offered.isError && !offered.data;
-  // Most sessions have none, and then there is nothing to say about them.
-  if (given.length === 0 && !cannotOffer && !(canChange && choices.length > 0)) return null;
+  // One that has nothing is only there while somebody adds something.
+  if (given.length === 0 && !row.open) return null;
   return (
-    <DetailsSection title="Connections">
+    <ExpandableRow
+      {...row}
+      icon={Plug}
+      label="Connections"
+      summary={namesOf(given.map(({ delivery }) => deliveryText(delivery)))}
+      count={given.length}
+      problem={
+        given.some((one) => bindingProblem(one) !== null) ? 'A source is disabled, so turns fail' : null
+      }
+    >
       {always.length > 0 && <Names label="Given to every session here" bindings={always} />}
       {cannotOffer && (
         <Alert variant="destructive" title="Other secrets could not be loaded">
@@ -61,14 +77,14 @@ export function SecretsSection({ org, session, access }: SecretsSectionProps) {
           )
         : optional.length > 0 && <Names label="Chosen for this session" bindings={optional} />}
       {given.length > 0 && <p className="text-xs text-muted-foreground">{EXPOSURE}</p>}
-    </DetailsSection>
+    </ExpandableRow>
   );
 }
 
 function Names({ label, bindings }: { label: string; bindings: SecretBindingView[] }) {
   return (
     <div className="grid grid-cols-1 gap-2">
-      <h3 className="text-xs text-muted-foreground">{label}</h3>
+      <h5 className="text-xs text-muted-foreground">{label}</h5>
       <ul aria-label={label} className="grid grid-cols-1 gap-3">
         {bindings.map((binding) => {
           const problem = bindingProblem(binding);
@@ -101,7 +117,7 @@ function Choose({
   const put = usePutSessionSecretBindings(org, sessionId);
   return (
     <div className="grid grid-cols-1 gap-2">
-      <h3 className="text-xs text-muted-foreground">You can choose</h3>
+      <h5 className="text-xs text-muted-foreground">You can choose</h5>
       <SecretChoices
         label="Optional connections"
         bindings={choices}

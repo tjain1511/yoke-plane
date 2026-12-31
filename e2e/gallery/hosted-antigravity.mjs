@@ -2,7 +2,8 @@
 // that lacks a model says, and each thing that this harness can do. Started by hosted-work.mjs. The steps go on
 // in one session, because each new machine takes a while.
 import assert from 'node:assert/strict';
-import { button, chooseMode, details, log, look, send } from './real-browser.mjs';
+import { button, chooseMode, log, look, send } from './real-browser.mjs';
+import { openRow } from './session-panel.mjs';
 
 const START = 90_000;
 const count = new Intl.NumberFormat('en');
@@ -121,21 +122,20 @@ export function antigravity(context, tools) {
       await under(turn, 'Gemini Helium', 'Medium');
       await look(page, picture('helium'));
     });
-    /** The details beside the chat, and the api, for each model. */
+    /** The panel beside the chat, and the api, for each model. */
     const byModel = async (labels) => {
       const { models, total } = await api('GET', `/sessions/${session()}/usage`);
       note(
         `usage: ${JSON.stringify(models.map(({ label, turns, inputTokens, cacheReadTokens, outputTokens }) => ({ label, turns, inputTokens, cacheReadTokens, outputTokens })))}`,
       );
-      if (!(await details(page).isVisible())) await button(page, 'Session details').click();
-      const usage = details(page).getByRole('region', { name: 'Usage' });
+      const usage = await openRow(page, 'Usage');
       await usage.getByText(count.format(total.outputTokens), { exact: true }).first().waitFor();
       for (const label of labels) await usage.getByRole('heading', { name: label, exact: true }).waitFor();
       note(`details: ${JSON.stringify(await usage.innerText())}`);
       const sum = (key) => models.reduce((all, one) => all + one[key], 0);
       assert.deepEqual([sum('inputTokens'), sum('outputTokens')], [total.inputTokens, total.outputTokens]);
     };
-    await check('the details list what each of the two models used', async () => {
+    await check('the panel lists what each of the two models used', async () => {
       await byModel(['Gemini Hydrogen, low', 'Gemini Helium, medium']);
       await look(page, picture('usage-by-model'));
     });
