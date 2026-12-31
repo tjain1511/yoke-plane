@@ -28,6 +28,7 @@ import { tenantRoutes } from './http/tenant.ts';
 import { registerMetrics } from './metrics.ts';
 import { registerManageEndpoint } from './manage/server.ts';
 import { openApiDocument } from './openapi.ts';
+import { PreviewFront } from './previews/front.ts';
 import { registerAccessRoutes } from './routes/access.ts';
 import { registerAccountPoolRoutes } from './routes/account-pools.ts';
 import { registerAttachmentRoutes } from './routes/attachments.ts';
@@ -100,7 +101,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
   const answers = new WorkspaceAnswers();
   const runtimes = new RuntimeHub({ ...deps, sources, leases, git }, app.log);
   const access = new AccessHub({ ...deps, parseCookies: (header) => app.parseCookie(header) }, app.log);
-  const pages = new PageFront(deps, access, app.log);
+  const pages = new PageFront(deps, access, new PreviewFront({ ...deps, answers }, keys, app.log), app.log);
   const sshAt = sshAddress(config);
   const ssh = sshAt && new SshFront(deps, access, sshAt, app.log);
 
@@ -148,7 +149,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerSecretSourceRoutes(organization, tenant, deps, sources, awsSignIns, leases);
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);
-          registerWorkspaceRoutes(organization, tenant, { ...deps, answers });
+          registerWorkspaceRoutes(organization, tenant, { ...deps, answers }, keys);
           registerSessionDefaultRoutes(organization, tenant, config);
           registerAccessRoutes(organization, tenant, config, sshAt);
           registerConversationRoutes(organization, tenant, deps);

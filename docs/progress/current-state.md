@@ -8,6 +8,7 @@ Merged to `develop` and on the hosted installation after the pass below: plugins
 
 **Built, and not yet seen with the real thing**
 
+- Previews of files (decision 0048): tests, and Chromium against the offline stack. Not on an installation with real certificates, nor in Safari or Firefox.
 - Sign-in with Google: checked up to Google's own page. Nobody has signed in with a Google account yet.
 - A machine start that a restart interrupts: tests with the local provider only. The real check is to restart the worker while a machine of a cloud provider boots, and to expect one machine and no second boot attempt.
 - `deploy/hosted/install.sh` waiting for starting machines and stopping the worker first: its script has a test, a real upgrade has not been watched doing it.

@@ -885,6 +885,8 @@ async function repositories(admin, member) {
   await workspace.waitFor({ state: 'hidden' });
   done('links of a message to files opened them beside the conversation');
 
+  await previews(member);
+
   const { id } = await call(admin, 'POST', '/provider-profiles', {
     kind: 'local',
     name: 'second',
@@ -916,6 +918,116 @@ async function repositories(admin, member) {
   await member.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click();
   await member.getByText('No account is connected yet.').waitFor();
   done('the member disconnected the account');
+}
+
+/** Run by the page of the agent below: everything that it must not reach, and what came of it. */
+const HOSTILE = `
+const said = {};
+const attempt = async (name, act) => {
+  try { said[name] = 'reached: ' + String(await act()); } catch (error) { said[name] = error.name; }
+};
+const all = async () => {
+  await attempt('origin', () => { if (self.origin === 'null') throw new DOMException('', 'Opaque'); return self.origin; });
+  await attempt('cookie', () => document.cookie);
+  await attempt('storage', () => localStorage.length);
+  await attempt('worker', () => navigator.serviceWorker.register('hostile.js'));
+  await attempt('api', () => fetch('${WEB_URL}/api/v1/me', { credentials: 'include' }));
+  await attempt('elsewhere', () => fetch('https://example.com/'));
+  await attempt('parent', () => { if (parent === self) throw new DOMException('', 'Alone'); return parent.document.title; });
+  await attempt('top', () => { if (top === self) throw new DOMException('', 'Alone'); top.location.href = 'https://example.com/'; });
+  if (parent !== self) document.forms[0].submit();
+  document.getElementById('said').textContent = JSON.stringify(said);
+};
+all();
+`.replaceAll('\n', ' ');
+
+/** A page that an agent wrote is shown, with what is beside it, and gets out of nothing. */
+async function previews(member) {
+  const page = [
+    '<!doctype html><html lang=en><title>Hostile</title><link rel=stylesheet href=look.css>',
+    `<h1>Written by an agent</h1><form action="${WEB_URL}/auth/logout" method=post></form>`,
+    '<button onclick="navigator.clipboard.writeText(\'from the page\')">Copy it</button>',
+    '<pre id=said></pre><script src=hostile.js></script>',
+  ].join('');
+  await send(
+    member,
+    [
+      `/write site/index.html ${page}`,
+      '/write site/look.css h1 { color: rgb(1, 2, 3) }',
+      `/write site/hostile.js ${HOSTILE}`,
+      'The [page](site/index.html) is there',
+    ].join('\n'),
+  );
+  const answered = log(member).getByText('Echo: The').last();
+  await answered.waitFor({ timeout: START });
+  await button(member, 'Send').waitFor();
+  const at = member.url();
+  await answered.getByRole('button', { name: /^page: open index\.html/ }).click();
+  const workspace = member.getByRole('region', { name: 'Workspace' });
+  const frame = workspace.frameLocator('iframe[title^="Preview of"]');
+  const read = async (seen) => {
+    await seen.locator('#said', { hasText: '{' }).waitFor({ timeout: START });
+    return JSON.parse(await seen.locator('#said').textContent());
+  };
+  const refused = {
+    ...{ origin: 'Opaque', cookie: 'SecurityError', storage: 'SecurityError', worker: 'SecurityError' },
+    ...{ api: 'TypeError', elsewhere: 'TypeError' },
+  };
+  assert.deepEqual(await read(frame), { ...refused, parent: 'SecurityError', top: 'SecurityError' });
+  const colour = (seen) =>
+    seen.locator('h1').evaluate((heading) => globalThis.getComputedStyle(heading).color);
+  assert.equal(await colour(frame), 'rgb(1, 2, 3)');
+  assert.equal(new URL(member.url()).pathname, new URL(at).pathname);
+  // Its form keeps the browser from saying that it has loaded.
+  await workspace.getByText('Loading the page').waitFor({ state: 'detached' });
+  await look(member, 'm21-real-page');
+
+  await member.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: WEB_URL });
+  await frame.getByRole('button', { name: 'Copy it' }).click();
+  await member.getByText('The page copied text', { exact: true }).waitFor();
+  assert.equal(await member.evaluate(() => globalThis.navigator.clipboard.readText()), 'from the page');
+
+  // Notices are above the buttons of the file. They also go by themselves.
+  const notices = button(member, 'Dismiss');
+  while ((await notices.count()) > 0) {
+    await notices
+      .first()
+      .click({ timeout: 1000 })
+      .catch(() => undefined);
+  }
+  const link = workspace.getByRole('link', { name: 'Open in a new tab' });
+  const [tab] = await Promise.all([member.context().waitForEvent('page'), link.click()]);
+  assert.deepEqual(await read(tab), { ...refused, parent: 'Alone', top: 'Alone' });
+  assert.equal(new URL(tab.url()).hostname, 'previews.ports.localhost');
+  assert.equal(await tab.evaluate(() => globalThis.opener), null);
+  // Last, because nothing can be read from a tab whose form the browser refused to send.
+  const shownAt = tab.url();
+  const refusedForm = tab.waitForEvent('console', (message) => message.text().includes("form-action 'none'"));
+  await tab.evaluate(() => globalThis.document.forms[0].submit());
+  await refusedForm;
+  assert.equal(tab.url(), shownAt);
+  await tab.close();
+
+  await button(workspace, 'Full screen').click();
+  const full = member.getByRole('dialog', { name: /site\/index\.html$/ });
+  await read(full.frameLocator('iframe'));
+  await look(member, 'm21-real-page-full', '[role=dialog]');
+  await button(full, 'Close').click();
+  await full.waitFor({ state: 'hidden' });
+
+  // The browser says what it refused. Anything else is still a problem.
+  const isRefusal = (one) =>
+    /Content Security Policy|sandbox|Unsafe attempt|permission to navigate/i.test(one);
+  const said = problems.splice(0);
+  problems.push(...said.filter((one) => !isRefusal(one)));
+  assert.ok(said.some(isRefusal), 'the browser reported no refusal');
+  // Still signed in: the form went nowhere.
+  assert.equal((await member.request.get(`${WEB_URL}/api/v1/me`)).status(), 200);
+  await button(member, 'Workspace').click();
+  await workspace.waitFor({ state: 'hidden' });
+  done(
+    'a page of the agent was shown with its files, and reached neither the product, its origin nor a site',
+  );
 }
 
 /** What a turn costs with an API key, and how full a plan is, with accounts of the scripted harness. */

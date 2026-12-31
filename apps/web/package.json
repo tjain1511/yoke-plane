@@ -29,6 +29,7 @@
     "react-hook-form": "7.94.0",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
+    "yaml": "2.9.1",
     "zod": "catalog:"
   },
   "devDependencies": {

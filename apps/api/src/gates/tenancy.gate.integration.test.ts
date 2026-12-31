@@ -323,6 +323,16 @@ const CASES: Record<string, Case> = {
     { query: 'path=README.md' },
     { query: 'path=README.md&download=1' },
   ],
+  'POST /sessions/:sessionId/previews': (them, us) => [
+    { body: { kind: 'file', path: 'index.html' } },
+    { body: { kind: 'artifact', artifactId: them.artifactId } },
+    { params: { sessionId: us.sessionId }, body: { kind: 'artifact', artifactId: them.artifactId } },
+  ],
+  'GET /sessions/:sessionId/previews/open': (them, us) => [
+    { query: 'path=index.html' },
+    { query: `artifactId=${them.artifactId}` },
+    { params: { sessionId: us.sessionId }, query: `artifactId=${them.artifactId}` },
+  ],
   'GET /sessions/:sessionId/outputs': plain,
   'GET /sessions/:sessionId/artifacts/:artifactId': (_them, us) => [
     {},

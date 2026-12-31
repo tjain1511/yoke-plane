@@ -14,6 +14,8 @@ export * from './identity.ts';
 export * from './members.ts';
 export * from './models.ts';
 export * from './modes.ts';
+export * from './preview-network.ts';
+export * from './previews.ts';
 export * from './private-networks.ts';
 export * from './providers.ts';
 export * from './runtime.ts';

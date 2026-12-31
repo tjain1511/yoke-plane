@@ -198,7 +198,9 @@ describe.each<GitHostKind>(['github', 'gitlab'])('a session in a repository at %
     expect(list.body.items.find(({ id }) => id === sessionId)?.repository?.pullRequest).toMatchObject(
       pullRequest,
     );
-    expect((await events(sessionId)).map(({ type }) => type)).toEqual([
+    // A clone of more than a second also says how far it is.
+    const news = (await events(sessionId)).filter(({ type }) => type !== 'repository.progress');
+    expect(news.map(({ type }) => type)).toEqual([
       'repository.status',
       'repository.status',
       'repository.changes',
