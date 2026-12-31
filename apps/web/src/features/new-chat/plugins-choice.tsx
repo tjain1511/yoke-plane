@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { LoadingRows, Popover, PopoverContent, PopoverTrigger } from '@yoke/ui';
-import { Blocks } from 'lucide-react';
+import { Puzzle } from 'lucide-react';
 import { usePlugins } from '../../api/plugins-queries.ts';
 import { ChoiceButton } from '../models/choice-button.tsx';
 import { useOrg } from '../shell/org-context.ts';
@@ -41,7 +41,7 @@ export function PluginsChoice({ projectId, selected, onChange, invalid, classNam
               ? 'Skills, commands, hooks and MCP servers that somebody packed together'
               : names.join(', ')
           }
-          icon={Blocks}
+          icon={Puzzle}
           invalid={invalid}
           className={className}
         />
