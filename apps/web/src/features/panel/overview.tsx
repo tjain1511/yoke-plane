@@ -62,7 +62,7 @@ export function Overview({ org, session, access, timeline, isBusy }: OverviewPro
   return (
     <div ref={root} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {repositoriesOf(session).length > 0 && (
-        <PanelSection title="Repositories">
+        <PanelSection title="Repositories" count={repositoriesOf(session).length}>
           <RepositoryList
             {...{ ...shared, isBusy, repositorySeq }}
             progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
@@ -70,7 +70,7 @@ export function Overview({ org, session, access, timeline, isBusy }: OverviewPro
         </PanelSection>
       )}
       <PanelSection title="Agent">
-        <div className="grid grid-cols-1 gap-1">
+        <div className="grid grid-cols-1">
           <Harness org={org} session={session} />
           <ConnectorsRow {...shared} {...rowOf('connectors')} />
           <SkillsRow {...shared} {...rowOf('skills')} />
@@ -157,7 +157,13 @@ function Add({
       {(openRepositories) => (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={trigger} variant="outline" size="sm" className="justify-self-start">
+            <Button
+              ref={trigger}
+              variant="ghost"
+              size="sm"
+              // Its picture is below those of the rows.
+              className="-ml-2 justify-self-start px-2 text-sm text-muted-foreground [&_svg]:size-4"
+            >
               <Plus aria-hidden />
               Add…
             </Button>
@@ -257,7 +263,7 @@ function Details({
           )}
         </div>
       )}
-      <dl className="grid grid-cols-1 gap-2 text-xs">
+      <dl className="grid grid-cols-1 gap-2">
         {facts.map(([name, value]) => (
           <div key={name} className="flex items-baseline justify-between gap-4">
             <dt className="shrink-0 text-muted-foreground">{name}</dt>

@@ -46,20 +46,22 @@ export const TabsTrigger = withClass(
   'TabsTrigger',
 );
 /**
- * For a few places that are always the same, each with a picture above its name: down the edge of a page, or
- * across the top of a sheet when `Tabs` lies on its side. Give it an `aria-label`.
+ * For a few places that are always the same, each with a picture and its name, across the top of what they
+ * change. Give it an `aria-label`, and a parent with `@container/tabs`: where that is narrow the names are below
+ * the pictures.
  */
-export const RailTabsList = withClass(
-  RadixTabs.List,
-  [
-    'flex shrink-0 gap-1 p-1',
-    'data-[orientation=vertical]:w-18 data-[orientation=vertical]:flex-col',
-    'data-[orientation=horizontal]:w-full',
-  ].join(' '),
-  'RailTabsList',
+export const IconTabsList = ({ className, ...props }: ComponentPropsWithoutRef<typeof TabsList>) => (
+  <TabsList
+    className={cn(
+      'h-14 w-auto min-w-0 flex-1 gap-0 rounded-none bg-transparent px-0 [scrollbar-width:none] pointer-coarse:h-14',
+      '@[30rem]/tabs:h-11 @[30rem]/tabs:pointer-coarse:h-13',
+      className,
+    )}
+    {...props}
+  />
 );
 
-export interface RailTabsTriggerProps extends ComponentPropsWithoutRef<typeof RadixTabs.Trigger> {
+export interface IconTabsTriggerProps extends ComponentPropsWithoutRef<typeof RadixTabs.Trigger> {
   icon: LucideIcon;
   /** Its name. */
   children: string;
@@ -69,14 +71,14 @@ export interface RailTabsTriggerProps extends ComponentPropsWithoutRef<typeof Ra
   markLabel?: string | undefined;
 }
 
-export function RailTabsTrigger({
+export function IconTabsTrigger({
   icon: Icon,
   children,
   mark = false,
   markLabel,
   className,
   ...props
-}: RailTabsTriggerProps) {
+}: IconTabsTriggerProps) {
   const markId = useId();
   const marked = mark !== false && mark !== 0;
   return (
@@ -84,28 +86,17 @@ export function RailTabsTrigger({
       {...props}
       {...(marked && markLabel !== undefined && { 'aria-describedby': markId, title: markLabel })}
       className={cn(
-        'flex min-h-13 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-xs font-medium text-muted-foreground',
-        'data-[orientation=horizontal]:flex-1 data-[orientation=vertical]:w-full',
-        'transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-offset-0',
-        'data-[state=active]:bg-accent data-[state=active]:text-foreground data-[state=active]:[&_svg]:text-brand',
+        // Always as wide, so that they stay where they are when the buttons beside them change.
+        'flex h-full w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground',
+        '@[30rem]/tabs:w-auto @[30rem]/tabs:flex-row @[30rem]/tabs:gap-1.5 @[30rem]/tabs:px-2',
+        'transition-colors hover:text-foreground focus-visible:-outline-offset-2',
+        'data-[state=active]:text-foreground data-[state=active]:[&_svg]:text-brand',
         className,
       )}
     >
       <span className="relative">
-        <Icon aria-hidden className="size-5" />
-        {marked && (
-          <span
-            aria-hidden
-            className={cn(
-              'absolute rounded-full bg-brand text-brand-foreground ring-2 ring-background',
-              mark === true
-                ? '-top-0.5 -right-1 size-2'
-                : '-top-1.5 left-3 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums',
-            )}
-          >
-            {mark === true ? null : mark}
-          </span>
-        )}
+        <Icon aria-hidden className="size-4" />
+        {marked && <TabMark mark={mark} />}
       </span>
       {children}
       {marked && markLabel !== undefined && (
@@ -116,6 +107,21 @@ export function RailTabsTrigger({
     </RadixTabs.Trigger>
   );
 }
+
+/** At the corner of a picture. What it means has to be said in words beside it. */
+export const TabMark = ({ mark }: { mark: number | true }) => (
+  <span
+    aria-hidden
+    className={cn(
+      'absolute rounded-full bg-brand text-brand-foreground',
+      mark === true
+        ? '-top-0.5 -right-1 size-2'
+        : '-top-1.5 left-2.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums',
+    )}
+  >
+    {mark === true ? null : mark}
+  </span>
+);
 export const TabsContent = withClass(RadixTabs.Content, 'rounded-md', 'TabsContent');
 
 export interface SegmentsProps<T extends string> {

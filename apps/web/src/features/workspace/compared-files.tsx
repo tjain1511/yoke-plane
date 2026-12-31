@@ -35,7 +35,7 @@ export function ComparedFiles({ repository, range, files, total, path }: Compare
   const allOpen = files.every(isOpen);
   const sum = (key: 'additions' | 'deletions') => files.reduce((all, file) => all + file[key], 0);
   return (
-    <div className="grid grid-cols-1">
+    <div className="grid grid-cols-1 bg-background">
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 px-3 py-1 text-sm">
         <span>{counted(total, 'file')}</span>
         <Lines additions={sum('additions')} deletions={sum('deletions')} />

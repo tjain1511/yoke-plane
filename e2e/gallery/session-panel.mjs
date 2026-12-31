@@ -1,13 +1,14 @@
-/** The panel of a session: beside the conversation with its tabs at the edge, on a small screen a sheet. */
+/** The panel of a session: beside the conversation, on a small screen a sheet. Not there while it is closed. */
 export const sessionPanel = (page) =>
   page
     .getByRole('complementary', { name: 'Session panel' })
     .or(page.getByRole('dialog', { name: 'Session panel' }));
 
-/** Goes to one of its tabs, and gives what is in it. */
+/** Goes to one of its tabs, for which it opens the panel, and gives what is in it. */
 export async function openTab(page, name) {
   const tabs = page.getByRole('tablist', { name: 'Session panel' });
   const button = page.getByRole('button', { name: 'Session panel' });
+  // Below a sheet the button cannot be reached.
   await tabs.or(button).first().waitFor();
   if (!(await tabs.isVisible())) await button.click();
   const tab = tabs.getByRole('tab', { name });
@@ -45,8 +46,8 @@ export async function openChoices(page, name) {
   return content;
 }
 
-/** Closes it with the tab that is open. Its tabs stay. */
+/** Closes it with its own button. Nothing of it stays. */
 export async function closePanel(page) {
-  await page.getByRole('tablist', { name: 'Session panel' }).getByRole('tab', { selected: true }).click();
-  await page.getByRole('tabpanel').waitFor({ state: 'detached' });
+  await sessionPanel(page).getByRole('button', { name: 'Hide the panel' }).click();
+  await sessionPanel(page).waitFor({ state: 'detached' });
 }

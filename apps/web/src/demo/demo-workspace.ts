@@ -229,6 +229,19 @@ export function createDemoWorkspace(now: number) {
     ],
   };
 
+  /** With a second repository, for the sessions that have a bit of everything. */
+  const isFull = ({ id }: Session) => ([SESSION_IDS.paused, SESSION_IDS.streaming] as string[]).includes(id);
+  const overviewOf = (session: Session): WorkspaceOverview =>
+    isFull(session)
+      ? {
+          ...overview,
+          repositories: [
+            ...overview.repositories,
+            ...overview.repositories.map((one) => ({ ...one, path: 'api', name: 'api', unpushed: [head] })),
+          ],
+        }
+      : overview;
+
   const artifact = (number: number, title: string, path: string, change: Partial<Artifact>): Artifact => ({
     ...{ id: id(number), title, path, fileKind: 'text', mediaType: 'text/plain', bytes: 1_204 },
     ...{ sha256: String(number).repeat(64), createdAt: at(-HOUR), updatedAt: at(-number * 60_000) },
@@ -269,13 +282,13 @@ export function createDemoWorkspace(now: number) {
 
   /** The other sessions have made nothing yet. */
   const produced = (session: Session) =>
-    ([SESSION_IDS.expiring, SESSION_IDS.paused, SESSION_IDS.archived] as string[]).includes(session.id);
+    isFull(session) || ([SESSION_IDS.expiring, SESSION_IDS.archived] as string[]).includes(session.id);
 
   function outputs(session: Session): SessionOutputs {
     const has = produced(session);
-    const kept = has ? artifacts : [];
+    const kept = isFull(session) ? artifacts.slice(0, 3) : has ? artifacts : [];
     return {
-      overview: has ? overview : null,
+      overview: has ? overviewOf(session) : null,
       overviewAt: has ? at(-60_000) : null,
       artifacts: kept,
       images: has ? [{ ...DEMO_IMAGE, messageId: id(9), sentAt: at(-HOUR) }] : [],
@@ -319,10 +332,10 @@ export function createDemoWorkspace(now: number) {
     return DIFFS[path] ?? whole(text, '+');
   }
 
-  function answer(query: WorkspaceQuery): WorkspaceAnswer | { problem: WorkspaceProblem } {
+  function answer(session: Session, query: WorkspaceQuery): WorkspaceAnswer | { problem: WorkspaceProblem } {
     switch (query.kind) {
       case 'overview':
-        return { kind: 'overview', ...overview };
+        return { kind: 'overview', ...overviewOf(session) };
       case 'list': {
         const { kind, path, offset } = query;
         const entries = list(path, query.ignored);
@@ -398,7 +411,7 @@ export function createDemoWorkspace(now: number) {
       artifacts = artifacts.filter(({ id }) => id !== itemId);
       return Response.json(null);
     }
-    const answered = answer(WorkspaceQuery.parse(body));
+    const answered = answer(session, WorkspaceQuery.parse(body));
     return 'problem' in answered ? failure(answered.problem) : Response.json(answered);
   }
 

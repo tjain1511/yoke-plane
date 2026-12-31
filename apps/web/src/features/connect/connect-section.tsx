@@ -4,6 +4,7 @@ import { SquareTerminal } from 'lucide-react';
 import { useRef } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { formatDateTime, sentence } from '../../lib/format.ts';
+import { WhenRunning } from '../panel/machine-notice.tsx';
 import { PanelSection } from '../panel/panel-section.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { KeysLink } from './keys-link.tsx';
@@ -48,18 +49,21 @@ export function ConnectSection() {
     close.isError && close.variables.kind === 'ssh' ? close.error : endSsh.isError ? endSsh.error : null;
   return (
     <PanelSection title="SSH">
-      {ssh.available ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="justify-self-start"
-          onClick={() => {
-            machine.connect({ type: 'shell' });
-          }}
-        >
-          <SquareTerminal aria-hidden />
-          SSH command
-        </Button>
+      {ssh.available || ssh.refusal === 'machine_not_running' ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!ssh.available}
+            onClick={() => {
+              machine.connect({ type: 'shell' });
+            }}
+          >
+            <SquareTerminal aria-hidden />
+            SSH command
+          </Button>
+          {!ssh.available && <WhenRunning />}
+        </div>
       ) : (
         reason !== null && <p className="text-muted-foreground">{reason}</p>
       )}

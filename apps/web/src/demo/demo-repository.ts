@@ -25,6 +25,17 @@ export const REPOSITORY_IDS = {
   api: '0193f3a0-0000-7000-8000-0000000d0002',
   plans: '0193f3a0-0000-7000-8000-0000000d0003',
 };
+/** The sessions that show a panel with a bit of everything, asleep and awake: two repositories each. */
+const FULL = [
+  {
+    ...{ sessionId: SESSION_IDS.paused, branch: 'yoke/7be2d91c-write-the-release-notes-for-2-4' },
+    ...{ web: '0193f3a0-0000-7000-8000-0000000d0004', api: '0193f3a0-0000-7000-8000-0000000d0005' },
+  },
+  {
+    ...{ sessionId: SESSION_IDS.streaming, branch: 'yoke/52d0c4e8-find-out-why-the-login-test-is-flaky' },
+    ...{ web: '0193f3a0-0000-7000-8000-0000000d0006', api: '0193f3a0-0000-7000-8000-0000000d0007' },
+  },
+];
 /** One that could not be cloned, until somebody tries again. */
 const missingRepository = (): SessionRepository =>
   workRepository({
@@ -33,12 +44,13 @@ const missingRepository = (): SessionRepository =>
     url: 'https://github.com/acme/plans',
     ...{ branch: null, commit: null, status: 'failed', problem: 'unreachable' },
   });
-const apiRepository = (): SessionRepository =>
+const apiRepository = (change: Partial<SessionRepository> = {}): SessionRepository =>
   workRepository({
     id: REPOSITORY_IDS.api,
     fullName: 'acme/api',
     url: 'https://github.com/acme/api',
     directory: 'api',
+    ...change,
   });
 
 export const workRepository = (change: Partial<SessionRepository> = {}): SessionRepository => ({
@@ -134,7 +146,7 @@ export const fileDiff = (path: string): FileDiff => ({
 
 type Send = (event: StoredSessionEvent) => void;
 
-/** The work of sessions in repositories. One session of the demo has some; others begin without. */
+/** The work of sessions in repositories. Three sessions of the demo have some; others begin without. */
 export function createDemoRepositories(now: number) {
   /** By the ID of the repository. */
   const works = new Map<string, RepositoryChanges>([
@@ -148,11 +160,30 @@ export function createDemoRepositories(now: number) {
         commits: [{ commit: COMMIT, subject: 'Serve the export' }],
       }),
     ],
+    ...FULL.flatMap(({ branch, web, api }): [string, RepositoryChanges][] => [
+      [
+        web,
+        repositoryChanges({
+          branch,
+          counts: { files: 1, additions: 24, deletions: 3, uncommitted: 0, ahead: 1, behind: 0, unpushed: 1 },
+          files: [file('docs/releases/2.4.md', 'modified', [24, 3], 'committed')],
+          commits: [{ commit: COMMIT, subject: 'Add the notes for 2.4' }],
+        }),
+      ],
+      [api, repositoryChanges({ branch })],
+    ]),
   ]);
   const operations = new Map<string, RepositoryOperation>();
 
   /** Gives a session of the demo its repositories. */
   const withWork = (session: Session): Session => {
+    const full = FULL.find(({ sessionId }) => sessionId === session.id);
+    if (full) {
+      const { branch } = full;
+      const web = workRepository({ id: full.web, directory: 'web', branch, workBranch: branch });
+      const api = apiRepository({ id: full.api, branch, workBranch: branch });
+      return { ...session, repository: web, repositories: [web, api] };
+    }
     if (session.id !== SESSION_IDS.expiring) return session;
     const repository = workRepository({ id: REPOSITORY_IDS.web, directory: 'web' });
     return { ...session, repository, repositories: [repository, apiRepository(), missingRepository()] };

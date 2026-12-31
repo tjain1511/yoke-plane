@@ -14,6 +14,7 @@ import type { RepositoryPlace } from '../../api/git.ts';
 import { useRefreshWorkspace } from '../../api/workspace-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { sentence } from '../../lib/format.ts';
+import { WhenRunning } from '../panel/machine-notice.tsx';
 import { ChangedFiles } from './changed-files.tsx';
 import { CommitDialog, OutcomeAlert, PullRequestDialog } from './change-dialogs.tsx';
 import { CHECKS, PullRequestBadge } from './pull-request-badge.tsx';
@@ -84,18 +85,15 @@ function Work({ org, place, view, canChange, isBusy, isRunning, withFiles }: Wor
   const [dialog, setDialog] = useState<'commit' | 'pull_request' | null>(null);
   const pullRequest = repository.pullRequest ?? null;
   const next = changes && nextSteps(changes, pullRequest);
-  const obstacle = !isRunning
-    ? 'The machine is not running. The next message starts it.'
-    : isBusy
-      ? 'Committing and pushing wait until the agent is done.'
-      : null;
+  const isWaiting = isRunning && isBusy;
+  const cannotNow = !isRunning || isBusy;
   // With an address that anybody can clone there is nothing to sign in with.
   const cannotPush =
     repository.accountId === null
       ? 'Pushing needs a git account, and this session has none. Connect one and start a session with it.'
       : null;
   const reasons = next && [
-    (next.commit || next.push) && obstacle,
+    (next.commit || next.push) && isWaiting && 'Committing and pushing wait until the agent is done.',
     (next.push || next.pullRequest) && cannotPush,
   ];
   const run = (kind: 'refresh' | 'push') => {
@@ -147,12 +145,12 @@ function Work({ org, place, view, canChange, isBusy, isRunning, withFiles }: Wor
       )}
       {canChange && next && (next.commit || next.push || next.pullRequest) && (
         <div className="grid gap-2">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {next.commit && (
               <Button
                 size="sm"
                 variant="outline"
-                disabled={obstacle !== null || action.isPending}
+                disabled={cannotNow || action.isPending}
                 onClick={() => {
                   setDialog('commit');
                 }}
@@ -165,7 +163,7 @@ function Work({ org, place, view, canChange, isBusy, isRunning, withFiles }: Wor
               <Button
                 size="sm"
                 variant="outline"
-                disabled={obstacle !== null || cannotPush !== null || (action.isPending && doing !== 'push')}
+                disabled={cannotNow || cannotPush !== null || (action.isPending && doing !== 'push')}
                 loading={doing === 'push'}
                 onClick={() => {
                   run('push');
@@ -188,6 +186,7 @@ function Work({ org, place, view, canChange, isBusy, isRunning, withFiles }: Wor
                 Open {pullRequestName}
               </Button>
             )}
+            {!isRunning && (next.commit || next.push) && <WhenRunning />}
           </div>
           {reasons?.map(
             (reason) =>

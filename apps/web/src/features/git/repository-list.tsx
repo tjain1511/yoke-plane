@@ -1,6 +1,28 @@
 import type { CloneProgress, Session, SessionRepository } from '@yoke/contracts';
-import { Alert, Button, Checkbox, IconButton, LoadingLine, Tooltip } from '@yoke/ui';
-import { FolderGit2, FolderPlus, GitBranch, GitCommitHorizontal, RotateCw, X } from 'lucide-react';
+import {
+  Alert,
+  badgeVariants,
+  Button,
+  Checkbox,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  IconButton,
+  InfoTip,
+  LoadingLine,
+} from '@yoke/ui';
+import {
+  Ellipsis,
+  FileDiff,
+  FolderGit2,
+  FolderPlus,
+  GitBranch,
+  GitCommitHorizontal,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import {
@@ -12,14 +34,7 @@ import {
 import type { SessionAccess } from '../../lib/access.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { useOpenWorkspace } from '../workspace/open-workspace.ts';
-import {
-  CLONE_PROBLEMS,
-  checkedOut,
-  choiceOf,
-  counted,
-  progressText,
-  repositoriesOf,
-} from './repositories.ts';
+import { CLONE_PROBLEMS, checkedOut, choiceOf, progressText, repositoriesOf } from './repositories.ts';
 import { RepositoryDialog } from './repository-dialog.tsx';
 import { useHasGitHost } from './repository-picker.tsx';
 
@@ -38,7 +53,7 @@ interface RepositoryListProps {
 export function RepositoryList({ access, progressOf, ...props }: RepositoryListProps) {
   const { session } = props;
   return (
-    <ul aria-label="Repositories" className="grid grid-cols-1 gap-3">
+    <ul aria-label="Repositories" className="grid grid-cols-1 gap-1">
       {repositoriesOf(session).map((repository) => (
         <Repository
           key={repository.id ?? repository.fullName}
@@ -66,22 +81,60 @@ function Repository({
   progress: string | null;
 }) {
   const [removing, setRemoving] = useState(false);
+  const openWorkspace = useOpenWorkspace();
   const { id, fullName, status, url, problem } = repository;
   const at = checkedOut(repository);
   const isCommit = repository.branch === null && repository.commit !== null;
   const At = isCommit ? GitCommitHorizontal : GitBranch;
   return (
-    <li className="flex min-w-0 items-start gap-2">
-      <FolderGit2 aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="grid min-w-0 flex-1 gap-1">
+    <li className="group/row grid min-w-0 grid-cols-1">
+      <div className="flex min-h-9 min-w-0 items-center gap-2 pointer-coarse:min-h-11">
+        <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <a
           href={url}
           target="_blank"
           rel="noreferrer noopener"
-          className="touch-target relative justify-self-start rounded-sm font-medium wrap-anywhere underline-offset-4 hover:underline"
+          title={fullName}
+          className="touch-target relative min-w-0 rounded-sm font-medium underline-offset-4 hover:underline"
         >
-          {fullName}
+          <span className="block truncate">{fullName}</span>
         </a>
+        <span className="flex-1" />
+        {status === 'ready' && <Unsaved {...{ org, session, repository, repositorySeq }} />}
+        {canChange && id !== undefined && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                label={`More for ${fullName}`}
+                className="-mx-1.5 size-7 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+              >
+                <Ellipsis aria-hidden />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {status === 'ready' && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    openWorkspace?.({ view: 'changes', repository: repository.directory ?? undefined });
+                  }}
+                >
+                  <FileDiff aria-hidden />
+                  Show the changes
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onSelect={() => {
+                  setRemoving(true);
+                }}
+              >
+                <X aria-hidden />
+                Remove from this session…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 pb-1.5 pl-6">
         {status === 'cloning' ? (
           <LoadingLine
             glyph="cloning"
@@ -92,37 +145,28 @@ function Repository({
           </LoadingLine>
         ) : status === 'failed' ? (
           <>
-            <p className="text-xs text-destructive">
+            <p className="text-sm text-destructive">
               {`It could not be cloned. ${CLONE_PROBLEMS[problem ?? 'failed']}`}
             </p>
             {canChange && id !== undefined && <CloneAgain org={org} session={session} repositoryId={id} />}
           </>
         ) : status === 'pending' ? (
-          <p className="text-xs text-muted-foreground">Cloned with the next message.</p>
+          <p className="text-sm text-muted-foreground">Cloned with the next message.</p>
         ) : (
           at !== null && (
-            <p className="flex min-w-0 items-start gap-1 text-xs text-muted-foreground">
-              <At aria-hidden className="mt-0.5 size-3 shrink-0" />
+            <span className="flex max-w-full min-w-0">
               <span className="sr-only">{isCommit ? 'Commit: ' : 'Branch: '}</span>
-              <span className="min-w-0 wrap-anywhere">{at}</span>
-            </p>
+              <InfoTip
+                className="flex min-w-0 items-center gap-1 bg-border/60 px-1.5 text-muted-foreground hover:text-foreground dark:bg-muted"
+                content={<span className="font-mono wrap-anywhere">{at}</span>}
+              >
+                <At aria-hidden className="size-3 shrink-0" />
+                <span className="min-w-0 truncate font-mono text-xs leading-5">{at}</span>
+              </InfoTip>
+            </span>
           )
         )}
-        {status === 'ready' && <Unsaved {...{ org, session, repository, repositorySeq }} />}
       </div>
-      {canChange && id !== undefined && (
-        <Tooltip content="Remove from this session">
-          <IconButton
-            label={`Remove ${fullName}`}
-            className="-my-1 size-7 text-muted-foreground"
-            onClick={() => {
-              setRemoving(true);
-            }}
-          >
-            <X aria-hidden />
-          </IconButton>
-        </Tooltip>
-      )}
       {removing && id !== undefined && (
         <RemoveRepository
           {...{ org, session, isBusy, fullName }}
@@ -148,20 +192,22 @@ function Unsaved({
   const open = useOpenWorkspace();
   const { uncommitted = 0, unpushed = 0 } = data?.changes?.counts ?? {};
   const facts = [
-    uncommitted > 0 && `${counted(uncommitted, 'file')} not committed`,
-    unpushed > 0 && `${counted(unpushed, 'commit')} not pushed`,
-  ].filter((fact) => fact !== false);
-  if (facts.length === 0) return null;
+    uncommitted > 0 && `${String(uncommitted)} not committed`,
+    unpushed > 0 && `${String(unpushed)} not pushed`,
+  ]
+    .filter((fact) => fact !== false)
+    .join(' · ');
+  if (facts === '') return null;
   return (
     <button
       type="button"
-      aria-label={`Changes of ${repository.fullName}: ${facts.join(', ')}`}
-      className="touch-target relative justify-self-start rounded-sm text-left text-xs text-warning underline-offset-4 hover:underline"
+      aria-label={`Changes of ${repository.fullName}: ${facts}`}
+      className={cn(badgeVariants({ variant: 'warning' }), 'touch-target relative hover:bg-warning/20')}
       onClick={() => {
         open?.({ view: 'changes', repository: repository.directory ?? undefined });
       }}
     >
-      {facts.join(' · ')}
+      {facts}
     </button>
   );
 }

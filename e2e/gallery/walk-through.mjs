@@ -810,7 +810,8 @@ async function repositories(admin, member) {
   done('a session of theirs worked in the repository and branch that they chose');
 
   await send(member, '/write notes/today.md Written by the agent');
-  await button(member, /^Changes of acme\/web: .*not committed/).click();
+  const overview = await openTab(member, 'Overview');
+  await button(overview, /^Changes of acme\/web: .*not committed/).click();
   const files = sessionPanel(member).getByRole('list', { name: 'Files that differ' });
   // The only one is open already.
   await files.getByRole('button', { name: /today\.md/, expanded: true }).waitFor();

@@ -1,22 +1,45 @@
 import type { Artifact, WorkspaceRepository } from '@yoke/contracts';
+import { Link } from '@tanstack/react-router';
 import { Badge, buttonVariants, cn, RelativeTime } from '@yoke/ui';
-import { Download, File, FileImage, FileText, GitBranch, type LucideIcon } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import {
+  Download,
+  ExternalLink,
+  File,
+  FileImage,
+  FileText,
+  AppWindow,
+  FileAudio,
+  FileVideo,
+  Table2,
+  GitBranch,
+} from 'lucide-react';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { PullRequestLine } from '../git/repository-work.tsx';
 import { counted, repositoriesOf } from '../git/repositories.ts';
+import { PanelSection } from '../panel/panel-section.tsx';
 import { ArtifactView } from './artifact-view.tsx';
 import { nameOf } from './paths.ts';
 import { useWorkspaceContext } from './workspace-context.ts';
 
-const ICONS: Record<Artifact['fileKind'], LucideIcon> = {
+const ICONS = {
   text: FileText,
-  markdown: FileText,
-  pdf: FileText,
-  image: FileImage,
-  binary: File,
+  file: File,
+  picture: FileImage,
+  video: FileVideo,
+  sound: FileAudio,
+  table: Table2,
+  page: AppWindow,
 };
+
+function iconOf({ mediaType, fileKind }: Artifact): keyof typeof ICONS {
+  if (mediaType.startsWith('image/')) return 'picture';
+  if (mediaType.startsWith('video/')) return 'video';
+  if (mediaType.startsWith('audio/')) return 'sound';
+  if (/^text\/(csv|tab-separated-values)/.test(mediaType)) return 'table';
+  if (mediaType.startsWith('text/html')) return 'page';
+  return fileKind === 'binary' ? 'file' : 'text';
+}
 
 /** From here on, the part of the room that is taken is worth a word. */
 const NEARLY_FULL = 0.8;
@@ -36,20 +59,23 @@ export function OutputsView() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {pullRequests.length > 0 && (
-        <Group title="Pull requests">
+        <PanelSection title="Pull requests" count={pullRequests.length}>
           <div className="grid gap-4">
             {pullRequests.map((pullRequest) => (
               <PullRequestLine key={pullRequest.url} pullRequest={pullRequest} />
             ))}
           </div>
-        </Group>
+        </PanelSection>
       )}
-      <Group
+      <PanelSection
         title="Artifacts"
-        note={
-          usedBytes > NEARLY_FULL * limits.sessionBytes
-            ? `${formatBytes(usedBytes)} of ${formatBytes(limits.sessionBytes)}`
-            : undefined
+        count={artifacts.length > 0 ? artifacts.length : undefined}
+        action={
+          usedBytes > NEARLY_FULL * limits.sessionBytes ? (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {formatBytes(usedBytes)} of {formatBytes(limits.sessionBytes)}
+            </span>
+          ) : undefined
         }
       >
         {artifacts.length === 0 ? (
@@ -65,14 +91,22 @@ export function OutputsView() {
             ))}
           </ul>
         )}
-      </Group>
+      </PanelSection>
       {branches.map((repository) => (
-        <Group key={repository.path} title={titled('Branches', repository, repositories)}>
+        <PanelSection
+          key={repository.path}
+          title={titled('Branches', repository, repositories)}
+          count={repository.branches.length}
+        >
           <Branches repository={repository} linked={files.available} />
-        </Group>
+        </PanelSection>
       ))}
       {unpushed.map((repository) => (
-        <Group key={repository.path} title={titled('Commits not pushed', repository, repositories)}>
+        <PanelSection
+          key={repository.path}
+          title={titled('Commits not pushed', repository, repositories)}
+          count={repository.unpushed.length}
+        >
           <ul className="grid gap-2 text-sm">
             {repository.unpushed.map(({ commit, subject, at }) => (
               <li key={commit} className="flex min-w-0 items-baseline gap-2">
@@ -82,7 +116,7 @@ export function OutputsView() {
               </li>
             ))}
           </ul>
-        </Group>
+        </PanelSection>
       ))}
       {!files.available && overview && overviewAt !== null && (
         <p className="border-t border-border p-4 text-xs text-muted-foreground">
@@ -96,55 +130,59 @@ export function OutputsView() {
 const titled = (title: string, { name }: WorkspaceRepository, all: readonly WorkspaceRepository[]) =>
   all.length > 1 ? `${title} of ${name}` : title;
 
-function Group({ title, note, children }: { title: string; note?: string | undefined; children: ReactNode }) {
-  const headingId = useId();
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="grid grid-cols-1 gap-3 border-t border-border p-4 first:border-t-0"
-    >
-      <div className="flex items-baseline justify-between gap-4 text-xs text-muted-foreground">
-        <h3 id={headingId} className="font-medium">
-          {title}
-        </h3>
-        {note !== undefined && <span className="tabular-nums">{note}</span>}
-      </div>
-      {children}
-    </section>
-  );
-}
+const actionClassName = cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'size-8');
 
 function ArtifactRow({ artifact }: { artifact: Artifact }) {
   const { org, session, go } = useWorkspaceContext();
   const { workspaceUrls } = useServices();
-  const { id, title, path, fileKind, bytes, updatedAt } = artifact;
-  const Icon = ICONS[fileKind];
+  const { id, title, path, bytes, updatedAt } = artifact;
+  const Icon = ICONS[iconOf(artifact)];
   return (
-    <li className="flex min-w-0 items-center gap-1">
+    <li className="group/row relative flex min-w-0 items-center rounded-md hover:bg-accent">
       <button
         type="button"
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-accent"
+        className={cn(
+          'flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left focus-visible:-outline-offset-2 pointer-coarse:pr-24',
+          // Only what is below the buttons gives way to them.
+          'group-focus-within/row:pr-18 group-hover/row:pr-18',
+        )}
         onClick={() => {
           go({ view: 'outputs', artifact: id });
         }}
       >
         <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate text-sm">{title}</span>
+          <span className="truncate text-sm" title={title}>
+            {title}
+          </span>
           <span className="truncate text-xs text-muted-foreground">
             {nameOf(path)} · {formatBytes(bytes)} · <RelativeTime value={updatedAt} />
           </span>
         </span>
       </button>
-      <a
-        href={workspaceUrls.artifact(org, session.id, artifact, { download: true })}
-        download={nameOf(path)}
-        aria-label={`Download ${title}`}
-        title="Download"
-        className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'size-8')}
-      >
-        <Download aria-hidden />
-      </a>
+      <div className="absolute right-1 flex text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
+        <Link
+          to="/o/$orgSlug/sessions/$sessionId"
+          params={{ orgSlug: org, sessionId: session.id }}
+          search={{ view: 'outputs', artifact: id, wide: true }}
+          target="_blank"
+          rel="noopener"
+          aria-label={`Open ${title} in a new tab`}
+          title="Open in a new tab"
+          className={actionClassName}
+        >
+          <ExternalLink aria-hidden />
+        </Link>
+        <a
+          href={workspaceUrls.artifact(org, session.id, artifact, { download: true })}
+          download={nameOf(path)}
+          aria-label={`Download ${title}`}
+          title="Download"
+          className={actionClassName}
+        >
+          <Download aria-hidden />
+        </a>
+      </div>
     </li>
   );
 }

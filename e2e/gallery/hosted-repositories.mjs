@@ -2,6 +2,7 @@
 // already. Everything here only reads there: no push, no pull request. The names of private repositories and
 // of the account are never printed.
 import assert from 'node:assert/strict';
+import { openTab } from './session-panel.mjs';
 
 const REPOSITORY = process.env.HOSTED_REPOSITORY || 'octocat/Hello-World';
 const SECOND = process.env.HOSTED_SECOND_REPOSITORY || 'octocat/Spoon-Knife';
@@ -156,8 +157,10 @@ export function repositories(context, tools) {
       const name = SECOND.split('/')[1];
       await start([REPOSITORY], 'git log --oneline -1');
       await page.goto(`${new globalThis.URL(page.url()).origin}/o/${org}/sessions/${session()}`);
-      const list = page.getByRole('region', { name: 'Repositories' });
-      await list.getByRole('button', { name: 'Add repository' }).click();
+      const overview = await openTab(page, 'Overview');
+      const list = overview.getByRole('region', { name: 'Repositories' });
+      await overview.getByRole('button', { name: 'Add…' }).click();
+      await page.getByRole('menuitem', { name: 'Repository', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Add a repository' });
       await dialog
         .getByRole('combobox', { name: 'Search repositories' })
@@ -170,7 +173,8 @@ export function repositories(context, tools) {
         return held.find(({ fullName }) => fullName === SECOND)?.status === 'ready';
       });
       assert.match(await run(`git -C ../${name} log --oneline -1`), /[0-9a-f]{7}/);
-      await list.getByRole('button', { name: `Remove ${SECOND}` }).click();
+      await list.getByRole('button', { name: `More for ${SECOND}` }).click();
+      await page.getByRole('menuitem', { name: 'Remove from this session…' }).click();
       const confirm = page.getByRole('alertdialog', { name: `Remove ${SECOND}?` });
       await confirm.getByRole('checkbox').click();
       await confirm.getByRole('button', { name: 'Remove' }).click();

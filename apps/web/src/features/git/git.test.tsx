@@ -14,6 +14,7 @@ import {
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { kept } from '../../testing/kept.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+import { openTab } from '../../testing/session-panel.ts';
 import { answerSettings } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
 
@@ -384,6 +385,7 @@ it('shows in a session where the agent works, and what happened to the clone', a
     );
   });
   expect(await screen.findByText('Cloning acme/web')).toBeInTheDocument();
+  await openTab('Overview');
   expect(screen.getByRole('link', { name: 'acme/web' })).toHaveAttribute('href', repository.url);
   act(() => {
     stream.send({

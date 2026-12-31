@@ -287,6 +287,7 @@ export function createDemoConnectors(now: number) {
   let connectors = connectorDetails(now);
   const granted = new Map<string, string[]>([
     [SESSION_IDS.streaming, [CONNECTOR_IDS.github, CONNECTOR_IDS.wiki]],
+    [SESSION_IDS.paused, [CONNECTOR_IDS.github, CONNECTOR_IDS.wiki]],
     [SESSION_IDS.approval, [CONNECTOR_IDS.github, CONNECTOR_IDS.wiki]],
   ]);
 

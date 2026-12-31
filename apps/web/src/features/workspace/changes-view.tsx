@@ -15,7 +15,7 @@ import {
 import { Failed, LoadingRows, Quiet, Toolbar, Unavailable } from './parts.tsx';
 import { useWorkspaceContext } from './workspace-context.ts';
 import { RANGES } from './workspace-search.ts';
-import { RANGE_NAMES, UNAVAILABLE } from './workspace-texts.ts';
+import { RANGE_NAMES } from './workspace-texts.ts';
 
 const NOTHING = {
   base_to_files: 'Nothing changed since the base.',
@@ -111,15 +111,12 @@ export function ChangesView() {
 
 /** The same as the platform has it from the last turn, while the machine cannot be asked. */
 function Remembered() {
-  const { org, session, access, isBusy, repositorySeq, outputs } = useWorkspaceContext();
+  const { org, session, access, isBusy, repositorySeq } = useWorkspaceContext();
   const repositories = readyOf(session);
   if (repositories.length === 0) return <Unavailable />;
-  const { title, text } = UNAVAILABLE[outputs.files.reason ?? 'no_machine'];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <p role="status" className="border-b border-border p-4 text-xs text-muted-foreground">
-        {title}. {text}
-      </p>
+      <Unavailable />
       {repositories.map((repository) => (
         <PanelSection key={repository.id ?? repository.fullName} title={repository.fullName}>
           <RepositoryWork {...{ org, session, access, isBusy, repositorySeq, repository }} withFiles />

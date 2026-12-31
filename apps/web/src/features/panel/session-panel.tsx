@@ -3,8 +3,8 @@ import {
   BusyMark,
   cn,
   IconButton,
-  RailTabsList,
-  RailTabsTrigger,
+  IconTabsList,
+  IconTabsTrigger,
   Sheet,
   SheetContent,
   SheetTitle,
@@ -14,7 +14,7 @@ import {
   TabsTrigger,
 } from '@yoke/ui';
 import { useIsFetching } from '@tanstack/react-query';
-import { Maximize2, Minimize2, PanelRightClose, RefreshCw } from 'lucide-react';
+import { Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import {
   type Dispatch,
   lazy,
@@ -22,7 +22,6 @@ import {
   type RefObject,
   type SetStateAction,
   Suspense,
-  useRef,
   useState,
 } from 'react';
 import { useRefreshWorkspace, workspaceKey } from '../../api/workspace-queries.ts';
@@ -32,7 +31,7 @@ import { FreshPullRequests } from '../git/fresh-pull-requests.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import type { Opened } from '../workspace/files-view.tsx';
 import { LoadingRows } from '../workspace/parts.tsx';
-import { useViewPreferences, type ViewPreferences } from '../workspace/view-preferences.ts';
+import { useViewPreferences } from '../workspace/view-preferences.ts';
 import type { WorkspaceContextValue } from '../workspace/workspace-context.ts';
 import type { Place } from '../workspace/workspace-search.ts';
 import { AccessView } from './access-view.tsx';
@@ -46,7 +45,7 @@ import { WidthHandle } from './width-handle.tsx';
 const WorkspaceViews = lazy(() => import('../workspace/workspace-views.tsx'));
 
 export interface SessionPanelProps {
-  /** For `aria-controls` of the button that opens it on a small screen. */
+  /** For `aria-controls` of the button that opens it. */
   id: string;
   org: string;
   session: Session;
@@ -57,22 +56,74 @@ export interface SessionPanelProps {
   panel: Panel;
   mention: WorkspaceContextValue['mention'];
   openTerminal: WorkspaceContextValue['openTerminal'];
-  /** Gets the focus back when the sheet closes. */
+  /** Gets the focus back when the panel closes. */
   toggle: RefObject<HTMLButtonElement | null>;
 }
 
 /**
- * Everything about a session that is not its conversation. Beside it, with its tabs always at the edge of the
- * page, or on a small screen a sheet over it.
+ * Everything about a session that is not its conversation: beside it, or on a small screen a sheet over it.
+ * Nothing is left of it while it is closed. The header has the button that opens it.
  */
 export function SessionPanel(props: SessionPanelProps) {
   const { id, panel, toggle } = props;
-  const { beside, place, show, close } = panel;
+  const { beside, place, wide, setWide, close } = panel;
   const [opened, setOpened] = useState<Opened>(new Map());
   const [preferences, prefer] = useViewPreferences(useOrg().me.user.id);
-  const body = { ...props, opened, onOpened: setOpened, preferences, prefer };
-  if (beside) return <Beside {...body} />;
   if (!place) return null;
+  const shared = { ...props, opened, onOpened: setOpened, preferences, prefer, place };
+  if (beside) {
+    return (
+      <aside
+        id={id}
+        aria-label="Session panel"
+        className={cn(
+          'group/panel relative flex min-h-0 animate-enter-right border-l border-border bg-panel',
+          wide ? 'min-w-0 flex-1 border-l-0' : 'shrink-0',
+        )}
+        // The conversation keeps enough to be read.
+        {...(!wide && { style: { width: `min(${String(preferences.panelWidth)}rem, 100% - 20rem)` } })}
+      >
+        {!wide && (
+          <WidthHandle
+            value={preferences.panelWidth}
+            onChange={(panelWidth) => {
+              prefer({ panelWidth });
+            }}
+          />
+        )}
+        <Contents
+          {...shared}
+          actions={
+            <>
+              {(wide || isForReading(place)) && (
+                <IconButton
+                  label={wide ? 'Show the conversation beside it' : 'Use the whole page'}
+                  // A preview has a button for the full screen, which does more.
+                  className={cn('size-7', !wide && 'group-has-data-full-screen/panel:hidden')}
+                  onClick={() => {
+                    setWide(!wide);
+                  }}
+                >
+                  {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+                </IconButton>
+              )}
+              <IconButton
+                label="Hide the panel"
+                className="size-7"
+                onClick={() => {
+                  close();
+                  // This button goes away with the panel.
+                  toggle.current?.focus();
+                }}
+              >
+                <X aria-hidden />
+              </IconButton>
+            </>
+          }
+        />
+      </aside>
+    );
+  }
   // Both lead to what the sheet covers.
   const closing = (open: ((path: string) => void) | null) =>
     open &&
@@ -91,143 +142,38 @@ export function SessionPanel(props: SessionPanelProps) {
         id={id}
         aria-describedby={undefined}
         fromBelowOnPhone
-        className="w-full max-w-none bg-background sm:max-w-2xl"
+        className="w-full max-w-none bg-panel sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           toggle.current?.focus();
         }}
       >
         <SheetTitle className="sr-only">Session panel</SheetTitle>
-        <Tabs
-          value={tabOf(place.view)}
-          activationMode="manual"
-          className="flex min-h-0 flex-1 flex-col gap-0"
-          onValueChange={(tab) => {
-            show(tab as PanelTab);
-          }}
-        >
-          {/* The button that closes the sheet is in its corner. */}
-          <PanelTabs {...props} className="border-b border-border pr-13 pl-2" />
-          <Body
-            {...body}
-            place={place}
-            mention={closing(props.mention)}
-            openTerminal={closing(props.openTerminal)}
-          />
-        </Tabs>
+        {/* The button that closes the sheet is in its corner. */}
+        <Contents
+          {...shared}
+          barClassName="pr-13"
+          mention={closing(props.mention)}
+          openTerminal={closing(props.openTerminal)}
+        />
       </SheetContent>
     </Sheet>
   );
 }
 
-interface PanelBodyProps extends SessionPanelProps {
+interface ContentsProps extends SessionPanelProps {
   opened: Opened;
   onOpened: Dispatch<SetStateAction<Opened>>;
   preferences: WorkspaceContextValue['preferences'];
   prefer: WorkspaceContextValue['prefer'];
+  place: Place;
+  /** At the end of the row with the tabs. */
+  actions?: ReactNode;
+  barClassName?: string;
 }
 
-/** With the column of the tabs, which is as wide as `RailTabsList`. The conversation keeps enough to read it. */
-const withTabs = (place: Place, { width, lists }: ViewPreferences) =>
-  `min(${isForReading(place) ? `${String(width)}%` : `${String(lists)}rem`} + 4.5rem, 100% - 20rem)`;
-
-function Beside(props: PanelBodyProps) {
-  const { panel, preferences } = props;
-  const { place, wide, setWide, show, close } = panel;
-  const tabs = useRef<HTMLDivElement>(null);
-  const closeByHand = () => {
-    const active = tabs.current?.querySelector<HTMLElement>('[role=tab][data-state=active]');
-    close();
-    // The button goes away with the panel. Its tab stays.
-    active?.focus();
-  };
-  return (
-    <aside
-      aria-label="Session panel"
-      className={cn('flex min-h-0 shrink-0 bg-background', wide && 'min-w-0 flex-1')}
-      {...(place && !wide && { style: { width: withTabs(place, preferences) } })}
-    >
-      <Tabs
-        // Nothing is chosen while it is closed.
-        value={place ? tabOf(place.view) : ''}
-        orientation="vertical"
-        // Only what somebody chooses opens, not every tab that the focus passes.
-        activationMode="manual"
-        // The tabs come first for the keyboard, and stand at the edge, where they never move.
-        className="flex min-h-0 min-w-0 flex-1 flex-row-reverse gap-0"
-        onValueChange={(tab) => {
-          show(tab as PanelTab);
-        }}
-      >
-        <PanelTabs {...props} ref={tabs} onActive={closeByHand} className="border-l border-border" />
-        {place && (
-          <Body
-            {...props}
-            place={place}
-            actions={
-              <>
-                {isForReading(place) && (
-                  <IconButton
-                    label={wide ? 'Show the conversation beside it' : 'Use the whole page'}
-                    className="size-7"
-                    onClick={() => {
-                      setWide(!wide);
-                    }}
-                  >
-                    {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-                  </IconButton>
-                )}
-                <IconButton label="Hide the panel" className="size-7" onClick={closeByHand}>
-                  <PanelRightClose aria-hidden />
-                </IconButton>
-              </>
-            }
-          />
-        )}
-      </Tabs>
-    </aside>
-  );
-}
-
-function PanelTabs({
-  org,
-  session,
-  timeline,
-  panel,
-  ref,
-  onActive,
-  className,
-}: SessionPanelProps & {
-  ref?: RefObject<HTMLDivElement | null>;
-  /** Somebody clicks on the tab that is open. */
-  onActive?: () => void;
-  className?: string;
-}) {
-  const marks: Partial<Record<PanelTab, Mark>> = useMarks(org, session, timeline);
-  const active = panel.place && tabOf(panel.place.view);
-  return (
-    <RailTabsList ref={ref} aria-label="Session panel" className={className}>
-      {PANEL_TABS.map(({ tab, name, icon }) => (
-        <RailTabsTrigger
-          key={tab}
-          value={tab}
-          icon={icon}
-          mark={marks[tab]?.mark}
-          markLabel={marks[tab]?.label}
-          onMouseDown={(event) => {
-            if (tab !== active || !onActive || event.button !== 0) return;
-            event.preventDefault();
-            onActive();
-          }}
-        >
-          {name}
-        </RailTabsTrigger>
-      ))}
-    </RailTabsList>
-  );
-}
-
-function Body({
+/** The tabs, and below them the one that is chosen. */
+function Contents({
   preferences,
   prefer,
   org,
@@ -242,11 +188,12 @@ function Body({
   onOpened,
   place,
   actions,
-}: PanelBodyProps & { place: Place; actions?: ReactNode }) {
-  const { beside, wide, go } = panel;
+  barClassName,
+}: ContentsProps) {
+  const { go, show } = panel;
   const { repositorySeq } = timeline;
+  const marks: Partial<Record<PanelTab, Mark>> = useMarks(org, session, timeline);
   const tab = tabOf(place.view);
-  const size = isForReading(place) ? 'width' : 'lists';
   // The changes have a button that asks the machine too, for those who may.
   const canReadAgain =
     tab === 'files' ||
@@ -261,70 +208,77 @@ function Body({
       />
     </Suspense>
   );
-  const bar = (title: ReactNode) => (
-    <div className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border py-2 pr-2 pl-4">
-      {title}
-      <span className="flex-1" />
-      {canReadAgain && <ReadAgain org={org} sessionId={session.id} />}
-      {actions}
-    </div>
-  );
   const { name } = PANEL_TABS.find((one) => one.tab === tab) ?? { name: '' };
   return (
-    <TabsContent
+    <Tabs
       value={tab}
-      tabIndex={-1}
-      className={cn(
-        '@container relative flex min-h-0 min-w-0 flex-1 flex-col rounded-none outline-none',
-        beside && 'animate-enter-right',
-        beside && !wide && 'border-l border-border',
-      )}
+      // Only what somebody chooses opens, not every tab that the focus passes.
+      activationMode="manual"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
+      onValueChange={(next) => {
+        show(next as PanelTab);
+      }}
     >
-      {beside && !wide && <WidthHandle of={size} value={preferences[size]} onChange={prefer} />}
-      {tab === 'changes' ? (
-        <Tabs
-          value={place.view}
-          className="flex min-h-0 flex-1 flex-col gap-0"
-          onValueChange={(view) => {
-            go({ view: view as 'changes' | 'history', repository: place.repository });
-          }}
-        >
-          {bar(
-            <>
-              <h2 className="sr-only">Changes</h2>
-              <TabsList aria-label="Changes" className="-ml-1">
+      <div
+        className={cn(
+          '@container/tabs flex shrink-0 items-center border-b border-border pr-2 pl-2',
+          barClassName,
+        )}
+      >
+        <IconTabsList aria-label="Session panel">
+          {PANEL_TABS.map(({ tab, name, icon }) => (
+            <IconTabsTrigger
+              key={tab}
+              value={tab}
+              icon={icon}
+              mark={marks[tab]?.mark}
+              markLabel={marks[tab]?.label}
+            >
+              {name}
+            </IconTabsTrigger>
+          ))}
+        </IconTabsList>
+        {canReadAgain && <ReadAgain org={org} sessionId={session.id} />}
+        {actions}
+      </div>
+      <TabsContent
+        value={tab}
+        tabIndex={-1}
+        className="@container relative flex min-h-0 min-w-0 flex-1 flex-col rounded-none outline-none"
+      >
+        <h2 className="sr-only">{name}</h2>
+        {tab === 'overview' ? (
+          <Overview {...{ org, session, access, timeline, isBusy }} />
+        ) : tab === 'access' ? (
+          <AccessView machineStatus={session.machine?.status ?? null} />
+        ) : tab === 'changes' ? (
+          <Tabs
+            value={place.view}
+            className="flex min-h-0 flex-1 flex-col gap-0"
+            onValueChange={(view) => {
+              go({ view: view as 'changes' | 'history', repository: place.repository });
+            }}
+          >
+            <div className="shrink-0 border-b border-border px-3 py-2">
+              <TabsList aria-label="Changes" className="bg-border/60 dark:bg-muted">
                 <TabsTrigger value="changes">Changed files</TabsTrigger>
                 <TabsTrigger value="history">Commits</TabsTrigger>
               </TabsList>
-            </>,
-          )}
-          <TabsContent
-            value={place.view}
-            tabIndex={-1}
-            className="flex min-h-0 flex-1 flex-col rounded-none outline-none"
-          >
-            {views}
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <>
-          {/* On a small screen the tab above says it already. */}
-          {actions || canReadAgain ? (
-            bar(<h2 className="truncate text-sm font-semibold">{name}</h2>)
-          ) : (
-            <h2 className="sr-only">{name}</h2>
-          )}
-          {tab === 'overview' ? (
-            <Overview {...{ org, session, access, timeline, isBusy }} />
-          ) : tab === 'access' ? (
-            <AccessView />
-          ) : (
-            views
-          )}
-        </>
-      )}
-      <FreshPullRequests {...{ org, session, access, isBusy }} />
-    </TabsContent>
+            </div>
+            <TabsContent
+              value={place.view}
+              tabIndex={-1}
+              className="flex min-h-0 flex-1 flex-col rounded-none outline-none"
+            >
+              {views}
+            </TabsContent>
+          </Tabs>
+        ) : (
+          views
+        )}
+        <FreshPullRequests {...{ org, session, access, isBusy }} />
+      </TabsContent>
+    </Tabs>
   );
 }
 

@@ -18,11 +18,11 @@ import {
   Breadcrumb,
   BreadcrumbItem,
   Button,
+  IconTabsList,
+  IconTabsTrigger,
   NavItem,
   PageHeader,
   Pagination,
-  RailTabsList,
-  RailTabsTrigger,
   Sidebar,
   type SortDirection,
   StatusBadge,
@@ -236,23 +236,27 @@ export function NavigationSection() {
         </Specimen>
       </Columns>
       <Columns>
-        <Specimen title="Tabs down the edge">
-          <Tabs defaultValue="overview" orientation="vertical" className="flex w-fit gap-4">
-            <RailTabsList aria-label="Parts of an example" className="border-r border-border">
-              <RailTabsTrigger value="overview" icon={LayoutList}>
-                Overview
-              </RailTabsTrigger>
-              <RailTabsTrigger value="files" icon={Files} mark markLabel="Not saved">
-                Files
-              </RailTabsTrigger>
-              <RailTabsTrigger value="access" icon={KeyRound} mark={2} markLabel="2 people can get in">
-                Access
-              </RailTabsTrigger>
-            </RailTabsList>
-            <TabsContent value="overview">What it is.</TabsContent>
-            <TabsContent value="files">What it has.</TabsContent>
-            <TabsContent value="access">Who gets in.</TabsContent>
-          </Tabs>
+        <Specimen title="Tabs with pictures, with room and without">
+          {['w-120', 'w-80'].map((width) => (
+            <Tabs key={width} defaultValue="overview" className="min-w-0 grid-cols-1 gap-3">
+              <div className={`${width} @container/tabs max-w-full border-b border-border`}>
+                <IconTabsList aria-label={`Parts of an example, ${width === 'w-80' ? 'narrow' : 'wide'}`}>
+                  <IconTabsTrigger value="overview" icon={LayoutList}>
+                    Overview
+                  </IconTabsTrigger>
+                  <IconTabsTrigger value="files" icon={Files} mark markLabel="Not saved">
+                    Files
+                  </IconTabsTrigger>
+                  <IconTabsTrigger value="access" icon={KeyRound} mark={2} markLabel="2 people can get in">
+                    Access
+                  </IconTabsTrigger>
+                </IconTabsList>
+              </div>
+              <TabsContent value="overview">What it is.</TabsContent>
+              <TabsContent value="files">What it has.</TabsContent>
+              <TabsContent value="access">Who gets in.</TabsContent>
+            </Tabs>
+          ))}
         </Specimen>
       </Columns>
       <Specimen title="Table and pagination">

@@ -4,6 +4,7 @@
 // contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile", or several of these
 // with commas between them.
 /* global axe, document, getComputedStyle, sessionStorage */
+import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -21,6 +22,8 @@ const touch = { hasTouch: true, isMobile: true };
 /** An entry with a `height` is as wide as the narrowest phones, and that high. */
 const SIZES = {
   desktop: { viewport: { width: 1440, height: 900 } },
+  /** As much as a browser on a laptop leaves. Only for pages with `laptop`. */
+  laptop: { viewport: { width: 1512, height: 710 } },
   mobile: { viewport: { width: 390, height: 844 }, ...touch },
   tablet: { viewport: { width: 820, height: 1180 }, ...touch },
 };
@@ -142,6 +145,22 @@ async function signInTo(page, code) {
   await field.fill(code);
   await page.getByRole('button', { name: 'Connect' }).click();
 }
+
+/** Each tab of the panel in a session with two repositories and three outputs. */
+const fullPanel = (state, number, own) =>
+  Object.entries({
+    overview: (panel) => panel.getByRole('button', { name: /^Changes of acme\/web/ }),
+    changes: (panel) => panel.getByRole('button', { name: 'Push', exact: true }).first(),
+    outputs: (panel) => panel.getByRole('list', { name: 'Artifacts' }),
+    ...own,
+  }).map(([view, ready]) => ({
+    name: `panel-full-${state}-${view}`,
+    milestone: 'm11',
+    path: `${chat(number)}?view=${view}`,
+    mobile: true,
+    laptop: true,
+    ready: (page) => ready(sessionPanel(page)),
+  }));
 
 const PAGES = [
   {
@@ -852,8 +871,38 @@ const PAGES = [
     path: chat(2),
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow' }).waitFor();
+      await openTab(page, 'Overview');
       await closePanel(page);
-      return page.getByRole('tab', { name: 'Overview', selected: false });
+      // All that is left of it.
+      return page.getByRole('button', { name: 'Session panel', expanded: false });
+    },
+  },
+  // Nothing of the panel, and what its button says about it.
+  {
+    name: 'panel-toggle',
+    // A tooltip is outside of every landmark.
+    scope: 'header',
+    milestone: 'm11',
+    laptop: true,
+    path: chat(4),
+    ready: async (page) => {
+      const toggle = page.getByRole('button', { name: 'Session panel', expanded: false });
+      await toggle.waitFor();
+      assert.equal(await page.getByRole('complementary', { name: 'Session panel' }).count(), 0);
+      await toggle.hover();
+      return page.getByRole('tooltip').getByText('Changes: some work is only on the machine');
+    },
+  },
+  {
+    name: 'panel-row-menu',
+    scope: '[role=menu]',
+    milestone: 'm11',
+    laptop: true,
+    mobile: true,
+    path: `${chat(4)}?view=overview`,
+    ready: async (page) => {
+      await sessionPanel(page).getByRole('button', { name: 'More for acme/web' }).click();
+      return page.getByRole('menuitem', { name: 'Remove from this session…' });
     },
   },
   {
@@ -863,6 +912,14 @@ const PAGES = [
     mobile: true,
     ready: (page) => sessionPanel(page).getByText(/The machine is paused/),
   },
+  ...fullPanel('paused', 4, {
+    files: (panel) => panel.getByText('The machine is paused'),
+    access: (panel) => panel.getByText('The machine is paused'),
+  }),
+  ...fullPanel('running', 1, {
+    files: (panel) => panel.getByRole('tree', { name: 'Files of the workspace' }),
+    access: (panel) => panel.getByRole('button', { name: 'Add a port' }),
+  }),
   {
     name: 'chat-starting',
     milestone: 'm12',
@@ -934,7 +991,8 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       const list = (await openTab(page, 'Overview')).getByRole('region', { name: 'Repositories' });
-      await list.getByRole('button', { name: 'Remove acme/api' }).click();
+      await list.getByRole('button', { name: 'More for acme/api' }).click();
+      await page.getByRole('menuitem', { name: 'Remove from this session…' }).click();
       return page.getByRole('alertdialog', { name: 'Remove acme/api?' });
     },
   },
@@ -2466,7 +2524,7 @@ const PAGES = [
     milestone: 'm7',
     path: chat(4),
     mobile: true,
-    ready: async (page) => (await openPorts(page, [])).getByText(/^The machine is not running/),
+    ready: async (page) => (await openPorts(page, [])).getByText('Available when the machine runs'),
   },
   {
     name: 'terminal-ended',
@@ -2648,7 +2706,7 @@ async function check(
         .some((element) => element.scrollWidth > element.clientWidth),
     );
     if (wide) problems.push(`${where}: the sidebar scrolls sideways`);
-    if (size !== 'desktop') {
+    if (device.hasTouch) {
       const small = await page.evaluate(findSmallControls, {
         scope: scope ?? 'body',
         finger: FINGER,
@@ -2679,7 +2737,7 @@ async function check(
   } catch (error) {
     problems.push(`${where}: ${error.message}`);
   }
-  if (size === 'desktop' || (mobile && size === 'mobile')) {
+  if (['desktop', 'laptop'].includes(size) || (mobile && size === 'mobile')) {
     const pixels = await page.screenshot({ animations: 'disabled' });
     // 256 colours are enough here and make the committed files much smaller.
     await sharp(pixels)
@@ -2710,6 +2768,7 @@ for (const colorScheme of ['light', 'dark']) {
     if (size === 'tablet' && colorScheme === 'dark') continue;
     for (const page of PAGES) {
       // `only` is for what the other size does not have, such as the sidebar beside the page.
+      if (size === 'laptop' && !page.laptop) continue;
       if (isWanted(page) && (!page.only || page.only === size)) jobs.push([page, colorScheme, size]);
     }
   }

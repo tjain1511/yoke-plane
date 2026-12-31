@@ -34,6 +34,7 @@ import {
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { sentence } from '../../lib/format.ts';
+import { WhenRunning } from '../panel/machine-notice.tsx';
 import { PanelSection } from '../panel/panel-section.tsx';
 import { useMachine } from '../connect/machine-context.ts';
 import { useOrg } from '../shell/org-context.ts';
@@ -135,7 +136,15 @@ export function PortsSection({ ports }: PortsSectionProps) {
           </Alert>
         )}
       </div>
-      {refusal === null ? (
+      {refusal === 'machine_not_running' ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button variant="outline" size="sm" disabled>
+            <Plus aria-hidden />
+            Add a port
+          </Button>
+          <WhenRunning />
+        </div>
+      ) : refusal === null ? (
         <>
           <Button
             variant="outline"
