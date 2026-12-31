@@ -39,6 +39,8 @@ import type {
   RepositoryOutcome,
   ResolvedSetting,
   Role,
+  PluginContents,
+  PluginOrigin,
   SkillOrigin,
   SecretBindingMode,
   SecretDelivery,
@@ -780,6 +782,53 @@ export interface Database {
     granted_at: Date;
   };
   turn_skills: {
+    organization_id: string;
+    session_id: string;
+    turn_id: string;
+    version_id: string;
+  };
+  plugins: {
+    id: string;
+    organization_id: string;
+    owner_user_id: string | null;
+    project_id: string | null;
+    name: string;
+    on_by_default: boolean;
+    current_version: number;
+    created_by: string;
+    created_at: Date;
+    updated_at: Date;
+    disabled_at: ColumnType<Date | null, Date | null | undefined>;
+    removed_at: ColumnType<Date | null, Date | null | undefined>;
+  };
+  plugin_versions: {
+    id: string;
+    organization_id: string;
+    plugin_id: string;
+    version: number;
+    contents: Json<PluginContents>;
+    origin: Json<PluginOrigin>;
+    file_count: number;
+    bytes: number;
+    package_bytes: number;
+    digest: string;
+    created_by: string;
+    created_at: Date;
+  };
+  plugin_contents: {
+    version_id: string;
+    organization_id: string;
+    content: Buffer;
+  };
+  session_plugins: {
+    organization_id: string;
+    session_id: string;
+    plugin_id: string;
+    plugin_name: string;
+    granted_by: string;
+    granted_at: Date;
+  };
+  turn_plugins: {
     organization_id: string;
     session_id: string;
     turn_id: string;

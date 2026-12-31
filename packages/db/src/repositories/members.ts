@@ -5,6 +5,7 @@ import { isoOrNull } from '../values.ts';
 import { removeAwsSignIns } from './aws-sign-ins.ts';
 import { removeConnector } from './connectors.ts';
 import { removePersonalSecretSources } from './secret-sources.ts';
+import { databasePluginStore, removePlugin } from './plugins.ts';
 import { databaseSkillStore, removeSkill } from './skills.ts';
 import { idCursor, type Page } from './page.ts';
 import { notifyRightsChange } from './rights-changes.ts';
@@ -142,7 +143,7 @@ export async function deleteMember(trx: Trx, tenant: TenantScope, userId: string
 }
 
 /**
- * Removes what only this user could use here: their API tokens, their connectors, their skills, their
+ * Removes what only this user could use here: their API tokens, their connectors, their skills, their plugins, their
  * credentials for shared connectors, their harness accounts and their git accounts. Returns the secrets to revoke in the same transaction.
  */
 export async function revokePersonalAccess(
@@ -179,6 +180,14 @@ export async function revokePersonalAccess(
     .where('removed_at', 'is', null)
     .execute();
   for (const { id } of skills) await removeSkill(trx, tenant, databaseSkillStore, { id, now });
+  const plugins = await trx
+    .selectFrom('plugins')
+    .select('id')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('owner_user_id', '=', userId)
+    .where('removed_at', 'is', null)
+    .execute();
+  for (const { id } of plugins) await removePlugin(trx, tenant, databasePluginStore, { id, now });
   for (const [table, owner] of [
     ['connector_credentials', 'user_id'],
     ['harness_accounts', 'owner_user_id'],
