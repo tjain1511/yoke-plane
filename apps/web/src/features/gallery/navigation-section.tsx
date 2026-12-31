@@ -6,6 +6,8 @@ import {
   NavItem,
   PageHeader,
   Pagination,
+  RailTabsList,
+  RailTabsTrigger,
   Sidebar,
   type SortDirection,
   StatusBadge,
@@ -24,7 +26,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@yoke/ui';
-import { MessagesSquare, ScrollText, Settings } from 'lucide-react';
+import { Files, KeyRound, LayoutList, MessagesSquare, ScrollText, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { Columns, Specimen } from './specimen.tsx';
 
@@ -129,6 +131,26 @@ export function NavigationSection() {
         </Specimen>
         <Specimen title="Stepper">
           <Stepper label="Example steps" steps={['Provider', 'Settings', 'Validate', 'Enable']} current={2} />
+        </Specimen>
+      </Columns>
+      <Columns>
+        <Specimen title="Tabs down the edge">
+          <Tabs defaultValue="overview" orientation="vertical" className="flex w-fit gap-4">
+            <RailTabsList aria-label="Parts of an example" className="border-r border-border">
+              <RailTabsTrigger value="overview" icon={LayoutList}>
+                Overview
+              </RailTabsTrigger>
+              <RailTabsTrigger value="files" icon={Files} mark markLabel="Not saved">
+                Files
+              </RailTabsTrigger>
+              <RailTabsTrigger value="access" icon={KeyRound} mark={2} markLabel="2 people can get in">
+                Access
+              </RailTabsTrigger>
+            </RailTabsList>
+            <TabsContent value="overview">What it is.</TabsContent>
+            <TabsContent value="files">What it has.</TabsContent>
+            <TabsContent value="access">Who gets in.</TabsContent>
+          </Tabs>
         </Specimen>
       </Columns>
       <Specimen title="Table and pagination">
