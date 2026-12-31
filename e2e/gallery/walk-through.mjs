@@ -801,7 +801,8 @@ async function repositories(admin, member) {
   await send(member, '/write notes/today.md Written by the agent');
   await button(member, /^Changes of acme\/web: .*not committed/).click();
   const files = sessionPanel(member).getByRole('list', { name: 'Files that differ' });
-  await files.getByRole('button', { name: /today\.md/, expanded: false }).click();
+  // The only one is open already.
+  await files.getByRole('button', { name: /today\.md/, expanded: true }).waitFor();
   await files.getByText('Written by the agent').waitFor();
   await look(member, 'm10-real-diff');
   await button(member, 'Commit').click();
