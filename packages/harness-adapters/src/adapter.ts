@@ -6,6 +6,8 @@ import type {
   ModelChoice,
   PermissionMode,
   PlanLimits,
+  PluginPackage,
+  PluginSupport,
   SkillPackage,
   TurnStart,
 } from '@yoke/contracts';
@@ -25,6 +27,8 @@ export interface HarnessCapabilities {
   permissionModes: readonly PermissionMode[];
   /** Has a way to give images to the agent. Without it no turn gets any. See ADR 0028. */
   images: boolean;
+  /** What it makes of plugins. Every harness gets their skills, commands and MCP servers. See ADR 0047. */
+  plugins: PluginSupport;
 }
 
 /** An image of the message, in a file that is deleted after the turn. */
@@ -58,6 +62,8 @@ export interface TurnContext
   toolPath?: readonly string[];
   /** All skills of the turn. Those of an earlier turn that are missing here must be gone from the machine. */
   skills?: readonly SkillPackage[];
+  /** The same for plugins. Hooks and servers that are not allowed are not in here. */
+  plugins?: readonly PluginPackage[];
 }
 
 export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'restore'> {
