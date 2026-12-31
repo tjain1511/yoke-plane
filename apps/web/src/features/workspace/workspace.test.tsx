@@ -84,9 +84,9 @@ describe('the workspace', () => {
     await workspace.findByRole('tree', { name: 'Files of the workspace' });
     expect(router.state.location.search).toEqual({ view: 'files' });
     expect(screen.getByRole('log', { name: 'Conversation' })).toBeVisible();
-    await user.click(workspace.getByRole('tab', { name: 'Outputs' }));
+    await user.click(workspace.getByRole('tab', { name: 'Overview' }));
     expect(await workspace.findByRole('list', { name: 'Artifacts' })).toBeVisible();
-    expect(router.state.location.search).toMatchObject({ view: 'outputs' });
+    expect(router.state.location.search).toMatchObject({ view: 'overview' });
     await user.click(workspace.getByRole('button', { name: 'Hide the panel' }));
     expect(screen.queryByRole('tabpanel')).toBeNull();
     expect(router.state.location.search).toEqual({});
@@ -227,13 +227,10 @@ describe('changes and history', () => {
 });
 
 describe('the outputs', () => {
-  it('names the branches, and shows and deletes an artifact', async () => {
+  it('shows and deletes an artifact from the legacy outputs address', async () => {
     const { user, server } = await open('?view=outputs');
     const workspace = await panel();
-    const branches = await workspace.findByRole('list', { name: 'Branches' });
-    expect(within(branches).getAllByRole('listitem')[0]).toHaveTextContent(
-      /csv-exportOnly here2 commits ahead of main, 2 not pushed/,
-    );
+    expect(workspace.queryByRole('list', { name: 'Branches' })).toBeNull();
     await user.click(workspace.getByRole('button', { name: /^New logo/ }));
     const id = '00000000-0000-4000-8041-000000000003';
     expect(await workspace.findByRole('link', { name: 'Download' })).toHaveAttribute(
@@ -271,12 +268,8 @@ describe('the outputs', () => {
             : { kind: 'compare', files: [], total: 0 },
         ),
       );
-    await router.navigate({ to: '.', search: { view: 'outputs' } });
-    const workspace = await panel();
-    const shown = await workspace.findByRole('list', { name: 'Branches' });
-    expect(within(shown).getByRole('listitem')).toHaveTextContent(/^mainPartly pushed1 not pushed$/);
     await router.navigate({ to: '.', search: { view: 'changes' } });
-    expect(await workspace.findByText('main compared with the pushed main')).toBeVisible();
+    expect(await (await panel()).findByText('main compared with the pushed main')).toBeVisible();
   });
 
   it('are what an administrator sees of a session of somebody else', async () => {

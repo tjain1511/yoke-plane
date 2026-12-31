@@ -10,7 +10,7 @@ const BESIDE = '(min-width: 64rem)';
 
 const Preference = z.object({
   open: z.boolean().catch(false),
-  tab: z.enum(['overview', 'files', 'changes', 'outputs', 'access']).catch('overview'),
+  tab: z.enum(['overview', 'files', 'changes', 'access']).catch('overview'),
 });
 type Preference = z.infer<typeof Preference>;
 

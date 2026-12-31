@@ -1,3 +1,7 @@
+import { useOutputs } from '../../api/workspace-queries.ts';
+import { Artifacts, PullRequests } from '../workspace/outputs-view.tsx';
+import { Failed, LoadingRows } from '../workspace/parts.tsx';
+import type { WorkspaceContextValue } from '../workspace/workspace-context.ts';
 import type { Session } from '@yoke/contracts';
 import { Button, CopyButton, Countdown } from '@yoke/ui';
 import { Bot, Plus } from 'lucide-react';
@@ -24,6 +28,7 @@ import { SkillsRow } from './skills-row.tsx';
 type Row = 'connectors' | 'skills' | 'plugins' | 'connections' | 'networks' | 'usage' | 'details';
 
 interface OverviewProps {
+  go: WorkspaceContextValue['go'];
   org: string;
   session: Session;
   access: SessionAccess;
@@ -33,8 +38,9 @@ interface OverviewProps {
 }
 
 /** What the session works in and what its agent has. Its state is in the header, its model in the composer. */
-export function Overview({ org, session, access, timeline, isBusy }: OverviewProps) {
+export function Overview({ org, session, access, timeline, isBusy, go }: OverviewProps) {
   const [opened, setOpened] = useState<Partial<Record<Row, boolean>>>({});
+  const outputs = useOutputs(org, session.id);
   const hasHost = useHasGitHost();
   const count = repositoriesOf(session).length;
   const { repositorySeq } = timeline;
@@ -48,6 +54,22 @@ export function Overview({ org, session, access, timeline, isBusy }: OverviewPro
   const shared = { org, session, access };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <PanelSection title="Agent">
+        <div className="grid grid-cols-1">
+          <Harness org={org} session={session} />
+          <ConnectorsRow {...shared} {...rowOf('connectors')} />
+          <SkillsRow {...shared} {...rowOf('skills')} />
+          <PluginsRow {...shared} {...rowOf('plugins')} />
+          <SecretsRow {...shared} {...rowOf('connections')} />
+          <NetworksRow
+            {...shared}
+            {...rowOf('networks')}
+            open={opened.networks}
+            machineStatus={session.machine?.status ?? null}
+          />
+          <SessionUsageRow {...{ org, session, isBusy }} {...rowOf('usage')} />
+        </div>
+      </PanelSection>
       {(count > 0 || canAdd) && (
         <PanelSection
           title="Repositories"
@@ -73,22 +95,18 @@ export function Overview({ org, session, access, timeline, isBusy }: OverviewPro
           )}
         </PanelSection>
       )}
-      <PanelSection title="Agent">
-        <div className="grid grid-cols-1">
-          <Harness org={org} session={session} />
-          <ConnectorsRow {...shared} {...rowOf('connectors')} />
-          <SkillsRow {...shared} {...rowOf('skills')} />
-          <PluginsRow {...shared} {...rowOf('plugins')} />
-          <SecretsRow {...shared} {...rowOf('connections')} />
-          <NetworksRow
-            {...shared}
-            {...rowOf('networks')}
-            open={opened.networks}
-            machineStatus={session.machine?.status ?? null}
-          />
-          <SessionUsageRow {...{ org, session, isBusy }} {...rowOf('usage')} />
-        </div>
-      </PanelSection>
+      <PullRequests session={session} />
+      {outputs.data ? (
+        <Artifacts outputs={outputs.data} {...{ org, session, go }} />
+      ) : (
+        <PanelSection title="Artifacts">
+          {outputs.isError ? (
+            <Failed title="Artifacts could not be loaded" query={outputs} />
+          ) : (
+            <LoadingRows label="Loading artifacts" />
+          )}
+        </PanelSection>
+      )}
       <div className="border-t border-border px-4 py-2 text-sm">
         <ExpandableRow {...rowOf('details')} label="Details">
           <Details {...{ org, session, isBusy, repositorySeq }} />
