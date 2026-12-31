@@ -381,6 +381,26 @@ describe('the repositories of a session', () => {
     expect(server.callsTo(`DELETE ${REPOSITORIES}/${ID}`)[0]?.query.get('files')).toBe('delete');
   });
 
+  it('offers the first repository in the same section and returns focus there', async () => {
+    const { user } = await openPanel({
+      shown: { ...session, repository: null, repositories: [] },
+      hosts: [gitHost()],
+    });
+    const list = await section();
+    const add = await list.findByRole('button', { name: 'Add repository' });
+    await user.click(add);
+    await screen.findByRole('dialog', { name: 'Add a repository' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(add).toHaveFocus();
+    });
+  });
+
+  it('does not offer to add repositories to a viewer', async () => {
+    await openPanel({ shown, hosts: [gitHost()], role: 'viewer' });
+    expect((await section()).queryByRole('button', { name: 'Add repository' })).toBeNull();
+  });
+
   it('get another one from the panel, next to the composer’s own button', async () => {
     const { user, server } = await openPanel({ shown, hosts: [gitHost()] });
     const accountId = GIT_ACCOUNT_IDS.app;
@@ -393,9 +413,8 @@ describe('the repositories of a session', () => {
       .on(`GET /api/v1/orgs/acme/git/accounts/${accountId}/branches`, () => page([]))
       .on(`POST ${REPOSITORIES}`, () => answer());
     expect(await button('Add repository')).toBeVisible();
-    await section();
-    await user.click(await button('Add…'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Repository' }));
+    const add = await (await section()).findByRole('button', { name: 'Add repository' });
+    await user.click(add);
     const picker = within(await screen.findByRole('dialog', { name: 'Add a repository' }));
     expect(await picker.findByRole('option', { name: 'acme/web Is there already' })).toHaveAttribute(
       'aria-disabled',

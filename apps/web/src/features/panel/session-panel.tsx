@@ -220,26 +220,33 @@ function Contents({
       }}
     >
       <div
-        className={cn(
-          '@container/tabs flex shrink-0 items-center border-b border-border pr-2 pl-2',
-          barClassName,
-        )}
+        className={cn('flex shrink-0 items-center border-b border-border pr-2 pl-1 sm:pl-2', barClassName)}
       >
-        <IconTabsList aria-label="Session panel">
-          {PANEL_TABS.map(({ tab, name, icon }) => (
-            <IconTabsTrigger
-              key={tab}
-              value={tab}
-              icon={icon}
-              mark={marks[tab]?.mark}
-              markLabel={marks[tab]?.label}
-            >
-              {name}
-            </IconTabsTrigger>
-          ))}
-        </IconTabsList>
-        {canReadAgain && <ReadAgain org={org} sessionId={session.id} />}
-        {actions}
+        <div className="@container/tabs min-w-0 flex-1">
+          <IconTabsList aria-label="Session panel">
+            {PANEL_TABS.map(({ tab, name, icon }) => (
+              <IconTabsTrigger
+                key={tab}
+                value={tab}
+                icon={icon}
+                mark={marks[tab]?.mark}
+                markLabel={marks[tab]?.label}
+              >
+                {name}
+              </IconTabsTrigger>
+            ))}
+          </IconTabsList>
+        </div>
+        {/* Reserve the widest set of actions so switching tabs never moves their targets. */}
+        <div
+          className={cn(
+            'flex shrink-0 items-center justify-end',
+            actions ? 'w-21 pointer-coarse:w-33' : 'w-7 pointer-coarse:w-11',
+          )}
+        >
+          {canReadAgain && <ReadAgain org={org} sessionId={session.id} />}
+          {actions}
+        </div>
       </div>
       <TabsContent
         value={tab}

@@ -27,8 +27,7 @@ export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowPro
   const connectors = useSessionConnectors(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = connectors.data?.items;
-  // One that has nothing is only there while somebody adds something.
-  if (!row.open && !connectors.isError && !granted?.length) return null;
+  if (!canChange && !connectors.isError && !granted?.length) return null;
   const problem =
     !granted && connectors.isError
       ? 'They could not be loaded'

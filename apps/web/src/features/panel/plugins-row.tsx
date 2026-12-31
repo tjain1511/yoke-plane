@@ -22,8 +22,7 @@ export function PluginsRow({ org, session, access, ...row }: PluginsRowProps) {
   const plugins = useSessionPlugins(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = plugins.data?.items;
-  // One that has nothing is only there while somebody adds something.
-  if (!row.open && !plugins.isError && !granted?.length) return null;
+  if (!canChange && !plugins.isError && !granted?.length) return null;
   const problem =
     !granted && plugins.isError
       ? 'They could not be loaded'

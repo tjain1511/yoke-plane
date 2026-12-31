@@ -33,8 +33,6 @@ export function PanelRow({
 
 /** What whoever shows a row decides about it. */
 export interface RowState {
-  /** Of the button, for whoever leads the focus to it. */
-  id?: string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -57,7 +55,6 @@ interface ExpandableRowProps extends RowState {
 
 /** A line that opens in place and shows everything there is about it. */
 export function ExpandableRow({
-  id,
   icon: Icon,
   label,
   summary,
@@ -79,7 +76,6 @@ export function ExpandableRow({
     <div className="grid min-w-0 grid-cols-1">
       <h4>
         <button
-          id={id}
           type="button"
           aria-expanded={open}
           aria-controls={open ? contentId : undefined}
@@ -105,7 +101,7 @@ export function ExpandableRow({
                 <span className="sr-only">{problem}. </span>
               </span>
             )}
-            {!open && summary !== undefined && (
+            {!open && summary !== undefined && summary !== '' && (
               <span className="min-w-0 truncate">
                 <span className="sr-only">: </span>
                 {summary}

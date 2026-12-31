@@ -6,11 +6,11 @@ Everything about a session that is not its conversation is in one panel on its r
 
 One button in the header, **Session panel**, opens and closes it. While it is closed nothing of it is on the page, and the conversation has the whole width. The button then has a dot when a tab has a mark, and its tooltip says which and why.
 
-The five tabs are a row at the top of the panel, each a picture with its name. Where the panel is narrow, the names are below the pictures. At the end of the row are the buttons that a tab needs and **Hide the panel**. From 1024 pixels on the panel is beside the conversation. Below that it is a sheet as high as the screen with the same content, which always starts closed.
+The five tabs stay in place across the top of the panel. Each name appears beside its icon, then below it as the panel narrows. When the whole tab list has less than 16 rem of space, only the icons are visible. Each tab keeps its accessible name. The end of the row has room for the actions of the current tab and **Hide the panel**. From 1024 pixels on the panel is beside the conversation. Below that it is a sheet as high as the screen with the same content, which always starts closed.
 
 | Tab | What is there | Its mark |
 | --- | --- | --- |
-| **Overview** | Repositories with their branch and what is only on the machine; the agent with its account, connectors, skills, plugins, connections, networks and usage; **Add…**; **Details** | A dot: a clone or a private network failed, or a connector needs a credential |
+| **Overview** | Repositories with **Add repository**, branches and work saved only on the machine. Agent shows the account, connectors, skills, plugins, connections, networks and usage. **Details** follows. | A dot: a clone or a private network failed, or a connector needs a credential |
 | **Files** | The tree and the viewers | None |
 | **Changes** | What there is to commit, push and open; the changed files or the commits | A dot: work that is only on the machine |
 | **Outputs** | Artifacts, pull requests, branches | None |
@@ -19,7 +19,7 @@ The five tabs are a row at the top of the panel, each a picture with its name. W
 Rules for what is added later:
 
 - **One home for each thing.** What the header, the composer or the conversation shows all the time is not repeated here.
-- **Nothing is there for being empty.** A kind of thing that the session does not have is only in **Add…**.
+- **Agent choices stay visible.** Owners of open sessions can expand Connectors, Skills, Plugins and Connections even before selecting anything. Opening a row grants no access. Read-only views omit empty rows.
 - **A row is one line:** what it is, what is in it, how many. It opens in place to everything there is about it. Rows are not cards, and there are no cards within a section.
 - **A mark means that somebody may have to do something.** News does not get one.
 - **What only helps support** goes into **Details**.
@@ -44,14 +44,14 @@ Before, there were a column "Session details" and, beside it, a panel "Workspace
 | Limits of the account | Gauge in the composer | Removed | The same numbers, two clicks away from where they matter |
 | Settings that apply, and who set them | – | Details | For questions like "why did it pause" |
 | Repositories: name, branch, clone | – | Overview, first | It is what the session is about |
-| Section without a repository | – | Add… | Was empty |
+| Section without a repository | – | Overview → Repositories → Add repository | The first repository and later ones start in the same place |
 | "Git reaches these repositories only" | – | Details | A fact about rights, not about the work |
 | Activity: subagents and background tasks | Cards in the conversation, indicator above the composer | Removed | The indicator is there while anything runs and has the same list; the cards stay |
 | Summary of the changes, commit, push, pull request | Workspace had the same files | Changes, above the files | One place to look and to act |
 | Not committed, not pushed | Outputs listed the commits too | Overview, a small mark by the branch that leads to Changes | It is what gets lost with the machine |
 | Changed files | Workspace → Changes | Changes, once | While the machine sleeps, the list of the last turn is there instead |
 | History | – | Changes → Commits | The same work, seen another way |
-| Connectors, skills, plugins, connections: every one that exists, with a box | Settings | One row for each kind that the session has. Open, it has the boxes | The lists pushed everything else out of sight |
+| Connectors, skills, plugins, connections: every one that exists, with a box | Settings | Agent has one expandable row for each choice | The lists pushed everything else out of sight |
 | Private networks | – | A row, open by itself after a failure | |
 | Ports, as cards with explanations | Outputs, conversation | Access, two lines each | The explanations are tooltips |
 | "Opened by" on a port | – | Only when it was somebody else | |

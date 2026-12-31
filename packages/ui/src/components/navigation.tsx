@@ -48,13 +48,13 @@ export const TabsTrigger = withClass(
 /**
  * For a few places that are always the same, each with a picture and its name, across the top of what they
  * change. Give it an `aria-label`, and a parent with `@container/tabs`: where that is narrow the names are below
- * the pictures.
+ * the pictures. In the smallest space only the pictures are visible.
  */
 export const IconTabsList = ({ className, ...props }: ComponentPropsWithoutRef<typeof TabsList>) => (
   <TabsList
     className={cn(
       'h-14 w-auto min-w-0 flex-1 gap-0 rounded-none bg-transparent px-0 [scrollbar-width:none] pointer-coarse:h-14',
-      '@[30rem]/tabs:h-11 @[30rem]/tabs:pointer-coarse:h-13',
+      '@[25rem]/tabs:h-11 @[25rem]/tabs:pointer-coarse:h-13',
       className,
     )}
     {...props}
@@ -86,9 +86,10 @@ export function IconTabsTrigger({
       {...props}
       {...(marked && markLabel !== undefined && { 'aria-describedby': markId, title: markLabel })}
       className={cn(
-        // Always as wide, so that they stay where they are when the buttons beside them change.
-        'flex h-full w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground',
-        '@[30rem]/tabs:w-auto @[30rem]/tabs:flex-row @[30rem]/tabs:gap-1.5 @[30rem]/tabs:px-2',
+        'flex h-full max-w-20 min-w-11 grow shrink-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground',
+        '@max-[18rem]/tabs:text-[0.6875rem]',
+        '@[25rem]/tabs:max-w-none @[25rem]/tabs:grow-0 @[25rem]/tabs:flex-row @[25rem]/tabs:gap-1.5 @[25rem]/tabs:px-1.5',
+        '@[30rem]/tabs:px-2',
         'transition-colors hover:text-foreground focus-visible:-outline-offset-2',
         'data-[state=active]:text-foreground data-[state=active]:[&_svg]:text-brand',
         className,
@@ -98,7 +99,7 @@ export function IconTabsTrigger({
         <Icon aria-hidden className="size-4" />
         {marked && <TabMark mark={mark} />}
       </span>
-      {children}
+      <span className="@max-[16rem]/tabs:sr-only">{children}</span>
       {marked && markLabel !== undefined && (
         <span id={markId} hidden>
           {markLabel}

@@ -840,7 +840,14 @@ const PAGES = [
     milestone: 'm11',
     path: chat(3),
     mobile: true,
-    ready: async (page) => (await openTab(page, 'Overview')).getByRole('button', { name: 'Add…' }),
+    ready: async (page) => {
+      const overview = await openTab(page, 'Overview');
+      const agent = overview.getByRole('region', { name: 'Agent' });
+      for (const name of ['Connectors', 'Skills', 'Plugins', 'Connections']) {
+        await agent.getByRole('button', { name: new RegExp(`^${name}`) }).waitFor();
+      }
+      return overview.getByRole('button', { name: 'Add repository' });
+    },
   },
   {
     name: 'panel-details',
@@ -851,17 +858,6 @@ const PAGES = [
       const session = (await openRow(page, 'Details')).getByRole('button', { name: 'Copy the session ID' });
       await session.scrollIntoViewIfNeeded();
       return session;
-    },
-  },
-  {
-    name: 'panel-add',
-    milestone: 'm11',
-    path: chat(2),
-    scope: '[role=menu]',
-    mobile: true,
-    ready: async (page) => {
-      await (await openTab(page, 'Overview')).getByRole('button', { name: 'Add…' }).click();
-      return page.getByRole('menuitem', { name: 'Connector' });
     },
   },
   {
@@ -2659,8 +2655,17 @@ function findSmallControls({ scope, finger, fingerInText }) {
   return [...new Set(found)];
 }
 
-const sidewaysScroll = (page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+async function checkWidth(page, where) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  if (overflow > 0) problems.push(`${where}: the page scrolls sideways by ${overflow}px`);
+  // An overflowing tab strip can hide Access even when the page itself fits.
+  const clipped = await page
+    .getByRole('tablist', { name: 'Session panel' })
+    .evaluateAll((lists) => lists.some((list) => list.scrollWidth > list.clientWidth));
+  if (clipped) problems.push(`${where}: the session tabs scroll sideways`);
+}
 
 async function check(
   browser,
@@ -2694,8 +2699,7 @@ async function check(
     await page.addStyleTag({ content: ':root { --font-family-sans: Inter; }' });
     await (await ready(page, { isTouch: Boolean(device.hasTouch) })).waitFor({ timeout: 20_000 });
     await page.waitForTimeout(500);
-    const overflow = await sidewaysScroll(page);
-    if (overflow > 0) problems.push(`${where}: the page scrolls sideways by ${overflow}px`);
+    await checkWidth(page, where);
     if ((await page.locator('[data-token=fence]').count()) > 0) {
       for (const drift of await caretDrift(page)) problems.push(`${where}: the caret drifts: ${drift}`);
     }
@@ -2750,8 +2754,7 @@ async function check(
   if (size === 'mobile') {
     for (const width of PHONE_WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
-      const overflow = await sidewaysScroll(page);
-      if (overflow > 0) problems.push(`${where}: at ${width}px the page scrolls sideways by ${overflow}px`);
+      await checkWidth(page, `${where} at ${width}px`);
     }
   }
   await context.close();

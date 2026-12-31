@@ -21,8 +21,7 @@ export function SkillsRow({ org, session, access, ...row }: SkillsRowProps) {
   const skills = useSessionSkills(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = skills.data?.items;
-  // One that has nothing is only there while somebody adds something.
-  if (!row.open && !skills.isError && !granted?.length) return null;
+  if (!canChange && !skills.isError && !granted?.length) return null;
   const problem =
     !granted && skills.isError
       ? 'They could not be loaded'
