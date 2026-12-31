@@ -26,7 +26,7 @@ const SIZES = {
 const PHONE_WIDTHS = [360, 430];
 /** In CSS pixels, each way. */
 const FINGER = 44;
-/** The height of a button in a sentence: more would cover one in the next line. */
+/** The height of a button in a sentence, with `touch-target-text`: more would cover one in the next line. */
 const FINGER_IN_TEXT = 40;
 /** Pages that are open at the same time. */
 const AT_ONCE = Number(process.env.VISUAL_AT_ONCE ?? 4);
@@ -2469,7 +2469,7 @@ function findSmallControls({ scope, finger, fingerInText }) {
       height = Math.max(height, around.height);
       width = Math.max(width, around.width);
     }
-    const enough = style.display === 'inline' ? fingerInText : finger;
+    const enough = element.matches('.touch-target-text') ? fingerInText : finger;
     if (Math.round(width) < finger || Math.round(height) < enough) {
       found.push(`${nameOf(element)} is ${Math.round(width)} by ${Math.round(height)} px`);
     }

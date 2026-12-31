@@ -37,7 +37,8 @@ function follow(list: HTMLElement, rows: string): () => void {
     return places;
   };
 
-  let places = measure();
+  // Filled by the observer of the size, once the browser has laid out the page. Asking now would do that twice.
+  let places = new Map<HTMLElement, Place>();
   const leave = (row: HTMLElement, { top, left, width, height }: Place) => {
     const frame = list.getBoundingClientRect();
     const view = scrollerOf(list).getBoundingClientRect();

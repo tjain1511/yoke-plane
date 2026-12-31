@@ -133,6 +133,11 @@ describe('a sheet under a finger', () => {
 });
 
 describe('a list whose rows glide', () => {
+  const Stub = globalThis.ResizeObserver;
+  afterEach(() => {
+    vi.stubGlobal('ResizeObserver', Stub);
+  });
+
   function List({ rows }: { rows: string[] }) {
     return (
       <ul ref={useGlide()}>
@@ -144,6 +149,10 @@ describe('a list whose rows glide', () => {
   }
 
   beforeEach(() => {
+    // Says the size once when it starts, as in a browser.
+    vi.stubGlobal('ResizeObserver', function (onResize: () => void) {
+      return { observe: onResize, disconnect: vi.fn() };
+    });
     vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
       return this.tagName === 'LI' ? [...(this.parentElement?.children ?? [])].indexOf(this) * 40 : 0;
     });

@@ -25,9 +25,9 @@ export function ScrollEdge({ side = 'top', ofBar = false, className }: ScrollEdg
       const isOver = side === 'top' ? scrollTop > 1 : scrollHeight - clientHeight - scrollTop > 1;
       edge.toggleAttribute('data-over', isOver);
     };
-    look();
     const source: HTMLElement | Window = ofBar ? window : scroller;
     source.addEventListener('scroll', look, { passive: true });
+    // Also looks for the first time, once the browser has laid out the page.
     const sizes = new ResizeObserver(look);
     sizes.observe(scroller);
     return () => {
