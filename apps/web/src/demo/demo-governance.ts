@@ -587,6 +587,14 @@ const REGISTRY: Record<SettingKey, Described> = {
       ...{ default: 100 * 1024 * 1024, scopes: TO_PROJECT, timing: 'next_action' },
     },
   ),
+  'workspace.previewNetwork': described(
+    'What a shown page may load',
+    'HTML that an agent wrote is shown apart from the product. It may load pictures, fonts and styles from any site and scripts of public libraries (media), also send requests to any site (open), or load nothing from outside (closed). What a page loads can tell that site what is on the page.',
+    {
+      ...{ type: 'choice', options: ['closed', 'media', 'open'], default: 'media' },
+      ...{ lockable: true, capKind: 'choices', scopes: TO_PROJECT, timing: 'next_action' },
+    },
+  ),
   'workspace.artifactsEnabled': described(
     'Artifacts',
     'Whether files that an agent hands over are copied from the machine and kept with the session. What was kept before stays.',

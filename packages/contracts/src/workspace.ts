@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Attachment } from './attachments.ts';
 import { Id, Timestamp } from './common.ts';
 import { GitCommit } from './git.ts';
+import { PreviewNetwork } from './preview-network.ts';
 
 /**
  * Looking at the files, the history and the outputs of a session (ADR 0037). The machine answers one
@@ -376,6 +377,8 @@ export const SessionOutputs = z.object({
     viewBytes: Count,
     downloadBytes: Count,
   }),
+  /** How HTML is shown. Without an address the browser shows it by itself, alone, without files next to it. */
+  previews: z.object({ hasAddress: z.boolean(), network: PreviewNetwork }),
 });
 export type SessionOutputs = z.infer<typeof SessionOutputs>;
 

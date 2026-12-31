@@ -8,8 +8,18 @@ export const INERT = {
 } as const;
 
 /** The only types that a browser is told. Anything else is bytes to save, whatever it is. */
-const SHOWN = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf']);
+const SHOWN = new Set([
+  ...['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'application/pdf'],
+  ...['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'],
+  ...['audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/ogg', 'audio/webm', 'audio/flac'],
+]);
 export const canBeShown = (mediaType: string): boolean => SHOWN.has(mediaType);
+
+/** In a tab of its own the player of the browser is a page that loads the file once more. */
+const PLAYED = {
+  ...INERT,
+  'content-security-policy': "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+} as const;
 
 /** For a file with a name that anybody can have chosen. */
 export function sendAs(
@@ -22,7 +32,7 @@ export function sendAs(
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
   reply.headers({
-    ...INERT,
+    ...(inline && /^(?:audio|video)\//.test(mediaType) ? PLAYED : INERT),
     'content-type': inline ? mediaType : 'application/octet-stream',
     'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="file"; filename*=UTF-8''${encoded}`,
   });

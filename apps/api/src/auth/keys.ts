@@ -6,12 +6,14 @@ export interface SessionKeys {
   csrf: Uint8Array;
   connectorSignIn: Uint8Array;
   gitConnect: Uint8Array;
+  preview: Uint8Array;
 }
 export const deriveKeys = (secret: string): SessionKeys => ({
   loginState: createHmac('sha256', secret).update('yoke/login-state').digest(),
   csrf: createHmac('sha256', secret).update('yoke/csrf').digest(),
   connectorSignIn: createHmac('sha256', secret).update('yoke/connector-sign-in').digest(),
   gitConnect: createHmac('sha256', secret).update('yoke/git-connect').digest(),
+  preview: createHmac('sha256', secret).update('yoke/preview').digest(),
 });
 
 /**

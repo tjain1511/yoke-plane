@@ -428,6 +428,14 @@ export const OPERATIONS: readonly Operation[] = [
     answer: 'file',
   },
   {
+    method: 'post',
+    path: `${SESSION}/previews`,
+    summary: 'Get an address that shows an HTML or SVG file apart from the product, for some minutes',
+    scope: null,
+    body: c.PreviewTarget,
+    answer: c.Preview,
+  },
+  {
     method: 'get',
     path: `${SESSION}/outputs`,
     summary: 'What a session produced: branches, commits, artifacts and images. Also after its machine',

@@ -1,41 +1,51 @@
 import { Readable } from 'node:stream';
 import {
   ArtifactContentQuery,
-  FILE_CHUNK_BYTES,
   FileContentQuery,
   Id,
+  OpenPreviewQuery,
+  type Preview,
+  PreviewTarget,
   WorkspaceQuery,
 } from '@yoke/contracts';
 import { deleteArtifact, getArtifact, withTenant } from '@yoke/db';
+import { canBePreviewed } from '@yoke/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
+import { signedIn } from '../auth/authenticate.ts';
+import type { SessionKeys } from '../auth/keys.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { ApiError, notFound } from '../http/errors.ts';
 import { canBeShown, sendAs } from '../http/files.ts';
+import { describeRange, rangeOf } from '../http/ranges.ts';
 import {
+  type Caller,
   readableSession,
+  runInTenant,
   sessionIdOf,
   stayMember,
+  type TenantCall,
   type TenantRoutes,
   writableSession,
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
-import { askWorkspace, sessionOutputs, type WorkspaceDeps } from '../workspace.ts';
+import { previewAddress } from '../previews/front.ts';
+import type { PreviewClaims } from '../previews/token.ts';
+import { askWorkspace, readMachineFile, sessionOutputs, tooLarge, type WorkspaceDeps } from '../workspace.ts';
+
+type PreviewOf = Omit<PreviewClaims, 'expiresAt'> & { path: string };
 
 const ArtifactParams = z.object({ artifactId: Id });
 
 const nameOf = (path: string): string => path.split('/').at(-1) ?? 'file';
-const tooLarge = (limit: number) =>
-  new ApiError('workspace_failed', `the file has more than ${String(limit)} bytes`, {
-    details: { problem: 'too_large', limit },
-  });
 
 /** The files, the history and the outputs of a session (ADR 0037). */
 export function registerWorkspaceRoutes(
   app: FastifyInstance,
   tenant: TenantRoutes,
   deps: WorkspaceDeps & Pick<ApiDependencies, 'artifacts'>,
+  keys: SessionKeys,
 ): void {
   const { db, config, clock, artifacts: store } = deps;
 
@@ -53,23 +63,30 @@ export function registerWorkspaceRoutes(
     return answer;
   });
 
-  /** One part after the other, so that neither process ever holds the whole file. */
   app.get('/sessions/:sessionId/workspace/file', async (request: FastifyRequest, reply: FastifyReply) => {
     const { path, commit = null, download } = parse(FileContentQuery, request.query);
     let limit = 0;
-    const part = async (offset: number) => {
-      const query = { kind: 'file', path, offset, length: FILE_CHUNK_BYTES, commit } as const;
-      const asked = await askWorkspace(deps, request, reply, query, {
-        check: (settings) => {
-          limit = settings['workspace.maxDownloadBytes'].value;
-        },
-      });
-      return { ...asked, data: Buffer.from(asked.answer.data, 'base64') };
-    };
-    const { answer: file, data: first, ctx } = await part(0);
-    if (file.bytes > limit) throw tooLarge(limit);
+    let caller: Caller | undefined;
+    const {
+      file,
+      range: part,
+      content,
+    } = await readMachineFile(
+      async (query) => {
+        const { answer, ctx } = await askWorkspace(deps, request, reply, query, {
+          check: (settings) => {
+            limit = settings['workspace.maxDownloadBytes'].value;
+          },
+        });
+        caller = ctx;
+        return answer;
+      },
+      { path, commit, range: request.headers.range, limit: () => limit },
+    );
     const saved = download === '1' || !canBeShown(file.mediaType);
-    if (saved) {
+    // The parts of a film are one look at it.
+    if (saved && caller) {
+      const ctx = caller;
       await withTenant(db, ctx, (trx) =>
         appendUserAction(
           trx,
@@ -85,19 +102,66 @@ export function registerWorkspaceRoutes(
       );
     }
     sendAs(reply, { name: nameOf(path), mediaType: file.mediaType, download: saved });
-    reply.headers({ 'cache-control': 'private, no-store', 'content-length': file.bytes });
-    async function* content() {
-      yield first;
-      for (let sent = first.length; sent < file.bytes;) {
-        const { data } = await part(sent);
-        // It got shorter meanwhile. The browser sees that something is missing.
-        if (data.length === 0) throw new Error('the file changed while it was sent');
-        const rest = data.subarray(0, file.bytes - sent);
-        sent += rest.length;
-        yield rest;
-      }
+    const { status, headers } = describeRange(part, file.bytes);
+    reply.code(status).headers({ ...headers, 'cache-control': 'private, no-store' });
+    if (part === 'unsatisfiable') return reply.send('');
+    return reply.send(Readable.from(content, { objectMode: false }));
+  });
+
+  /** Where the target is, for somebody who may see it. */
+  const previewed = async (call: TenantCall, target: PreviewTarget): Promise<PreviewOf> => {
+    const { trx, ctx, request, now } = call;
+    const { id: webSessionId } = signedIn(request);
+    let path: string;
+    if (target.kind === 'file') {
+      ({ path } = target);
+      await writableSession(call, sessionIdOf(request), 'workspace.read');
+    } else {
+      const session = await readableSession(call, sessionIdOf(request));
+      const artifact = await getArtifact(trx, ctx, { id: target.artifactId, sessionId: session.id });
+      if (!artifact) throw notFound('artifact');
+      ({ path } = artifact);
     }
-    return reply.send(Readable.from(content(), { objectMode: false }));
+    if (!canBePreviewed(path))
+      throw new ApiError('validation_failed', 'only HTML and SVG have such a preview');
+    const sessionId = sessionIdOf(request);
+    await appendUserAction(
+      trx,
+      {
+        ...{ organizationId: ctx.organizationId, userId: ctx.userId },
+        action: 'workspace.preview',
+        target: { type: 'session', id: sessionId },
+        detail: {
+          path,
+          ...(target.kind === 'file' ? { commit: target.commit } : { artifactId: target.artifactId }),
+        },
+      },
+      now,
+    );
+    const { organizationId, userId } = ctx;
+    return { organizationId, userId, sessionId, webSessionId, target, path };
+  };
+
+  app.post('/sessions/:sessionId/previews', async (request, reply): Promise<Preview> => {
+    const target = parse(PreviewTarget, request.body);
+    return previewAddress(
+      deps,
+      keys,
+      await runInTenant(deps, request, reply, (call) => previewed(call, target)),
+    );
+  });
+
+  // The same as a link, for a tab of its own.
+  app.get('/sessions/:sessionId/previews/open', async (request, reply) => {
+    const target = parse(OpenPreviewQuery, request.query);
+    const about = await runInTenant(deps, request, reply, (call) => previewed(call, target));
+    const { url } = previewAddress(deps, keys, about);
+    if (url === null) {
+      throw new ApiError('not_implemented', 'this installation has no address for pages of a session');
+    }
+    return reply
+      .headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+      .redirect(url, 303);
   });
 
   app.get(
@@ -124,7 +188,18 @@ export function registerWorkspaceRoutes(
         reply.code(304);
         return;
       }
-      const content = await store.read(trx, ctx, id);
+      // Another version than the one that the browser has a part of is sent from the start.
+      const known = request.headers['if-range'];
+      const isSame = known === undefined || known === etag;
+      const range = rangeOf(isSame ? request.headers.range : undefined, artifact.bytes);
+      const { status, headers } = describeRange(range, artifact.bytes);
+      const part = range === null || range === 'unsatisfiable' ? undefined : range;
+      const content = await store.read(
+        trx,
+        ctx,
+        id,
+        part && { offset: part.start, length: part.end - part.start + 1 },
+      );
       if (!content) throw notFound('artifact');
       if (download === '1') {
         await appendUserAction(
@@ -141,6 +216,8 @@ export function registerWorkspaceRoutes(
       }
       const { path, mediaType } = artifact;
       sendAs(reply, { name: nameOf(path), mediaType, download: download === '1' });
+      reply.code(status).headers(headers);
+      if (range === 'unsatisfiable') return '';
       return Buffer.from(content.buffer, content.byteOffset, content.byteLength);
     }),
   );

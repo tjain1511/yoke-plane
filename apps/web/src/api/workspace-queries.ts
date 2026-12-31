@@ -1,4 +1,4 @@
-import type { WorkspaceAnswerOf, WorkspaceQuery, WorkspaceQueryInput } from '@yoke/contracts';
+import type { PreviewTarget, WorkspaceAnswerOf, WorkspaceQuery, WorkspaceQueryInput } from '@yoke/contracts';
 import {
   infiniteQueryOptions,
   keepPreviousData,
@@ -131,6 +131,29 @@ export function useFreshWorkspace(org: string, sessionId: string, version: strin
     seen.current = version;
     void queryClient.invalidateQueries({ queryKey: workspaceKey(org, sessionId) });
   }, [queryClient, org, sessionId, version]);
+}
+
+/**
+ * The address of a page apart from the product. One of the machine is asked for again when the files may
+ * have changed, which loads the page anew. A kept one stays until its content is another.
+ */
+export function usePreview(
+  org: string,
+  sessionId: string,
+  of: { target: PreviewTarget; version: string | null } | null,
+) {
+  const { api } = useServices();
+  const key = of?.target.kind === 'artifact' ? ['org', org, 'preview', sessionId] : asked(org, sessionId);
+  return useQuery({
+    queryKey: [...key, 'preview', of],
+    queryFn: ({ signal }) => {
+      if (!of) throw new Error('nothing was asked');
+      return api.preview(org, sessionId, of.target, signal);
+    },
+    enabled: of !== null,
+    // The address ends soon, so nobody finds an old one.
+    ...{ gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false },
+  });
 }
 
 /** The bytes of a file for a viewer of the browser. */
