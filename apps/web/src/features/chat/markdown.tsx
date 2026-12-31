@@ -100,7 +100,7 @@ function FileTarget({ file, text, children }: { file: FileLink; text: string; ch
       aria-label={fileLinkName(file, text)}
       aria-busy={opening}
       title={file.path}
-      className={`${linkClassName} touch-target relative inline text-left wrap-anywhere`}
+      className={`${linkClassName} touch-target-text relative inline text-left wrap-anywhere`}
       onClick={() => {
         if (opening) return;
         setOpening(true);

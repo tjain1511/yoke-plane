@@ -26,6 +26,8 @@ const SIZES = {
 const PHONE_WIDTHS = [360, 430];
 /** In CSS pixels, each way. */
 const FINGER = 44;
+/** The height of a button in a sentence: more would cover one in the next line. */
+const FINGER_IN_TEXT = 40;
 /** Pages that are open at the same time. */
 const AT_ONCE = Number(process.env.VISUAL_AT_ONCE ?? 4);
 /** As in apps/web/src/demo, which has the numbers in SESSION_IDS, PROFILE_IDS, CONNECTOR_IDS and so on. */
@@ -2434,7 +2436,7 @@ mkdirSync(OUT, { recursive: true });
 const problems = [];
 
 /** Controls that a finger can miss, and fields that make Safari zoom into the page. */
-function findSmallControls({ scope, finger }) {
+function findSmallControls({ scope, finger, fingerInText }) {
   const root = document.querySelector(scope) ?? document.body;
   const controls = 'a[href], button, input, textarea, select, summary, [role^=menuitem], [role=option]';
   const number = (value) => Number.parseFloat(value) || 0;
@@ -2467,7 +2469,8 @@ function findSmallControls({ scope, finger }) {
       height = Math.max(height, around.height);
       width = Math.max(width, around.width);
     }
-    if (Math.round(width) < finger || Math.round(height) < finger) {
+    const enough = style.display === 'inline' ? fingerInText : finger;
+    if (Math.round(width) < finger || Math.round(height) < enough) {
       found.push(`${nameOf(element)} is ${Math.round(width)} by ${Math.round(height)} px`);
     }
     const typed = element.matches('textarea, input:not([type=checkbox], [type=radio], [type=file])');
@@ -2524,7 +2527,11 @@ async function check(
     );
     if (wide) problems.push(`${where}: the sidebar scrolls sideways`);
     if (size !== 'desktop') {
-      const small = await page.evaluate(findSmallControls, { scope: scope ?? 'body', finger: FINGER });
+      const small = await page.evaluate(findSmallControls, {
+        scope: scope ?? 'body',
+        finger: FINGER,
+        fingerInText: FINGER_IN_TEXT,
+      });
       for (const control of small) problems.push(`${where}: ${control}`);
     }
     await page.addScriptTag({ path: AXE_PATH });

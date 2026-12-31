@@ -468,7 +468,7 @@ function TouchKeys({
   control: boolean;
   onControl: () => void;
 }) {
-  const look = 'min-w-9 flex-1 px-1 font-mono pointer-coarse:text-xs';
+  const look = 'min-w-11 flex-1 px-1 font-mono pointer-coarse:text-xs';
   // The terminal keeps the focus, and with it the keyboard stays on the screen.
   const keepFocus = (event: MouseEvent) => {
     event.preventDefault();
@@ -477,7 +477,7 @@ function TouchKeys({
     <div
       role="group"
       aria-label="Keys"
-      className="flex shrink-0 gap-1 border-b border-border px-3 py-1 pointer-fine:hidden"
+      className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border px-1 py-1 pointer-fine:hidden"
     >
       <Button
         variant={control ? 'default' : 'secondary'}

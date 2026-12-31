@@ -90,7 +90,38 @@ const SCENES = [
       }
     },
   },
+  {
+    name: 'sheet of a dialog, under a finger',
+    path: '/o/acme/new',
+    ready: (page) => page.getByRole('button', { name: /^Compute provider/ }).waitFor(),
+    act: async (page, touch) => {
+      const sheet = page.getByRole('dialog');
+      await page.getByRole('button', { name: /^Repository/ }).click();
+      await page.waitForTimeout(500);
+      const top = (await sheet.getByRole('heading').first().boundingBox()).y + 8;
+      await pull(page, touch, { from: top, to: top + 60 });
+      await page.waitForTimeout(400);
+      if ((await sheet.count()) !== 1) throw new Error('a short pull closed the sheet');
+      const back = (await sheet.getByRole('heading').first().boundingBox()).y + 8;
+      if (Math.abs(back - top) > 1) throw new Error('the sheet did not go back to its place');
+      await pull(page, touch, { from: top, to: top + 400 });
+      await sheet.waitFor({ state: 'detached', timeout: 2000 });
+      await page.waitForTimeout(300);
+    },
+  },
 ];
+
+/** A finger that goes down in the middle of the page, slowly enough not to be a flick. */
+async function pull(page, touch, { from, to }) {
+  const x = 190;
+  const steps = 20;
+  await touch('touchStart', [{ x, y: from }]);
+  for (let step = 1; step <= steps; step += 1) {
+    await touch('touchMove', [{ x, y: from + ((to - from) * step) / steps }]);
+    await page.waitForTimeout(24);
+  }
+  await touch('touchEnd', []);
+}
 
 /** Returns what is wrong. */
 export async function measureFrames() {
@@ -106,7 +137,7 @@ export async function measureFrames() {
       const session = await context.newCDPSession(page);
       await session.send('Emulation.setCPUThrottlingRate', { rate: SLOWER });
       await watch(page);
-      await act(page);
+      await act(page, (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints }));
       const { frames, tasks } = await page.evaluate(() => globalThis.stopFrames());
       const sorted = frames.toSorted((a, b) => a - b);
       const median = at(sorted, 0.5);

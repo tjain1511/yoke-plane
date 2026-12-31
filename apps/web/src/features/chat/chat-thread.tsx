@@ -400,8 +400,8 @@ function JumpToLatest({ end }: { end: string }) {
           variant="outline"
           className={cn(
             'pointer-events-auto rounded-full shadow-md',
-            'transition-[color,background-color,border-color,opacity,translate,scale,visibility]',
-            'disabled:invisible disabled:translate-y-2 disabled:opacity-0',
+            'transition-[color,background-color,border-color,opacity,scale,visibility]',
+            'disabled:invisible disabled:scale-90 disabled:opacity-0',
           )}
         >
           <ArrowDown aria-hidden />

@@ -117,8 +117,8 @@ export function SessionHeader(props: SessionHeaderProps) {
   return (
     // On a phone it is the only bar, in place of the one with the name of the organization. Below a desktop
     // the title needs the room, so what the sidebar or the menu has too is left out.
-    <header className="shrink-0 border-b border-border px-gutter py-2.5 max-md:px-2 max-md:pt-[calc(--spacing(2)+env(safe-area-inset-top))] max-md:pb-2">
-      <div className="flex min-h-8 min-w-0 items-center gap-2 max-md:min-h-11 max-md:gap-1">
+    <header className="shrink-0 border-b border-border px-gutter py-2.5 max-md:px-1 max-md:pt-[calc(--spacing(2)+env(safe-area-inset-top))] max-md:pb-2">
+      <div className="flex min-h-8 min-w-0 items-center gap-2 max-md:min-h-11 max-md:gap-0">
         <NavigationButton />
         <Button asChild variant="ghost" size="icon" className="-ml-2 size-8 max-lg:hidden">
           <Link to="/o/$orgSlug/sessions" params={{ orgSlug: org }} aria-label="Back to sessions">

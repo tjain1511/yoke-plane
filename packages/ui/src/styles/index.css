@@ -150,6 +150,21 @@
   }
 }
 
+/* The same for a control in a sentence. Not as high, because it would cover one in the next line. */
+@utility touch-target-text {
+  @media (pointer: coarse) {
+    &::before {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.5rem);
+      translate: -50% -50%;
+      content: '';
+    }
+  }
+}
+
 /*
  * For what is added to a list while somebody looks at it: a message, a session. It needs `useArrivals` on
  * the list. A transition with a starting style and no animation, so that it does not run for what was there.

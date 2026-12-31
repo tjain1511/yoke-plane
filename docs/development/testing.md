@@ -61,7 +61,7 @@ One command runs lint, typecheck, unit and integration tests and the build in a 
 
 ## Frames on a slow phone
 
-The first part of the demo pages also measures how the app moves on a phone whose processor is four times slower (`e2e/gallery/frames.mjs`): the list of sessions while it scrolls, a chat while an answer is written, the drawer, and a dialog as a sheet. Its log has one line `frames:` for each, and the compressed size of what the first page of a session loads. It fails only when half of the frames take longer than two of a screen with 60 per second, because the machines of CI differ. Compare the numbers with those of the branch before.
+The first part of the demo pages also measures how the app moves on a phone whose processor is four times slower (`e2e/gallery/frames.mjs`): the list of sessions while it scrolls, a chat while an answer is written, the drawer, and a dialog as a sheet, which a finger also pulls down. Its log has one line `frames:` for each, and the compressed size of what the first page of a session loads. It fails when the sheet does not follow the finger, go back or close, and otherwise only when half of the frames take longer than two of a screen with 60 per second, because the machines of CI differ. Compare the numbers with those of the branch before.
 
 ## Checks in GitHub Actions
 

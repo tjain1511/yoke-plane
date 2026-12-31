@@ -188,7 +188,7 @@ function JsonNode({ name, value, depth, openDepth }: JsonNodeProps) {
       <button
         type="button"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded-sm text-left hover:bg-accent pointer-coarse:min-h-11"
+        className="flex items-center gap-1 rounded-sm text-left hover:bg-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         onClick={() => {
           setOpen(!open);
         }}

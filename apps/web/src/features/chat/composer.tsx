@@ -128,8 +128,8 @@ export function Composer({
             // Beside the keyboard of a phone there still has to be a conversation to see.
             className="max-h-[min(--spacing(60),40dvh)]"
           />
-          <div className="@container mt-1.5 flex items-center gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="@container mt-1.5 flex items-center gap-2 pointer-coarse:gap-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1 pointer-coarse:gap-0">
               {disabledReason === null && <AttachButton images={images} />}
               {tools}
               {choices}
