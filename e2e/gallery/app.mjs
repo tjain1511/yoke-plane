@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
+import { measureFrames } from './frames.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/app';
@@ -2537,6 +2538,8 @@ await Promise.all(
   }),
 );
 await browser.close();
+// Alone, because pages that are checked at the same time would take the processor. Only with all pages.
+if (part === 1 && wanted.length === 0) problems.push(...(await measureFrames()));
 
 for (const problem of problems.sort()) console.error(problem);
 console.error(problems.length === 0 ? 'No problems found' : `${problems.length} problems found`);
