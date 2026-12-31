@@ -2,6 +2,31 @@
 
 _Last updated: 2026-12-31._
 
+## Open items (2026-12-31, end of day)
+
+Merged to `develop` and on the hosted installation after the pass below: plugins (decision 0047), sign-in with Google and more people with a password for the hosted stack, renaming a provider profile, a shell without a terminal over SSH (what editors use), turning one-time SSH names off and ending SSH access from the session, links to files in messages, and finishing a machine start that a restart of the worker interrupted.
+
+**Built, and not yet seen with the real thing**
+
+- Sign-in with Google: checked up to Google's own page. Nobody has signed in with a Google account yet.
+- A machine start that a restart interrupts: tests with the local provider only. The real check is to restart the worker while a machine of a cloud provider boots, and to expect one machine and no second boot attempt.
+- `deploy/hosted/install.sh` waiting for starting machines and stopping the worker first: its script has a test, a real upgrade has not been watched doing it.
+- One-time SSH names turned off, and **End access**: tests with the OpenSSH client. Not tried on an installation, and an editor has not connected with a registered key.
+- Links to files in messages: not clicked in a message of a real harness.
+- Plugins: hooks around tool calls and subagents of a plugin with real models; hooks around compaction and of subagents with a real CLI; OAuth for a connector of a plugin; a private plugin repository; a bundled server that comes from a package registry; a remote server of a plugin with Codex and Antigravity.
+- Railway with the features of this week (viewers, terminal, ports, editor, desktop, plugins): no session has run there since they were built.
+- Still open from before: a push and a pull request on a real git host, GitLab, AWS roles and the Identity Center, the features of this week on EC2 apart from Vault and private networks, the viewers with Codex and Antigravity, real phones, Safari and Firefox.
+
+**Known gaps**
+
+- People without a Google account can only be added to the hosted stack through `YOKE_MEMBER_EMAILS` and a restart, with one shared password. No invitation email is sent.
+- A one-time SSH name is a secret that works from anywhere until its grant ends (8 hours by default). It is not bound to the first computer that uses it; see decision 0039.
+- The SSH endpoint has no limit per address.
+- Pages of ports share the certificate limit of the default address of an installation. A domain of its own avoids that.
+- If the api stops between a revocation and its audit entry, the log has `access.revoked` without `access.ended` (decision 0018).
+- A path in inline code, without a link, is not clickable in a message.
+- The repository has no licence file.
+
 ## State of the product (2026-12-31)
 
 **Live:** the hosted installation runs `develop` at `3d63b85`. The steps below ran there in Chromium, most of them just before, at `fc462b4`, with real accounts of Claude Code, Codex and Antigravity, on machines at Daytona, and every session was ended with its machine destroyed. "All three" means each harness in a session of its own. Repeated at `3d63b85`: `repo-picker` and `repo-cwd` with Codex and Antigravity, `terminal-tabs` and `outputs-asked` with Claude Code.
