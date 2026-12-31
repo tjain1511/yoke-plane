@@ -505,7 +505,6 @@ async function chat(browser, admin, member) {
   await content(member).getByRole('link', { name: 'Walk-through' }).waitFor();
   await sidebar(member).getByRole('link', { name: 'Walk-through' }).waitFor({ state: 'detached' });
   done('ended the session, and it is archived');
-  await fromAllSessions(member);
 
   const viewer = await signIn(browser, 'viewer');
   assert.equal(await viewer.getByRole('link', { name: 'New chat' }).count(), 0);
@@ -530,6 +529,9 @@ async function chat(browser, admin, member) {
   }
   await look(admin, 'm1-real-audit');
   done('an admin sees in the audit log who did what');
+
+  // Last, because each change is a line more in the audit log, which shows one page.
+  await fromAllSessions(member);
 }
 
 /** Writes Markdown with the keys of the box, sends it, and copies it from the conversation. */
