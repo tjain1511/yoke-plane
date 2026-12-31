@@ -31,4 +31,4 @@ Every change of the text or the files makes a new version, which sessions use fr
 
 **Settings → Rules and limits** has a group **Skills**: whether people may add their own, which of the three ways are allowed, and how large a skill can be. Each can be locked. Adding, changing and removing skills is in the audit log, without their text.
 
-Bundles that vendors call plugins are not installed as such. If one is a repository with skills, import those. [Decision 0041](../architecture/decisions/0041-skills.md) says why.
+A repository that also has commands, hooks or MCP servers is a [plugin](plugins.md). Add it there to get all of it. Imported here, it only brings its skills.

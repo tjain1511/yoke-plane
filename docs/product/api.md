@@ -23,8 +23,8 @@ A person signed in with a browser makes a token, in the dashboard under **Settin
 Send it as `Authorization: Bearer <token>`. No CSRF token is needed.
 
 - A token works in one organization. Any other answers `404`.
-- `scopes` limit it further: `org.read`, `project.read`, `session.read_own`, `session.read_all`, `session.create`, `session.message`, `session.end`, `approval.answer`, `harness_account.use`, `connector.use`, `skill.use`, `git_account.use`, `repository.change`, `settings.read`, `usage.read`, `audit.read`. `projectId` limits it to one project.
-- `session.create` alone uses the default account of the harness. To name an account or a pool it needs `harness_account.use`, to name connectors `connector.use`, to name skills `skill.use`, and to name a repository `git_account.use`.
+- `scopes` limit it further: `org.read`, `project.read`, `session.read_own`, `session.read_all`, `session.create`, `session.message`, `session.end`, `approval.answer`, `harness_account.use`, `connector.use`, `skill.use`, `plugin.use`, `git_account.use`, `repository.change`, `settings.read`, `usage.read`, `audit.read`. `projectId` limits it to one project.
+- `session.create` alone uses the default account of the harness. To name an account or a pool it needs `harness_account.use`, to name connectors `connector.use`, to name skills `skill.use`, to name plugins `plugin.use`, and to name a repository `git_account.use`.
 - Role, scopes and revocation are read for every request, so changes work at once. Revoking a service token ends its sessions. Revoking a personal one leaves them to their owner.
 
 Requests are limited for each token (300 a minute) and for all tokens of an organization together (1,200 a minute), if the operator did not change it. Above that the answer is `429` with `Retry-After`.
