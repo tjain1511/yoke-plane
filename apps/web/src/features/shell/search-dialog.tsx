@@ -15,7 +15,6 @@ import {
   type LucideIcon,
   MessageSquare,
   MessagesSquare,
-  ScrollText,
   Search,
   Settings,
   SquarePen,
@@ -25,7 +24,7 @@ import { errorMessage } from '../../api/api-error.ts';
 import { useFoundSessions } from '../../api/queries.ts';
 import { useDebounced } from '../../lib/use-debounced.ts';
 import { focusComposer } from '../chat/focus.ts';
-import { settingsPages } from '../settings/settings-pages.ts';
+import { SETTINGS, settingsPages } from '../settings/settings-pages.ts';
 import { useOrg } from './org-context.ts';
 import { useSwitchTo } from './use-switch-to.ts';
 
@@ -230,20 +229,10 @@ function usePageEntries(): Entry[] {
       void navigate({ to: '/o/$orgSlug/sessions', params });
     },
   });
-  if (access.readAudit) {
-    entries.push({
-      key: 'audit',
-      label: 'Audit',
-      icon: ScrollText,
-      run: () => {
-        void navigate({ to: '/o/$orgSlug/audit', params });
-      },
-    });
-  }
-  for (const { to, label } of settingsPages(access)) {
+  for (const { to, label } of [SETTINGS, ...settingsPages(access)]) {
     entries.push({
       key: to,
-      label: label === 'Overview' ? 'Settings' : `Settings: ${label}`,
+      label: to === SETTINGS.to ? 'Settings' : `Settings: ${label}`,
       icon: Settings,
       run: () => {
         void navigate({ to, params });

@@ -9,18 +9,17 @@ import {
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Alert,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  Card,
-  CardContent,
   Checkbox,
   Field,
+  FormSection,
   Input,
   Label,
   PageHeader,
+  Panel,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
   Select,
   SelectContent,
   SelectItem,
@@ -67,14 +66,6 @@ export function NewTokenPage() {
   }
   return (
     <div className="max-w-3xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/automation/tokens" params={{ orgSlug: slug }}>
-            API tokens
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>{title}</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
         title={title}
         description={
@@ -182,130 +173,131 @@ function TokenForm({ kind, policy: { maxLifetimeDays } }: { kind: TokenKind; pol
       <form
         ref={form}
         noValidate
+        className="grid grid-cols-1 gap-6"
         onSubmit={(event) => {
           event.preventDefault();
           if (!create.isPending) submit();
         }}
       >
-        <Card>
-          <CardContent className="grid grid-cols-1 gap-6">
-            <Field
-              label="Name"
-              required
-              hint="Say what uses it, so that you know later which one to revoke."
-              error={problems.name}
-            >
-              <Input
-                autoComplete="off"
-                maxLength={120}
-                placeholder={kind === 'personal' ? 'My laptop' : 'Build server'}
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  correct('name');
-                }}
-              />
-            </Field>
-            {kind === 'service' && (
-              <Field label="Role" error={problems.role}>
-                <RadioGroup
-                  value={serviceRole}
-                  onValueChange={(value) => {
-                    setServiceRole(value as ServiceRole);
-                    correct('scopes');
-                  }}
-                >
-                  <RadioGroupItem value="viewer" label="Viewer" description="Can only read." />
-                  <RadioGroupItem
-                    value="member"
-                    label="Member"
-                    description="Can run sessions of its own. Right for most programs."
-                  />
-                  <RadioGroupItem
-                    value="admin"
-                    label="Admin"
-                    description="Can also read everybody’s sessions, usage and the audit log. Never manages anything."
-                  />
-                </RadioGroup>
-              </Field>
-            )}
-            <Field
-              label="Project"
-              error={problems.projectId}
-              hint={
-                projects.isError
-                  ? 'The projects could not be loaded, so the token cannot be limited to one now.'
-                  : 'Limit it to one project when it needs no other.'
-              }
-            >
-              <Select
-                value={projectId === '' ? EVERY_PROJECT : projectId}
+        <FormSection>
+          <Field
+            label="Name"
+            required
+            hint="Say what uses it, so that you know later which one to revoke."
+            error={problems.name}
+          >
+            <Input
+              autoComplete="off"
+              maxLength={120}
+              placeholder={kind === 'personal' ? 'My laptop' : 'Build server'}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                correct('name');
+              }}
+            />
+          </Field>
+          {kind === 'service' && (
+            <Field label="Role" error={problems.role}>
+              <RadioGroup
+                value={serviceRole}
                 onValueChange={(value) => {
-                  setProjectId(value === EVERY_PROJECT ? '' : value);
-                  correct('projectId');
+                  setServiceRole(value as ServiceRole);
                   correct('scopes');
                 }}
               >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={EVERY_PROJECT}>All projects</SelectItem>
-                  {projects.data?.items.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      {project.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                <RadioGroupItem value="viewer" label="Viewer" description="Can only read." />
+                <RadioGroupItem
+                  value="member"
+                  label="Member"
+                  description="Can run sessions of its own. Right for most programs."
+                />
+                <RadioGroupItem
+                  value="admin"
+                  label="Admin"
+                  description="Can also read everybody’s sessions, usage and the audit log. Never manages anything."
+                />
+              </RadioGroup>
             </Field>
-            <Field
-              label="Expires after (days)"
-              required
-              error={problems.expiresInDays}
-              hint={
-                maxLifetimeDays === null
-                  ? 'The organization can limit this.'
-                  : `At most ${String(maxLifetimeDays)}, as the organization decided.`
-              }
-            >
-              <Input
-                inputMode="numeric"
-                autoComplete="off"
-                className="sm:max-w-32"
-                value={days}
-                onChange={(event) => {
-                  setDays(event.target.value);
-                  correct('expiresInDays');
-                }}
-              />
-            </Field>
-            <ScopePicker
-              limits={limits}
-              selected={scopes}
-              error={problems.scopes}
-              onChange={(next) => {
-                setChosen(next);
+          )}
+          <Field
+            label="Project"
+            error={problems.projectId}
+            hint={
+              projects.isError
+                ? 'The projects could not be loaded, so the token cannot be limited to one now.'
+                : 'Limit it to one project when it needs no other.'
+            }
+          >
+            <Select
+              value={projectId === '' ? EVERY_PROJECT : projectId}
+              onValueChange={(value) => {
+                setProjectId(value === EVERY_PROJECT ? '' : value);
+                correct('projectId');
                 correct('scopes');
               }}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EVERY_PROJECT}>All projects</SelectItem>
+                {projects.data?.items.map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field
+            label="Expires after (days)"
+            required
+            error={problems.expiresInDays}
+            hint={
+              maxLifetimeDays === null
+                ? 'The organization can limit this.'
+                : `At most ${String(maxLifetimeDays)}, as the organization decided.`
+            }
+          >
+            <Input
+              inputMode="numeric"
+              autoComplete="off"
+              className="sm:max-w-32"
+              value={days}
+              onChange={(event) => {
+                setDays(event.target.value);
+                correct('expiresInDays');
+              }}
             />
-            {create.error !== null && Object.keys(problems).length === 0 && (
-              <Alert variant="destructive" title="The token was not created">
-                {sentence(errorMessage(create.error))}
-              </Alert>
-            )}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button asChild variant="outline">
-                <Link to="/o/$orgSlug/settings/automation/tokens" params={{ orgSlug: slug }}>
-                  Cancel
-                </Link>
-              </Button>
-              <Button type="submit" loading={create.isPending}>
-                Create token
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+          </Field>
+        </FormSection>
+        <Panel>
+          <ScopePicker
+            limits={limits}
+            selected={scopes}
+            error={problems.scopes}
+            onChange={(next) => {
+              setChosen(next);
+              correct('scopes');
+            }}
+          />
+        </Panel>
+        {create.error !== null && Object.keys(problems).length === 0 && (
+          <Alert variant="destructive" title="The token was not created">
+            {sentence(errorMessage(create.error))}
+          </Alert>
+        )}
+        <SaveBar>
+          <Button asChild variant="outline">
+            <Link to="/o/$orgSlug/settings/automation/tokens" params={{ orgSlug: slug }}>
+              Cancel
+            </Link>
+          </Button>
+          <Button type="submit" loading={create.isPending}>
+            Create token
+          </Button>
+        </SaveBar>
       </form>
       {created && (
         <OneTimeSecret
@@ -372,9 +364,9 @@ function ScopePicker({ limits, selected, error, onChange }: ScopePickerProps) {
         )}
       </div>
       {SCOPE_GROUPS.map(({ title, scopes }) => (
-        <fieldset key={title} className="grid gap-3 rounded-lg border border-border p-4">
-          <legend className="px-1 text-xs font-medium text-muted-foreground">{title}</legend>
-          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+        <fieldset key={title} className="grid gap-3 border-t border-border pt-4">
+          <legend className="float-left mb-3 text-xs font-medium text-muted-foreground">{title}</legend>
+          <div className="clear-both grid gap-x-6 gap-y-4 sm:grid-cols-2">
             {scopes.map((scope) => (
               <ScopeChoice
                 key={scope}

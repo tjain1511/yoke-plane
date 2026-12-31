@@ -139,8 +139,6 @@ describe('who sees what', () => {
     const { server, container } = open('', 'member');
     await heading('API tokens');
     expect(await screen.findByRole('list', { name: 'Your tokens' })).toBeInTheDocument();
-    const areas = within(screen.getByRole('navigation', { name: 'Automation' })).getAllByRole('link');
-    expect(areas.map(({ textContent }) => textContent)).toEqual(['API tokens', 'Account pools']);
     expect(screen.queryByRole('list', { name: 'Tokens of the organization' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Create service token' })).not.toBeInTheDocument();
     expect(server.callsTo(`GET ${TOKENS}`)).toEqual([]);
@@ -181,12 +179,12 @@ describe('API tokens', () => {
     answer.resolve(page(apiTokens(now).slice(0, 2)));
     const mine = within(await screen.findByRole('list', { name: 'Your tokens' }));
     expect(mine.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/My laptop.*yk_demo4f1aa1f4….*Personal.*Active.*List projects.*All projects/),
+      expect.stringMatching(/My laptop.*Active.*Personal.*yk_demo4f1aa1f4….*List projects.*All projects/),
     ]);
     const theirs = within(await screen.findByRole('list', { name: 'Tokens of the organization' }));
     expect(theirs.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       expect.stringMatching(/Build server.*Service.*Role: member.*Website only.*Ada Lovelace/),
-      expect.stringMatching(/Usage report.*Role: admin.*a former member.*Last usedNever/),
+      expect.stringMatching(/Usage report.*Role: admin.*a former member.*Last used: Never/),
       expect.stringMatching(/Notebook.*Personal.*Grace Hopper/),
     ]);
     await user.click(nth(screen.getAllByRole('button', { name: 'Show 1 expired or revoked' }), 0));
@@ -330,9 +328,9 @@ describe('account pools', () => {
     const { container } = open('/pools');
     const accounts = within(await screen.findByRole('list', { name: 'Accounts of Claude keys' }));
     expect(accounts.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/Acme shared key.*2 of 5 sessions in use.*Ready/),
-      expect.stringMatching(/Resting until .+, because its vendor reported a limit\..*1 of 5.*Resting/),
-      expect.stringMatching(/5 of 5 sessions in use.*At its limit/),
+      expect.stringMatching(/Acme shared key.*Ready.*2 of 5 sessions in use/),
+      expect.stringMatching(/Resting.*1 of 5.*Resting until .+, because its vendor reported a limit/),
+      expect.stringMatching(/At its limit.*5 of 5 sessions in use/),
     ]);
     expect(screen.getByText('No session can start with this pool now')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);

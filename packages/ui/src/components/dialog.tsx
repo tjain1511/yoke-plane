@@ -5,6 +5,7 @@ import { useComposedRefs } from 'radix-ui/internal';
 import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef } from 'react';
 import { useAfterimage } from '../lib/afterimage.ts';
 import { cn } from '../lib/cn.ts';
+import { InDialogContext } from '../lib/in-dialog.ts';
 import { useFocusBack } from '../lib/focus-back.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { Button, type ButtonProps, IconButton } from './button.tsx';
@@ -77,7 +78,7 @@ export const DialogContent = forwardRef<
     <RadixDialog.Portal>
       <Overlay of={RadixDialog.Overlay} />
       <RadixDialog.Content ref={element} className={cn(panelClassName, className)} {...focus} {...props}>
-        {children}
+        <InDialogContext value>{children}</InDialogContext>
         <CloseButton />
       </RadixDialog.Content>
     </RadixDialog.Portal>

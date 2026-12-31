@@ -46,7 +46,7 @@ export function MembersPage() {
             ? 'Who belongs to this organization, and what they may do.'
             : 'Who belongs to this organization. Administrators invite people and change roles.'
         }
-        actions={
+        action={
           access.manageMembers && (
             <Button asChild>
               <Link to={ROUTE} params={{ orgSlug: slug }} search={{ invite: true }}>

@@ -2,14 +2,11 @@ import type { AwsSignInView, SecretSourceConfig, SecretSourceView } from '@yoke/
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Field,
   LoadingLine,
+  Panel,
   RelativeTime,
+  Section,
   Select,
   SelectContent,
   SelectItem,
@@ -39,16 +36,15 @@ type AwsSsoConfig = Extract<SecretSourceConfig, { kind: 'aws_sso' }>;
 export function AwsSignIn({ source, config }: { source: SecretSourceView; config: AwsSsoConfig }) {
   const { signIn } = source;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">Sign-in to AWS</CardTitle>
-        <CardDescription>
-          {source.scope === 'personal'
-            ? 'Your sessions act as you in AWS, with the rights of the permission set that you choose here.'
-            : 'Sessions act in AWS as the person who signs in here, with the rights of the permission set that they choose. Everybody who may use the connection gets those rights.'}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4">
+    <Section
+      title="Sign-in to AWS"
+      description={
+        source.scope === 'personal'
+          ? 'Your sessions act as you in AWS, with the rights of the permission set that you choose here.'
+          : 'Sessions act in AWS as the person who signs in here, with the rights of the permission set that they choose. Everybody who may use the connection gets those rights.'
+      }
+    >
+      <Panel>
         {signIn?.status === 'pending' ? (
           <Pending source={source} signIn={signIn} />
         ) : signIn?.status === 'signed_in' ? (
@@ -56,8 +52,8 @@ export function AwsSignIn({ source, config }: { source: SecretSourceView; config
         ) : (
           <SignedOut source={source} />
         )}
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   );
 }
 

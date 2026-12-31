@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Tabs as RadixTabs } from 'radix-ui';
-import { type ComponentPropsWithoutRef, forwardRef, type ReactNode, useEffect, useRef } from 'react';
+import { type ComponentPropsWithoutRef, forwardRef, type ReactNode } from 'react';
 import { cn } from '../lib/cn.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { Button } from './button.tsx';
@@ -25,45 +25,6 @@ export const TabsTrigger = withClass(
 );
 export const TabsContent = withClass(RadixTabs.Content, 'rounded-md', 'TabsContent');
 
-export interface SubNavProps {
-  /** Names the navigation landmark. */
-  label: string;
-  /** Links. The one with `aria-current="page"` is marked. */
-  children: ReactNode;
-  /** The address of the page. When it changes, the marked link is moved into view. */
-  current?: string;
-}
-
-/** The pages of one area. Looks like Tabs, but every entry is an address of its own. */
-export function SubNav({ label, children, current }: SubNavProps) {
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = ref.current;
-    const link = nav?.querySelector<HTMLElement>('a[aria-current=page]');
-    // Not scrollIntoView, which would move the page too.
-    if (nav && link) nav.scrollLeft = link.offsetLeft - (nav.clientWidth - link.offsetWidth) / 2;
-  }, [current]);
-  return (
-    <nav
-      ref={ref}
-      aria-label={label}
-      className={cn(
-        // One line that scrolls on a small screen, as many lines as it takes on others.
-        'relative flex w-fit max-w-full items-center gap-1 rounded-lg bg-muted p-1',
-        'max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:flex-wrap pointer-coarse:[&>a]:h-10',
-        // Closer together, so that all settings pages fit on one line of a laptop.
-        'sm:gap-0.5 sm:[&>a]:px-2',
-        '[&>a]:inline-flex [&>a]:h-7 [&>a]:shrink-0 [&>a]:items-center [&>a]:rounded-md [&>a]:px-3 [&>a]:text-sm',
-        '[&>a]:font-medium [&>a]:whitespace-nowrap [&>a]:text-muted-foreground [&>a:hover]:text-foreground',
-        '[&>a:focus-visible]:outline-offset-0 [&>a[aria-current=page]]:bg-background',
-        '[&>a[aria-current=page]]:text-foreground [&>a[aria-current=page]]:shadow-xs',
-      )}
-    >
-      {children}
-    </nav>
-  );
-}
-
 export interface StepperProps {
   /** Names the list. */
   label: string;
@@ -75,7 +36,7 @@ export interface StepperProps {
 /** Where someone is in a flow of a few steps. It does not navigate. */
 export function Stepper({ label, steps, current }: StepperProps) {
   return (
-    <ol aria-label={label} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm max-sm:gap-x-1.5">
+    <ol aria-label={label} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm max-sm:gap-x-1">
       {steps.map((step, index) => {
         const done = index < current;
         const active = index === current;
@@ -84,7 +45,7 @@ export function Stepper({ label, steps, current }: StepperProps) {
             key={step}
             {...(active && { 'aria-current': 'step' as const })}
             className={cn(
-              'group flex items-center gap-2',
+              'group flex items-center gap-2 max-sm:gap-1',
               active ? 'font-medium text-foreground' : 'text-muted-foreground',
             )}
           >
@@ -102,7 +63,10 @@ export function Stepper({ label, steps, current }: StepperProps) {
             {/* On a phone only the step in progress has room for its name. */}
             <span className={cn(!active && 'max-sm:sr-only')}>{step}</span>
             {done && <span className="sr-only">, done</span>}
-            <span aria-hidden className="ml-1 h-px w-6 bg-border group-last:hidden max-sm:ml-0 max-sm:w-3" />
+            <span
+              aria-hidden
+              className="ml-1 h-px w-6 bg-border group-last:hidden max-sm:ml-0 max-sm:w-1.5"
+            />
           </li>
         );
       })}

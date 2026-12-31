@@ -12,16 +12,16 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
   Checkbox,
   Field,
+  FormSection,
   Input,
   LoadingLine,
   PageHeader,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
   Select,
   SelectContent,
   SelectItem,
@@ -44,25 +44,17 @@ import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
 import { RepositoryPicker } from '../git/repository-picker.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { isPlaced, nameProblem, placed, type Placement, PlacementCard, Section } from './placement.tsx';
+import { isPlaced, nameProblem, placed, type Placement, PlacementCard } from './placement.tsx';
 import { type ContentProblems, EMPTY_CONTENT, SkillEditor } from './skill-editor.tsx';
 import { checkContent, problemsOf, reasonOf } from './skill-problems.ts';
 import { nameFrom, readFiles } from './skills.ts';
 
 export function NewSkillPage() {
   useDocumentTitle('Add a skill');
-  const { slug, access } = useOrg();
+  const { access } = useOrg();
   if (!access.useSkills) return <NoPermission need="the member role to use skills" />;
   return (
     <div className="max-w-3xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/skills" params={{ orgSlug: slug }}>
-            Skills
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Add skill</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader title="Add a skill" description="Write it here, or take one that already has a SKILL.md." />
       <NewSkill />
     </div>
@@ -80,7 +72,7 @@ function NewSkill() {
   );
   return (
     <div className="grid gap-6">
-      <Section title="Where it comes from">
+      <FormSection title="Where it comes from">
         <RadioGroup
           aria-label="Where it comes from"
           value={from}
@@ -100,7 +92,7 @@ function NewSkill() {
             description="A public one, or one that your git account can read. It stays at the commit until you read it again."
           />
         </RadioGroup>
-      </Section>
+      </FormSection>
       {from === 'written' ? (
         <Written placement={placement}>{place}</Written>
       ) : from === 'upload' ? (
@@ -170,7 +162,7 @@ function Written({ placement, children }: SourceProps) {
         if (!create.isPending) submit();
       }}
     >
-      <Section title="What it says">
+      <FormSection title="What it says">
         {templates.length > 0 && (
           <Field label="Start from" hint="Replaces what is written below.">
             <Select
@@ -225,21 +217,28 @@ function Written({ placement, children }: SourceProps) {
             );
           }}
         />
-      </Section>
+      </FormSection>
       {children}
       {create.isError && Object.keys(problems).length === 0 && (
         <Alert variant="destructive" title="The skill was not added">
           {reasonOf(create.error)}
         </Alert>
       )}
-      <Button
-        type="submit"
-        className="justify-self-end"
-        loading={create.isPending}
-        disabled={!isPlaced(placement)}
-      >
-        Add skill
-      </Button>
+      <SaveBar>
+        <Button asChild variant="outline">
+          <Link to="/o/$orgSlug/settings/skills" params={{ orgSlug: slug }}>
+            Cancel
+          </Link>
+        </Button>
+        <Button
+          type="submit"
+
+          loading={create.isPending}
+          disabled={!isPlaced(placement)}
+        >
+          Add skill
+        </Button>
+      </SaveBar>
     </form>
   );
 }
@@ -263,7 +262,7 @@ function Uploaded({ placement, children }: SourceProps) {
   };
   return (
     <>
-      <Section title="Upload">
+      <FormSection title="Upload">
         <p className="text-sm text-muted-foreground">
           A skill is a folder with a SKILL.md. Every one that is in there is listed before anything is stored.
         </p>
@@ -323,7 +322,7 @@ function Uploaded({ placement, children }: SourceProps) {
             {unreadable ? 'The browser could not read them.' : reasonOf(read.error)}
           </Alert>
         )}
-      </Section>
+      </FormSection>
       {read.data && (
         <Found
           key={read.submittedAt}
@@ -358,7 +357,7 @@ function FromRepository({ placement, children }: SourceProps) {
   };
   return (
     <>
-      <Section title="Repository">
+      <FormSection title="Repository">
         <form
           noValidate
           aria-label="Repository"
@@ -403,7 +402,7 @@ function FromRepository({ placement, children }: SourceProps) {
             {reasonOf(look.error)}
           </Alert>
         )}
-      </Section>
+      </FormSection>
       {look.data && source && (
         <Found
           key={look.submittedAt}
@@ -497,7 +496,7 @@ function Found({ found: { items, truncated }, placement, inputFor, children }: F
         if (!adding && waiting.length > 0) void add();
       }}
     >
-      <Section
+      <FormSection
         title={items.length === 1 ? 'One skill was found' : `${String(items.length)} skills were found`}
       >
         <ul aria-label="Skills that were found" className="grid gap-5">
@@ -523,16 +522,23 @@ function Found({ found: { items, truncated }, placement, inputFor, children }: F
             There are more than are shown. Look in one folder to see the others.
           </p>
         )}
-      </Section>
+      </FormSection>
       {children}
-      <Button
-        type="submit"
-        className="justify-self-end"
-        loading={adding}
-        disabled={waiting.length === 0 || !isPlaced(placement)}
-      >
-        {waiting.length > 1 ? `Add ${String(waiting.length)} skills` : 'Add skill'}
-      </Button>
+      <SaveBar>
+        <Button asChild variant="outline">
+          <Link to="/o/$orgSlug/settings/skills" params={{ orgSlug: slug }}>
+            Cancel
+          </Link>
+        </Button>
+        <Button
+          type="submit"
+
+          loading={adding}
+          disabled={waiting.length === 0 || !isPlaced(placement)}
+        >
+          {waiting.length > 1 ? `Add ${String(waiting.length)} skills` : 'Add skill'}
+        </Button>
+      </SaveBar>
     </form>
   );
 }
@@ -585,6 +591,7 @@ function FoundRow({
           <Field
             label={`Name of ${label}`}
             error={result?.state === 'failed' ? result.reason : undefined}
+            layout="stacked"
             className="max-w-sm"
           >
             <Input

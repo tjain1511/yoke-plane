@@ -20,7 +20,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from './dropdown-menu.tsx';
-import type { HeadingLevel } from './layout.tsx';
 
 /** From this width on the sidebar stands beside the page. Below it is a drawer. */
 const WIDE = '(min-width: 48rem)';
@@ -34,6 +33,10 @@ export interface SidebarState {
 }
 
 const SidebarContext = createContext<SidebarState | null>(null);
+
+/** Where a phone shows the main action of the page: a bar below it that stays in view. */
+const ActionBarContext = createContext<HTMLElement | null>(null);
+export const useActionBar = () => useContext(ActionBarContext);
 
 /** How the sidebar is shown. Null outside of an AppShell. */
 export const useSidebar = () => useContext(SidebarContext);
@@ -65,6 +68,7 @@ export function AppShell({
 }: AppShellProps) {
   const wide = useWideShell();
   const [ownOpen, setOwnOpen] = useState(false);
+  const [actionBar, setActionBar] = useState<HTMLElement | null>(null);
   const open = drawerOpen ?? ownOpen;
   const setDrawerOpen = onDrawerOpenChange ?? setOwnOpen;
   const isRail = wide && collapsed;
@@ -116,8 +120,15 @@ export function AppShell({
                 : 'px-gutter pt-6 pb-[calc(--spacing(6)+env(safe-area-inset-bottom))] md:py-8',
             )}
           >
-            {children}
+            <ActionBarContext value={wide ? null : actionBar}>{children}</ActionBarContext>
           </main>
+          {!wide && !fill && (
+            <section
+              aria-label="Main action"
+              ref={setActionBar}
+              className="sticky bottom-0 z-(--z-sticky) border-t border-border bg-background px-gutter pt-3 pb-[calc(--spacing(3)+env(safe-area-inset-bottom))] empty:hidden [&>*]:w-full"
+            />
+          )}
         </div>
       </div>
     </SidebarContext>
@@ -201,6 +212,8 @@ export function NavigationButton({ className }: { className?: string }) {
 }
 
 export interface TopBarProps {
+  /** The way back, first on the left. The button of the navigation then moves to the actions. */
+  back?: ReactNode;
   /** For example a Breadcrumb. */
   children?: ReactNode;
   /** On the right, for example a ThemeToggle. */
@@ -209,34 +222,18 @@ export interface TopBarProps {
   narrowOnly?: boolean;
 }
 
-export function TopBar({ children, actions, narrowOnly = false }: TopBarProps) {
+export function TopBar({ back, children, actions, narrowOnly = false }: TopBarProps) {
   const sidebar = useSidebar();
   if (narrowOnly && sidebar?.wide) return null;
   return (
     <header className="sticky top-0 z-(--z-sticky) flex h-[calc(--spacing(14)+env(safe-area-inset-top))] shrink-0 items-center gap-3 border-b border-border bg-background px-gutter pt-safe-top max-md:gap-1 max-md:px-2">
-      <NavigationButton />
+      {back ?? <NavigationButton />}
       <div className="min-w-0 flex-1">{children}</div>
-      <div className="flex items-center gap-1">{actions}</div>
-    </header>
-  );
-}
-
-export interface PageHeaderProps {
-  title: ReactNode;
-  description?: ReactNode;
-  actions?: ReactNode;
-  headingAs?: HeadingLevel;
-}
-
-export function PageHeader({ title, description, actions, headingAs: Heading = 'h1' }: PageHeaderProps) {
-  return (
-    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div className="grid max-w-2xl gap-1.5">
-        <Heading className="text-2xl font-semibold tracking-tight">{title}</Heading>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      <div className="flex items-center gap-1">
+        {actions}
+        {back && <NavigationButton />}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
-    </div>
+    </header>
   );
 }
 

@@ -1,14 +1,12 @@
 import type { Project, SettingScope, SettingView } from '@yoke/contracts';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   Field,
+  List,
   PageHeader,
+  Section,
   Select,
   SelectContent,
   SelectItem,
@@ -20,7 +18,7 @@ import {
   TabsTrigger,
 } from '@yoke/ui';
 import { Gauge, Lock } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SettingsPlace } from '../../api/governance.ts';
 import { useSettings } from '../../api/governance-queries.ts';
 import { useHarnessModels, useProjects, useProviderProfiles } from '../../api/queries.ts';
@@ -202,7 +200,7 @@ function SettingGroups({ place, names, settings, canChange }: GroupsProps) {
   const here = settings.filter(({ scopes }) => scopes.includes(scope));
   const elsewhere = settings.filter(({ scopes }) => !scopes.includes(scope));
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div className="grid grid-cols-1 gap-8">
       {groupSettings(here).map((group) => (
         <SettingCard key={group.title} title={group.title}>
           {group.settings.map((setting) => (
@@ -248,16 +246,9 @@ function SettingGroups({ place, names, settings, canChange }: GroupsProps) {
 
 function SettingCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul aria-label={title} className="divide-y divide-border">
-          {children}
-        </ul>
-      </CardContent>
-    </Card>
+    <Section title={title}>
+      <List label={title}>{children}</List>
+    </Section>
   );
 }
 
@@ -295,14 +286,25 @@ interface RowProps {
 
 function SettingRow({ setting, scope, names, canChange, onChange }: RowProps) {
   const { title, description, effective, editable } = setting;
+  const row = useRef<HTMLLIElement>(null);
+  const wanted = useLocation({ select: ({ hash }) => hash === setting.key });
+  useEffect(() => {
+    if (!wanted) return;
+    row.current?.scrollIntoView({ block: 'center' });
+    row.current?.focus({ preventScroll: true });
+  }, [wanted]);
   const fixed = whyFixed(setting, scope);
   const locked = setting.inherited.lockedBy !== undefined || setting.own?.locked === true;
   return (
     <li
+      ref={row}
+      id={setting.key}
       aria-label={title}
-      className="grid gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_5.5rem] lg:items-start"
+      // Focused when a search in the settings led to it.
+      tabIndex={-1}
+      className="grid scroll-mt-20 grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-3 px-5 py-4 -outline-offset-2 target:bg-accent/50 focus:bg-accent/50 max-sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_5.5rem] lg:items-start"
     >
-      <div className="grid gap-1">
+      <div className="grid gap-1 max-lg:col-span-full">
         <h3 className="text-sm font-medium">{title}</h3>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
@@ -327,7 +329,7 @@ function SettingRow({ setting, scope, names, canChange, onChange }: RowProps) {
         )}
       </div>
       {onChange && canChange && editable && !fixed && (
-        <div className="lg:justify-self-end">
+        <div className="justify-self-end">
           <Button variant="outline" size="sm" aria-label={`Change ${title}`} onClick={onChange}>
             Change
           </Button>

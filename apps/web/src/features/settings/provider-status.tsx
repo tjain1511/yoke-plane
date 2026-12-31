@@ -1,6 +1,5 @@
 import type { ProfileValidation, ProviderProfileDetail, ProviderProfileView } from '@yoke/contracts';
-import { Alert, Badge, type BadgeProps, Button, cn, LoadingLine, RelativeTime } from '@yoke/ui';
-import { Fragment, type ReactNode } from 'react';
+import { Alert, Badge, type BadgeProps, Button, Facts, LoadingLine, RelativeTime } from '@yoke/ui';
 import { errorMessage } from '../../api/api-error.ts';
 import { useValidateProviderProfile } from '../../api/queries.ts';
 import { capabilityFacts, PROVIDER_NAMES } from '../providers/providers.ts';
@@ -19,31 +18,6 @@ export function ValidationBadge({ state }: Pick<ProfileValidation, 'state'>) {
 
 export function EnabledBadge({ disabled }: Pick<ProviderProfileView, 'disabled'>) {
   return <Badge variant={disabled ? 'outline' : 'success'}>{disabled ? 'Disabled' : 'Enabled'}</Badge>;
-}
-
-export interface Fact {
-  name: string;
-  value: ReactNode;
-}
-
-/** `wide` puts two facts on a line where there is room. */
-export function Facts({ label, facts, wide = false }: { label: string; facts: Fact[]; wide?: boolean }) {
-  return (
-    <dl
-      aria-label={label}
-      className={cn(
-        'grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]',
-        wide && 'lg:grid-cols-[auto_1fr_auto_1fr]',
-      )}
-    >
-      {facts.map(({ name, value }) => (
-        <Fragment key={name}>
-          <dt className="text-muted-foreground">{name}</dt>
-          <dd className="min-w-0 break-words max-sm:mb-1.5">{value}</dd>
-        </Fragment>
-      ))}
-    </dl>
-  );
 }
 
 /** Tells two keys apart without showing either. */

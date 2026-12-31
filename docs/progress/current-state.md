@@ -18,6 +18,8 @@ Merged to `develop` and on the hosted installation after the pass below: plugins
 - Railway with the features of this week (viewers, terminal, ports, editor, desktop, plugins): no session has run there since they were built.
 - Still open from before: a push and a pull request on a real git host, GitLab, AWS roles and the Identity Center, the features of this week on EC2 apart from Vault and private networks, the viewers with Codex and Antigravity, real phones, Safari and Firefox.
 
+- The new layout of the settings (`feat/settings-layout`): component tests and the demo with invented data in Chromium, in both themes. Not on an installation, not on a real phone, and not with a screen reader. See [settings-layout.md](../product/settings-layout.md).
+
 **Known gaps**
 
 - People without a Google account can only be added to the hosted stack through `YOKE_MEMBER_EMAILS` and a restart, with one shared password. No invitation email is sent.

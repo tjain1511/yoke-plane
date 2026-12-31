@@ -60,26 +60,28 @@ describe('the overview', () => {
       expect(items('What sessions get')[2]).toContain('Platform');
     });
     expect(items('What sessions get')).toEqual([
-      expect.stringMatching(/^DEPLOY_TOKENFrom Deploy token \(Fixed value\)\. Every project: all sessions\./),
       expect.stringMatching(
-        /^PGPASSWORDPGUSERFrom Production database.*Every project: sessions that choose it/,
+        /^DEPLOY_TOKENAlwaysFrom Deploy token \(Fixed value\).*Every project: all sessions/,
       ),
-      expect.stringMatching(/^Keys for AWS programsFrom Reports bucket.*Platform: sessions/),
+      expect.stringMatching(
+        /^PGPASSWORDPGUSEROptionalFrom Production database.*Every project: sessions that choose it/,
+      ),
+      expect.stringMatching(/^Keys for AWS programsOptionalFrom Reports bucket.*Platform: sessions/),
       expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
-      expect.stringMatching(/^NPM_TOKENFrom My package registry.*all your sessions\.Only yoursAlwaysRemove/),
-      expect.stringMatching(/^A private networkFrom Office network \(Private network\)/),
+      expect.stringMatching(/^NPM_TOKENAlwaysOnly yoursFrom My package registry.*all your sessionsRemove/),
+      expect.stringMatching(/^A private networkOptionalFrom Office network \(Private network\)/),
     ]);
     expect(items('Connections')).toEqual([
-      expect.stringMatching(/^Deploy tokenFixed valueWorksEnabled/),
+      expect.stringMatching(/^Deploy tokenEnabledWorksFixed value/),
       expect.stringMatching(
-        /^Production databaseHashiCorp VaultCheck failedEnabled.*database\/creds\/readonly/,
+        /^Production databaseEnabledCheck failedHashiCorp Vault.*database\/creds\/readonly/,
       ),
-      expect.stringMatching(/^Reports bucketAWS roleNot checkedEnabled/),
-      expect.stringMatching(/^Old registry key.*Disabled/),
-      expect.stringMatching(/^Staging accountAWS roleWorksEnabled/),
-      expect.stringMatching(/^Office networkPrivate networkWorksEnabled.*vpn\.example\.test:51820/),
-      expect.stringMatching(/^Sandbox accountAWS Identity CenterWorksEnabled.*Sandbox \/ Developer/),
-      expect.stringMatching(/^My package registryOnly yoursFixed valueWorksEnabledForYour sessions/),
+      expect.stringMatching(/^Reports bucketEnabledNot checkedAWS role/),
+      expect.stringMatching(/^Old registry keyDisabled/),
+      expect.stringMatching(/^Staging accountEnabledWorksAWS role/),
+      expect.stringMatching(/^Office networkEnabledWorksPrivate network.*vpn\.example\.test:51820/),
+      expect.stringMatching(/^Sandbox accountEnabledWorksAWS Identity Center.*Sandbox \/ Developer/),
+      expect.stringMatching(/^My package registryOnly yoursEnabledWorksFixed value/),
     ]);
     // What everybody has to know who gives a value away.
     expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();

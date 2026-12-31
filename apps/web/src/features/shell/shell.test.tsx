@@ -166,7 +166,7 @@ describe('navigation', () => {
       'page',
     );
     await user.click(within(navigation).getByRole('button', { name: /^Account:/ }));
-    expect(screen.queryByRole('menuitem', { name: 'Audit' }) !== null).toBe(offered);
+    expect(screen.queryByRole('menuitem', { name: 'Audit log' }) !== null).toBe(offered);
   });
 
   it('leads to the settings', async () => {

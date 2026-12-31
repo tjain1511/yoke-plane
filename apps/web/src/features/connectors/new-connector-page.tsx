@@ -9,14 +9,15 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
   Field,
+  FormSection,
   Input,
   PageHeader,
+  Panel,
   RadioGroup,
   RadioGroupItem,
+  SaveBar,
   Textarea,
 } from '@yoke/ui';
 import { type ReactNode, useState } from 'react';
@@ -54,19 +55,11 @@ const stepsFor = (auth: ConnectorAuth) => (auth === 'oauth' ? OAUTH_STEPS : STEP
 
 export function NewConnectorPage() {
   useDocumentTitle('Add a connector');
-  const { slug, access } = useOrg();
+  const { access } = useOrg();
   const { connector, plugin, server } = useSearch({ from: '/o/$orgSlug/settings/connectors/new' });
   if (!access.useConnectors) return <NoPermission need="the member role to use connectors" />;
   return (
     <div className="max-w-3xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/connectors" params={{ orgSlug: slug }}>
-            Connectors
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Add connector</BreadcrumbItem>
-      </Breadcrumb>
       <PageHeader
         title="Add a connector"
         description="An MCP server whose tools agents can call. They ask before every call until you change that."
@@ -203,20 +196,26 @@ function FirstSteps({ transports, of }: { transports: ConnectorTransport[]; of?:
     <Step steps={stepsFor(auth)} index={step} title={titles[step] ?? ''}>
       <form
         noValidate
-        className="grid gap-5"
+        className="grid grid-cols-1 gap-6"
         onSubmit={(event) => {
           event.preventDefault();
           if (!create.isPending) next();
         }}
       >
-        {fields[step]}
+        <FormSection>{fields[step]}</FormSection>
         {create.isError && !explained && (
           <Alert variant="destructive" title="The connector was not created">
             {errorMessage(create.error)}
           </Alert>
         )}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          {step > 0 && (
+        <SaveBar>
+          {step === 0 ? (
+            <Button asChild variant="outline">
+              <Link to="/o/$orgSlug/settings/connectors" params={{ orgSlug: slug }}>
+                Cancel
+              </Link>
+            </Button>
+          ) : (
             <Button
               variant="outline"
               onClick={() => {
@@ -229,7 +228,7 @@ function FirstSteps({ transports, of }: { transports: ConnectorTransport[]; of?:
           <Button type="submit" loading={create.isPending}>
             {step < 3 ? 'Continue' : 'Create connector'}
           </Button>
-        </div>
+        </SaveBar>
       </form>
     </Step>
   );
@@ -555,32 +554,36 @@ function LastSteps({ connector }: { connector: ConnectorDetail }) {
   if (!done) {
     return (
       <Step steps={steps} index={5} title={`Ask ${displayName} for its tools`}>
-        {auth === 'oauth' && !needsCredential && <Alert variant="success" title="You are signed in" />}
-        <p className="text-sm text-muted-foreground">
-          This connects to the server and reads the list of its tools. It calls none of them.
-        </p>
-        <RefreshTools connector={connector} prominent />
-        <div className="flex sm:justify-end">{open('Finish later', 'outline')}</div>
+        <Panel>
+          {auth === 'oauth' && !needsCredential && <Alert variant="success" title="You are signed in" />}
+          <p className="text-sm text-muted-foreground">
+            This connects to the server and reads the list of its tools. It calls none of them.
+          </p>
+          <RefreshTools connector={connector} prominent />
+        </Panel>
+        <SaveBar>{open('Finish later', 'outline')}</SaveBar>
       </Step>
     );
   }
   return (
     <Step steps={steps} index={steps.length} title={`${displayName} is ready`}>
-      <Alert variant="success" title={`It offers ${toolCount(tools.length)}`}>
-        Agents ask before every call. Change that for each tool on the page of the connector.
-      </Alert>
-      {tools.length > 0 && (
-        <ul aria-label="Tools" className="flex flex-wrap gap-2">
-          {tools.map(({ name }) => (
-            <li key={name}>
-              <Badge variant="secondary" className="font-mono">
-                {name}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex sm:justify-end">{open('Open the connector', 'default')}</div>
+      <Panel>
+        <Alert variant="success" title={`It offers ${toolCount(tools.length)}`}>
+          Agents ask before every call. Change that for each tool on the page of the connector.
+        </Alert>
+        {tools.length > 0 && (
+          <ul aria-label="Tools" className="flex flex-wrap gap-2">
+            {tools.map(({ name }) => (
+              <li key={name}>
+                <Badge variant="secondary" className="font-mono">
+                  {name}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+      <SaveBar>{open('Open the connector', 'default')}</SaveBar>
     </Step>
   );
 }

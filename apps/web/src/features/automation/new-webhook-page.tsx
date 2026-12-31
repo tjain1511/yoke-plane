@@ -1,6 +1,6 @@
 import type { CreatedWebhookEndpoint } from '@yoke/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Breadcrumb, BreadcrumbItem, Button, PageHeader } from '@yoke/ui';
+import { Button, PageHeader } from '@yoke/ui';
 import { useState } from 'react';
 import { useCreateWebhook } from '../../api/automation-queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
@@ -25,15 +25,7 @@ function NewWebhook() {
   // The only place that holds the secret. It goes when the dialog closes.
   const [created, setCreated] = useState<CreatedWebhookEndpoint | null>(null);
   return (
-    <div className="max-w-4xl">
-      <Breadcrumb className="mb-3">
-        <BreadcrumbItem>
-          <Link to="/o/$orgSlug/settings/automation/webhooks" params={{ orgSlug: slug }}>
-            Webhooks
-          </Link>
-        </BreadcrumbItem>
-        <BreadcrumbItem current>Create webhook</BreadcrumbItem>
-      </Breadcrumb>
+    <div className="max-w-3xl">
       <PageHeader
         title="Create a webhook"
         description="Its sessions belong to you, and can do what your role allows at that time."

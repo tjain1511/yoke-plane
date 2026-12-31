@@ -1,10 +1,7 @@
 import { SkillName, type SkillScope } from '@yoke/contracts';
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   Field,
+  FormSection,
   RadioGroup,
   RadioGroupItem,
   Select,
@@ -14,7 +11,6 @@ import {
   SelectValue,
   Switch,
 } from '@yoke/ui';
-import type { ReactNode } from 'react';
 import { useProjects } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useOrg } from '../shell/org-context.ts';
@@ -31,15 +27,6 @@ export const placed = ({ scope, projectId, onByDefault }: Placement) => ({
   ...(scope === 'project' && projectId !== undefined && { projectId }),
 });
 
-export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <Card>
-    <CardHeader>
-      <CardTitle as="h2">{title}</CardTitle>
-    </CardHeader>
-    <CardContent className="grid gap-5">{children}</CardContent>
-  </Card>
-);
-
 export const isPlaced = ({ scope, projectId }: Placement) => scope !== 'project' || projectId !== undefined;
 
 interface PlacementCardProps {
@@ -54,7 +41,7 @@ export function PlacementCard({ value, shared, onChange }: PlacementCardProps) {
   const projects = useProjects(slug).data?.items ?? [];
   const { scope, projectId, onByDefault } = value;
   return (
-    <Section title="Who can use it">
+    <FormSection title="Who can use it">
       <RadioGroup
         aria-label="Who can use it"
         value={scope}
@@ -113,7 +100,7 @@ export function PlacementCard({ value, shared, onChange }: PlacementCardProps) {
           }}
         />
       </Field>
-    </Section>
+    </FormSection>
   );
 }
 
