@@ -105,7 +105,7 @@ export function Field({ label, children, hint, error, required = false, layout, 
           className={cn(
             'grid gap-x-8 gap-y-2 @xl/form:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]',
             // A switch stays in the line of its label on a phone too.
-            inline && 'grid-cols-[minmax(0,1fr)_auto] items-center',
+            inline && 'grid-cols-[minmax(0,1fr)_auto] items-center @xl/form:items-start',
             className,
           )}
         >

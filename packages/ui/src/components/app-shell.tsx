@@ -123,7 +123,8 @@ export function AppShell({
             <ActionBarContext value={wide ? null : actionBar}>{children}</ActionBarContext>
           </main>
           {!wide && !fill && (
-            <div
+            <section
+              aria-label="Main action"
               ref={setActionBar}
               className="sticky bottom-0 z-(--z-sticky) border-t border-border bg-background px-gutter pt-3 pb-[calc(--spacing(3)+env(safe-area-inset-bottom))] empty:hidden [&>*]:w-full"
             />

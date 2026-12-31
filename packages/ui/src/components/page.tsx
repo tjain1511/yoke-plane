@@ -65,7 +65,7 @@ export function PageHeader({
           </Heading>
           {status && <div className="flex flex-wrap gap-2">{status}</div>}
         </div>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        {description && <p className="text-sm text-pretty text-muted-foreground">{description}</p>}
       </div>
       {(Boolean(actions) || Boolean(action && !inBar)) && (
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -130,7 +130,7 @@ export function Section({
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="grid min-w-0 max-w-2xl gap-1">
           <Heading className="text-base font-semibold wrap-anywhere">{title}</Heading>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+          {description && <p className="text-sm text-pretty text-muted-foreground">{description}</p>}
         </div>
         {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
       </div>

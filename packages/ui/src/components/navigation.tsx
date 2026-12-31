@@ -36,7 +36,7 @@ export interface StepperProps {
 /** Where someone is in a flow of a few steps. It does not navigate. */
 export function Stepper({ label, steps, current }: StepperProps) {
   return (
-    <ol aria-label={label} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm max-sm:gap-x-1.5">
+    <ol aria-label={label} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm max-sm:gap-x-1">
       {steps.map((step, index) => {
         const done = index < current;
         const active = index === current;
@@ -45,7 +45,7 @@ export function Stepper({ label, steps, current }: StepperProps) {
             key={step}
             {...(active && { 'aria-current': 'step' as const })}
             className={cn(
-              'group flex items-center gap-2',
+              'group flex items-center gap-2 max-sm:gap-1',
               active ? 'font-medium text-foreground' : 'text-muted-foreground',
             )}
           >
@@ -63,7 +63,10 @@ export function Stepper({ label, steps, current }: StepperProps) {
             {/* On a phone only the step in progress has room for its name. */}
             <span className={cn(!active && 'max-sm:sr-only')}>{step}</span>
             {done && <span className="sr-only">, done</span>}
-            <span aria-hidden className="ml-1 h-px w-6 bg-border group-last:hidden max-sm:ml-0 max-sm:w-3" />
+            <span
+              aria-hidden
+              className="ml-1 h-px w-6 bg-border group-last:hidden max-sm:ml-0 max-sm:w-1.5"
+            />
           </li>
         );
       })}
