@@ -214,6 +214,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
 - M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
 - M16-05 · review · Open HTTP and HTTPS sign-in links from desktop terminals using the session browser. New Terminal tabs and SSH processes also inherit the browser launcher after Desktop starts. Offline regression covers both `BROWSER` and the fallback `xdg-open`. Hosted OAuth remains unverified.
+- M16-06 · review · One desktop Firefox controlled by agent-browser in isolated sessions, including first use before the viewer opens. See decision 0049. Live provider checks remain open.
 
 ## M17 · Skills
 

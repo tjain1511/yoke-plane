@@ -2,6 +2,12 @@
 
 _Last updated: 2027-01-01._
 
+## Shared Firefox (M16-06, 2027-01-01)
+
+On isolated machines with the desktop installer, `agent-browser` starts the desktop on demand and attaches to the same Firefox as the Browser button and OAuth launcher. Sign-ins are visible to the agent. See [decision 0049](../architecture/decisions/0049-shared-session-browser.md). The shared-host local image keeps its browser-free offline path.
+
+In a disposable Debian ARM64 guest, the CLI opened a test page, inspected and clicked a button, and selected a second tab opened through the Desktop launcher. Restarting Firefox left one live Firefox parent and one controller. The AMD64 binary reported its version under emulation. The affected gate passed (263 unit tests, 858 integration tests, builds). After the restart and launcher adjustments, lint, runtime types and all 15 desktop and installer tests passed. The Chromium desktop walkthrough passed. The first full run reported boot timeouts alongside other tests and a two-worker override broke the serial governance tests. All 75 end-to-end tests passed with default scheduling in isolation, with no secret matches. No live provider or real OAuth flow was used. Next, verify on new isolated machines for each provider.
+
 ## Desktop browser launch (M16-05)
 
 Desktop terminals inherit `BROWSER` and a fallback `xdg-open` when a browser is installed or expected. The launcher passes a single web URL to the browser on the same display and returns immediately. The local image still has no browser. The affected gate passed in Podman (83 unit and 467 integration tests), as did the desktop scenario and browser walkthrough. The launch test used a stand-in browser. The initial deployment only set the browser for programs under JWM. A repeat report prompted extending `BROWSER` to new Terminal and SSH processes while the desktop runs. In separate offline checks, Codex 0.179.0 invoked the launcher against a local OAuth server with a stand-in browser, and JWM passed the setting to xterm. The reported shell environment and live Figma callback remain unverified.

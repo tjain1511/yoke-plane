@@ -47,7 +47,14 @@ case "$*" in *tigervnc*) for name in Xvnc jwm xterm; do printf '#!/bin/sh\\n' >$
   await writeFile(join(root, 'pack/firefox/firefox'), '#!/bin/sh\necho browser\n');
   await chmod(join(root, 'pack/firefox/firefox'), 0o755);
   // Not every image of the tests has `xz`, so this one unpacks without looking.
-  await tool('tar', `[ "$1" = -xJf ] && cp -R ${root}/pack/firefox "$4/"`);
+  await tool(
+    'tar',
+    `case "$1" in
+    -xJf) cp -R ${root}/pack/firefox "$4/";;
+    -xzOf) echo '#!/bin/sh'; echo 'echo controller';;
+    *) exit 1;;
+  esac`,
+  );
   archive = Buffer.from('a synthetic archive');
   server = createServer((_request, response) => response.end(archive));
   server.listen(0, '127.0.0.1');
@@ -72,7 +79,12 @@ async function tool(name: string, script: string) {
   await chmod(join(root, 'tools', name), 0o755);
 }
 async function start(mode: 'on_demand' | 'always', sum = createHash('sha256').update(archive).digest('hex')) {
-  await writeFile(join(root, 'install.sh'), DESKTOP_INSTALLER);
+  const digest = createHash('sha256').update(archive).digest('hex');
+  const script = DESKTOP_INSTALLER.replace(/digest=[0-9a-f]{64}/g, 'digest=' + digest).replace(
+    /source="https:.*tgz"/,
+    `source="${url}/controller"`,
+  );
+  await writeFile(join(root, 'install.sh'), script);
   installer = spawn('/bin/sh', [join(root, 'install.sh'), join(root, 'run'), mode, '1.2.3', url, sum, sum], {
     env: {
       YOKE_DESKTOP_HOME: join(root, 'home'),
@@ -102,6 +114,20 @@ describe('the installer of a desktop', () => {
     }, 5_000);
     expect(await asked()).toMatch(/tigervnc-standalone-server tigervnc-common jwm xterm/);
     expect((await run(join(root, 'tools/firefox'))).stdout).toBe('browser\n');
+    expect((await run(join(root, 'home/agent-browser'))).stdout).toBe('controller\n');
+    expect(await readFile(join(root, 'run/browser'), 'utf8')).toBe('ready\n');
+  });
+
+  it('rejects a corrupted controller without launching another browser', async () => {
+    await tool('firefox', 'echo Mozilla Firefox 153.9.0esr');
+    await start('on_demand');
+    archive = Buffer.from('wrong bytes');
+    await ask();
+    await stateIs('ready');
+    await vi.waitFor(async () => {
+      expect(await readFile(join(root, 'run/browser'), 'utf8')).toBe('failed\n');
+    });
+    await expect(readFile(join(root, 'home/agent-browser'))).rejects.toThrow();
   });
 
   it('starts by itself where the profile wants a desktop from the start', async () => {

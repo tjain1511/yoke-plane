@@ -759,8 +759,16 @@ export class Runtime {
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
     const { start } = options;
-    const secretEnv = { ...this.#options.desktop?.env, ...start.secretEnv };
-    return { ...options, start: { ...start, secretEnv } };
+    const secretEnv = { ...this.#options.desktop?.shellEnv, ...start.secretEnv };
+    const note = this.#options.desktop?.offersBrowser
+      ? [
+          options.note,
+          'Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : options.note;
+    return { ...options, ...(note && { note }), start: { ...start, secretEnv } };
   }
 
   /** `runTurn`, with an endpoint for credentials next to it when the session has any. */
@@ -895,7 +903,7 @@ export class Runtime {
   #report(): void {
     const frame: RuntimeFrame = {
       type: 'machine.report',
-      listening: this.#ports.listening,
+      listening: this.#ports.listening.filter(({ port }) => port !== this.#options.desktop?.browserPort),
       directory: this.#repositories.directory,
     };
     void this.#connection.send(JSON.stringify(frame));

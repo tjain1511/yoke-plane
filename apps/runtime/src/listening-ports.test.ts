@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:net';
 import type { ListeningPort } from '@yoke/contracts';
 import { spawn } from 'node:child_process';
 import { afterEach, expect, it } from 'vitest';
-import { parseListening, PortWatch } from './listening-ports.ts';
+import { isBrowserControllerPort, parseListening, PortWatch } from './listening-ports.ts';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -43,6 +43,19 @@ async function until(check: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+it('recognizes the browser controller even when a port is requested manually', async () => {
+  const child = spawn(process.execPath, ['-e', SERVE], {
+    argv0: '/opt/yoke/desktop/agent-browser',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  cleanups.push(() => child.kill());
+  await once(child.stdout, 'data');
+  expect(isBrowserControllerPort(PORT)).toBe(true);
+  expect(isBrowserControllerPort(PORT + 1)).toBe(false);
+  child.kill();
+  await once(child, 'exit');
+});
 
 it('reports a server with its program when it starts and when it stops, and not its own', async () => {
   const own: Server = createServer().listen(PORT + 1, '127.0.0.1');

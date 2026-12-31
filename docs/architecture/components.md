@@ -545,6 +545,7 @@ sequenceDiagram
 
 - `hello.access` has `desktop` when the programs are there, or an installer that can get them.
 - `Desktop` in the runtime starts one display for all who look, and keeps it until the machine ends. When it dies, the next one who opens it starts another.
+- [Agent browser control](decisions/0049-shared-session-browser.md) can request the same display before a viewer connects. The first command waits for Firefox and the controller. A closed Firefox restarts on the next request.
 - From the next turn on, the harness has `DISPLAY`, so that what the agent starts is on the desktop.
 - The stand-ins for tests without these programs are `vnc-server.ts` and `rfb-client.ts` in `packages/testing`.
 
