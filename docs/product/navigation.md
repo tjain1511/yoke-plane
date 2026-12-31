@@ -50,12 +50,16 @@ The box is the same for a new chat and in a session. It shows Markdown while it 
 
 Sent messages show the same Markdown as answers, with the line breaks that were typed. HTML is shown as text, and links lead to the web or to mail only. Every message can be copied as it was written, with the button that appears beside it, or below an answer; on a touch screen it is always there. The line with the model and the tokens opens the tokens by kind, under a pointer, with the focus or after a tap. What the harness did not report is called that.
 
+## The panel of a session
+
+Everything about a session apart from its conversation is in one panel on its right, with the tabs **Overview**, **Files**, **Changes**, **Outputs** and **Access**. The tabs are always at the edge of the page; on a phone or a tablet a button in the header opens them. [What is where, and why](session-panel.md).
+
 ## The machine of a session
 
 - **Terminal** in the header opens a shell in the directory of the session, below the conversation. Several are tabs. They are there again after a reload.
-- **Open in editor** in the header starts VS Code on the person's computer, connected to that directory. The details have the same, and the plain `ssh` command.
-- **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry in the details with its address, a QR code, and whether it is private or public.
-- **SSH access** in the details lists who can get in with SSH now: with a one-time name or a key, since when, until when, and how many connections are open. **End access** cuts them. A key can log in again until its owner removes it.
+- **Open in editor** in the header starts VS Code on the person's computer, connected to that directory. The plain `ssh` command is under **Access** in the panel.
+- **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry under **Access** with its address, a QR code, and whether it is private or public.
+- **SSH access**, also under **Access**, lists who can get in with SSH now: with a one-time name or a key, since when, until when, and how many connections are open. **End access** cuts them. A key can log in again until its owner removes it.
 - **Settings → SSH keys** has the keys of the person, for programs that are set up once. Where an admin turned off one-time names (**Rules and limits**, "One-time SSH names"), a key is needed for **Open in editor** too, which then stays one click.
 
 ## The settings
@@ -75,8 +79,8 @@ Finds the person's own sessions by a part of their title, also archived ones, an
 
 Every page works from 360 pixels on, without scrolling sideways.
 
-- There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the desktop, the details, and the menu, which also renames there.
-- Dialogs come from the bottom edge and are as wide as the screen. Their buttons stay in sight while a long form scrolls. Search fills the screen. The details of a session come from the right, as on a tablet.
+- There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the desktop, the panel, and the menu, which also renames there.
+- Dialogs come from the bottom edge and are as wide as the screen. Their buttons stay in sight while a long form scrolls. Search fills the screen. The panel of a session is a sheet as high as the screen.
 - A table turns into a list: each row a block with the names of the columns beside the values. This follows the width that the table has, not the window, so it also happens beside a wide sidebar.
 - The terminal covers the conversation. A row of keys above it has those that the keyboard of a phone lacks: Ctrl for the next key, Esc, Tab, Ctrl+C and the arrows. A keyboard and a mouse get neither. The desktop covers the conversation as well, and has the same row, with more of the keys that programs with windows use.
 - The composer ends above the keyboard and the home bar of the phone.

@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+import { openTab } from '../../testing/session-panel.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { allowedHint, PAGE_ENDS, PAGE_REFUSALS, portProblem } from './port-texts.ts';
 
@@ -84,6 +85,7 @@ async function openPanel({
   const has = (open: AccessGrant[]) => {
     state = { ...state, grants: open };
   };
+  await openTab('Access');
   const show = () => screen.findByRole('region', { name: 'Ports' });
   /** Also opens the form, which is not there all the time. */
   const showForm = async () => {
@@ -111,7 +113,7 @@ describe('opening a port', () => {
     expect(link).toHaveAttribute('href', ADDRESS);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(within(panel).getByText(new RegExp(`Opened by ${ME.user.displayName}`))).toBeInTheDocument();
+    expect(within(panel).getByText(/^Private/)).toBeInTheDocument();
     expect(within(panel).getByRole('textbox', { name: /^Port/ })).toHaveValue('');
     await user.click(within(panel).getByRole('button', { name: 'Copy the address of Preview (port 3000)' }));
     expect(await navigator.clipboard.readText()).toBe(ADDRESS);
@@ -158,15 +160,14 @@ describe('open ports', () => {
     expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('that ended while the details were hidden are reported when they are shown', async () => {
+  it('that ended while the panel was closed are reported when it is opened', async () => {
     const { user, server, has, show, queryClient } = await openPanel({ grants: [grant()] });
     await within(await show()).findByRole('link', { name: /^Preview/ });
-    const toggle = screen.getByRole('button', { name: 'Session details' });
-    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: 'Hide the panel' }));
     server.on(`GET ${path}/access/${grant().id}`, () => Response.json(grant({ endReason: 'idle' })));
     has([]);
     await queryClient.refetchQueries();
-    await user.click(toggle);
+    await openTab('Access');
     expect(await within(await show()).findByRole('alert')).toHaveTextContent('no longer open');
   });
 
@@ -190,7 +191,7 @@ describe('open ports', () => {
   it('from before pages had addresses are listed without a link', async () => {
     const { show } = await openPanel({ grants: [grant({ address: null })] });
     const panel = await show();
-    expect(await within(panel).findByText(/^Opened by/)).toBeInTheDocument();
+    expect(await within(panel).findByText('Private')).toBeInTheDocument();
     expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /^Copy/ })).not.toBeInTheDocument();
   });
@@ -242,7 +243,7 @@ describe('ports that the machine reports', () => {
     expect(open).toHaveBeenCalledWith('about:blank', '_blank');
     expect(server.callsTo(OPEN)[0]?.body).toEqual({ port: 5173 });
     expect(await within(panel).findByRole('link', { name: /^Port 5173/ })).toBeInTheDocument();
-    expect(within(panel).getByText(/node listens there/)).toBeInTheDocument();
+    expect(within(panel).getByText(/· node/)).toBeInTheDocument();
   });
 
   it('are announced in the conversation, with a button for as long as something listens', async () => {
@@ -272,7 +273,7 @@ describe('sharing a port', () => {
   it('with everybody needs a second click, and can be taken back', async () => {
     const { user, server, has, show } = await openPanel({ grants: [grant()] });
     const panel = await show();
-    expect(await within(panel).findByText(/^Private:/)).toBeInTheDocument();
+    expect(await within(panel).findByText('Private')).toBeInTheDocument();
     const change = `PATCH ${path}/pages/${grant().id}`;
     server.on(change, () => {
       const isPublic = server.callsTo(change).length === 1;
@@ -282,9 +283,9 @@ describe('sharing a port', () => {
     await choose(user, /^Make it public/);
     expect(server.callsTo(change)).toHaveLength(0);
     await user.click(await screen.findByRole('button', { name: 'Make it public' }));
-    expect(await within(panel).findByText(/^Public:/)).toBeInTheDocument();
+    expect(await within(panel).findByText('Public')).toBeInTheDocument();
     await choose(user, /^Make it private/);
-    expect(await within(panel).findByText(/^Private:/)).toBeInTheDocument();
+    expect(await within(panel).findByText('Private')).toBeInTheDocument();
     expect(server.callsTo(change).map(({ body }) => body)).toEqual([{ public: true }, { public: false }]);
   });
 
@@ -327,10 +328,7 @@ describe('programs of the person', () => {
   it('get in with a command, and the editor starts by itself', async () => {
     const app = await openPanel(ssh);
     app.server.on(SSH, () => Response.json(opened, { status: 201 }));
-    const buttons = await screen.findAllByRole('button', { name: 'Open in editor' });
-    // In the header and in the details.
-    expect(buttons).toHaveLength(2);
-    if (buttons[0]) await app.user.click(buttons[0]);
+    await app.user.click(await screen.findByRole('button', { name: 'Open in editor' }));
     expect(await screen.findByText('ssh -p 2222 y-secret@ssh.example.test')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open VS Code again' })).toHaveAttribute(
       'href',
@@ -358,7 +356,7 @@ describe('programs of the person', () => {
       app.has([]);
       return Response.json(opened.grant);
     });
-    expect(await screen.findByText('Not used yet')).toBeInTheDocument();
+    expect(await screen.findByText(/^Not used yet/)).toBeInTheDocument();
     await app.user.click(await screen.findByRole('button', { name: /^End access: One-time name/ }));
     expect(await screen.findByText('Nobody has SSH access now.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Open for SSH' })).not.toBeInTheDocument();
@@ -376,9 +374,9 @@ describe('programs of the person', () => {
     const byName = { ...opened.grant, ssh: { by: 'name' as const, key: null, connections: 2 } };
     const app = await openPanel({ ...ssh, grants: [byName, byKey] });
     const list = await screen.findByRole('list', { name: 'Open for SSH' });
-    expect(within(list).getByText('2 connections open')).toBeInTheDocument();
-    expect(within(list).getByText(/^1 connection open/)).toHaveTextContent('x7Kq90Zz');
-    expect(within(list).getAllByText(new RegExp(`Opened by ${ME.user.displayName}.*Ends`))).toHaveLength(2);
+    expect(within(list).getByText(/^2 connections open\. Ends/)).toBeInTheDocument();
+    expect(within(list).getByText(/^1 connection open\. Ends/)).toBeInTheDocument();
+    expect(within(list).getAllByText(new RegExp(`Opened by ${ME.user.displayName}`))).toHaveLength(2);
     expect(screen.getByText(/the key can log in again/)).toBeInTheDocument();
     expect(await axeViolations(app.container)).toEqual([]);
     app.server.on(SSH_END, () => {
@@ -403,8 +401,7 @@ describe('programs of the person', () => {
       ...ssh,
       ssh: { available: true, refusal: null, names: false, hasKey: true, directory: '/work/app' },
     });
-    const [button] = await screen.findAllByRole('button', { name: 'Open in editor' });
-    if (button) await app.user.click(button);
+    await app.user.click(await screen.findByRole('button', { name: 'Open in editor' }));
     expect(await screen.findByText(`ssh -p 2222 ${session.id}@ssh.example.test`)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open VS Code again' })).toHaveAttribute(
       'href',
@@ -453,7 +450,7 @@ describe('when no port can be opened', () => {
 
   it('shows nothing to people who may not', async () => {
     const { server } = await openPanel({ role: 'viewer', refusal: 'permission' });
-    expect(screen.getByRole('complementary', { name: 'Session details' })).toBeInTheDocument();
+    expect(await openTab('Access')).toHaveTextContent('Only members can reach the machine of a session.');
     expect(screen.queryByRole('region', { name: 'Ports' })).not.toBeInTheDocument();
     expect(server.callsTo(OPEN)).toHaveLength(0);
   });

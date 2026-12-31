@@ -1,6 +1,7 @@
 import type { Session, SessionConnectorView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Alert, Avatar, LoadingRows } from '@yoke/ui';
+import { Cable } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useConnectors, usePutSessionConnectors, useSessionConnectors } from '../../api/queries.ts';
@@ -13,23 +14,42 @@ import {
 } from '../connectors/connector-choices.tsx';
 import { SCOPE_NAMES } from '../connectors/connectors.ts';
 import { useOrg } from '../shell/org-context.ts';
-import { DetailsSection } from './details-section.tsx';
+import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
-interface ConnectorsSectionProps {
+interface ConnectorsRowProps extends RowState {
   org: string;
   session: Session;
   access: SessionAccess;
 }
 
 /** What the agent of this session can reach, and for its owner a way to change that. */
-export function ConnectorsSection({ org, session, access }: ConnectorsSectionProps) {
+export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowProps) {
   const connectors = useSessionConnectors(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = connectors.data?.items;
-  // Nothing to see and nothing to do.
-  if (!canChange && !connectors.isError && !granted?.length) return null;
+  // One that has nothing is only there while somebody adds something.
+  if (!row.open && !connectors.isError && !granted?.length) return null;
+  const problem =
+    !granted && connectors.isError
+      ? 'They could not be loaded'
+      : granted?.some(({ needsCredential, status }) => needsCredential || status === 'disabled')
+        ? 'Not all of them can be used'
+        : null;
   return (
-    <DetailsSection title="Connectors">
+    <ExpandableRow
+      {...row}
+      icon={Cable}
+      label="Connectors"
+      summary={
+        granted
+          ? namesOf(granted.map(({ displayName }) => displayName))
+          : connectors.isError
+            ? 'Not loaded'
+            : ''
+      }
+      count={granted?.length ?? 0}
+      problem={problem}
+    >
       {connectors.isError && !granted ? (
         <Alert variant="destructive" title="The connectors could not be loaded">
           {errorMessage(connectors.error)}
@@ -41,7 +61,7 @@ export function ConnectorsSection({ org, session, access }: ConnectorsSectionPro
       ) : (
         <Granted granted={granted} />
       )}
-    </DetailsSection>
+    </ExpandableRow>
   );
 }
 

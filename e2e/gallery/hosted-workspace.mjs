@@ -2,6 +2,7 @@
 // harness in two public repositories. The commits stay on the machine: nothing is pushed.
 import assert from 'node:assert/strict';
 import { button, log, look, problems, send } from './real-browser.mjs';
+import { openTab, sessionPanel } from './session-panel.mjs';
 
 const START = 90_000;
 const DIRECTORY = 'Hello-World';
@@ -20,7 +21,7 @@ const WORK = [
 export function workspaceSteps(context, tools) {
   const { page, api, check, eventually, picture, tag, chooseRepository, end } = context;
   const { start, note, ended, lastTurn, session, events } = tools;
-  const panel = () => page.getByRole('region', { name: 'Workspace' });
+  const panel = () => sessionPanel(page);
   const ask = (query) => api('POST', `/sessions/${session()}/workspace/query`, query);
   const open = async (search) => {
     const url = new globalThis.URL(page.url());
@@ -55,7 +56,7 @@ export function workspaceSteps(context, tools) {
       );
       const path = DIRECTORY;
 
-      await button(page, 'Workspace').click();
+      await openTab(page, 'Files');
       const tree = panel().getByRole('tree', { name: 'Files of the workspace' });
       await tree.getByText(DIRECTORY, { exact: true }).click();
       await tree.getByRole('treeitem', { name: /^README, modified/ }).click();

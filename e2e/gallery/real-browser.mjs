@@ -115,8 +115,6 @@ export const done = (what) => console.error(`ok: ${what}`);
 /** The page itself. The sidebar beside it also names sessions. */
 export const content = (page) => page.getByRole('main');
 export const log = (page) => page.getByRole('log', { name: 'Conversation' });
-/** What a session runs on and can use, beside its conversation. */
-export const details = (page) => page.getByRole('complementary', { name: 'Session details' });
 export const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
 
 export async function send(page, text) {

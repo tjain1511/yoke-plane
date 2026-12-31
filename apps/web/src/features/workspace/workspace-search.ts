@@ -1,7 +1,7 @@
 import { GitCommit, Id, Revision, WorkspacePath } from '@yoke/contracts';
 import { z } from 'zod';
 
-export const VIEWS = ['files', 'changes', 'history', 'outputs'] as const;
+export const VIEWS = ['overview', 'files', 'changes', 'history', 'outputs', 'access'] as const;
 export type View = (typeof VIEWS)[number];
 export const RANGES = ['base_to_files', 'head_to_files', 'base_to_head'] as const;
 export type Range = (typeof RANGES)[number];
@@ -9,9 +9,9 @@ export type Range = (typeof RANGES)[number];
 /** Somebody can change an address by hand: what does not fit is left out, and the page still opens. */
 const loose = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
-/** What the workspace beside the conversation shows, so that a link leads to the same. */
+/** What the panel beside the conversation shows, so that a link leads to the same. */
 export const WorkspaceSearch = z.object({
-  /** Nothing: it is closed. */
+  /** Nothing: what the person had last, or it is closed. */
   view: loose(z.enum(VIEWS)),
   /** Of a repository in the workspace. The workspace itself can be one, with an empty path. */
   repository: loose(WorkspacePath),

@@ -12,7 +12,6 @@ import {
   chooseAgent,
   chooseMode,
   content,
-  details,
   done,
   log,
   look,
@@ -27,6 +26,7 @@ import {
   WEB_URL,
 } from './real-browser.mjs';
 import { caretDrift, typeMarkdown } from './caret.mjs';
+import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 
 const TOOL = '/tool github create_issue {"title":"x"}';
 const START = 60_000;
@@ -435,8 +435,7 @@ async function chat(browser, admin, member) {
   await member.keyboard.type(`node -e '${program}'`);
   await member.keyboard.press('Enter');
   await printed.getByText('up-42', { exact: true }).waitFor();
-  // The details of the session are open beside the conversation on a screen of this size.
-  const ports = details(member).getByRole('region', { name: 'Ports' });
+  const ports = (await openTab(member, 'Access')).getByRole('region', { name: 'Ports' });
   // Nobody said anything about it: the machine tells what listens on it.
   const announced = log(member).getByRole('button', { name: 'Open port 8123' });
   await announced.waitFor({ timeout: START });
@@ -496,7 +495,7 @@ async function chat(browser, admin, member) {
   await sessionMenu(member).click();
   await member.getByRole('menuitem', { name: 'End session…' }).click();
   await member.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
-  await member.getByText('Archived', { exact: true }).first().waitFor();
+  await member.getByText('This session is archived. Reopen it to continue.').first().waitFor();
   await log(member).getByText('The machine was shut down').waitFor({ timeout: START });
   assert.equal(await member.getByRole('textbox', { name: 'Message' }).isDisabled(), true);
   await look(member, 'm1-real-chat-ended');
@@ -650,8 +649,9 @@ async function connectors(admin, member) {
   // The turn has the connector when it starts, and loses it before the call, also on a busy computer.
   await send(member, `/slow 30\n${call('removed')}`);
   await log(member).getByText('tick-1').waitFor();
-  await details(member).getByRole('checkbox', { name: 'Marker', exact: true }).click();
-  await details(member).getByRole('checkbox', { name: 'Marker', exact: true, checked: false }).waitFor();
+  const connectors = await openRow(member, 'Connectors');
+  await connectors.getByRole('checkbox', { name: 'Marker', exact: true }).click();
+  await connectors.getByRole('checkbox', { name: 'Marker', exact: true, checked: false }).waitFor();
   await look(member, 'm3-real-chat-connectors');
   await log(member).getByText('Its owner can add it under').waitFor({ timeout: START });
   await button(member, 'Send').waitFor();
@@ -747,12 +747,9 @@ async function secrets(admin, member) {
   await look(member, 'm3-secrets-real-chat');
   done('a session of a member has the value, and the page shows only its name');
 
-  await details(member)
-    .getByRole('checkbox', { name: /^BROWSER_VALUE/ })
-    .click();
-  await details(member)
-    .getByRole('checkbox', { name: /^BROWSER_VALUE/, checked: false })
-    .waitFor();
+  const connections = await openRow(member, 'Connections');
+  await connections.getByRole('checkbox', { name: /^BROWSER_VALUE/ }).click();
+  await connections.getByRole('checkbox', { name: /^BROWSER_VALUE/, checked: false }).waitFor();
   await send(member, '/env BROWSER_VALUE');
   await log(member).getByText('unset', { exact: true }).waitFor();
   await button(member, 'Send').waitFor();
@@ -812,12 +809,12 @@ async function repositories(admin, member) {
   done('a session of theirs worked in the repository and branch that they chose');
 
   await send(member, '/write notes/today.md Written by the agent');
-  const changes = member.getByRole('list', { name: 'Changed files' });
-  await changes.getByRole('button', { name: /today\.md/ }).click();
-  const diff = member.getByRole('dialog', { name: /today\.md/ });
-  await diff.getByText('Written by the agent').waitFor();
-  await look(member, 'm10-real-diff', '[role=dialog]');
-  await member.keyboard.press('Escape');
+  await button(member, /^Changes of acme\/web: .*not committed/).click();
+  const files = sessionPanel(member).getByRole('list', { name: 'Files that differ' });
+  // The only one is open already.
+  await files.getByRole('button', { name: /today\.md/, expanded: true }).waitFor();
+  await files.getByText('Written by the agent').waitFor();
+  await look(member, 'm10-real-diff');
   await button(member, 'Commit').click();
   const committing = member.getByRole('dialog', { name: 'Commit all changes' });
   await committing.getByRole('textbox', { name: 'Message' }).fill('Add notes');
@@ -843,15 +840,16 @@ async function repositories(admin, member) {
     .first()
     .waitFor({ timeout: START });
   await button(member, 'Send').waitFor();
-  await button(member, 'Workspace').click();
-  const workspace = member.getByRole('region', { name: 'Workspace' });
+  await openTab(member, 'Files');
+  const workspace = sessionPanel(member);
   const tree = workspace.getByRole('tree', { name: 'Files of the workspace' });
   await tree.getByText('web', { exact: true }).click();
   await tree.getByText('notes', { exact: true }).click();
   await tree.getByText('today.md', { exact: true }).click();
   await workspace.getByText('Written by the agent').waitFor();
   await look(member, 'm14-real-file');
-  await workspace.getByRole('tab', { name: 'History' }).click();
+  await openTab(member, 'Changes');
+  await workspace.getByRole('tab', { name: 'Commits' }).click();
   await workspace.getByRole('button', { name: /^Add notes/ }).click();
   await workspace.getByText('Written by the agent').waitFor();
   await look(member, 'm14-real-commit');
@@ -859,8 +857,7 @@ async function repositories(admin, member) {
   await workspace.getByRole('list', { name: 'Artifacts' }).getByRole('button').first().click();
   await workspace.getByText('What was done').waitFor();
   await look(member, 'm14-real-artifact');
-  await button(member, 'Workspace').click();
-  await workspace.waitFor({ state: 'hidden' });
+  await closePanel(member);
   done('they read a file, a commit and an artifact beside the conversation');
 
   const session = new URL(member.url()).pathname.split('/').at(-1);
@@ -891,8 +888,7 @@ async function repositories(admin, member) {
   const missing = 'member: console: .* status of 422 .*';
   assert.match(problems.splice(0).join('\n'), new RegExp(`^${missing}\n${missing}$`));
   assert.equal(new URL(member.url()).pathname.split('/').at(-1), session);
-  await button(member, 'Workspace').click();
-  await workspace.waitFor({ state: 'hidden' });
+  await closePanel(member);
   done('links of a message to files opened them beside the conversation');
 
   await previews(member);
@@ -973,7 +969,7 @@ async function previews(member) {
   await button(member, 'Send').waitFor();
   const at = member.url();
   await answered.getByRole('button', { name: /^page: open index\.html/ }).click();
-  const workspace = member.getByRole('region', { name: 'Workspace' });
+  const workspace = sessionPanel(member);
   const frame = workspace.frameLocator('iframe[title^="Preview of"]');
   const read = async (seen) => {
     await seen.locator('#said', { hasText: '{' }).waitFor({ timeout: START });
@@ -1033,8 +1029,7 @@ async function previews(member) {
   assert.ok(said.some(isRefusal), 'the browser reported no refusal');
   // Still signed in: the form went nowhere.
   assert.equal((await member.request.get(`${WEB_URL}/api/v1/me`)).status(), 200);
-  await button(member, 'Workspace').click();
-  await workspace.waitFor({ state: 'hidden' });
+  await closePanel(member);
   done(
     'a page of the agent was shown with its files, and reached neither the product, its origin nor a site',
   );
@@ -1084,7 +1079,7 @@ async function costs(admin, member) {
 
   await send(member, 'And again\n/usage 100000 10000');
   await log(member).getByText('114K tokens · $0.31').waitFor({ timeout: START });
-  const usage = details(member).getByRole('region', { name: 'Usage' });
+  const usage = await openRow(member, 'Usage');
   await usage.getByText('1,304,000').waitFor();
   await usage.scrollIntoViewIfNeeded();
   await look(member, 'm9-real-session-tokens');

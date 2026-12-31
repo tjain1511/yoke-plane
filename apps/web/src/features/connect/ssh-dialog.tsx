@@ -88,8 +88,8 @@ export function SshDialog({ org, sessionId, target, onClose }: SshDialogProps) {
         {ssh.data && givesNames ? (
           <Ways way={ssh.data} target={target}>
             The name in it lets anybody in who has it, so keep it to yourself. It works until{' '}
-            {formatDateTime(ssh.data.grant.expiresAt)}, or until you end it in the session details, sign out,
-            or the machine stops.
+            {formatDateTime(ssh.data.grant.expiresAt)}, or until you end it under Access in the session panel,
+            sign out, or the machine stops.
           </Ways>
         ) : keyWay ? (
           <Ways way={keyWay} target={target}>

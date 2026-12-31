@@ -1,10 +1,10 @@
 import type { AccessGrant, AccessRefusal } from '@yoke/contracts';
 import { Alert, Button, LoadingRows, RelativeTime } from '@yoke/ui';
-import { CodeXml, SquareTerminal } from 'lucide-react';
+import { SquareTerminal } from 'lucide-react';
 import { useRef } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { formatDateTime, sentence } from '../../lib/format.ts';
-import { DetailsSection } from '../chat/details-section.tsx';
+import { PanelSection } from '../panel/panel-section.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { KeysLink } from './keys-link.tsx';
 import { useMachine } from './machine-context.ts';
@@ -23,7 +23,7 @@ export const SSH_REFUSALS: Record<AccessRefusal, string | null> = {
   not_configured: null,
 };
 
-/** The editor and the shell of the person's own computer, and who can get in with SSH now. */
+/** The shell of the person's own computer, and who can get in with SSH now. The editor is in the header. */
 export function ConnectSection() {
   const machine = useMachine();
   const { slug } = useOrg();
@@ -33,9 +33,9 @@ export function ConnectSection() {
   if (!access.data) {
     if (!access.isPending) return null;
     return (
-      <DetailsSection title="Your own programs">
+      <PanelSection title="SSH">
         <LoadingRows label="Loading who has SSH access" rows={1} />
-      </DetailsSection>
+      </PanelSection>
     );
   }
   const { ssh, grants } = access.data;
@@ -47,30 +47,19 @@ export function ConnectSection() {
   const failure =
     close.isError && close.variables.kind === 'ssh' ? close.error : endSsh.isError ? endSsh.error : null;
   return (
-    <DetailsSection title="Your own programs">
+    <PanelSection title="SSH">
       {ssh.available ? (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              machine.connect({ type: 'editor' });
-            }}
-          >
-            <CodeXml aria-hidden />
-            Open in editor
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              machine.connect({ type: 'shell' });
-            }}
-          >
-            <SquareTerminal aria-hidden />
-            SSH command
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => {
+            machine.connect({ type: 'shell' });
+          }}
+        >
+          <SquareTerminal aria-hidden />
+          SSH command
+        </Button>
       ) : (
         reason !== null && <p className="text-muted-foreground">{reason}</p>
       )}
@@ -122,7 +111,7 @@ export function ConnectSection() {
           {sentence(errorMessage(failure))}
         </Alert>
       )}
-    </DetailsSection>
+    </PanelSection>
   );
 }
 
@@ -139,7 +128,7 @@ function Login({ login, ending, onEnd }: { login: AccessGrant; ending: boolean; 
   const name = login.user?.displayName ?? 'a former member';
   const way = wayOf(login);
   return (
-    <li className="grid gap-1 rounded-md border border-border p-3">
+    <li className="grid gap-1">
       <div className="flex min-w-0 items-center gap-2">
         <span className="mr-auto min-w-0 font-medium wrap-anywhere">{way}</span>
         <Button
@@ -153,15 +142,10 @@ function Login({ login, ending, onEnd }: { login: AccessGrant; ending: boolean; 
         </Button>
       </div>
       <p className="text-xs text-muted-foreground wrap-anywhere">
-        {connectionsOf(login)}
-        {login.ssh?.key && (
-          <>
-            . Fingerprint ends in <span className="font-mono">{login.ssh.key.fingerprintEnd}</span>
-          </>
-        )}
+        {connectionsOf(login)}. Ends {formatDateTime(login.expiresAt)}
       </p>
       <p className="text-xs text-muted-foreground wrap-anywhere">
-        Opened by {name} <RelativeTime value={login.createdAt} />. Ends {formatDateTime(login.expiresAt)}
+        Opened by {name} <RelativeTime value={login.createdAt} />
       </p>
     </li>
   );

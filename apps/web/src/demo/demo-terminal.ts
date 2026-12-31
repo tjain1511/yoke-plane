@@ -26,8 +26,9 @@ const DEMO_SSH: SshServer = {
   port: 2222,
   hostKey: { type: 'ssh-ed25519', fingerprint: 'SHA256:pZ0madeUpForTheDemoAndOfNoUseAnywhere0000000' },
 };
-/** `?ssh=` in the address: `open` (people are connected), `keys` (no names) or `no-key` (nor a key). */
-const demoSsh = () => new URLSearchParams(location.search).get('ssh');
+/** `?ssh=` in the address: `open` (people are connected), `keys` (no names) or `no-key` (nor a key).
+ * Read once, because the panel changes the address. */
+const SHOWN_SSH = new URLSearchParams(location.search).get('ssh');
 let demoKeys: SshKey[] = [
   {
     id: '00000000-0000-4000-8000-0000000000b1',
@@ -109,7 +110,7 @@ export function accessRoute(
         : session.machine?.status === 'running'
           ? null
           : 'machine_not_running';
-  if (demoSsh() === 'open' && !DEMO_PAGES.has(session.id)) DEMO_PAGES.set(session.id, demoLogins(session));
+  if (SHOWN_SSH === 'open' && !DEMO_PAGES.has(session.id)) DEMO_PAGES.set(session.id, demoLogins(session));
   const pages = DEMO_PAGES.get(session.id) ?? [];
   if (method === 'DELETE') {
     if (resource === 'ssh') {
@@ -132,8 +133,8 @@ export function accessRoute(
       page: offer,
       ssh: {
         ...offer,
-        names: demoSsh() !== 'keys' && demoSsh() !== 'no-key',
-        hasKey: demoKeys.length > 0 && demoSsh() !== 'no-key',
+        names: SHOWN_SSH !== 'keys' && SHOWN_SSH !== 'no-key',
+        hasKey: demoKeys.length > 0 && SHOWN_SSH !== 'no-key',
         directory: '/home/yoke/work',
       },
       desktop: { ...offer, mayDrive: refusal === null, watchFirst: false },

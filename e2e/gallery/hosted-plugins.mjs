@@ -4,8 +4,9 @@
 // go away at the end.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { button, chooseMode, details, log, look } from './real-browser.mjs';
+import { button, chooseMode, log, look } from './real-browser.mjs';
 import { marker, turns } from './hosted-skills.mjs';
+import { openRow } from './session-panel.mjs';
 
 const PUBLIC = [
   { short: 'sp', repository: 'obra/superpowers' },
@@ -182,10 +183,14 @@ export function pluginSteps(context, tools) {
     await check('switched off in the running session, all of it is gone', async () => {
       const chosen = async () => (await api('GET', `/sessions/${session()}/plugins`)).items.length;
       for (const [index, name] of Object.values(names).entries()) {
-        await box(name).click();
+        await (await box('Plugins', name)).click();
         await eventually('the change', 10_000, async () => (await chosen()) === 2 - index);
       }
-      await details(page).getByRole('checkbox', { name: names.sp, exact: true, checked: false }).waitFor();
+      await (
+        await openRow(page, 'Plugins')
+      )
+        .getByRole('checkbox', { name: names.sp, exact: true, checked: false })
+        .waitFor();
       await say(
         // What it read before is still in the conversation, so only what it can do now says something.
         `I switched the plugins off. ${ask} Then open your skill ${skill} again, without searching the ` +
@@ -254,12 +259,16 @@ export function pluginSteps(context, tools) {
       const turn = await finished('plugin-remote', 'Allow');
       assert.ok(turn.asked > 0, 'nobody was asked');
       assert.ok(worked(turn), 'no call worked');
-      await details(page).getByRole('list', { name: 'Connectors of plugins' }).waitFor();
+      await (
+        await openRow(page, 'Connectors')
+      )
+        .getByRole('list', { name: 'Connectors of plugins' })
+        .waitFor();
       await look(page, picture('plugin-remote'));
     });
 
     await check('without the plugin the session does not have it', async () => {
-      await box(name).click();
+      await (await box('Plugins', name)).click();
       await eventually('the change', 10_000, async () => {
         const { items } = await api('GET', `/sessions/${session()}/connectors`);
         return items.every(({ plugin }) => plugin === null);
