@@ -1,6 +1,7 @@
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
-import { type AddressInfo, createServer, type Server } from 'node:net';
+import { type AddressInfo, connect as connectTo, createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 import type { AccessState, ErrorEnvelope, SshKey, SshOpened } from '@yoke/contracts';
 import ssh2, { type Client, type ClientChannel, type ConnectConfig, type SFTPWrapper } from 'ssh2';
@@ -369,6 +370,121 @@ describe('SSH with a name from the product', () => {
     for (const username of ['root', `y-${'a'.repeat(32)}`, sessionId]) {
       await expect(connect({ username, password: 'x' })).rejects.toThrow(/authentication/i);
     }
+  });
+});
+
+/** Unlike the library above, it sends the input without waiting for the answer to its request. */
+describe('the client of OpenSSH', () => {
+  const programs: ReturnType<typeof spawn>[] = [];
+  afterEach(() => {
+    for (const program of programs.splice(0)) program.kill();
+  });
+  function openssh(username: string, args: string[] = [], command: string[] = []) {
+    const options = ['StrictHostKeyChecking=no', 'UserKnownHostsFile=/dev/null', 'LogLevel=ERROR'];
+    const program = spawn('ssh', [
+      ...['-F', 'none', '-T', '-p', String(sshPort), ...options.flatMap((option) => ['-o', option])],
+      ...args,
+      `${username}@127.0.0.1`,
+      ...command,
+    ]);
+    programs.push(program);
+    const seen = { out: '', err: '' };
+    program.stdout.on('data', (data: Buffer) => (seen.out += data.toString()));
+    program.stderr.on('data', (data: Buffer) => (seen.err += data.toString()));
+    const ended = once(program, 'close').then(([code]) => ({ ...seen, code: code as number | null }));
+    return { program, seen, ended };
+  }
+  async function machineWithName() {
+    const at = await machines.start(api, member);
+    return { ...(await openSsh(member, at.sessionId)), ...at };
+  }
+  /** As a program does with `ssh -D`. */
+  async function throughSocks(proxyPort: number, port: number): Promise<Socket> {
+    const socket = connectTo(proxyPort, '127.0.0.1');
+    socket.write(Buffer.of(5, 1, 0));
+    expect([...((await once(socket, 'data')) as [Buffer])[0]]).toEqual([5, 0]);
+    socket.write(Buffer.of(5, 1, 0, 1, 127, 0, 0, 1, port >> 8, port & 255));
+    expect(((await once(socket, 'data')) as [Buffer])[0][1]).toBe(0);
+    return socket;
+  }
+
+  it('runs a script from its input, and a command without any', async () => {
+    const { username, directory } = await machineWithName();
+    const script = openssh(username);
+    script.program.stdin.end(`${'# a long script\n'.repeat(5_000)}pwd; echo problem >&2; exit 7\n`);
+    expect(await script.ended).toEqual({ out: `${directory}\n`, err: 'problem\n', code: 7 });
+    const command = openssh(username, [], ['echo here']);
+    command.program.stdin.end();
+    expect(await command.ended).toEqual({ out: 'here\n', err: '', code: 0 });
+  });
+
+  it('gets output while the script goes on, and reaches ports beside it, as an editor does', async () => {
+    const { username } = await machineWithName();
+    const { port } = echo.address() as AddressInfo;
+    const proxyPort = await freePort();
+    const editor = openssh(username, ['-D', `127.0.0.1:${String(proxyPort)}`]);
+    editor.program.stdin.write('cat <<END\nstarted\nEND\nwhile sleep 0.1; do echo tick; done\n');
+    await until(() => /started\n(tick\n){2}/.test(editor.seen.out), 'the output', 10_000);
+
+    const sockets = await Promise.all(Array.from({ length: 40 }, () => throughSocks(proxyPort, port)));
+    const answers = await Promise.all(
+      sockets.map(async (socket, index) => {
+        socket.write(`hello ${String(index)}`);
+        return String(((await once(socket, 'data')) as [Buffer])[0]);
+      }),
+    );
+    expect(answers).toEqual(sockets.map((_, index) => `hello ${String(index)}`));
+    // The same name again, while the first connection is open.
+    const second = openssh(username, [], ['echo second']);
+    second.program.stdin.end();
+    expect((await second.ended).out).toBe('second\n');
+    expect(editor.program.exitCode).toBeNull();
+    for (const socket of sockets) socket.destroy();
+  });
+});
+
+describe('strangers at the SSH port', () => {
+  let port: number;
+  let guarded: TestApi;
+  const sockets: Socket[] = [];
+  beforeAll(async () => {
+    port = await freePort();
+    guarded = await startTestApi({
+      env: { YOKE_SSH_URL: `ssh://ssh.example.test:${String(port)}`, YOKE_SSH_PORT: String(port) },
+      timings: { sshLoginMs: 1_000 },
+    });
+  });
+  afterEach(() => {
+    for (const socket of sockets.splice(0)) socket.destroy();
+  });
+  afterAll(() => guarded.close());
+  /** Keeps its side open, whatever the server does. */
+  const knock = async (says = '') => {
+    const socket = connectTo({ port, host: '127.0.0.1', allowHalfOpen: true });
+    sockets.push(socket);
+    socket.on('error', () => undefined).resume();
+    await once(socket, 'connect');
+    if (says !== '') socket.write(says);
+    return socket;
+  };
+  const isGone = (socket: Socket) =>
+    until(() => {
+      // Answered with a reset once nobody holds the other end.
+      if (!socket.destroyed) socket.write('x');
+      return socket.destroyed;
+    }, 'the connection to be dropped');
+
+  it('are dropped when they do not log in, also when they stay silent or never hang up', async () => {
+    const from = performance.now();
+    await Promise.all([knock(), knock('SSH-2.0-test\r\n')].map(async (socket) => isGone(await socket)));
+    expect(performance.now() - from).toBeGreaterThan(900);
+  });
+
+  it('do not keep others out: the one who waits longest makes room', async () => {
+    const first = await knock();
+    for (let count = 0; count < 100; count++) await knock();
+    await isGone(first);
+    expect(sockets.filter(({ destroyed }) => destroyed)).toHaveLength(1);
   });
 });
 
