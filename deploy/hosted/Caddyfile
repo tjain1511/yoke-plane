@@ -14,12 +14,12 @@
 		# HTTP/3 needs a UDP port, which nothing publishes.
 		protocols h1 h2
 	}
-	# Queries carry sign-in codes, tickets and the gateway's tokens, so no log may have them. There is
-	# no access log; errors name the request too.
+	# Queries carry sign-in codes, tickets and the gateway's tokens, and the path of a preview carries what
+	# lets somebody see it, so no log may have them. There is no access log; errors name the request too.
 	log default {
 		format filter {
 			wrap json
-			request>uri regexp \?.* ?[removed]
+			request>uri regexp (\?.*|^/v/.*) /[removed]
 			request>headers>Referer delete
 		}
 	}
