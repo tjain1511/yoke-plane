@@ -53,6 +53,7 @@ It installs Podman, makes the user, the settings and the secrets, builds the ima
 | `YOKE_ACME_CA` | Let's Encrypt | `https://acme-staging-v02.api.letsencrypt.org/directory` for rehearsals. Nobody trusts its certificates, so the wait at the end fails and session machines do not connect |
 | `YOKE_TLS` | `acme` | `internal` for tests without the internet |
 | `YOKE_WAIT_SECONDS` | `300` | How long to wait at the end |
+| `YOKE_MACHINE_WAIT_SECONDS` | `90` | How long an upgrade waits at most for machines that are starting. `0` does not wait |
 
 For the GitHub App of the installation add `YOKE_GITHUB_APP_SLUG`, `YOKE_GITHUB_APP_CLIENT_ID` and `YOKE_GITHUB_APP_CLIENT_SECRET` to `/var/lib/yoke/hosted.env` and run `sudo yoke-hosted up -d api`. Its callback URL is `https://<host>/oauth/git/callback`; [the guide](../product/git.md) has the other values. Administrators can also enter an App for their organization in the web app, without touching the machine.
 
@@ -73,6 +74,7 @@ sudo yoke-hosted exec api node -e 'fetch("http://127.0.0.1:8080/metrics", { head
 - **Logs** go to the journal of the machine. `yoke-hosted logs` shows those of the containers that exist now; an upgrade replaces them. For everything since the installation: `sudo journalctl -o cat CONTAINER_NAME=yoke-hosted_api_1`. Before `fix/hosted-logs`, `yoke-hosted logs` printed nothing without saying why.
 - **Callers' addresses** are not in the logs. Rootless Podman forwards the ports, so every request seems to come from its own network (`10.89.0.x`).
 - **Upgrade:** make a new bundle and run `install.sh` with it. No variables are needed. Data, secrets and certificates stay. It took under three minutes on an `m7i-flex.large`; the stack is down while its containers are replaced. Runtimes reconnect by themselves, but those silent for longer than `YOKE_RUNTIME_SILENCE_SECONDS` (60) while the worker runs are given up; upgrade when no turn is running. With an idle session on Daytona the address was away for 16 seconds, the runtime came back by itself, and the conversation went on (2026-12-29).
+- **Machines that start during an upgrade:** before it stops anything, `install.sh` waits up to 90 seconds for them (`deploy/hosted/wait-for-machines.sh`), then says how many are left and goes on. The worker is stopped first and hands back what it had not finished, and the new one continues on the same machine, so the person waits longer but gets no error. Only an upgrade that takes longer than `YOKE_BOOT_TIMEOUT_SECONDS` (300) from the start of the machine still ends it; the message then gets a new machine by itself. An upgrade *from* a version before this one cannot continue a start that it interrupts.
 - **Change a setting or the host name:** run `install.sh` again with that variable. After a new host name, machines that are running cannot find the control plane any more: end the sessions first.
 - **New password:** `sudo sh install.sh --rotate-admin-password yoke-hosted.tar.gz`. Browsers that are signed in stay so for up to 12 hours.
 - **Back up:** the database and the settings belong together. Without `YOKE_SECRETS_KEK` the stored credentials cannot be read.

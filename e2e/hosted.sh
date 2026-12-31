@@ -23,6 +23,7 @@ case $project in
 esac
 # The optional settings of sign-in, which the stack below does not use: a wrong one stops every sign-in.
 sh deploy/hosted/configure.test.sh
+sh deploy/hosted/wait-for-machines.test.sh
 YOKE_CONTAINER_ENGINE=$engine sh deploy/hosted/dex.test.sh
 
 work=$(mktemp -d)

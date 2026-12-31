@@ -4,7 +4,8 @@
 #   sudo YOKE_PUBLIC_HOST=<host name> sh install.sh [--rotate-admin-password] <bundle.tar.gz>
 #
 # The bundle comes from deploy/hosted/bundle.sh. The settings are listed in configure.sh; later runs
-# need none, and keep the data and the secrets. YOKE_WAIT_SECONDS (300) limits the wait at the end.
+# need none, and keep the data and the secrets. YOKE_WAIT_SECONDS (300) limits the wait at the end, and
+# YOKE_MACHINE_WAIT_SECONDS (90) the one for machines that are starting when an upgrade begins.
 # YOKE_INSTALL_ONLY_FILES=1 stops before the containers, to try the rest where there is no systemd.
 #
 # Everything belongs to the user `yoke`, whose rootless Podman runs the containers:
@@ -108,6 +109,7 @@ for service in proxy idp migrate web gateway sign-in worker api; do yoke-hosted 
 say 'starting'
 # Stopped first, so that no old service works on a database that is being migrated.
 if [ -n "$(yoke-hosted ps -q)" ]; then
+    sh "$home/src/deploy/hosted/wait-for-machines.sh" "${YOKE_MACHINE_WAIT_SECONDS:-90}"
     # An upgrade migrates the database, and a migration cannot be taken back.
     if yoke-hosted exec -T postgres pg_isready -q -U yoke >/dev/null 2>&1; then
         say 'backing up the database'
@@ -122,6 +124,8 @@ if [ -n "$(yoke-hosted ps -q)" ]; then
         # The five newest stay.
         ls -1t "$backups"/before-upgrade-*.dump | tail -n +6 | xargs -r rm -f
     fi
+    # First and alone: it hands its unfinished jobs back, for which it needs the database.
+    yoke-hosted stop worker
     yoke-hosted down
 fi
 yoke-hosted up -d
