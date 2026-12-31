@@ -59,6 +59,18 @@ const WATCH = { viewOnly: true, clipboard: false };
 const nothing = () => undefined;
 
 describe('a desktop', () => {
+  it('opens sign-in URLs from desktop programs on the same display', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    const url = 'https://example.test/oauth?state=a&redirect_uri=http%3A%2F%2F127.0.0.1%3A1234';
+    await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$DISPLAY $# $1" >>calls\n', { mode: 0o755 });
+    const launch = `xdg-open "${url}" && "$BROWSER" "${url}"`;
+    await writeFile(join(bin, 'jwm'), `#!/bin/sh\n${launch}\nexec sleep 600\n`);
+    await desktop().connect(DRIVE, nothing);
+    const line = `:7 1 ${url}\n`;
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === line + line);
+  });
+
   it('starts when somebody opens it, only once, and is reached by nobody else', async () => {
     await installFakeDesktop(join(root, 'bin'));
     const log = join(root, 'starts');

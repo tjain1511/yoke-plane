@@ -1,6 +1,10 @@
 # Current state
 
-_Last updated: 2026-12-31._
+_Last updated: 2027-01-01._
+
+## Desktop browser launch (M16-05)
+
+Desktop terminals inherit `BROWSER` and a fallback `xdg-open` when a browser is installed or expected. The launcher passes a single web URL to the browser on the same display and returns immediately. The local image still has no browser. The affected gate passed in Podman (83 unit and 467 integration tests), as did the desktop scenario and browser walkthrough. The launch test used a stand-in browser. Next, verify a live OAuth callback in a new hosted session after deployment.
 
 ## Open items (2026-12-31, end of day)
 
