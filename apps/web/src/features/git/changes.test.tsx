@@ -314,7 +314,7 @@ describe('the changes of a session', () => {
     expect(panel.queryByRole('list', { name: 'Changed files' })).toBeNull();
     expect(await axeViolations(section)).toEqual([]);
     await openTab('Overview');
-    await user.click(await button('Changes of acme/web: 3 files not committed, 1 commit not pushed'));
+    await user.click(await button('Changes of acme/web: 3 not committed · 1 not pushed'));
     expect(router.state.location.search).toMatchObject({ view: 'changes' });
   });
 

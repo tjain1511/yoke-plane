@@ -1,7 +1,18 @@
 import type { Artifact, WorkspaceRepository } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Badge, buttonVariants, cn, RelativeTime } from '@yoke/ui';
-import { Download, ExternalLink, File, FileImage, FileText, GitBranch, type LucideIcon } from 'lucide-react';
+import {
+  Download,
+  ExternalLink,
+  File,
+  FileImage,
+  FileText,
+  AppWindow,
+  FileAudio,
+  FileVideo,
+  Table2,
+  GitBranch,
+} from 'lucide-react';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { PullRequestLine } from '../git/repository-work.tsx';
@@ -11,13 +22,24 @@ import { ArtifactView } from './artifact-view.tsx';
 import { nameOf } from './paths.ts';
 import { useWorkspaceContext } from './workspace-context.ts';
 
-const ICONS: Record<Artifact['fileKind'], LucideIcon> = {
+const ICONS = {
   text: FileText,
-  markdown: FileText,
-  pdf: FileText,
-  image: FileImage,
-  binary: File,
+  file: File,
+  picture: FileImage,
+  video: FileVideo,
+  sound: FileAudio,
+  table: Table2,
+  page: AppWindow,
 };
+
+function iconOf({ mediaType, fileKind }: Artifact): keyof typeof ICONS {
+  if (mediaType.startsWith('image/')) return 'picture';
+  if (mediaType.startsWith('video/')) return 'video';
+  if (mediaType.startsWith('audio/')) return 'sound';
+  if (/^text\/(csv|tab-separated-values)/.test(mediaType)) return 'table';
+  if (mediaType.startsWith('text/html')) return 'page';
+  return fileKind === 'binary' ? 'file' : 'text';
+}
 
 /** From here on, the part of the room that is taken is worth a word. */
 const NEARLY_FULL = 0.8;
@@ -113,14 +135,14 @@ const actionClassName = cn(buttonVariants({ variant: 'ghost', size: 'icon' }), '
 function ArtifactRow({ artifact }: { artifact: Artifact }) {
   const { org, session, go } = useWorkspaceContext();
   const { workspaceUrls } = useServices();
-  const { id, title, path, fileKind, bytes, updatedAt } = artifact;
-  const Icon = ICONS[fileKind];
+  const { id, title, path, bytes, updatedAt } = artifact;
+  const Icon = ICONS[iconOf(artifact)];
   return (
     <li className="group/row relative flex min-w-0 items-center rounded-md hover:bg-accent">
       <button
         type="button"
         className={cn(
-          'flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left focus-visible:-outline-offset-2 pointer-coarse:pr-22',
+          'flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left focus-visible:-outline-offset-2 pointer-coarse:pr-24',
           // Only what is below the buttons gives way to them.
           'group-focus-within/row:pr-18 group-hover/row:pr-18',
         )}

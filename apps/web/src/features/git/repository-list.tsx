@@ -34,14 +34,7 @@ import {
 import type { SessionAccess } from '../../lib/access.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { useOpenWorkspace } from '../workspace/open-workspace.ts';
-import {
-  CLONE_PROBLEMS,
-  checkedOut,
-  choiceOf,
-  counted,
-  progressText,
-  repositoriesOf,
-} from './repositories.ts';
+import { CLONE_PROBLEMS, checkedOut, choiceOf, progressText, repositoriesOf } from './repositories.ts';
 import { RepositoryDialog } from './repository-dialog.tsx';
 import { useHasGitHost } from './repository-picker.tsx';
 
@@ -95,7 +88,7 @@ function Repository({
   const At = isCommit ? GitCommitHorizontal : GitBranch;
   return (
     <li className="group/row grid min-w-0 grid-cols-1">
-      <div className="flex min-h-9 min-w-0 items-center gap-2 pointer-coarse:min-h-10">
+      <div className="flex min-h-9 min-w-0 items-center gap-2 pointer-coarse:min-h-11">
         <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <a
           href={url}
@@ -106,12 +99,14 @@ function Repository({
         >
           <span className="block truncate">{fullName}</span>
         </a>
+        <span className="flex-1" />
+        {status === 'ready' && <Unsaved {...{ org, session, repository, repositorySeq }} />}
         {canChange && id !== undefined && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconButton
                 label={`More for ${fullName}`}
-                className="-mr-1.5 ml-auto size-7 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+                className="-mx-1.5 size-7 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
               >
                 <Ellipsis aria-hidden />
               </IconButton>
@@ -171,7 +166,6 @@ function Repository({
             </span>
           )
         )}
-        {status === 'ready' && <Unsaved {...{ org, session, repository, repositorySeq }} />}
       </div>
       {removing && id !== undefined && (
         <RemoveRepository
@@ -198,24 +192,22 @@ function Unsaved({
   const open = useOpenWorkspace();
   const { uncommitted = 0, unpushed = 0 } = data?.changes?.counts ?? {};
   const facts = [
-    uncommitted > 0 && `${counted(uncommitted, 'file')} not committed`,
-    unpushed > 0 && `${counted(unpushed, 'commit')} not pushed`,
-  ].filter((fact) => fact !== false);
-  if (facts.length === 0) return null;
-  const short = [
     uncommitted > 0 && `${String(uncommitted)} not committed`,
     unpushed > 0 && `${String(unpushed)} not pushed`,
-  ].filter((fact) => fact !== false);
+  ]
+    .filter((fact) => fact !== false)
+    .join(' · ');
+  if (facts === '') return null;
   return (
     <button
       type="button"
-      aria-label={`Changes of ${repository.fullName}: ${facts.join(', ')}`}
+      aria-label={`Changes of ${repository.fullName}: ${facts}`}
       className={cn(badgeVariants({ variant: 'warning' }), 'touch-target relative hover:bg-warning/20')}
       onClick={() => {
         open?.({ view: 'changes', repository: repository.directory ?? undefined });
       }}
     >
-      {short.join(' · ')}
+      {facts}
     </button>
   );
 }

@@ -7,10 +7,10 @@ const ViewPreferences = z.object({
   /** Also what git ignores. */
   ignored: z.boolean().catch(false),
   /** Of the panel in rem, the same for all of its tabs. */
-  panelWidth: z.number().min(22).max(64).catch(31),
+  panelWidth: z.number().min(24).max(64).catch(32),
 });
 export type ViewPreferences = z.infer<typeof ViewPreferences>;
-export const PANEL_WIDTH = { smallest: 22, largest: 64 } as const;
+export const PANEL_WIDTH = { smallest: 24, largest: 64 } as const;
 
 const storageKey = (userId: string) => `yoke.workspace.v1:${userId}`;
 
