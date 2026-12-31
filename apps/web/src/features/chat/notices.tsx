@@ -51,7 +51,7 @@ import { useOpenWorkspace } from '../workspace/open-workspace.ts';
 import { useMachine } from '../connect/machine-context.ts';
 import { isAllowed } from '../ports/port-texts.ts';
 import { useChat } from './chat-context.ts';
-import type { MachinePhase, Notice } from './timeline.ts';
+import { isUnderWay, type MachinePhase, type Notice } from './timeline.ts';
 import { DeniedNote } from './tool-card.tsx';
 
 const PHASE_ICONS: Record<MachinePhase, LucideIcon> = {
@@ -74,8 +74,15 @@ const MACHINE_TEXTS: Record<MachineView['status'], string> = {
   failed: 'The machine failed.',
 };
 
-/** Those that end with a machine have a picture of their own. */
-const IN_PROGRESS: ReadonlySet<MachineView['status']> = new Set(['pausing', 'destroying']);
+/** What is left to say of a step whose end nobody reported, once the session is somewhere else. */
+const NEVER_ENDED: Partial<Record<MachineView['status'], string>> = {
+  requested: 'The machine did not start.',
+  provisioning: 'The machine did not start.',
+  booting: 'The machine did not start.',
+  resuming: 'The machine did not wake up.',
+  pausing: 'The machine was not paused: another one took its place.',
+  destroying: 'The machine was shut down and its files are gone.',
+};
 
 export function NoticeView({ notice }: { notice: Notice }) {
   switch (notice.type) {
@@ -334,7 +341,9 @@ function interruptText(reason: InterruptReason | null): string {
     : 'This turn was stopped.';
 }
 
+/** Moves only while the machine of the session is in this very step, whatever the line itself says. */
 function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: MachineView }) {
+  const now = useChat().session.machine;
   const reason = describeEnd(machine.failure);
   // While it is shut down as well: the reason is what matters, and it does not change any more.
   if (machine.status === 'failed' || (phase === 'end' && machine.failure !== null)) {
@@ -346,18 +355,27 @@ function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: Machi
       </Line>
     );
   }
-  if (MACHINE_STATUS_DISPLAY[machine.status].glyph === 'starting') {
+  if (isUnderWay(machine)) {
+    const text = MACHINE_TEXTS[machine.status];
+    if (now?.generation === machine.generation && now.status === machine.status) {
+      const { glyph } = MACHINE_STATUS_DISPLAY[machine.status];
+      return (
+        <Line icon={PHASE_ICONS[phase]} busy={glyph}>
+          {glyph === 'starting' ? <StatusText>{text}</StatusText> : text}
+        </Line>
+      );
+    }
+    // The session can know more than the conversation, for a moment.
+    if (now?.generation === machine.generation) return <MachineNotice phase={phase} machine={now} />;
+    const failed = phase === 'start' || phase === 'resume';
     return (
-      <Line icon={PHASE_ICONS[phase]} busy="starting">
-        <StatusText>{MACHINE_TEXTS[machine.status]}</StatusText>
+      <Line icon={failed ? TriangleAlert : PHASE_ICONS[phase]} {...(failed && { tone: 'text-destructive' })}>
+        {NEVER_ENDED[machine.status] ?? text}
       </Line>
     );
   }
   return (
-    <Line
-      icon={PHASE_ICONS[phase]}
-      busy={IN_PROGRESS.has(machine.status) ? MACHINE_STATUS_DISPLAY[machine.status].glyph : null}
-    >
+    <Line icon={PHASE_ICONS[phase]}>
       {phase === 'resume' && machine.status === 'running'
         ? 'The machine is awake again.'
         : MACHINE_TEXTS[machine.status]}

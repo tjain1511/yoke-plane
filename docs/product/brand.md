@@ -74,6 +74,8 @@ Do not:
 - animate a whole list when it appears, or a value when a page opens;
 - show anything only on hover: a finger has none.
 
+**What goes on moves, and nothing else.** A line of the conversation such as "The machine is starting…" moves only while the session is in that very step. As soon as something settles it, it stands still and says what came of it, such as "The machine did not start in time". That follows from the later events and from the state of the session, never from the kind of the line, so it is the same after a reload.
+
 ## Outside of the app
 
 - **Browser:** `favicon.svg` follows the system between light and dark; `favicon.ico`, the touch icon, the icons for installing and `manifest.json` are beside it in `apps/web/public`. Titles are `<page> · Yoke Plane`.

@@ -459,7 +459,11 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
     }
     case 'turn.started': {
       const { turnId, model, reasoningEffort, permissionMode } = event;
-      return patchTurn(withTurn(timeline, turnId, 'running'), turnId, {
+      // Turns run one at a time, so what an earlier one left unfinished is over.
+      const settledBefore = patchParts(timeline, (part, item) =>
+        item.turnId === turnId ? part : endPart(part),
+      );
+      return patchTurn(withTurn(settledBefore, turnId, 'running'), turnId, {
         ...(model !== undefined && { model }),
         ...(reasoningEffort !== undefined && { reasoningEffort }),
         ...(permissionMode !== undefined && { permissionMode }),
@@ -893,6 +897,13 @@ const PHASES: Record<MachineView['status'], MachinePhase | null> = {
   failed: 'end',
 };
 
+const UNDER_WAY: readonly MachineView['status'][] = [
+  ...(['requested', 'provisioning', 'booting', 'resuming'] as const),
+  ...(['pausing', 'destroying'] as const),
+];
+/** On its way from one state to another. */
+export const isUnderWay = ({ status }: Pick<MachineView, 'status'>) => UNDER_WAY.includes(status);
+
 /** Takes over the machine and tells in the timeline what happened to it. */
 function withMachine(timeline: Timeline, machine: MachineView, seq: number): Timeline {
   const before = timeline.machine;
@@ -900,7 +911,9 @@ function withMachine(timeline: Timeline, machine: MachineView, seq: number): Tim
   if (before && machine.generation < before.generation) return timeline;
   const session = timeline.session && { ...timeline.session, machine };
   const all = { ...timeline, session, machine };
-  const next = machine.status === 'running' ? all : stopClones(all, null);
+  const goesOn =
+    machine.status === 'running' && (before?.generation ?? machine.generation) === machine.generation;
+  const next = goesOn ? all : stopClones(all);
   if (before?.generation === machine.generation && before.status === machine.status) return next;
 
   const phase = PHASES[machine.status];
@@ -912,16 +925,15 @@ function withMachine(timeline: Timeline, machine: MachineView, seq: number): Tim
     ? addNotice(next, `new_machine:${String(seq)}`, { type: 'new_machine', generation: machine.generation })
     : next;
 
-  // The steps of one phase share a notice, which shows the latest of them.
+  // The steps of one phase share a notice, which shows the latest of them. A step that never got to its end
+  // gives its place to what came instead, so that nothing goes on forever above the reason why it did not.
   const current = withDivider.items.findLast(isMachineNotice);
   const sameMachine = current?.notice.machine.generation === machine.generation;
-  if (current && sameMachine && (phase ?? current.notice.phase) === current.notice.phase) {
-    if (phase !== null || current.notice.phase !== 'pause') {
-      const latest: NoticeItem = { ...current, notice: { ...current.notice, machine } };
-      return {
-        ...withDivider,
-        items: withDivider.items.map((item) => (item === current ? latest : item)),
-      };
+  if (current && sameMachine) {
+    // Running ends a start or a waking, and after a pause it is news.
+    const latest = phase ?? (current.notice.phase === 'pause' ? 'resume' : current.notice.phase);
+    if (latest === current.notice.phase || isUnderWay(current.notice.machine)) {
+      return patchNotice(withDivider, current.key, { type: 'machine', phase: latest, machine });
     }
   }
   if (phase === null) {
@@ -1008,11 +1020,11 @@ export function cloneOf(
 /** How the keys of what a turn cloned begin. Null: between turns. */
 const clonesOf = (turnId: string | null) => `repository:${turnId ?? 'alone'}:`;
 
-/** A clone that never said how it ended was stopped together with its turn, or with the machine. */
-function stopClones(timeline: Timeline, turnId: string | null): Timeline {
+/** A clone that never said how it ended was stopped together with its turn, or, without one, with the machine. */
+function stopClones(timeline: Timeline, turnId?: string): Timeline {
   let next = timeline;
   for (const { key, ...item } of timeline.items) {
-    if (!key.startsWith(clonesOf(turnId)) || item.kind !== 'notice') continue;
+    if (item.kind !== 'notice' || (turnId !== undefined && !key.startsWith(clonesOf(turnId)))) continue;
     const { notice } = item;
     if (notice.type !== 'repository' || notice.state !== 'cloning') continue;
     next = patchNotice(next, key, { ...notice, state: 'stopped' });

@@ -785,6 +785,17 @@ const PAGES = [
       return page.getByRole('button', { name: 'Remove design.png' });
     },
   },
+  {
+    name: 'chat-machine-failed',
+    path: chat(6),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByText('The machine is ready.').waitFor();
+      const moving = await page.getByRole('log').locator('.status-text, .glyph').count();
+      if (moving > 0) throw new Error('a machine that is gone is still on its way');
+      return page.getByText(/^The machine did not start in time/);
+    },
+  },
   { name: 'chat-failed', path: chat(3), ready: (page) => page.getByRole('button', { name: 'Retry' }) },
   {
     name: 'panel-overview',
