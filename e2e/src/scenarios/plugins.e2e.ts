@@ -70,7 +70,7 @@ describe('plugins (M20)', () => {
         event: 'SessionStart',
         ok: true,
         exitCode: 0,
-        output: expect.stringContaining('marker-start'),
+        output: 'marker-start',
       },
     ]);
 
