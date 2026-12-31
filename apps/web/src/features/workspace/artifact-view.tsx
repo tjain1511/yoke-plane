@@ -29,7 +29,7 @@ import { workspaceError } from './workspace-texts.ts';
 
 /** One file that the control plane keeps. */
 export function ArtifactView({ id, artifact }: { id: string; artifact: Artifact | undefined }) {
-  const { go } = useWorkspaceContext();
+  const { go, place } = useWorkspaceContext();
   const back = (
     <IconButton
       label="Back to the outputs"
@@ -49,14 +49,15 @@ export function ArtifactView({ id, artifact }: { id: string; artifact: Artifact 
       </div>
     );
   }
-  return <Kept key={id} artifact={artifact} back={back} />;
+  return <Kept key={`${id} ${String(place.line)}`} artifact={artifact} back={back} />;
 }
 
 function Kept({ artifact, back }: { artifact: Artifact; back: ReactNode }) {
-  const { org, session, access, outputs, preferences } = useWorkspaceContext();
+  const { org, session, access, outputs, preferences, place } = useWorkspaceContext();
+  const { line = null } = place;
   const { workspaceUrls } = useServices();
   const { title, path, fileKind, bytes, updatedAt } = artifact;
-  const [source, setSource] = useState(false);
+  const [source, setSource] = useState(line !== null);
   const [deleting, setDeleting] = useState(false);
   const url = workspaceUrls.artifact(org, session.id, artifact, { download: false });
   const isText = fileKind === 'text' || fileKind === 'markdown';
@@ -123,6 +124,7 @@ function Kept({ artifact, back }: { artifact: Artifact; back: ReactNode }) {
           url={url}
           source={source}
           wrap={preferences.wrap}
+          line={line}
         />
       )}
       {deleting && (

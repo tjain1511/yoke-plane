@@ -17,6 +17,10 @@ export const WorkspaceSearch = z.object({
   repository: loose(WorkspacePath),
   /** In the files from the workspace on, elsewhere from the repository on. */
   path: loose(WorkspacePath),
+  /** Of the files: a folder that is open in the tree, in place of a file. */
+  folder: loose(WorkspacePath),
+  /** Where to begin to read, in a file or an artifact. */
+  line: loose(z.number().int().positive()),
   commit: loose(GitCommit),
   range: loose(z.enum(RANGES)),
   branch: loose(Revision),
