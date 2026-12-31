@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { type RefObject, useCallback } from 'react';
 import { pictureOf } from './afterimage.ts';
 
 /** With more than these gone at once it is another list, not one that somebody took something from. */
@@ -21,11 +21,11 @@ const scrollerOf = (element: HTMLElement): Element => {
 };
 
 /** Follows the rows of a list. Returns how to stop. */
-function follow(list: HTMLElement, rows: string): () => void {
+function follow(list: HTMLElement): () => void {
   // Without the transforms of rows that are still on their way.
   const measure = () => {
     const places = new Map<HTMLElement, Place>();
-    for (const row of list.querySelectorAll<HTMLElement>(rows)) {
+    for (const row of list.querySelectorAll<HTMLElement>('li')) {
       const isInside = row.offsetParent === list;
       places.set(row, {
         top: row.offsetTop - (isInside ? 0 : list.offsetTop),
@@ -102,15 +102,20 @@ function follow(list: HTMLElement, rows: string): () => void {
 /**
  * A ref for the element around the rows of a list. When a row comes, leaves or is sorted, the others glide to
  * their new places instead of jumping, and one that left fades out. The page is right at once: only pictures
- * move, with the animations of feedback.css. Give the element no scroll bar of its own.
+ * move, with the animations of feedback.css. Give the element no scroll bar of its own. Whoever needs the
+ * element too passes a ref, which is filled as well.
  */
-export function useGlide(rows = 'li') {
+export function useGlide(alsoRef?: RefObject<HTMLElement | null>) {
   return useCallback(
     (list: HTMLElement | null) => {
+      if (alsoRef) alsoRef.current = list;
       // jsdom has no animations.
-      if (!list || !('getAnimations' in list)) return;
-      return follow(list, rows);
+      const stop = list && 'getAnimations' in list ? follow(list) : undefined;
+      return () => {
+        if (alsoRef) alsoRef.current = null;
+        stop?.();
+      };
     },
-    [rows],
+    [alsoRef],
   );
 }

@@ -5,6 +5,7 @@ export * from './components/button.tsx';
 export * from './components/choice.tsx';
 export * from './components/code.tsx';
 export * from './components/collapsible.tsx';
+export * from './components/context-menu.tsx';
 export * from './components/countdown.tsx';
 export * from './components/dialog.tsx';
 export * from './components/dropdown-menu.tsx';

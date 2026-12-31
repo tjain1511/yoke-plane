@@ -109,8 +109,10 @@ async function walk(browser) {
   await look(page, 'm3-real-claude-gateway-call');
   done('added a connector to the running session, and one card shows the question and the call');
 
-  await button(page, 'Session actions').click();
-  await page.getByRole('menuitem', { name: 'End session' }).click();
+  await content(page)
+    .getByRole('button', { name: /^More options for/ })
+    .click();
+  await page.getByRole('menuitem', { name: 'End session…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
   await log(page).getByText('The machine was shut down').waitFor({ timeout: 60_000 });
   done('ended the session');

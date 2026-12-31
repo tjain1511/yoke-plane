@@ -17,6 +17,11 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -46,6 +51,29 @@ import {
 import { Copy, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Columns, Row, Specimen } from './specimen.tsx';
+
+function ContextMenuExample() {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+          Right click or long press
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem>
+          <Pencil aria-hidden />
+          Rename
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem destructive>
+          <Trash2 aria-hidden />
+          Delete
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
 
 function MenuExample() {
   const [showArchived, setShowArchived] = useState(true);
@@ -150,9 +178,10 @@ export function OverlaysSection() {
           </AlertDialog>
         </Row>
       </Specimen>
-      <Specimen title="Dropdown menu and popover">
+      <Specimen title="Menus and popover">
         <Row>
           <MenuExample />
+          <ContextMenuExample />
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline">Open popover</Button>

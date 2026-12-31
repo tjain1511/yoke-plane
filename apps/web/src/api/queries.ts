@@ -31,6 +31,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useServices } from '../services.tsx';
 import { ApiError } from './api-error.ts';
 import type { SessionFilter, SessionPage } from './client.ts';
+import { openTurn } from './stored-events.ts';
 
 /** Every tenant key starts with the organization, so one tenant's data cannot answer for another. */
 export const queryKeys = {
@@ -183,6 +184,9 @@ type SessionLists = SessionPage | InfiniteData<SessionPage>;
 const onEachPage = (data: SessionLists, change: (page: SessionPage, index: number) => SessionPage) =>
   'pages' in data ? { ...data, pages: data.pages.map(change) } : change(data, 0);
 
+const itemsOf = (data: SessionLists) =>
+  'pages' in data ? data.pages.flatMap(({ items }) => items) : data.items;
+
 /**
  * Shows a change in every loaded list before the server has answered, where there is no doubt about the
  * outcome. Returns how to take it back.
@@ -216,20 +220,37 @@ const withSession = (items: SessionListItem[], session: SessionListItem) =>
 
 export function usePinSession(org: string) {
   const { api } = useServices();
+  const queryClient = useQueryClient();
   const expect = useExpectInLists(org);
   return useMutation({
-    mutationFn: ({ session, pinned }: { session: SessionListItem; pinned: boolean }) =>
-      api.setSessionPinned(org, session.id, pinned),
-    onMutate: ({ session, pinned }) =>
-      expect((page, query, index) => {
-        const changed = { ...session, pinned };
-        const others = page.items.filter(({ id }) => id !== session.id);
+    mutationFn: ({ sessionId, pinned }: { sessionId: string; pinned: boolean }) =>
+      api.setSessionPinned(org, sessionId, pinned),
+    onMutate: ({ sessionId, pinned }) => {
+      const session = queryClient
+        .getQueriesData<SessionLists>({ queryKey: queryKeys.sessions(org) })
+        .flatMap(([, data]) => (data ? itemsOf(data) : []))
+        .find(({ id }) => id === sessionId);
+      const myId = queryClient.getQueryData<Me | null>(queryKeys.me)?.user.id;
+      return expect((page, query, index) => {
         if (query.pinned === undefined) {
-          return { ...page, items: page.items.map((item) => (item.id === session.id ? changed : item)) };
+          return {
+            ...page,
+            items: page.items.map((item) => (item.id === sessionId ? { ...item, pinned } : item)),
+          };
         }
-        const isHere = (query.pinned === 'only') === pinned && index === 0;
-        return { ...page, items: isHere ? withSession(others, changed) : others };
-      }),
+        const others = page.items.filter(({ id }) => id !== sessionId);
+        // It may come from a list that shows more than this one, such as the archived ones of everybody.
+        const belongs =
+          session !== undefined &&
+          (query.pinned === 'only') === pinned &&
+          (query.status === undefined || query.status === session.status) &&
+          (query.owner === 'all' || session.ownerUserId === myId);
+        return {
+          ...page,
+          items: belongs && index === 0 ? withSession(others, { ...session, pinned }) : others,
+        };
+      });
+    },
     onError: (_error, _change, takeBack) => {
       takeBack?.();
     },
@@ -237,13 +258,22 @@ export function usePinSession(org: string) {
   });
 }
 
+/** Whether the person keeps the session at the top of their list. Undefined while nobody knows. */
+export function useIsPinned(org: string, { id, status }: Session, isMine: boolean): boolean | undefined {
+  // For their own open ones, this is what the sidebar has asked for already.
+  const pinned = useSessions(org, {
+    ...{ owner: isMine ? 'me' : 'all', status, pinned: 'only', limit: PINNED_LIMIT },
+  });
+  return pinned.data?.items.some((session) => session.id === id);
+}
+
 /** Takes the mark of a new answer away at once, in every list that is loaded. */
-export function useMarkSessionSeen(org: string, sessionId: string) {
+export function useMarkSessionSeen(org: string) {
   const { api } = useServices();
   const queryClient = useQueryClient();
   const { mutate } = useMutation({
-    mutationFn: () => api.markSessionSeen(org, sessionId),
-    onSuccess: () => {
+    mutationFn: (sessionId: string) => api.markSessionSeen(org, sessionId),
+    onSuccess: (_result, sessionId) => {
       const read = (page: SessionPage): SessionPage => ({
         ...page,
         items: page.items.map((item) => (item.id === sessionId ? { ...item, unread: false } : item)),
@@ -323,6 +353,83 @@ export function useEndSession(org: string, sessionId: string) {
   const { api } = useServices();
   const store = useStoreSession(org);
   return useMutation({ mutationFn: () => api.endSession(org, sessionId), onSuccess: store });
+}
+
+/** Stops the turn at work, or takes back the one that waits. Says whether there was one. */
+export function useStopTurn(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: async (sessionId: string) => {
+      // A list does not name the turn, but the latest events of the session do.
+      const turnId = openTurn((await api.timeline(org, sessionId)).items);
+      if (turnId === undefined) return false;
+      await api.interruptTurn(org, sessionId, turnId);
+      return true;
+    },
+    onSettled: useRefreshSessionLists(org),
+  });
+}
+
+export type SessionsChange = 'pin' | 'unpin' | 'archive' | 'reopen' | 'end';
+
+export interface SessionsChanged {
+  changed: SessionListItem[];
+  refused: { session: SessionListItem; error: unknown }[];
+}
+
+/** Few enough to leave room for what else the page asks for. */
+const CHANGES_AT_ONCE = 4;
+
+/** The same change to several sessions, one request for each. One that is refused does not stop the others. */
+export function useChangeSessions(org: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  const send: Record<SessionsChange, (sessionId: string) => Promise<unknown>> = {
+    pin: (sessionId) => api.setSessionPinned(org, sessionId, true),
+    unpin: (sessionId) => api.setSessionPinned(org, sessionId, false),
+    archive: (sessionId) => api.updateSession(org, sessionId, { status: 'archived' }),
+    reopen: (sessionId) => api.updateSession(org, sessionId, { status: 'open' }),
+    end: (sessionId) => api.endSession(org, sessionId),
+  };
+  return useMutation({
+    mutationFn: async ({
+      change,
+      sessions,
+      onProgress,
+    }: {
+      change: SessionsChange;
+      sessions: readonly SessionListItem[];
+      onProgress: (done: number) => void;
+    }): Promise<SessionsChanged> => {
+      const waiting = [...sessions];
+      const errors = new Map<string, unknown>();
+      let done = 0;
+      const work = async () => {
+        for (let next = waiting.shift(); next; next = waiting.shift()) {
+          try {
+            await send[change](next.id);
+          } catch (error) {
+            errors.set(next.id, error);
+          }
+          done += 1;
+          onProgress(done);
+        }
+      };
+      await Promise.all(Array.from({ length: CHANGES_AT_ONCE }, work));
+      return {
+        changed: sessions.filter(({ id }) => !errors.has(id)),
+        refused: sessions
+          .filter(({ id }) => errors.has(id))
+          .map((session) => ({ session, error: errors.get(session.id) })),
+      };
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.sessions(org) }),
+        // Also what is remembered of the pages of these sessions.
+        queryClient.invalidateQueries({ queryKey: ['org', org, 'session'] }),
+      ]),
+  });
 }
 
 export function useMoveSession(org: string, sessionId: string) {

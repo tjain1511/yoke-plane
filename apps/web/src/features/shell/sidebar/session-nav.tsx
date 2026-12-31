@@ -1,4 +1,4 @@
-import type { SessionListItem, UpdateSession } from '@yoke/contracts';
+import type { SessionListItem } from '@yoke/contracts';
 import { useParams } from '@tanstack/react-router';
 import {
   BrandMark,
@@ -12,18 +12,16 @@ import {
   IconButton,
   ScrollEdge,
   Skeleton,
-  toast,
   useArrivals,
   useGlide,
 } from '@yoke/ui';
 import { ListFilter } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { errorMessage } from '../../../api/api-error.ts';
-import { usePinSession, useProjects, useSidebarSessions, useUpdateSession } from '../../../api/queries.ts';
+import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useProjects, useSidebarSessions } from '../../../api/queries.ts';
+import { useSessionActions } from '../../sessions/use-session-actions.tsx';
 import { useOrg } from '../org-context.ts';
-import { ArchiveSessionDialog, RenameSessionDialog } from './session-dialogs.tsx';
 import { groupByDay, groupByProject, type SessionGroup } from './session-groups.ts';
-import { type SessionAction, SessionRow } from './session-row.tsx';
+import { SessionRow } from './session-row.tsx';
 import type { SidebarPreferences } from './sidebar-preferences.ts';
 
 type Grouping = SidebarPreferences['grouping'];
@@ -162,114 +160,18 @@ function ByProject({ top, others }: { top: SessionGroup[]; others: SessionListIt
   return <Groups groups={[...top, ...groupByProject(others, projects.data?.items ?? [])]} />;
 }
 
-/** One ref for two. */
-const mergeRefs =
-  (
-    own: { current: HTMLDivElement | null },
-    other: (element: HTMLDivElement | null) => (() => void) | undefined,
-  ) =>
-  (element: HTMLDivElement | null) => {
-    own.current = element;
-    const stop = other(element);
-    return () => {
-      own.current = null;
-      stop?.();
-    };
-  };
-
 /** One stop for Tab, at the open session or where the person was last. The arrow keys move between rows. */
 function Groups({ groups }: { groups: SessionGroup[] }) {
-  const { slug } = useOrg();
   const { sessionId: openId } = useParams({ strict: false });
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
-  const glide = useGlide();
-  const list = useMemo(() => mergeRefs(container, glide), [glide]);
-  const pin = usePinSession(slug);
-  const update = useUpdateSession(slug);
+  const glide = useGlide(container);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ action: 'rename' | 'archive'; session: SessionListItem } | null>(
-    null,
-  );
-  /** The row that gets the focus after the dialog: another one when its session has left the list. */
-  const focusNext = useRef<string | undefined>(undefined);
-
   const sessions = groups.flatMap((group) => group.sessions);
   const has = (wanted: string | null | undefined) => sessions.some((session) => session.id === wanted);
   const tabStop = has(focusedId) ? focusedId : has(openId) ? openId : sessions[0]?.id;
 
-  const act = useCallback(
-    (action: SessionAction, session: SessionListItem) => {
-      if (action !== 'pin') {
-        setDialog({ action, session });
-        return;
-      }
-      pin.mutate(
-        { session, pinned: !session.pinned },
-        {
-          onError: (error) => {
-            toast({
-              variant: 'destructive',
-              title: session.pinned ? 'The session is still pinned' : 'The session was not pinned',
-              description: errorMessage(error),
-            });
-          },
-        },
-      );
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the mutation is another object every time
-    [pin.mutate],
-  );
-
-  /** The list has changed already. On failure it is as it was, and a message says so. */
-  const change = async (session: SessionListItem, to: UpdateSession, failure: string): Promise<boolean> => {
-    try {
-      // Not with callbacks: on a phone the list may be closed before the answer is there.
-      await update.mutateAsync({ sessionId: session.id, change: to });
-      return true;
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: failure,
-        description: errorMessage(error),
-        action: {
-          label: 'Try again',
-          hint: 'Open the menu of the session in the list',
-          onSelect: () => {
-            void change(session, to, failure);
-          },
-        },
-      });
-      return false;
-    }
-  };
-  const archive = async (session: SessionListItem) => {
-    if (!(await change(session, { status: 'archived' }, 'The session was not archived'))) return;
-    toast({
-      variant: 'success',
-      title: 'Session archived',
-      description: session.title,
-      action: {
-        label: 'Undo',
-        hint: 'Reopen it under All sessions',
-        onSelect: () => {
-          void change(session, { status: 'open' }, 'The session was not reopened');
-        },
-      },
-    });
-  };
-
-  const closeDialog = (leaves = false) => {
-    if (!dialog) return;
-    const rows = [...(container.current?.querySelectorAll<HTMLElement>('[data-session-row]') ?? [])];
-    const at = rows.findIndex(({ dataset }) => dataset['sessionRow'] === dialog.session.id);
-    focusNext.current = leaves ? (rows[at + 1] ?? rows[at - 1])?.id : rows[at]?.id;
-    setDialog(null);
-  };
-  const focusBack = () => {
-    const row = focusNext.current === undefined ? null : document.getElementById(focusNext.current);
-    (row ?? document.getElementById('content'))?.focus();
-  };
+  const { act, dialogs } = useSessionActions({ sessions, container });
 
   const onKeyDown = (event: KeyboardEvent) => {
     const { target, currentTarget, key } = event;
@@ -294,7 +196,7 @@ function Groups({ groups }: { groups: SessionGroup[] }) {
   return (
     <>
       <div
-        ref={list}
+        ref={glide}
         // A column of a set width, so that a long title is cut off and does not widen the list.
         className="relative grid animate-fade-in grid-cols-1 gap-3"
         onKeyDown={onKeyDown}
@@ -325,27 +227,7 @@ function Groups({ groups }: { groups: SessionGroup[] }) {
           </div>
         ))}
       </div>
-      {dialog?.action === 'rename' && (
-        <RenameSessionDialog
-          session={dialog.session}
-          onClose={closeDialog}
-          onFocusBack={focusBack}
-          onSave={(title) => {
-            void change(dialog.session, { title }, 'The session was not renamed');
-          }}
-        />
-      )}
-      {dialog?.action === 'archive' && (
-        <ArchiveSessionDialog
-          session={dialog.session}
-          onClose={closeDialog}
-          onFocusBack={focusBack}
-          onArchive={() => {
-            closeDialog(true);
-            void archive(dialog.session);
-          }}
-        />
-      )}
+      {dialogs}
     </>
   );
 }

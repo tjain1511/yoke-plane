@@ -1,5 +1,6 @@
-import { type SessionListItem, UpdateSession } from '@yoke/contracts';
+import { type Session, UpdateSession } from '@yoke/contracts';
 import {
+  Alert,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -18,11 +19,13 @@ import {
   Input,
 } from '@yoke/ui';
 import { type SubmitEvent, useState } from 'react';
+import { errorMessage } from '../../../api/api-error.ts';
+import { useEndSession } from '../../../api/queries.ts';
 
 const TITLE_LIMIT = UpdateSession.shape.title.unwrap().maxLength ?? undefined;
 
 interface SessionDialogProps {
-  session: SessionListItem;
+  session: Session;
   onClose: () => void;
   /** Called once the dialog is gone, to put the focus where it belongs. */
   onFocusBack: () => void;
@@ -110,8 +113,8 @@ export function ArchiveSessionDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Archive this session?</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
-            “{session.title}” leaves this list. The conversation is kept: you find it under All sessions, and
-            can reopen it there.
+            “{session.title}” leaves the open sessions. The conversation is kept: you find it under All
+            sessions, Archived, and can reopen it there.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -125,6 +128,57 @@ export function ArchiveSessionDialog({
             }}
           >
             Archive
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** It stays until the server has answered, because there is no way back. */
+export function EndSessionDialog({
+  org,
+  session,
+  onClose,
+  onFocusBack,
+  onEnded,
+}: SessionDialogProps & { org: string; onEnded: (session: Session) => void }) {
+  const end = useEndSession(org, session.id);
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onFocusBack();
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>End this session?</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">
+            “{session.title}”: the machine and its disk are destroyed, with everything on them that was not
+            pushed or exported. The conversation is kept and archived. Reopen it to continue on a new machine.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {end.isError && (
+          <Alert variant="destructive" title="The session was not ended">
+            {errorMessage(end.error)}
+          </Alert>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep it</AlertDialogCancel>
+          <AlertDialogAction
+            loading={end.isPending}
+            onClick={(event) => {
+              event.preventDefault();
+              end.mutate(undefined, { onSuccess: onEnded });
+            }}
+          >
+            End session
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

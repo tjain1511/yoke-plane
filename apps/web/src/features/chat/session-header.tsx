@@ -1,48 +1,20 @@
 import { type Session, type SessionState, UpdateSession } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import {
-  Alert,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  IconButton,
-  Input,
-  NavigationButton,
-  SessionStatusBadge,
-  toast,
-} from '@yoke/ui';
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowLeft,
-  ArrowRightLeft,
-  Ellipsis,
-  PanelRight,
-  Pencil,
-  Power,
-} from 'lucide-react';
-import { type RefObject, type SubmitEvent, useState } from 'react';
-import { errorMessage } from '../../api/api-error.ts';
-import { useEndSession, useUpdateSession } from '../../api/queries.ts';
+import { Alert, Button, IconButton, Input, NavigationButton, SessionStatusBadge } from '@yoke/ui';
+import { ArrowLeft, PanelRight, Pencil } from 'lucide-react';
+import { type RefObject, type SubmitEvent, useRef, useState } from 'react';
+import { useIsPinned } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useNow } from '../../lib/use-now.ts';
+import type { ActionSession } from '../sessions/session-actions.ts';
+import { SessionMenuButton } from '../sessions/session-menu.tsx';
 import { statusOf } from '../sessions/session-status.ts';
+import { useSessionActions } from '../sessions/use-session-actions.tsx';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
 import { EditorButton } from '../connect/editor-button.tsx';
 import { DesktopButton } from '../desktop/desktop-button.tsx';
+import { useOrg } from '../shell/org-context.ts';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
-import { MoveDialog } from './move-dialog.tsx';
 
 const TITLE_LIMIT = UpdateSession.shape.title.unwrap().maxLength ?? undefined;
 
@@ -54,8 +26,6 @@ export interface SessionHeaderProps {
   /** Why its last turn failed, if it did. */
   turnFailure: string | null;
   access: SessionAccess;
-  /** Whether a turn is queued, running or waiting for an approval. The machine is not idle then. */
-  isBusy: boolean;
   terminalOpen: boolean;
   onTerminalOpenChange: (open: boolean) => void;
   desktopOpen: boolean;
@@ -70,49 +40,26 @@ export interface SessionHeaderProps {
 }
 
 export function SessionHeader(props: SessionHeaderProps) {
-  const { org, session, state, turnFailure, access, isBusy, terminalOpen, onTerminalOpenChange, onChanged } =
-    props;
+  const { org, session, state, turnFailure, access, terminalOpen, onTerminalOpenChange, onChanged } = props;
   const { desktopOpen, onDesktopOpenChange } = props;
   const { panelId, panelOpen, onPanelOpen, panelToggle } = props;
-  const { machine, status } = session;
-  const update = useUpdateSession(org);
+  const { me } = useOrg();
+  const bar = useRef<HTMLElement>(null);
+  const pinned = useIsPinned(org, session, session.ownerUserId === me.user.id) ?? null;
+  const listed: ActionSession = { ...session, pinned, unread: false, state };
+  const actions = useSessionActions({ sessions: [listed], container: bar, onChanged });
   const [renaming, setRenaming] = useState(false);
-  const [ending, setEnding] = useState(false);
-  const [moving, setMoving] = useState(false);
   const canWrite = access === 'write';
-  const canEnd = machine !== null && !['destroying', 'destroyed', 'failed'].includes(machine.status);
-  const archived = status === 'archived';
-  const cannotMove = archived
-    ? 'Reopen the session first.'
-    : isBusy
-      ? 'Wait until the agent is done, or stop it.'
-      : null;
-
   /** The new one is there before the server has answered. */
-  const title = (update.isPending ? update.variables.change.title : undefined) ?? session.title;
-
-  const save = (change: UpdateSession) => {
-    update.mutate(
-      { sessionId: session.id, change },
-      {
-        onSuccess: (changed) => {
-          onChanged(changed);
-        },
-        onError: (error) => {
-          toast({
-            variant: 'destructive',
-            title: 'The session was not changed',
-            description: errorMessage(error),
-          });
-        },
-      },
-    );
-  };
+  const title = actions.newTitle ?? session.title;
 
   return (
     // On a phone it is the only bar, in place of the one with the name of the organization. Below a desktop
     // the title needs the room, so what the sidebar or the menu has too is left out.
-    <header className="shrink-0 border-b border-border px-gutter py-2.5 max-md:px-1 max-md:pt-[calc(--spacing(2)+env(safe-area-inset-top))] max-md:pb-2">
+    <header
+      ref={bar}
+      className="shrink-0 border-b border-border px-gutter py-2.5 max-md:px-1 max-md:pt-[calc(--spacing(2)+env(safe-area-inset-top))] max-md:pb-2"
+    >
       <div className="flex min-h-8 min-w-0 items-center gap-2 max-md:min-h-11 max-md:gap-0">
         <NavigationButton />
         <Button asChild variant="ghost" size="icon" className="-ml-2 size-8 max-lg:hidden">
@@ -128,7 +75,7 @@ export function SessionHeader(props: SessionHeaderProps) {
             }}
             onSave={(title) => {
               setRenaming(false);
-              save({ title });
+              void actions.rename(session, title);
             }}
           />
         ) : (
@@ -179,80 +126,21 @@ export function SessionHeader(props: SessionHeaderProps) {
               >
                 <PanelRight aria-hidden />
               </IconButton>
-              {canWrite && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <IconButton label="Session actions" className="size-8">
-                      <Ellipsis aria-hidden />
-                    </IconButton>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {/* Wider screens have a button beside the title. */}
-                    <DropdownMenuItem
-                      className="lg:hidden"
-                      onSelect={() => {
-                        setRenaming(true);
-                      }}
-                    >
-                      <Pencil aria-hidden />
-                      Rename
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        save({ status: archived ? 'open' : 'archived' });
-                      }}
-                    >
-                      {archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-                      {archived ? 'Reopen' : 'Archive'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={cannotMove !== null}
-                      onSelect={() => {
-                        setMoving(true);
-                      }}
-                    >
-                      <ArrowRightLeft aria-hidden />
-                      <span className="grid">
-                        Move to another provider…
-                        {cannotMove !== null && <span className="text-xs">{cannotMove}</span>}
-                      </span>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      destructive
-                      disabled={!canEnd}
-                      onSelect={() => {
-                        setEnding(true);
-                      }}
-                    >
-                      <Power aria-hidden />
-                      End session
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
+              <SessionMenuButton
+                session={listed}
+                isOpen
+                row={session.id}
+                onAction={(action) => {
+                  // Here the title itself can be changed.
+                  if (action === 'rename') setRenaming(true);
+                  else actions.act(action, listed);
+                }}
+              />
             </div>
           </>
         )}
       </div>
-      <EndSessionDialog
-        org={org}
-        sessionId={session.id}
-        open={ending}
-        onOpenChange={setEnding}
-        onEnded={onChanged}
-      />
-      {moving && (
-        <MoveDialog
-          org={org}
-          session={session}
-          obstacle={cannotMove}
-          onClose={() => {
-            setMoving(false);
-          }}
-          onMoved={onChanged}
-        />
-      )}
+      {actions.dialogs}
     </header>
   );
 }
@@ -295,57 +183,6 @@ function TitleForm({
         Cancel
       </Button>
     </form>
-  );
-}
-
-function EndSessionDialog({
-  org,
-  sessionId,
-  open,
-  onOpenChange,
-  onEnded,
-}: {
-  org: string;
-  sessionId: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onEnded: (session: Session) => void;
-}) {
-  const end = useEndSession(org, sessionId);
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>End this session?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The machine and its disk are destroyed, with everything on them that was not pushed or exported.
-            The conversation is kept and archived. Reopen it to continue on a new machine.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {end.isError && (
-          <Alert variant="destructive" title="The session was not ended">
-            {errorMessage(end.error)}
-          </Alert>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep it</AlertDialogCancel>
-          <AlertDialogAction
-            loading={end.isPending}
-            onClick={(event) => {
-              event.preventDefault();
-              end.mutate(undefined, {
-                onSuccess: (ended) => {
-                  onEnded(ended);
-                  onOpenChange(false);
-                },
-              });
-            }}
-          >
-            End session
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 
