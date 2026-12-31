@@ -228,7 +228,7 @@ export function pluginSteps(context, tools) {
 
     await check('the page of the plugin leads to a connector for its server', async () => {
       await page.goto(`${settings}/${id}`);
-      await page.getByRole('link', { name: 'Add a connector for far' }).click();
+      await page.getByRole('link', { name: 'Add connector for far' }).click();
       await page.getByText(`Sessions with the plugin ${name} have it`).waitFor();
       await button(page, 'Continue').click();
       assert.equal(await page.getByRole('textbox', { name: 'Address' }).inputValue(), url);

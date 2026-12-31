@@ -331,7 +331,7 @@ function ServerConnector({ plugin, server }: { plugin: PluginView; server: Plugi
           to="/o/$orgSlug/settings/connectors/new"
           params={{ orgSlug: slug }}
           search={{ plugin: plugin.id, server: server.name }}
-          aria-label={`Add a connector for ${server.name}`}
+          aria-label={`Add connector for ${server.name}`}
         >
           Add connector
         </Link>

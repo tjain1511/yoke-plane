@@ -133,7 +133,7 @@ describe('a server of a plugin with an address', () => {
     expect(await servers.findByRole('link', { name: 'Open connector for board' })).toHaveAttribute(
       ...['href', `/o/acme/settings/connectors/${CONNECTOR_IDS.board}`],
     );
-    expect(servers.getByRole('link', { name: 'Add a connector for metrics' })).toHaveAttribute(
+    expect(servers.getByRole('link', { name: 'Add connector for metrics' })).toHaveAttribute(
       'href',
       expect.stringContaining(`/connectors/new?plugin=${PLUGIN_IDS.delivery}&server=metrics`),
     );
@@ -153,7 +153,7 @@ describe('a server of a plugin with an address', () => {
     const { server, user, router, container } = open(`/${PLUGIN_IDS.delivery}`);
     const connectors = '/api/v1/orgs/acme/connectors';
     server.on(`POST ${connectors}`, () => apiError(500, 'internal', 'Not in this test.'));
-    await user.click(await screen.findByRole('link', { name: 'Add a connector for metrics' }));
+    await user.click(await screen.findByRole('link', { name: 'Add connector for metrics' }));
     expect(router.state.location.pathname).toBe('/o/acme/settings/connectors/new');
     const next = async () => {
       await user.click(await screen.findByRole('button', { name: 'Continue' }));

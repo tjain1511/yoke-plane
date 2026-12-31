@@ -1352,7 +1352,7 @@ const PAGES = [
     path: `/o/acme/settings/plugins/${demoId('026', 1)}`,
     mobile: true,
     ready: async (page) => {
-      const add = page.getByRole('link', { name: 'Add a connector for metrics' });
+      const add = page.getByRole('link', { name: 'Add connector for metrics' });
       await add.scrollIntoViewIfNeeded();
       return add;
     },
