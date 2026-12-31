@@ -7,9 +7,12 @@
 /* A trace of the accent behind what has just changed. `useChange` gives the attribute; two names, so that the next change starts again. */
 @utility highlight {
   position: relative;
-  isolation: isolate;
 
-  &::after {
+  /* Only from the first change on, so that a long list has no layers that nobody sees. */
+  &[data-changed] {
+    isolation: isolate;
+  }
+  &[data-changed]::after {
     position: absolute;
     inset: 0;
     z-index: -1;
