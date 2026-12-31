@@ -13,11 +13,13 @@ const PAGE = `<!doctype html>
   output { display: block; margin-top: 1rem; padding: 0.75rem; border: 1px solid; border-radius: 0.5rem;
     font-family: ui-monospace, monospace; }
 </style>
+<main>
 <h1>Quoting in CSV</h1>
 <p>A field gets quotes when it has a separator, a quote or a new line.</p>
 <label>Field <input id="field" value='one, "two"'></label>
 <button id="copy">Copy</button>
 <output id="shown" for="field"></output>
+</main>
 <script>
   const [field, shown] = [document.getElementById('field'), document.getElementById('shown')];
   const show = () => {
