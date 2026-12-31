@@ -229,6 +229,10 @@ services:
       # administrator's unless another hash is given. Each still needs an invitation to the organization.
       YOKE_MEMBER_EMAILS: ${YOKE_MEMBER_EMAILS:-}
       YOKE_MEMBER_PASSWORD_HASH: ${YOKE_MEMBER_PASSWORD_HASH:-}
+      # Sign-in with Google, when a client ID is set. Without domains every Google account can sign in.
+      YOKE_GOOGLE_CLIENT_ID: ${YOKE_GOOGLE_CLIENT_ID:-}
+      YOKE_GOOGLE_CLIENT_SECRET: ${YOKE_GOOGLE_CLIENT_SECRET:-}
+      YOKE_GOOGLE_DOMAINS: ${YOKE_GOOGLE_DOMAINS:-}
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "sh", "/etc/yoke/healthcheck.sh"]
