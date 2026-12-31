@@ -2544,7 +2544,8 @@ async function check(
     }
     await page.addScriptTag({ path: AXE_PATH });
     const violations = await page.evaluate(
-      async (scope) => (await axe.run(scope)).violations,
+      // Without what is in frames: those are pages of an agent, which nothing of ours gets into.
+      async (scope) => (await axe.run(scope, { iframes: false })).violations,
       scope ?? 'html',
     );
     for (const { id, nodes } of violations) {

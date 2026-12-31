@@ -978,6 +978,8 @@ async function previews(member) {
     seen.locator('h1').evaluate((heading) => globalThis.getComputedStyle(heading).color);
   assert.equal(await colour(frame), 'rgb(1, 2, 3)');
   assert.equal(new URL(member.url()).pathname, new URL(at).pathname);
+  // Its form keeps the browser from saying that it has loaded.
+  await workspace.getByText('Loading the page').waitFor({ state: 'detached' });
   await look(member, 'm21-real-page');
 
   await member.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: WEB_URL });
@@ -985,6 +987,14 @@ async function previews(member) {
   await member.getByText('The page copied text', { exact: true }).waitFor();
   assert.equal(await member.evaluate(() => globalThis.navigator.clipboard.readText()), 'from the page');
 
+  // Notices are above the buttons of the file. They also go by themselves.
+  const notices = button(member, 'Dismiss');
+  while ((await notices.count()) > 0) {
+    await notices
+      .first()
+      .click({ timeout: 1000 })
+      .catch(() => undefined);
+  }
   const link = workspace.getByRole('link', { name: 'Open in a new tab' });
   const [tab] = await Promise.all([member.context().waitForEvent('page'), link.click()]);
   assert.deepEqual(await read(tab), { ...refused, parent: 'Alone', top: 'Alone' });
