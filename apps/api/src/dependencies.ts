@@ -24,6 +24,8 @@ export interface Timings {
   accessConnectMs: number;
   /** The same once a machine said that it is still at work on its desktop, which may have to be installed. */
   accessPrepareMs: number;
+  /** How long an SSH program may take from its connection to its login. */
+  sshLoginMs: number;
   /** How often both sockets of open access are probed. */
   accessProbeMs: number;
   /** How long the shell of a terminal waits for a browser that lost its connection. */
@@ -45,6 +47,7 @@ export const DEFAULT_TIMINGS: Timings = {
   accessCheckMs: 3_000,
   accessConnectMs: 15_000,
   accessPrepareMs: 420_000,
+  sshLoginMs: 20_000,
   accessProbeMs: 10_000,
   accessResumeMs: 600_000,
   accessSweepMs: 30_000,

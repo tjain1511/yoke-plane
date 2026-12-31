@@ -443,6 +443,51 @@ describe('the client of OpenSSH', () => {
   });
 });
 
+describe('strangers at the SSH port', () => {
+  let port: number;
+  let guarded: TestApi;
+  const sockets: Socket[] = [];
+  beforeAll(async () => {
+    port = await freePort();
+    guarded = await startTestApi({
+      env: { YOKE_SSH_URL: `ssh://ssh.example.test:${String(port)}`, YOKE_SSH_PORT: String(port) },
+      timings: { sshLoginMs: 1_000 },
+    });
+  });
+  afterEach(() => {
+    for (const socket of sockets.splice(0)) socket.destroy();
+  });
+  afterAll(() => guarded.close());
+  /** Keeps its side open, whatever the server does. */
+  const knock = async (says = '') => {
+    const socket = connectTo({ port, host: '127.0.0.1', allowHalfOpen: true });
+    sockets.push(socket);
+    socket.on('error', () => undefined).resume();
+    await once(socket, 'connect');
+    if (says !== '') socket.write(says);
+    return socket;
+  };
+  const isGone = (socket: Socket) =>
+    until(() => {
+      // Answered with a reset once nobody holds the other end.
+      if (!socket.destroyed) socket.write('x');
+      return socket.destroyed;
+    }, 'the connection to be dropped');
+
+  it('are dropped when they do not log in, also when they stay silent or never hang up', async () => {
+    const from = performance.now();
+    await Promise.all([knock(), knock('SSH-2.0-test\r\n')].map(async (socket) => isGone(await socket)));
+    expect(performance.now() - from).toBeGreaterThan(900);
+  });
+
+  it('do not keep others out: the one who waits longest makes room', async () => {
+    const first = await knock();
+    for (let count = 0; count < 100; count++) await knock();
+    await isGone(first);
+    expect(sockets.filter(({ destroyed }) => destroyed)).toHaveLength(1);
+  });
+});
+
 describe('SSH with a key of the person', () => {
   const newKey = () => ssh2.utils.generateKeyPairSync('ed25519', { comment: 'laptop' });
   const add = (browser: TestBrowser, publicKey: string) =>
