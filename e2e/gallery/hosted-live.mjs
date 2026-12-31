@@ -187,7 +187,7 @@ const row = () =>
 const group = (name) => sidebar().getByRole('list', { name, exact: true });
 const act = async (name) => {
   await row().hover();
-  await button(page, `Actions for ${title}`).click();
+  await button(page, `More options for ${title}`).click();
   await page.getByRole('menuitem', { name }).click();
 };
 const attached = () => page.getByRole('list', { name: 'Attached images' });

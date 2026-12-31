@@ -221,6 +221,47 @@ const PAGES = [
     },
   },
   {
+    name: 'sessions-menu',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      const row = page.getByRole('list', { name: 'Sessions' }).getByRole('listitem').nth(1);
+      if (!(await page.evaluate(() => globalThis.matchMedia('(pointer: coarse)').matches))) await row.hover();
+      await row.getByRole('button', { name: /^More options for/ }).click();
+      return page.getByRole('menuitem', { name: 'Archive…' });
+    },
+  },
+  {
+    name: 'sessions-selected',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Select', exact: true }).click();
+      const rows = page.getByRole('list', { name: 'Sessions' }).getByRole('checkbox');
+      for (const index of [0, 2, 3]) await rows.nth(index).click();
+      return page.getByText('3 selected');
+    },
+  },
+  {
+    name: 'sessions-selected-question',
+    milestone: 'm12',
+    path: '/o/acme/sessions',
+    scope: '[role=alertdialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Select', exact: true }).click();
+      await page.getByRole('checkbox', { name: 'Select all shown' }).click();
+      await page
+        .getByRole('region', { name: 'Selected sessions' })
+        .getByRole('button', { name: 'End' })
+        .click();
+      return page.getByRole('alertdialog').getByRole('button', { name: /^End \d+ sessions$/ });
+    },
+  },
+  {
     name: 'sidebar',
     milestone: 'm12',
     only: 'desktop',
@@ -246,7 +287,7 @@ const PAGES = [
     scope: '[role=menu]',
     ready: async (page) => {
       await page.getByRole('link', { name: 'Update the database client' }).hover();
-      await page.getByRole('button', { name: 'Actions for Update the database client' }).click();
+      await page.getByRole('button', { name: 'More options for Update the database client' }).click();
       return page.getByRole('menuitem', { name: 'Archive…' });
     },
   },
@@ -633,7 +674,10 @@ const PAGES = [
     scope: '[role=dialog]',
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('button', { name: 'Session actions' }).click();
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: /^More options for/ })
+        .click();
       await page.getByRole('menuitem', { name: 'Move to another provider' }).click();
       return page.getByRole('radio', { name: /team-eu/ });
     },
