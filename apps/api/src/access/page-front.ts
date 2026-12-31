@@ -22,6 +22,7 @@ import {
 import type { FastifyBaseLogger } from 'fastify';
 import { isLocalPath } from '../auth/return-to.ts';
 import type { ApiDependencies } from '../dependencies.ts';
+import { PREVIEW_LABEL, type PreviewFront } from '../previews/front.ts';
 import { refuseUpgrade } from '../sockets.ts';
 import type { AccessHub } from './hub.ts';
 import { MachineConnectionError } from './machine-connection.ts';
@@ -69,6 +70,7 @@ interface Visit extends Place {
 export class PageFront {
   readonly #deps: Deps;
   readonly #hub: AccessHub;
+  readonly #previews: PreviewFront;
   readonly #log: FastifyBaseLogger;
   readonly #base: URL | undefined;
   readonly #agents = new Map<string, Agent>();
@@ -76,9 +78,10 @@ export class PageFront {
   readonly #places: Remembered<Place>;
   readonly #visitors: Remembered<PageVisitor>;
 
-  constructor(deps: Deps, hub: AccessHub, log: FastifyBaseLogger) {
+  constructor(deps: Deps, hub: AccessHub, previews: PreviewFront, log: FastifyBaseLogger) {
     this.#deps = deps;
     this.#hub = hub;
+    this.#previews = previews;
     this.#log = log;
     const { YOKE_PORTS_URL: base } = deps.config;
     this.#base = base === undefined ? undefined : new URL(base);
@@ -102,7 +105,11 @@ export class PageFront {
         for (const listener of others) listener.call(server, request, response);
         return;
       }
-      this.#answer(label, request, response).catch((error: unknown) => {
+      const answered =
+        label === PREVIEW_LABEL
+          ? this.#previews.answer(request, response)
+          : this.#answer(label, request, response);
+      answered.catch((error: unknown) => {
         this.#log.error({ err: error }, 'could not show a page');
         if (response.headersSent) response.destroy();
         else messagePage(response, 500, whyNoAnswer('platform_unavailable', null));
@@ -172,7 +179,7 @@ export class PageFront {
   /** Whether there is a page to get a certificate for. */
   async hasPageAt(host: string): Promise<boolean> {
     const label = this.#labelOf({ headers: { host: host + this.#port } });
-    return label !== undefined && (await this.placeOf(label)) !== undefined;
+    return label === PREVIEW_LABEL || (label !== undefined && (await this.placeOf(label)) !== undefined);
   }
   get #port(): string {
     return this.#base?.port ? `:${this.#base.port}` : '';

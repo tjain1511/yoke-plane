@@ -1,13 +1,16 @@
 import { Button, buttonVariants, cn, CopyButton, IconButton, RelativeTime } from '@yoke/ui';
-import { ArrowLeft, AtSign, Code, Download, Eye, History, Route, SquareTerminal } from 'lucide-react';
+import { ArrowLeft, AtSign, Download, History, Route, SquareTerminal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { bytesOf, useFile, useWorkspace } from '../../api/workspace-queries.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { WrapToggle } from './controls.tsx';
-import { FileContent, hasPreview } from './file-content.tsx';
+import { FileContent } from './file-content.tsx';
 import { Failed, LoadingRows, Toolbar } from './parts.tsx';
 import { directoryOf, nameOf } from './paths.ts';
+import { beginsWithSource } from './previews/kinds.ts';
+import { PreviewActions } from './previews/preview-actions.tsx';
+import type { PreviewedFile } from './previews/preview-types.ts';
 import { useWorkspaceContext } from './workspace-context.ts';
 
 interface FileViewProps {
@@ -26,7 +29,7 @@ export function FileView({ path, commit, line, onBack }: FileViewProps) {
   const { workspaceUrls } = useServices();
   const { viewBytes, downloadBytes } = outputs.files;
   const file = useFile(org, session.id, { path, commit }, viewBytes);
-  const [source, setSource] = useState(line !== null);
+  const [source, setSource] = useState(line !== null || beginsWithSource(path));
   const pages = file.data?.pages;
   const first = pages?.[0];
   const kind = first?.fileKind;
@@ -38,9 +41,18 @@ export function FileView({ path, commit, line, onBack }: FileViewProps) {
   }, [pages, isText]);
   const loaded = pages?.reduce((sum, { data }) => sum + bytesOf(data).length, 0) ?? 0;
   const place = first?.repository ?? null;
-  const canPreview = kind !== undefined && hasPreview(kind, path);
   const url = (download: boolean) =>
-    workspaceUrls.file(org, session.id, { path, commit: commit ?? undefined, download });
+    first && first.bytes <= downloadBytes
+      ? workspaceUrls.file(org, session.id, { path, commit: commit ?? undefined, download })
+      : null;
+  const downloadUrl = url(true);
+  const previewed: PreviewedFile | null = first
+    ? {
+        ...{ path, kind: first.fileKind, mediaType: first.mediaType, bytes: first.bytes, text },
+        ...{ complete: loaded >= first.bytes, url: url(false), downloadUrl },
+        ...{ target: { kind: 'file', path, commit }, version: null },
+      }
+    : null;
 
   return (
     <section aria-label={path} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -55,25 +67,17 @@ export function FileView({ path, commit, line, onBack }: FileViewProps) {
           <span className="max-w-full shrink-0 truncate font-medium">{nameOf(path)}</span>
         </h3>
         <div className="flex flex-wrap items-center gap-0.5">
-          {canPreview && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="px-2"
-              onClick={() => {
-                setSource(!source);
-              }}
-            >
-              {source ? <Eye aria-hidden /> : <Code aria-hidden />}
-              {source ? 'Preview' : 'Source'}
-            </Button>
+          {previewed && (
+            <PreviewActions file={previewed} source={source} onSourceChange={setSource}>
+              <FileContent file={previewed} source={source} wrap={preferences.wrap} />
+            </PreviewActions>
           )}
           {isText && <WrapToggle />}
           {text !== null && <CopyButton value={text} label="Copy the text" says />}
           <CopyButton value={path} label="Copy the path" icon={Route} says />
-          {first && first.bytes <= downloadBytes && (
+          {downloadUrl !== null && (
             <a
-              href={url(true)}
+              href={downloadUrl}
               download={nameOf(path)}
               aria-label="Download"
               title="Download"
@@ -137,7 +141,7 @@ export function FileView({ path, commit, line, onBack }: FileViewProps) {
         </p>
       )}
       {commit === null && place && <LastChange repository={place.path} file={place.file} />}
-      {!first ? (
+      {!previewed || !first ? (
         file.isError ? (
           <Failed title="The file could not be shown" query={file} />
         ) : (
@@ -145,16 +149,7 @@ export function FileView({ path, commit, line, onBack }: FileViewProps) {
         )
       ) : (
         <>
-          <FileContent
-            key={path}
-            path={path}
-            kind={first.fileKind}
-            text={text}
-            url={url(false)}
-            source={source}
-            wrap={preferences.wrap}
-            line={line}
-          />
+          <FileContent key={path} file={previewed} source={source} wrap={preferences.wrap} line={line} />
           {isText && loaded < first.bytes && (
             <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-muted px-3 py-2 text-xs">
               <span>

@@ -6,6 +6,7 @@ import {
   HarnessKind,
   PermissionMode,
   PluginSourceKind,
+  PreviewNetwork,
   ReasoningEffort,
   RepositoryAccess,
   type ResolvedSetting,
@@ -781,6 +782,19 @@ export const SETTINGS: SettingRegistry = {
     default: 100 * 1024 * 1024,
     scopes: DOWN_TO_PROJECT,
     timing: 'next_action',
+  },
+  'workspace.previewNetwork': {
+    ...access,
+    narrows: false,
+    title: 'What a shown page may load',
+    description:
+      'HTML that an agent wrote is shown apart from the product. It may load pictures, fonts and styles from any site and scripts of public libraries (media), also send requests to any site (open), or load nothing from outside (closed). What a page loads can tell that site what is on the page.',
+    type: 'choice',
+    options: PreviewNetwork.options.toReversed(),
+    cappedToLast: true,
+    default: 'media',
+    scopes: DOWN_TO_PROJECT,
+    capKind: 'choices',
   },
   'workspace.artifactsEnabled': {
     ...access,

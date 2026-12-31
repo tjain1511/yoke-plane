@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileTypeOf } from './files.ts';
+import { fileTypeOf, pageTypeOf } from './files.ts';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -14,6 +14,15 @@ describe('the type of a file', () => {
     ['paper.pdf', '%PDF-1.7 \0', 'pdf', 'application/pdf'],
     ['bundle.zip', 'PK\0\0', 'binary', 'application/zip'],
     ['core', '\0\0', 'binary', 'application/octet-stream'],
+    ['clip.mp4', '\0\0\0 ftypisom', 'binary', 'video/mp4'],
+    ['clip.mov', '\0\0\0 ftypqt  ', 'binary', 'video/quicktime'],
+    ['voice.m4a', '\0\0\0 ftypM4A ', 'binary', 'audio/mp4'],
+    ['photo.avif', '\0\0\0 ftypavif', 'image', 'image/avif'],
+    ['beep.wav', 'RIFF\0\0\0\0WAVEfmt ', 'binary', 'audio/wav'],
+    ['song.ogg', 'OggS\0', 'binary', 'audio/ogg'],
+    ['song.mp3', 'ID3\u0003', 'binary', 'audio/mpeg'],
+    // The name alone makes no video.
+    ['fake.mp4', '\0\0', 'binary', 'application/octet-stream'],
   ])('reads %s', (path, content, fileKind, mediaType) => {
     expect(fileTypeOf(path, bytes(content))).toEqual({ fileKind, mediaType });
   });
@@ -23,5 +32,18 @@ describe('the type of a file', () => {
     expect(fileTypeOf('page.html', jpeg)).toEqual({ fileKind: 'image', mediaType: 'image/jpeg' });
     expect(fileTypeOf('picture.png', bytes('<script>'))).toMatchObject({ fileKind: 'text' });
     expect(fileTypeOf('readme.md', bytes('\0'))).toMatchObject({ fileKind: 'binary' });
+  });
+});
+
+describe('what a page may load', () => {
+  it.each([
+    ['a/style.CSS', 'text/css; charset=utf-8'],
+    ['font.woff2', 'font/woff2'],
+    ['archive.zip', null],
+    ['.env', null],
+    ['Makefile', null],
+    ['x.constructor', null],
+  ])('knows %s', (path, type) => {
+    expect(pageTypeOf(path)).toBe(type);
   });
 });

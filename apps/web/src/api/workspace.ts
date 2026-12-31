@@ -1,4 +1,6 @@
 import {
+  Preview,
+  type PreviewTarget,
   SessionOutputs,
   WorkspaceAnswer,
   type WorkspaceAnswerOf,
@@ -27,6 +29,8 @@ export function workspaceApi(send: Send) {
       const path = `${session(org, sessionId)}/workspace/query`;
       return send('POST', path, { schema: WorkspaceAnswer.refine(ofKind), body: query, signal });
     },
+    preview: (org: string, sessionId: string, target: PreviewTarget, signal?: AbortSignal) =>
+      send('POST', `${session(org, sessionId)}/previews`, { schema: Preview, body: target, signal }),
     outputs: (org: string, sessionId: string, signal?: AbortSignal) =>
       send('GET', `${session(org, sessionId)}/outputs`, { schema: SessionOutputs, signal }),
     deleteArtifact: (org: string, sessionId: string, artifactId: string) =>
@@ -56,5 +60,14 @@ export const workspaceUrls = {
     { download }: { download: boolean },
   ) =>
     `${session(org, sessionId)}/artifacts/${id(artifactId)}?${download ? 'download=1&' : ''}v=${sha256.slice(0, 12)}`,
+  /** Leads to a page apart from the product, for a tab of its own. */
+  preview: (org: string, sessionId: string, target: PreviewTarget) => {
+    const query = new URLSearchParams(
+      target.kind === 'artifact'
+        ? { artifactId: target.artifactId }
+        : { path: target.path, ...(target.commit !== null && { commit: target.commit }) },
+    );
+    return `${session(org, sessionId)}/previews/open?${query.toString()}`;
+  },
 };
 export type WorkspaceUrls = typeof workspaceUrls;
