@@ -5,7 +5,13 @@ import { createServer, type Server } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { type Approval, type Artifact, ConnectorDetail, type PermissionMode } from '@yoke/contracts';
+import {
+  type Approval,
+  type Artifact,
+  ConnectorDetail,
+  type PermissionMode,
+  type PluginView,
+} from '@yoke/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type TestBrowser, until } from '../../api/src/testing/api.ts';
 import { bootMachine, moveMachine, startRuntime } from '../../api/src/testing/runtime.ts';
@@ -286,6 +292,44 @@ describe('isolation', () => {
     await setRole('viewer');
     cleanups.push(() => setRole('member'));
     await expect(call(b.client, one.whoami)).rejects.toThrow(/401|unknown or expired/);
+  });
+
+  it('reaches the server of a plugin for as long as the session has the plugin', async () => {
+    const config = { mcpServers: { far: { type: 'http', url: marker.url } } };
+    const content = Buffer.from(JSON.stringify(config)).toString('base64');
+    const added = await admin.post<PluginView>(`${ORG}/plugins`, {
+      ...{ from: 'upload', name: 'remote', scope: 'organization' },
+      upload: { files: [{ path: '.mcp.json', executable: false, content }] },
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    const { id } = added.body;
+    const one = await connector({ plugin: { id, server: 'far' } });
+    const running = await turn(member, [(await connector()).id]);
+    const has = async (pluginIds: string[]) => {
+      const answer = await member.call('PUT', `${ORG}/sessions/${running.session.id}/plugins`, { pluginIds });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    const set = async (value: boolean) => {
+      const change = { scope: 'organization', changes: [{ key: 'plugin.allowServers', value }] };
+      expect((await admin.call('PUT', `${ORG}/settings`, change)).status).toBe(200);
+    };
+    const refused = /^ERROR .*no access to the connector/;
+    const { client } = running;
+    expect(await toolNames(client)).not.toContain(one.whoami);
+    expect(await call(client, one.whoami)).toMatch(refused);
+    await has([id]);
+    expect(await toolNames(client)).toContain(one.whoami);
+    // With the credential of the person, as for every other connector.
+    expect(await call(client, one.whoami)).toBe('srv:member:m');
+    await set(false);
+    expect(await call(client, one.whoami)).toMatch(refused);
+    await set(true);
+    await admin.call('PATCH', `${ORG}/plugins/${id}`, { status: 'disabled' });
+    expect(await call(client, one.whoami)).toMatch(refused);
+    await admin.call('PATCH', `${ORG}/plugins/${id}`, { status: 'active' });
+    expect(await call(client, one.whoami)).toBe('srv:member:m');
+    await admin.call('DELETE', `${ORG}/plugins/${id}`);
+    expect(await call(client, one.whoami)).toMatch(refused);
   });
 
   it('accepts a token for its own session, turn and machine only', async () => {
@@ -739,6 +783,19 @@ describe('connectors that misbehave', () => {
       const { body } = await boss.call<ConnectorDetail>('POST', `${ORG}/connectors/${id}/refresh`);
       expect(body.discovery.problem).toBe("this installation does not allow the connector's address");
     }
+    // Nor does one that a plugin names.
+    const inside = 'https://127.0.0.1:9443/mcp';
+    const content = Buffer.from(JSON.stringify({ mcpServers: { far: { url: inside } } })).toString('base64');
+    const plugin = await boss.post<PluginView>(`${ORG}/plugins`, {
+      ...{ from: 'upload', name: 'inside', scope: 'organization' },
+      upload: { files: [{ path: '.mcp.json', executable: false, content }] },
+    });
+    const { id } = await strict.addConnector(boss, {
+      ...{ name: 'inside', displayName: 'Inside', scope: 'organization', transport: 'http', auth: 'none' },
+      ...{ url: inside, plugin: { id: plugin.body.id, server: 'far' } },
+    });
+    const { body } = await boss.call<ConnectorDetail>('POST', `${ORG}/connectors/${id}/refresh`);
+    expect(body.discovery.problem).toBe("this installation does not allow the connector's address");
   });
 });
 

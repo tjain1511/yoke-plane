@@ -133,6 +133,17 @@ export const PluginPackage = z.object({
 });
 export type PluginPackage = z.infer<typeof PluginPackage>;
 
+export const PluginRemoteServer = z.object({
+  name: z.string(),
+  url: z.string(),
+  /** The headers that it wants, without their values. Missing in versions from before they were read. */
+  headers: z.array(z.string()).optional(),
+});
+export type PluginRemoteServer = z.infer<typeof PluginRemoteServer>;
+
+/** The plugin expects a value of the machine in the address, which a connector cannot fill in. */
+export const hasPlaceholder = ({ url }: Pick<PluginRemoteServer, 'url'>): boolean => url.includes('${');
+
 const part = { name: z.string(), description: z.string() };
 /** What a plugin consists of, without its texts and files. */
 export const PluginContents = z.object({
@@ -144,8 +155,8 @@ export const PluginContents = z.object({
   agents: z.array(z.object(part)),
   hooks: z.array(PluginHook),
   servers: z.array(PluginServer),
-  /** Its MCP servers with an address. Not started by anybody: see `notes`. */
-  remoteServers: z.array(z.object({ name: z.string(), url: z.string() })),
+  /** Its MCP servers with an address. Sessions reach each of them once somebody adds a connector for it. */
+  remoteServers: z.array(PluginRemoteServer),
   /** Files that can be run, with a hash each. */
   scripts: z.array(z.object({ path: z.string(), digest: z.string() })),
   /** What it has and no session gets, each with the reason. */
@@ -317,6 +328,8 @@ export const PluginUpdate = z.object({
   contents: PluginContents,
   hooks: PluginDifference,
   servers: PluginDifference,
+  /** Those with an address. A connector for one that is removed or moves is removed with the update. */
+  remoteServers: PluginDifference,
   scripts: PluginDifference,
   /** Skills, commands and subagents. */
   parts: PluginDifference,

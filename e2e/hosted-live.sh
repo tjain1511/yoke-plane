@@ -34,7 +34,9 @@
 #                       `skill`, `skill-pause` and `connector` (two turns each, the last with
 #                       HOSTED_CONNECTOR_URL) are the same for every harness, each in its own session.
 #                       `plugin` (five turns) adds two public plugin repositories and a small one of its
-#                       own, uses all their parts in one session, and switches them off. See hosted-plugins.mjs
+#                       own, uses all their parts in one session, and switches them off. `plugin-remote` (two
+#                       turns, with HOSTED_CONNECTOR_URL) has a plugin with that address and adds a connector
+#                       for it on the page. See hosted-plugins.mjs
 #                       With antigravity: `antigravity-models` (three turns), `-images` (one), `-approval`
 #                       (three), `-connector` (one, with HOSTED_CONNECTOR_URL), `-limits`, `-subagent` (one),
 #                       `-stop` (three), each with `antigravity` in front, and one turn to begin with

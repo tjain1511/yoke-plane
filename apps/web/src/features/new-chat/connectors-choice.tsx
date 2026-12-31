@@ -23,7 +23,8 @@ export function ConnectorsChoice({ selected, onChange, invalid, className }: Con
   const { slug, access } = useOrg();
   const connectors = useConnectors(slug);
   if (!access.useConnectors) return null;
-  const items = connectors.data?.items ?? [];
+  // Those of plugins come with the plugin.
+  const items = (connectors.data?.items ?? []).filter(({ plugin }) => plugin === null);
   const names = items.filter(({ id }) => selected.includes(id)).map(({ displayName }) => displayName);
   return (
     <Popover>

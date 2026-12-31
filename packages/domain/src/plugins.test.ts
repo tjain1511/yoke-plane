@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import type { PluginContents } from '@yoke/contracts';
 import { describe, expect, it } from 'vitest';
 import { readPlugins } from './plugin-files.ts';
-import { isAcknowledged, pluginChanges, pluginDenial, pluginPackageBytes } from './plugins.ts';
+import {
+  isAcknowledged,
+  pluginChanges,
+  pluginDenial,
+  pluginPackageBytes,
+  pluginServersAllowed,
+} from './plugins.ts';
 import { resolveSettings } from './settings.ts';
 
 const hash = (content: Uint8Array | string) => createHash('sha256').update(content).digest('hex');
@@ -101,12 +107,21 @@ describe('reading a plugin', () => {
           ],
         },
       },
-      '.mcp.json': { mcpServers: { far: { type: 'http', url: 'https://mcp.example.test/' } } },
+      '.mcp.json': {
+        mcpServers: {
+          far: { type: 'http', url: 'https://mcp.example.test/', headers: { 'X-Key': 'not-taken' } },
+          odd: { url: 'https://mcp.example.test/${TEAM}' },
+        },
+      },
       'secret.txt': `key ghp_${'a1B2'.repeat(10)}`,
     });
     expect([hooks, servers]).toEqual([[], []]);
     expect(contents.runs).toBeNull();
-    expect(contents.remoteServers).toEqual([{ name: 'far', url: 'https://mcp.example.test/' }]);
+    // Without the value, which everybody who sees the plugin would read.
+    expect(contents.remoteServers).toEqual([
+      { name: 'far', url: 'https://mcp.example.test/', headers: ['X-Key'] },
+      { name: 'odd', url: 'https://mcp.example.test/${TEAM}', headers: [] },
+    ]);
     for (const text of [
       'allowed-tools',
       'permissionMode',
@@ -115,6 +130,7 @@ describe('reading a plugin', () => {
       'of the type prompt',
       'under a condition',
       'The MCP server far: it is at an address',
+      'The MCP server odd: its address has a value of the machine in it',
       'secret.txt has what looks like a credential',
       'Language servers',
       'values of its own',
@@ -232,12 +248,31 @@ describe('rules about plugins', () => {
     expect(isAcknowledged({ runs: null }, undefined)).toBe(true);
     const none = { added: [], changed: [], removed: [] };
     expect(pluginChanges(before, after)).toEqual({
-      ...{ hooks: none, servers: none, parts: none },
+      ...{ hooks: none, servers: none, remoteServers: none, parts: none },
       scripts: { ...none, changed: ['a.sh'] },
     });
     const other: PluginContents = version('one', 'b.sh');
     expect(pluginChanges(before, other).hooks).toEqual({
       ...{ added: ['Stop: b.sh'], changed: [], removed: ['Stop: a.sh'] },
     });
+    // At another address it is another server, for which a stored credential is not meant.
+    const at = (url: string) => ({ ...before, remoteServers: [{ name: 'far', url }] });
+    expect(pluginChanges(at('https://a.example.test/'), at('https://b.example.test/')).remoteServers).toEqual(
+      {
+        added: ['far: https://b.example.test/'],
+        changed: [],
+        removed: ['far: https://a.example.test/'],
+      },
+    );
+  });
+
+  it('give sessions their servers only while every setting about them allows it', () => {
+    const allowed = (entries: Record<string, { value: boolean; locked: boolean }>, ownerUserId = 'me') =>
+      pluginServersAllowed(resolveSettings([{ scope: 'organization', entries }]), { ownerUserId });
+    const off = { value: false, locked: false };
+    expect(allowed({})).toBe(true);
+    expect(allowed({ 'plugin.allowServers': off })).toBe(false);
+    expect(allowed({ 'plugin.allowPersonal': off })).toBe(false);
+    expect(allowed({ 'plugin.enabled': off })).toBe(false);
   });
 });

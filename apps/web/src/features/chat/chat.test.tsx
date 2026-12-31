@@ -626,6 +626,25 @@ describe('a tool of a connector', () => {
     if ('role' in options && options.role === 'viewer') expect(server.callsTo(CONNECTORS)).toEqual([]);
   });
 
+  it('comes with a plugin and is no choice of its own', async () => {
+    wide();
+    const board = catalogue.find(({ plugin }) => plugin !== null);
+    if (!board) throw new Error('no example connector of a plugin');
+    const ofPlugin = { ...grantedOf(board, new Date(now).toISOString()), needsCredential: true };
+    const server = new FakeServer();
+    server.on(CONNECTORS_OF, () => page([ofPlugin]));
+    const { user } = await openChat({ server, connectors: [granted, ofPlugin] });
+    const panel = await section('Connectors');
+    const list = await within(panel).findByRole('list', { name: 'Connectors of plugins' });
+    expect(list).toHaveTextContent('of the plugin delivery, without a credential');
+    expect(within(panel).queryByRole('checkbox', { name: 'Delivery board' })).toBeNull();
+    expect(await axeViolations(panel)).toEqual([]);
+    await user.click(within(panel).getByRole('checkbox', { name: 'GitHub' }));
+    await waitFor(() => {
+      expect(server.callsTo(CONNECTORS_OF).map(({ body }) => body)).toEqual([{ connectorIds: [] }]);
+    });
+  });
+
   it('leads the owner to the settings when there are none, and shows nobody else an empty list', async () => {
     wide();
     const server = new FakeServer();

@@ -1,7 +1,9 @@
-import { FoundPlugins, PluginView } from '@yoke/contracts';
+import { ConnectorDetail, FoundPlugins, PluginView, PutSessionPlugins } from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
+import { FIXTURE, setTokens, TOKENS } from '../support/marker.ts';
+import { PROMPT } from '../support/settings.ts';
 
 let member: Browser;
 let member2: Browser;
@@ -89,6 +91,38 @@ describe('plugins (M20)', () => {
     expect(await conversation.ask('/skill e2e:tidy')).toBe('No skill e2e:tidy');
     expect(await conversation.ask('/tool plugin_e2e_srv stamp {"text":"again"}')).not.toContain('stamped');
     expect(stream.all('hook.ran')).toHaveLength(1);
+  });
+
+  it('reach a server with an address through a connector, for as long as the session has the plugin', async () => {
+    await setTokens();
+    const url = `${FIXTURE}/mcp`;
+    const id = await add('e2e-far', { '.mcp.json': JSON.stringify({ mcpServers: { far: { url } } }) });
+    const connector = await member.post(`${ORG}/connectors`, ConnectorDetail, {
+      ...{ name: 'e2e-far', displayName: 'Far', scope: 'personal', transport: 'http', url },
+      ...{ auth: 'bearer_token', plugin: { id, server: 'far' } },
+      policy: { defaultEffect: 'allow', allowReadOnly: false, locked: false },
+    });
+    const conversation = await Conversation.start(member, 'hello', { pluginIds: [id] });
+    await conversation.answer(await conversation.firstTurn());
+    const call = async (marker: string) => {
+      const turnId = await conversation.send(`/tool yoke e2e-far__whoami_marker {"marker":"${marker}"}`);
+      await conversation.answer(turnId);
+      const ofTurn = (event: { turnId: string }) => event.turnId === turnId;
+      const { text, error } = await conversation.stream.next('tool.completed', PROMPT, ofTurn);
+      return text ?? error ?? '';
+    };
+    // Without a credential it is refused, as with every other connector.
+    expect(await call('early')).toMatch(/no credential/);
+    const path = `${ORG}/connectors/${connector.id}`;
+    const put = { method: 'PUT', body: { credential: TOKENS.member } };
+    expect((await member.call(`${path}/credential`, put)).status).toBe(200);
+    expect(await call('one')).toBe('marker:member:one');
+
+    const none = PutSessionPlugins.parse({ pluginIds: [] });
+    await member.call(`${conversation.path}/plugins`, { method: 'PUT', body: none });
+    expect(await call('two')).not.toContain('marker:member:two');
+    expect((await member.call(`${ORG}/plugins/${id}`, { method: 'DELETE' })).status).toBe(204);
+    expect((await member.call(path)).status).toBe(404);
   });
 
   it('are stored only with a word about what they run, and belong to one person', async () => {

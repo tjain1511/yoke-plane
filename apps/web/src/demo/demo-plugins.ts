@@ -56,6 +56,10 @@ const DELIVERY: PluginContents = {
       ...{ env: { TICKETS_TOKEN: '${TICKETS_TOKEN}' }, needs: ['TICKETS_TOKEN'] },
     },
   ],
+  remoteServers: [
+    { name: 'board', url: 'https://board.example.test/mcp', headers: [] },
+    { name: 'metrics', url: 'https://metrics.example.test/mcp', headers: ['X-Metrics-Key'] },
+  ],
   scripts: ['hooks/note-failure.mjs', 'hooks/start.sh', 'server.mjs'].map((path) => ({ path, digest: 'a' })),
   notes: ['Themes: sessions do not take them.'],
   runs: 'a'.repeat(64),
@@ -112,7 +116,7 @@ const FOUND: FoundPlugins = {
 };
 const NOTHING = { added: [], changed: [], removed: [] };
 const UPDATE: PluginUpdate = {
-  ...{ commit: '9d03ac51'.repeat(5), changed: true, servers: NOTHING },
+  ...{ commit: '9d03ac51'.repeat(5), changed: true, servers: NOTHING, remoteServers: NOTHING },
   contents: { ...DELIVERY, version: '2.2.0', runs: 'b'.repeat(64) },
   hooks: { ...NOTHING, added: ['Stop: "${CLAUDE_PLUGIN_ROOT}/hooks/check.sh"'] },
   scripts: { ...NOTHING, added: ['hooks/check.sh'], changed: ['hooks/start.sh'] },
@@ -211,5 +215,6 @@ export function createDemoPlugins(now: number) {
       }));
     return json({ items, nextCursor: null });
   }
-  return { route, grant, sessionRoute };
+  const of = (sessionId: string): readonly string[] => granted.get(sessionId) ?? [];
+  return { route, grant, sessionRoute, of };
 }

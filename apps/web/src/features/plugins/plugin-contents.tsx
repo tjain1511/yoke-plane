@@ -1,4 +1,10 @@
-import type { PluginContents, PluginHook, PluginServer, PluginSupportByHarness } from '@yoke/contracts';
+import type {
+  PluginContents,
+  PluginHook,
+  PluginRemoteServer,
+  PluginServer,
+  PluginSupportByHarness,
+} from '@yoke/contracts';
 import { Alert, Checkbox, CollapsibleCard, Label } from '@yoke/ui';
 import { type ReactNode, useId } from 'react';
 import { supportOf } from './plugins.ts';
@@ -8,10 +14,12 @@ interface PluginContentsViewProps {
   harnesses: PluginSupportByHarness | undefined;
   /** How a file of it is shown, where it can be read. */
   script?: (path: string) => ReactNode;
+  /** What can be done about a server with an address, once the plugin is there. */
+  remote?: (server: PluginRemoteServer) => ReactNode;
 }
 
 /** Everything that a plugin brings, with what it runs first: that is what somebody has to decide about. */
-export function PluginContentsView({ contents, harnesses, script }: PluginContentsViewProps) {
+export function PluginContentsView({ contents, harnesses, script, remote }: PluginContentsViewProps) {
   const { hooks, servers, remoteServers, scripts, skills, commands, agents, notes } = contents;
   return (
     <div className="grid min-w-0 gap-5 text-sm">
@@ -55,11 +63,17 @@ export function PluginContentsView({ contents, harnesses, script }: PluginConten
       />
       <Parts title="Subagents" parts={agents} />
       {remoteServers.length > 0 && (
-        <Group title="MCP servers with an address" hint="Sessions do not get these from the plugin.">
-          {remoteServers.map(({ name, url }) => (
-            <li key={name} className="wrap-anywhere">
-              <span className="font-mono text-xs font-medium">{name}</span>{' '}
-              <span className="text-xs text-muted-foreground">{url}</span>
+        <Group
+          title="MCP servers with an address"
+          hint="Sessions with the plugin reach each of them through a connector, with its rules and its sign-in, once somebody has added one."
+        >
+          {remoteServers.map((server) => (
+            <li key={server.name} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="grid min-w-0 flex-1 basis-48 gap-0.5 wrap-anywhere">
+                <span className="font-mono text-xs font-medium">{server.name}</span>
+                <span className="text-xs text-muted-foreground">{server.url}</span>
+              </span>
+              {remote?.(server)}
             </li>
           ))}
         </Group>

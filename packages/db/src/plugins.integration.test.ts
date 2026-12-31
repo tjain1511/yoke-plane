@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   addPluginVersion,
+  createConnector,
   createPlugin,
   databasePluginStore as store,
   getPlugin,
@@ -11,17 +12,20 @@ import {
   giveTurnPlugins,
   listPlugins,
   listPluginVersions,
+  listSessionConnectors,
   listSessionPlugins,
   lockPlugin,
   type NewPlugin,
   type Plugin,
   removePlugin,
   revokePersonalAccess,
+  setSessionConnectors,
   setSessionPlugins,
   type Trx,
   turnHasPlugin,
   updatePlugin,
   withTenant,
+  writeSettings,
 } from './index.ts';
 import { createMigratedDatabase, createTestSession, loadTenants, type MigratedDatabase } from './testing.ts';
 import type { TestTenant } from './testing.ts';
@@ -148,5 +152,71 @@ describe('plugins', () => {
       db.owner,
     );
     expect(rows).toHaveLength(1);
+  });
+
+  it('bring their connectors to the sessions that have them, for as long as they do', async () => {
+    const plugin = await made('remote', { projectId: acme.projectId });
+    const { sessionId } = await createTestSession(db.app, acme, now);
+    const { sessionId: without } = await createTestSession(db.app, acme, now);
+    const connector = (name: string, of?: { plugin: Plugin; server: string }, tenant = acme) =>
+      withTenant(db.app, tenant, (trx) =>
+        createConnector(trx, tenant, {
+          ...{
+            ownerUserId: null,
+            name,
+            displayName: name,
+            transport: 'http',
+            url: 'https://mcp.example.test/',
+          },
+          ...{ command: null, args: [], environment: {}, auth: 'none', headerName: null, now },
+          ...{ credentialVariable: null, credentialMode: 'per_user' },
+          policy: { defaultEffect: 'ask', allowReadOnly: false, locked: false },
+          ...(of && { plugin: { id: of.plugin.id, name: of.plugin.name, server: of.server } }),
+        }),
+      );
+    const of = await connector('of-plugin', { plugin, server: 'far' });
+    if (!of.ok) throw new Error(of.error);
+    expect(of.value.plugin).toEqual({ id: plugin.id, name: 'remote', server: 'far' });
+    // One connector for each server, and never for a plugin of somebody else.
+    expect(await connector('second', { plugin, server: 'far' })).toMatchObject({ ok: false });
+    await expect(connector('theirs', { plugin, server: 'far' }, globex)).rejects.toThrow(/foreign key/);
+
+    await inAcme(async (trx) => {
+      const names = async (id = sessionId) =>
+        (await listSessionConnectors(trx, acme, id)).map(({ name }) => name);
+      const give = (plugins: Plugin[]) => setSessionPlugins(trx, acme, { sessionId, plugins, now });
+      expect(await names()).toEqual([]);
+      await give([plugin]);
+      expect([await names(), await names(without)]).toEqual([['of-plugin'], []]);
+      const chosen = await createConnector(trx, acme, {
+        ...of.value,
+        ownerUserId: acme.userId,
+        plugin: undefined,
+        now,
+      });
+      if (!chosen.ok) throw new Error(chosen.error);
+      // Of two with one name the chosen one.
+      await setSessionConnectors(trx, acme, { sessionId, connectors: [chosen.value], now });
+      expect((await listSessionConnectors(trx, acme, sessionId)).map(({ id }) => id)).toEqual([
+        chosen.value.id,
+      ]);
+      await setSessionConnectors(trx, acme, { sessionId, connectors: [], now });
+
+      await updatePlugin(trx, acme, plugin, { disabled: true, now });
+      expect(await names()).toEqual([]);
+      await updatePlugin(trx, acme, plugin, { disabled: false, now });
+      expect(await names()).toEqual(['of-plugin']);
+      const setting = (value: boolean) =>
+        writeSettings(trx, acme, {
+          ...{ scope: 'project', scopeId: acme.projectId, now },
+          changes: [{ key: 'plugin.allowServers', before: null, after: { value, locked: false } }],
+        });
+      await setting(false);
+      expect(await names()).toEqual([]);
+      await setting(true);
+      expect(await names()).toEqual(['of-plugin']);
+      await give([]);
+      expect(await names()).toEqual([]);
+    });
   });
 });

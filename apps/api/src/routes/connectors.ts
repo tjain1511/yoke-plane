@@ -2,9 +2,11 @@ import {
   type ConnectorDetail,
   type ConnectorList,
   type ConnectorOAuthView,
+  type ConnectorPlugin,
   type ConnectorToolView,
   type ConnectorView,
   CreateConnector,
+  hasPlaceholder,
   Id,
   PutConnectorCredential,
   PutConnectorToolRule,
@@ -24,22 +26,30 @@ import {
   getConnectorCredential,
   getConnectorOAuth,
   getConnectorToolRules,
-  listConnectorGrants,
   listConnectors,
   listSessionConnectors,
   lockConnector,
+  lockPlugin,
   putConnectorToolRule,
   recordConnectorProblem,
-  removeConnector,
   revokeConnectorCredential,
   type StoredTool,
   updateConnector,
 } from '@yoke/db';
-import { allows, decideTool, exposedToolName, isWithin, type ResolvedSettings, SETTINGS } from '@yoke/domain';
+import {
+  allows,
+  canSeePlugin,
+  decideTool,
+  exposedToolName,
+  isWithin,
+  pluginServersAllowed,
+  type ResolvedSettings,
+  SETTINGS,
+} from '@yoke/domain';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
-import { grantConnectors, personalConnectorRefused } from '../connectors.ts';
+import { grantConnectors, personalConnectorRefused, removeConnectors } from '../connectors.ts';
 import { endGrants, type EndingGrant, takeGrants } from '../connector-oauth.ts';
 import { credentialView } from '../credential-view.ts';
 import type { ApiDependencies } from '../dependencies.ts';
@@ -56,6 +66,7 @@ import {
   writableSession,
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
+import { pluginRefused } from '../plugins.ts';
 import { loadSettings, refusedBy, rejected } from '../settings.ts';
 
 const ConnectorParams = z.object({ connectorId: Id });
@@ -129,6 +140,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
           locked: false,
         };
         requireEffect(settings, policy.defaultEffect);
+        const plugin = http?.plugin && (await pluginOfConnector(call, config, http, http.plugin));
         const created = await createConnector(trx, ctx, {
           ownerUserId: scope === 'personal' ? ctx.userId : null,
           name,
@@ -143,10 +155,14 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
           credentialVariable: stdio?.credentialVariable ?? null,
           credentialMode,
           policy,
+          plugin,
           now,
         });
         if (!created.ok) throw new ApiError('conflict', 'a connector with this name already exists');
-        const detail = { name, scope, transport, auth, credentialMode, policy };
+        const detail = {
+          ...{ name, scope, transport, auth, credentialMode, policy },
+          ...(plugin && { plugin: plugin.id, server: plugin.server }),
+        };
         await audit(call, 'create', created.value.id, detail);
         return detailOf(call, created.value.id);
       });
@@ -175,14 +191,8 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
   // Takes it away from every session and deletes everybody's credentials for it.
   app.delete('/connectors/:connectorId', async (request, reply) => {
     const removed = await runInTenant(deps, request, reply, async (call) => {
-      const { trx, ctx, now } = call;
       const connector = await manageableConnector(call);
-      const signIns = await listConnectorGrants(trx, ctx, { connectorId: connector.id });
-      const ending = await takeGrants(deps, trx, ctx, signIns);
-      const orphaned = await removeConnector(trx, ctx, { connectorId: connector.id, now });
-      for (const secretId of orphaned) await secrets.revoke(trx, ctx, secretId);
-      await audit(call, 'remove', connector.id, { name: connector.name, credentials: orphaned.length });
-      return { ctx, ending };
+      return { ctx: call.ctx, ending: await removeConnectors(deps, call, [connector]) };
     });
     await endGrants(deps, removed.ctx, removed.ending, request.log);
     return reply.code(204).send();
@@ -330,6 +340,65 @@ function requireEffect(settings: ResolvedSettings, effect: ToolEffect): void {
   throw refusedBy('not_allowed_by_policy', `${key} does not allow "${effect}"`, key, settings[key], { cap });
 }
 
+/**
+ * The plugin whose server a new connector is for, locked until the transaction ends. The address and the
+ * scope are the plugin's: one of a project becomes one of the organization, which only its administrators
+ * can add, and only sessions with the plugin have it.
+ */
+async function pluginOfConnector(
+  call: TenantCall,
+  config: Deps['config'],
+  { url, scope, name }: Pick<CreateConnector, 'scope' | 'name'> & { url: string },
+  wanted: { id: string; server: string },
+): Promise<ConnectorPlugin> {
+  const { trx, ctx } = call;
+  requirePermission(call, 'plugin.use');
+  const plugin = await lockPlugin(trx, ctx, wanted.id);
+  if (!plugin || !canSeePlugin(ctx, plugin)) throw notFound('plugin');
+  const settings = await loadSettings(trx, ctx, config, {
+    userId: ctx.userId,
+    ...(plugin.projectId !== null && { projectId: plugin.projectId }),
+  });
+  if (!pluginServersAllowed(settings, plugin)) {
+    const key = !settings['plugin.enabled'].value
+      ? 'plugin.enabled'
+      : settings['plugin.allowServers'].value
+        ? 'plugin.allowPersonal'
+        : 'plugin.allowServers';
+    throw pluginRefused(settings, key);
+  }
+  if ((plugin.ownerUserId === null) !== (scope === 'organization')) {
+    throw new ApiError(
+      'validation_failed',
+      plugin.ownerUserId === null
+        ? 'a connector of a shared plugin has to be one of the organization'
+        : 'a connector of a personal plugin has to be personal',
+    );
+  }
+  const server = plugin.contents.remoteServers.find((one) => one.name === wanted.server);
+  if (!server) throw notFound('server of the plugin');
+  if (hasPlaceholder(server)) {
+    throw new ApiError(
+      'connector_not_allowed',
+      'the address has a value of the machine in it; add a connector of its own with the whole address',
+    );
+  }
+  if (server.url !== url) {
+    throw new ApiError('conflict', 'the plugin has this server at another address now; look at it again');
+  }
+  const usable = await listConnectors(trx, ctx);
+  if (usable.some((one) => one.plugin?.id === plugin.id && one.plugin.server === server.name)) {
+    throw new ApiError('conflict', 'this server of the plugin has a connector already', {
+      details: { reason: 'server_has_connector' },
+    });
+  }
+  // Both could be in one session, where only one of them would be called by the name.
+  if (usable.some((one) => one.name === name)) {
+    throw new ApiError('conflict', 'a connector with this name already exists');
+  }
+  return { id: plugin.id, name: plugin.name, server: server.name };
+}
+
 /** True when the gateway did it, whatever the connector answered. */
 async function askGateway(
   config: Pick<Deps['config'], 'YOKE_GATEWAY_URL' | 'YOKE_GATEWAY_INTERNAL_URL'>,
@@ -392,6 +461,7 @@ async function viewOf(call: TenantCall, connector: Connector): Promise<Connector
     displayName: connector.displayName,
     scope: connector.ownerUserId === null ? 'organization' : 'personal',
     status: connector.disabledAt ? 'disabled' : 'active',
+    plugin: connector.plugin,
     transport: connector.transport,
     url: connector.url,
     command: connector.command,
@@ -489,6 +559,7 @@ async function sessionConnectors(call: TenantCall, sessionId: string) {
       displayName: connector.displayName,
       scope: connector.ownerUserId === null ? 'organization' : 'personal',
       status: connector.disabledAt ? 'disabled' : 'active',
+      plugin: connector.plugin,
       needsCredential,
       grantedAt: connector.grantedAt.toISOString(),
     });

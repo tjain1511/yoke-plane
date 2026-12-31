@@ -1,6 +1,7 @@
 import {
   type FoundPlugin,
   GitHostKind,
+  hasPlaceholder,
   MAX_PLUGIN_FILES,
   MAX_PLUGIN_PARTS,
   MAX_PLUGIN_TEXT,
@@ -572,18 +573,27 @@ class FolderReader {
         const url = textOf(value['url']) || textOf(value['serverUrl']);
         const command = textOf(value['command']);
         if (command !== '') servers.push(this.#server(name, command, value));
+        else if (url.length > 2_000) this.#notes.add(`The MCP server ${name}: its address is too long.`);
         else if (url !== '') {
-          remoteServers.push({ name, url: url.slice(0, 1_000) });
-          this.#notes.add(
-            `The MCP server ${name}: it is at an address. Add it as a connector, whose rules then apply.`,
-          );
+          const headers = isObject(value['headers']) ? Object.keys(value['headers']) : [];
+          remoteServers.push({ name, url, headers: headers.slice(0, 20).map((one) => one.slice(0, 100)) });
+          this.#notes.add(this.#remoteNote(name, url, textOf(value['type'])));
         } else this.#notes.add(`The MCP server ${name}: it has neither a command nor an address.`);
       }
     }
     return {
       servers: unique('MCP server', servers, this.#notes).slice(0, MAX_PLUGIN_PARTS),
-      remoteServers: remoteServers.slice(0, MAX_PLUGIN_PARTS),
+      remoteServers: unique('MCP server', remoteServers, this.#notes).slice(0, MAX_PLUGIN_PARTS),
     };
+  }
+
+  #remoteNote(name: string, url: string, type: string): string {
+    const what = `The MCP server ${name}`;
+    if (hasPlaceholder({ url })) {
+      return `${what}: its address has a value of the machine in it. Add it as a connector of its own, with the whole address.`;
+    }
+    const old = type === 'sse' ? ' It names an older way to connect, which connectors do not speak.' : '';
+    return `${what}: it is at an address. Sessions get it once somebody adds a connector for it.${old}`;
   }
 
   #server(name: string, command: string, value: Json): PluginServer {

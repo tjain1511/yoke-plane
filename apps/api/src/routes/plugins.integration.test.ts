@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  ConnectorDetail,
   ErrorEnvelope,
   FoundPlugins,
   PluginFileView,
   PluginList,
   PluginUpdate,
   PluginView,
+  SessionConnectorView,
   SessionPluginView,
 } from '@yoke/contracts';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestApi, type TestApi, type TestBrowser } from '../testing/api.ts';
 import { zipOf } from '../testing/zip.ts';
@@ -152,7 +155,11 @@ describe('an import', () => {
     expect((await look()).changed).toBe(false);
     await host.commit('open/updated', { 'hooks/start.sh': '#!/bin/sh\necho other\n' });
     const update = await look();
-    expect(update).toMatchObject({ changed: true, scripts: { changed: ['hooks/start.sh'] } });
+    const nothing = { added: [], changed: [], removed: [] };
+    expect(update).toMatchObject({
+      ...{ changed: true, hooks: nothing, servers: nothing, parts: nothing },
+      scripts: { ...nothing, changed: ['hooks/start.sh'] },
+    });
     const refresh = (acknowledge?: string | null) =>
       member.post<PluginView>(`${ORG}/plugins/${id}/refresh`, {
         commit: update.commit,
@@ -256,5 +263,121 @@ describe('the plugins of a session', () => {
     const theirs = await uploaded(other, 'theirs');
     expect(refused(await put(id, [theirs.id]))).toEqual([404, 'not_found']);
     await member.call('PATCH', `${ORG}/plugins/${usual.id}`, { status: 'disabled' });
+  });
+});
+
+describe('a server of a plugin with an address', () => {
+  const FAR = 'https://mcp.example.test/mcp';
+  const remote = (url = FAR) => ({
+    '.claude-plugin/plugin.json': JSON.stringify({ name: 'remote', description: 'Synthetic.' }),
+    '.mcp.json': JSON.stringify({
+      mcpServers: { far: { type: 'http', url }, odd: { url: 'https://mcp.example.test/${TEAM}' } },
+    }),
+  });
+  const add = async (browser: TestBrowser, name: string, scope: object = { scope: 'personal' }) => {
+    const answer = await browser.post<PluginView>(`${ORG}/plugins`, {
+      ...{ from: 'upload', name, upload: zipped(remote()), ...scope },
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    return answer.body;
+  };
+  const connect = (browser: TestBrowser, { id, name }: PluginView, change: object = {}) =>
+    browser.post<ConnectorDetail>(`${ORG}/connectors`, {
+      ...{ name: `${name}-far`, displayName: 'Far', scope: 'personal', transport: 'http', url: FAR },
+      ...{ auth: 'bearer_token', plugin: { id, server: 'far' }, ...change },
+    });
+  const connectorsOf = async (id: string) =>
+    (await member.get<{ items: SessionConnectorView[] }>(`${ORG}/sessions/${id}/connectors`)).body.items;
+  const status = async (id: string) => (await member.get(`${ORG}/connectors/${id}`)).status;
+
+  it('becomes a connector that a session has with the plugin, and never by itself', async () => {
+    const plugin = await add(member, 'personal-remote');
+    const created = await connect(member, plugin);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { id } = created.body;
+    expect(created.body).toMatchObject({
+      ...{ url: FAR, needsCredential: true, policy: { defaultEffect: 'ask' } },
+      plugin: { id: plugin.id, name: 'personal-remote', server: 'far' },
+    });
+    expect(refused(await connect(member, plugin, { name: 'again' }))).toEqual([409, 'conflict']);
+
+    const session = await api.createSession(member, { pluginIds: [plugin.id] });
+    expect(await connectorsOf(session.id)).toMatchObject([
+      { id, needsCredential: true, plugin: { name: 'personal-remote' } },
+    ]);
+    const put = (sessionId: string, connectorIds: string[]) =>
+      member.call('PUT', `${ORG}/sessions/${sessionId}/connectors`, { connectorIds });
+    // Somebody sends back what they read, or leaves it out: it stays either way.
+    for (const ids of [[id], []]) {
+      expect((await put(session.id, ids)).status).toBe(200);
+      expect(await connectorsOf(session.id)).toHaveLength(1);
+    }
+    const { id: without } = await api.createSession(member, { pluginIds: [] });
+    expect(refused(await put(without, [id]))).toEqual([422, 'connector_not_allowed']);
+    await member.call('PUT', `${ORG}/sessions/${session.id}/plugins`, { pluginIds: [] });
+    expect(await connectorsOf(session.id)).toEqual([]);
+
+    expect((await member.call('DELETE', `${ORG}/plugins/${plugin.id}`)).status).toBe(204);
+    expect(await status(id)).toBe(404);
+    expect((await api.audit()).filter(({ action }) => action === 'connector.remove')).toMatchObject([
+      { detail: { name: 'personal-remote-far', credentials: 0, plugin: plugin.id } },
+    ]);
+  });
+
+  it('is only at the address of the plugin, in its scope, and as far as the settings go', async () => {
+    const plugin = await add(member, 'checked');
+    const attempt = async (change: object, browser = member) =>
+      refused(await connect(browser, plugin, change));
+    expect(await attempt({ url: 'https://other.example.test/' })).toEqual([409, 'conflict']);
+    const server = (name: string) => ({ plugin: { id: plugin.id, server: name } });
+    expect(await attempt(server('none'))).toEqual([404, 'not_found']);
+    expect(await attempt({ ...server('odd'), url: 'https://mcp.example.test/${TEAM}' })).toEqual([
+      ...[422, 'connector_not_allowed'],
+    ]);
+    expect(await attempt({}, other)).toEqual([404, 'not_found']);
+    await setting('plugin.allowServers', false);
+    expect(await attempt({})).toEqual([422, 'not_allowed_by_policy']);
+    await setting('plugin.allowServers', true);
+    expect((await connect(member, plugin)).status).toBe(201);
+  });
+
+  it('of a project needs an administrator, who adds it for the organization', async () => {
+    const { projectId } = api.acme;
+    const plugin = await add(admin, 'of-project', { scope: 'project', projectId });
+    expect(refused(await connect(member, plugin))).toEqual([400, 'validation_failed']);
+    const shared = { scope: 'organization' };
+    expect(refused(await connect(member, plugin, shared))).toEqual([403, 'forbidden']);
+    const created = await connect(admin, plugin, shared);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { id } = await api.createSession(member, { projectId, pluginIds: [plugin.id] });
+    expect(await connectorsOf(id)).toMatchObject([{ id: created.body.id, scope: 'organization' }]);
+  });
+
+  it('loses its connector and the credentials when an update has it at another address', async () => {
+    const source = { host: 'github', url: `${host.url}/open/remote` };
+    await host.addRepository({ fullName: 'open/remote', files: remote() });
+    const { commit } = (await member.post<FoundPlugins>(`${ORG}/plugins/look`, source)).body;
+    const wish = { from: 'git', name: 'moving', scope: 'personal', source, commit };
+    const plugin = (await member.post<PluginView>(`${ORG}/plugins`, wish)).body;
+    const { id } = (await connect(member, plugin)).body;
+    await member.call('PUT', `${ORG}/connectors/${id}/credential`, { credential: 'synthetic' });
+    const update = async (files: Record<string, string>) => {
+      await host.commit('open/remote', files);
+      const look = (await member.post<PluginUpdate>(`${ORG}/plugins/${plugin.id}/look`)).body;
+      const done = await member.post(`${ORG}/plugins/${plugin.id}/refresh`, { commit: look.commit });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      return look.remoteServers;
+    };
+    expect(await update({ 'README.md': 'x' })).toEqual({ added: [], changed: [], removed: [] });
+    expect(await status(id)).toBe(200);
+    const moved = 'https://moved.example.test/mcp';
+    expect(await update(remote(moved))).toMatchObject({
+      ...{ added: [`far: ${moved}`], removed: [`far: ${FAR}`] },
+    });
+    expect(await status(id)).toBe(404);
+    const { rows } = await sql<{ open: number }>`select count(*)::int as open from connector_credentials
+      where connector_id = ${id} and revoked_at is null`.execute(api.db.owner);
+    expect(rows).toEqual([{ open: 0 }]);
+    expect((await connect(member, plugin, { url: moved })).status).toBe(201);
   });
 });

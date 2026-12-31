@@ -469,6 +469,9 @@ export interface Database {
     created_at: Generated<Date>;
     disabled_at: Date | null;
     removed_at: Date | null;
+    plugin_id: string | null;
+    plugin_name: string | null;
+    plugin_server: string | null;
   };
   connector_credentials: {
     id: string;

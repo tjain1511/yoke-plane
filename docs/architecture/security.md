@@ -147,7 +147,7 @@ A plugin is code that somebody else wrote. [0047](decisions/0047-plugins.md) has
 - What runs is shown and agreed to for each version, by a hash that the api computes itself. An update never changes silently what runs.
 - A hook can refuse, and never allow. Answers that would give rights are dropped, and the chat says so. The rules decide after every hook as they do without one.
 - Hooks and servers can read what the agent can read, also files of the harness on this machine. A hook that breaks does not stop a call: it is no replacement for a rule.
-- A server with an address is not started from a plugin. It has to be a connector.
+- A server with an address is reached through the gateway only, as a connector that somebody with the right to add one has made for it. Address, scope and plugin of it never change. The gateway checks for each call that the session has the plugin now. An update that moves the server revokes every credential for it.
 - Paths are checked in the contract. An archive is read in memory, with limits on what comes out of it, and links in it are left out.
 - `plugin.enabled`, `plugin.allowHooks`, `plugin.allowServers` and `plugin.allowedOwners` can be locked by an organization.
 

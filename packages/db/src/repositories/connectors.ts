@@ -1,6 +1,7 @@
 import type {
   ConnectorAuth,
   ConnectorCredentialMode,
+  ConnectorPlugin,
   ConnectorPolicy,
   ConnectorToolChanges,
   ConnectorTransport,
@@ -39,9 +40,11 @@ export interface Connector {
   refreshProblem: string | null;
   createdAt: Date;
   disabledAt: Date | null;
+  /** Set when it is for a server of a plugin: sessions have it with the plugin only. */
+  plugin: ConnectorPlugin | null;
 }
 
-const toConnector = (row: Selectable<Database['connectors']>): Connector => ({
+export const toConnector = (row: Selectable<Database['connectors']>): Connector => ({
   id: row.id,
   ownerUserId: row.owner_user_id,
   name: row.name,
@@ -68,6 +71,10 @@ const toConnector = (row: Selectable<Database['connectors']>): Connector => ({
   refreshProblem: row.refresh_problem,
   createdAt: row.created_at,
   disabledAt: row.disabled_at,
+  plugin:
+    row.plugin_id === null || row.plugin_name === null || row.plugin_server === null
+      ? null
+      : { id: row.plugin_id, name: row.plugin_name, server: row.plugin_server },
 });
 
 /**
@@ -77,7 +84,7 @@ const toConnector = (row: Selectable<Database['connectors']>): Connector => ({
 export const CONNECTOR_CHANGES_CHANNEL = 'connector_changes';
 
 /** Sent on commit. */
-async function notifyChange(trx: Trx, { organizationId }: TenantScope): Promise<void> {
+export async function notifyConnectorChange(trx: Trx, { organizationId }: TenantScope): Promise<void> {
   await sql`select pg_notify(${CONNECTOR_CHANGES_CHANNEL}, ${organizationId})`.execute(trx);
 }
 
@@ -96,7 +103,11 @@ export type NewConnector = Pick<
   | 'credentialVariable'
   | 'credentialMode'
   | 'policy'
-> & { now: Date };
+> & {
+  /** Lock the plugin, and check that the server has no connector yet. */
+  plugin?: ConnectorPlugin | undefined;
+  now: Date;
+};
 
 /** Refuses a name that the same owner already uses. */
 export async function createConnector(
@@ -126,11 +137,17 @@ export async function createConnector(
       policy_locked: input.policy.locked,
       created_by: ctx.userId,
       created_at: input.now,
+      plugin_id: input.plugin?.id ?? null,
+      plugin_name: input.plugin?.name ?? null,
+      plugin_server: input.plugin?.server ?? null,
     })
     .onConflict((conflict) => conflict.doNothing())
     .returningAll()
     .executeTakeFirst();
-  return row ? ok(toConnector(row)) : err('name_taken');
+  if (!row) return err('name_taken');
+  // Sessions that have the plugin have it from now on.
+  if (input.plugin) await notifyConnectorChange(trx, ctx);
+  return ok(toConnector(row));
 }
 
 /** Those a user may use: the organization's, then their own, by name. */
@@ -142,6 +159,23 @@ export async function listConnectors(trx: Trx, ctx: TenantContext): Promise<Conn
     .where('removed_at', 'is', null)
     .where((eb) => eb.or([eb('owner_user_id', 'is', null), eb('owner_user_id', '=', ctx.userId)]))
     .orderBy('owner_user_id', (order) => order.asc().nullsFirst())
+    .orderBy('name')
+    .execute();
+  return rows.map(toConnector);
+}
+
+/** Those for the servers of a plugin. */
+export async function listPluginConnectors(
+  trx: Trx,
+  tenant: TenantScope,
+  pluginId: string,
+): Promise<Connector[]> {
+  const rows = await trx
+    .selectFrom('connectors')
+    .selectAll()
+    .where('organization_id', '=', tenant.organizationId)
+    .where('plugin_id', '=', pluginId)
+    .where('removed_at', 'is', null)
     .orderBy('name')
     .execute();
   return rows.map(toConnector);
@@ -192,7 +226,7 @@ export async function updateConnector(
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', connectorId)
     .execute();
-  await notifyChange(trx, tenant);
+  await notifyConnectorChange(trx, tenant);
 }
 
 /**
@@ -231,7 +265,7 @@ export async function removeConnector(
     .where('connector_id', '=', connectorId)
     .returning('client_secret_id')
     .execute();
-  await notifyChange(trx, tenant);
+  await notifyConnectorChange(trx, tenant);
   return [
     ...credentials.map(({ secret_id }) => secret_id),
     ...clients.flatMap(({ client_secret_id }) => client_secret_id ?? []),
@@ -280,7 +314,7 @@ export async function recordConnectorTools(
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', input.connectorId)
     .execute();
-  if (changed) await notifyChange(trx, tenant);
+  if (changed) await notifyConnectorChange(trx, tenant);
 }
 
 /** Keeps the last list, so that a server that is down for a moment does not lose its tools. */
@@ -449,74 +483,5 @@ export async function putConnectorToolRule(
       )
       .execute();
   }
-  await notifyChange(trx, ctx);
-}
-
-// ---------------------------------------------------------------- Connectors of a session
-
-export type GrantedConnector = Connector & { grantedAt: Date };
-
-/** What the session's agent may use now, disabled connectors included, by name. */
-export async function listSessionConnectors(
-  trx: Trx,
-  tenant: TenantScope,
-  sessionId: string,
-): Promise<GrantedConnector[]> {
-  const rows = await trx
-    .selectFrom('session_connectors as g')
-    .innerJoin('connectors as c', 'c.id', 'g.connector_id')
-    .selectAll('c')
-    .select('g.granted_at')
-    .where('g.organization_id', '=', tenant.organizationId)
-    .where('g.session_id', '=', sessionId)
-    .where('c.removed_at', 'is', null)
-    .orderBy('c.name')
-    .execute();
-  return rows.map(({ granted_at, ...row }) => ({ ...toConnector(row), grantedAt: granted_at }));
-}
-
-/**
- * Replaces the session's connectors. Lock the session, and check that its owner may use every one of
- * them and that no two have the same name.
- */
-export async function setSessionConnectors(
-  trx: Trx,
-  ctx: TenantContext,
-  input: { sessionId: string; connectors: Pick<Connector, 'id' | 'name'>[]; now: Date },
-): Promise<{ granted: string[]; revoked: string[] }> {
-  const before = await trx
-    .selectFrom('session_connectors')
-    .select('connector_id')
-    .where('organization_id', '=', ctx.organizationId)
-    .where('session_id', '=', input.sessionId)
-    .execute();
-  const had = new Set(before.map(({ connector_id }) => connector_id));
-  const wanted = new Set(input.connectors.map(({ id }) => id));
-  const revoked = [...had].filter((id) => !wanted.has(id));
-  const added = input.connectors.filter(({ id }) => !had.has(id));
-  if (revoked.length > 0) {
-    await trx
-      .deleteFrom('session_connectors')
-      .where('organization_id', '=', ctx.organizationId)
-      .where('session_id', '=', input.sessionId)
-      .where('connector_id', 'in', revoked)
-      .execute();
-  }
-  if (added.length > 0) {
-    await trx
-      .insertInto('session_connectors')
-      .values(
-        added.map(({ id, name }) => ({
-          organization_id: ctx.organizationId,
-          session_id: input.sessionId,
-          connector_id: id,
-          connector_name: name,
-          granted_by: ctx.userId,
-          granted_at: input.now,
-        })),
-      )
-      .execute();
-  }
-  if (added.length + revoked.length > 0) await notifyChange(trx, ctx);
-  return { granted: added.map(({ id }) => id), revoked };
+  await notifyConnectorChange(trx, ctx);
 }

@@ -12,6 +12,7 @@ import {
   UpdateConnector,
 } from '@yoke/contracts';
 import { demoId, SESSION_IDS, timestamps } from './demo-data.ts';
+import { PLUGIN_IDS, pluginViews } from './demo-plugins.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -24,6 +25,8 @@ export const CONNECTOR_IDS = {
   crm: demoId('012', 5),
   design: demoId('012', 6),
   calendar: demoId('012', 7),
+  /** Of the plugin `delivery`. */
+  board: demoId('012', 8),
 } as const;
 
 type Tool = Pick<ConnectorToolView, 'name' | 'description' | 'annotations' | 'rules'>;
@@ -82,6 +85,7 @@ export function connectorDetails(now: number): ConnectorDetail[] {
       {
         scope: 'organization',
         status: 'active',
+        plugin: null,
         transport: 'http',
         command: null,
         args: [],
@@ -239,6 +243,20 @@ export function connectorDetails(now: number): ConnectorDetail[] {
       },
       [],
     ),
+    connector(
+      {
+        id: CONNECTOR_IDS.board,
+        name: 'delivery-board',
+        displayName: 'Delivery board',
+        url: 'https://board.example.test/mcp',
+        plugin: { id: PLUGIN_IDS.delivery, name: 'delivery', server: 'board' },
+        credential: credential('3fd1c09e', 1, -2 * DAY),
+      },
+      [
+        tool('list_cards', 'Lists the cards of a board.', { readOnly: true }),
+        tool('move_card', 'Moves a card to another column.'),
+      ],
+    ),
   ];
 }
 
@@ -249,8 +267,8 @@ export const listConnectors = (details: ConnectorDetail[]) => ({
 });
 
 export const grantedOf = (connector: ConnectorView, grantedAt: string): SessionConnectorView => {
-  const { id, name, displayName, scope, status, needsCredential } = connector;
-  return { id, name, displayName, scope, status, needsCredential, grantedAt };
+  const { id, name, displayName, scope, status, plugin, needsCredential } = connector;
+  return { id, name, displayName, scope, status, plugin, needsCredential, grantedAt };
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -261,6 +279,8 @@ const FOUND = [
   tool('search', 'Finds entries by their text.', { readOnly: true }),
   tool('create_entry', 'Adds an entry.'),
 ];
+
+const pluginName = (id: string) => pluginViews(0).find((plugin) => plugin.id === id)?.name ?? 'plugin';
 
 /** The part of the demo backend behind the connectors. Credentials go nowhere. */
 export function createDemoConnectors(now: number) {
@@ -292,6 +312,7 @@ export function createDemoConnectors(now: number) {
       ...input,
       id: crypto.randomUUID(),
       policy: input.policy ?? template.policy,
+      plugin: http?.plugin ? { ...http.plugin, name: pluginName(http.plugin.id) } : null,
       url: http?.url ?? null,
       command: stdio?.command ?? null,
       args: stdio?.args ?? [],
@@ -461,10 +482,17 @@ export function createDemoConnectors(now: number) {
   const grant = (sessionId: string, connectorIds: string[]) => {
     granted.set(sessionId, connectorIds);
   };
-  function sessionRoute(sessionId: string, method: string, body: unknown): Response {
+  function sessionRoute(
+    sessionId: string,
+    method: string,
+    body: unknown,
+    pluginIds: readonly string[],
+  ): Response {
     if (method === 'PUT') grant(sessionId, PutSessionConnectors.parse(body).connectorIds);
     const ids = granted.get(sessionId) ?? [];
-    const items = connectors.filter(({ id }) => ids.includes(id));
+    const items = connectors.filter(({ id, plugin }) =>
+      plugin ? pluginIds.includes(plugin.id) : ids.includes(id),
+    );
     return json({
       items: items.map((connector) => grantedOf(connector, new Date(now).toISOString())),
       nextCursor: null,

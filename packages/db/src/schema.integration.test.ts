@@ -486,6 +486,9 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     created_at: 'timestamptz',
     disabled_at: 'timestamptz?',
     removed_at: 'timestamptz?',
+    plugin_id: 'uuid?',
+    plugin_name: 'text?',
+    plugin_server: 'text?',
   },
   connector_credentials: {
     id: 'uuid',

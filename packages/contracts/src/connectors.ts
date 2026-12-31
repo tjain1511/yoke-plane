@@ -80,6 +80,10 @@ const common = {
   policy: CheckedPolicy.optional(),
 };
 
+/** The MCP server of a plugin that a connector is for, by the plugin's name for it. */
+export const ConnectorPlugin = z.object({ id: Id, name: z.string(), server: z.string() });
+export type ConnectorPlugin = z.infer<typeof ConnectorPlugin>;
+
 const HttpConnector = z.strictObject({
   ...common,
   transport: z.literal('http'),
@@ -99,6 +103,12 @@ const HttpConnector = z.strictObject({
   auth: ConnectorAuth,
   /** The header that carries the credential. Required for `static_header`, and only for it. */
   headerName: HeaderName.optional(),
+  /**
+   * For a server that a plugin has at an address. Sessions then have the connector while they have the
+   * plugin, and never by itself. `url` and `scope` have to be those of the plugin: its own person's for a
+   * personal plugin, and otherwise the organization's.
+   */
+  plugin: z.strictObject({ id: Id, server: z.string().min(1).max(100) }).optional(),
 });
 
 const StdioConnector = z.strictObject({
@@ -294,6 +304,8 @@ export const ConnectorView = z.object({
   displayName: z.string(),
   scope: ConnectorScope,
   status: ConnectorStatus,
+  /** Set for a connector that comes with a plugin. A session cannot choose it by itself. */
+  plugin: ConnectorPlugin.nullable(),
   transport: ConnectorTransport,
   url: z.string().nullable(),
   command: z.string().nullable(),
@@ -352,7 +364,10 @@ export type ConnectorToolView = z.infer<typeof ConnectorToolView>;
 export const ConnectorDetail = ConnectorView.extend({ tools: z.array(ConnectorToolView) });
 export type ConnectorDetail = z.infer<typeof ConnectorDetail>;
 
-/** Replaces the connectors of a session. Calls feel it at once, the agent's tool list next turn. */
+/**
+ * Replaces the connectors that were chosen for a session. Those of its plugins stay whether they are named
+ * or not. Calls feel it at once, the agent's tool list next turn.
+ */
 export const PutSessionConnectors = z.strictObject({ connectorIds: ConnectorIds });
 export type PutSessionConnectors = z.infer<typeof PutSessionConnectors>;
 
@@ -363,6 +378,8 @@ export const SessionConnectorView = z.object({
   displayName: z.string(),
   scope: ConnectorScope,
   status: ConnectorStatus,
+  /** Set when the session has it because it has the plugin. It cannot be taken away by itself. */
+  plugin: ConnectorPlugin.nullable(),
   needsCredential: z.boolean(),
   grantedAt: Timestamp,
 });
