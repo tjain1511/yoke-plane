@@ -479,7 +479,7 @@ async function* callTool(
     const place = { cwd: turn.workdir, env, signal: control.signal };
     const { ok, text } = await callServerTool(started, { name: tool, args }, place);
     yield await completed(ok, text);
-    return ok ? `${server}/${tool} ran` : `${server}/${tool} failed: ${text}`;
+    return ok ? `${server}/${tool} ran: ${text}` : `${server}/${tool} failed: ${text}`;
   }
   if (server === 'yoke' && turn.gatewayUrl !== null) {
     const { ok, text } = await callGatewayTool(turn.gatewayUrl, { name: tool, args }, control.signal);
