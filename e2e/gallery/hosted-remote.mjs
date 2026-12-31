@@ -1,9 +1,11 @@
 // Steps of `HOSTED_CHECK=experience` for the ways to the machine of a session: `terminal-tabs`,
 // `ports-auto`, `ports-private` (after `ports-auto`) and `ssh-endpoint`. Started by hosted-work.mjs.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { get } from 'node:https';
+import { connect as connectTcp } from 'node:net';
 import { connect as connectTls } from 'node:tls';
 import { performance } from 'node:perf_hooks';
 import { URL } from 'node:url';
@@ -175,6 +177,45 @@ export function remote(
       });
     });
 
+  /**
+   * The client of OpenSSH, as editors start it: a script right behind the request, whose input stays open,
+   * and beside it a way to a port of the machine.
+   */
+  async function likeAnEditor({ server, username }) {
+    const [proxy, there] = [42_022, PORT + 2];
+    const options = ['StrictHostKeyChecking=no', 'UserKnownHostsFile=/dev/null', 'LogLevel=ERROR'];
+    const program = spawn('ssh', [
+      ...['-T', '-D', `127.0.0.1:${proxy}`, '-p', `${server.port}`],
+      ...options.flatMap((option) => ['-o', option]),
+      `${username}@${server.host}`,
+    ]);
+    try {
+      let out = '';
+      program.stdout.on('data', (data) => (out += data));
+      const serve = `require("http").createServer((q,s)=>s.end("through "+q.url)).listen(${there},()=>console.log("serves"))`;
+      program.stdin.write(`cat <<END\nstarted\nEND\nnode -e '${serve}' &\nwhile sleep 1; do echo tick; done\n`);
+      const from = performance.now();
+      while (!/serves/.test(out) || !/tick/.test(out)) {
+        assert.equal(program.exitCode, null, 'ssh ended');
+        assert.ok(since(from) < START, `ssh printed only ${JSON.stringify(out)}`);
+        await page.waitForTimeout(100);
+      }
+      const socket = connectTcp(proxy, '127.0.0.1');
+      socket.write(Uint8Array.of(5, 1, 0));
+      await once(socket, 'data');
+      socket.write(Uint8Array.of(5, 1, 0, 1, 127, 0, 0, 1, there >> 8, there & 255));
+      const [answer] = await once(socket, 'data');
+      assert.equal(answer[1], 0, 'the port could not be reached');
+      socket.write('GET /socks HTTP/1.0\r\n\r\n');
+      let text = '';
+      for await (const data of socket) text += data;
+      assert.match(text, /through \/socks/);
+      done('a script and a port through `ssh -T -D`, as an editor uses them');
+    } finally {
+      program.kill();
+    }
+  }
+
   async function sshEndpoint() {
     await begin();
     await check('SSH leads to the directory of the session, and is cut when it is taken back', async () => {
@@ -190,6 +231,7 @@ export function remote(
         });
       });
       assert.ok(Array.isArray(names));
+      await likeAnEditor(opened);
       const cut = once(client, 'close');
       const asked = performance.now();
       await api('DELETE', `${access()}/${opened.grant.id}`);
