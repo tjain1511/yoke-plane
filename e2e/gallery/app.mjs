@@ -916,6 +916,25 @@ const PAGES = [
     ready: (page) => workspace(page).getByRole('group', { name: 'Text of web/src/export/csv.ts' }),
   },
   {
+    name: 'workspace-file-link',
+    milestone: 'm19',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Open report.ts at line 8 in the workspace' }).click();
+      return workspace(page).getByRole('group', { name: 'Text of web/src/export/report.ts' });
+    },
+  },
+  {
+    name: 'workspace-file-link-output',
+    milestone: 'm19',
+    path: chat(5),
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'the summary: open summary.md in the workspace' }).click();
+      return workspace(page).getByRole('group', { name: 'Preview of outputs/summary.md' });
+    },
+  },
+  {
     name: 'workspace-tree',
     milestone: 'm14',
     path: `${chat(5)}?view=files`,

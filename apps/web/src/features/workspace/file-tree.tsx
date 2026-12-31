@@ -182,6 +182,11 @@ function Note({
   );
 }
 
+/** A folder that somebody came for can be far down. */
+const reveal = (item: HTMLElement | null) => {
+  item?.scrollIntoView({ block: 'nearest' });
+};
+
 function Entry({
   entry,
   path,
@@ -212,6 +217,7 @@ function Entry({
   return (
     <>
       <li
+        ref={isDirectory && selected === path ? reveal : null}
         role="treeitem"
         aria-label={[name, ...notes.filter((note) => note !== false && note !== null)].join(', ')}
         aria-level={depth + 1}

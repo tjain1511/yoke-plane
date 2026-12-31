@@ -1,6 +1,6 @@
 import { cn, IconButton, Input } from '@yoke/ui';
 import { EyeOff, Eye, FileSearch, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '../../api/workspace-queries.ts';
 import { useDebounced } from '../../lib/use-debounced.ts';
 import { FileTree, type OpenDirectories } from './file-tree.tsx';
@@ -13,9 +13,15 @@ import { useWorkspaceContext } from './workspace-context.ts';
 export type Opened = ReadonlyMap<string, boolean>;
 
 /** The files of the workspace: the tree, and beside it the one that is read. */
-export function FilesView({ opened, onOpened }: { opened: Opened; onOpened: (opened: Opened) => void }) {
+export function FilesView({
+  opened,
+  onOpened,
+}: {
+  opened: Opened;
+  onOpened: Dispatch<SetStateAction<Opened>>;
+}) {
   const { outputs, place, go, preferences, prefer } = useWorkspaceContext();
-  const { path = '', commit } = place;
+  const { path = '', folder = '', commit, line } = place;
   const [text, setText] = useState('');
   const directories = useMemo<OpenDirectories>(() => {
     const above = new Set(directoriesAbove(path));
@@ -26,6 +32,12 @@ export function FilesView({ opened, onOpened }: { opened: Opened; onOpened: (ope
       },
     };
   }, [opened, onOpened, path]);
+  // Once for each folder that somebody came for, so that it can be closed again.
+  useEffect(() => {
+    if (folder === '') return;
+    const above = [...directoriesAbove(folder), folder];
+    onOpened((before) => new Map([...before, ...above.map((one) => [one, true] as const)]));
+  }, [folder, onOpened]);
   if (!outputs.files.available) return <Unavailable />;
   const select = (chosen: string) => {
     onOpened(new Map([...opened, ...directoriesAbove(chosen).map((one) => [one, true] as const)]));
@@ -83,7 +95,7 @@ export function FilesView({ opened, onOpened }: { opened: Opened; onOpened: (ope
         </Toolbar>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {text.trim() === '' ? (
-            <FileTree selected={path === '' ? null : path} directories={directories} onSelect={select} />
+            <FileTree selected={path || folder || null} directories={directories} onSelect={select} />
           ) : (
             <Found text={text.trim()} selected={path} onSelect={select} />
           )}
@@ -96,9 +108,10 @@ export function FilesView({ opened, onOpened }: { opened: Opened; onOpened: (ope
         </div>
       ) : (
         <FileView
-          key={`${path} ${commit ?? ''}`}
+          key={`${path} ${commit ?? ''} ${String(line)}`}
           path={path}
           commit={commit ?? null}
+          line={line ?? null}
           onBack={() => {
             go({ view: 'files' });
           }}

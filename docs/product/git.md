@@ -78,6 +78,8 @@ The agent can commit and push itself if you ask it to; the section shows that to
 
 The first three read from the machine, so it has to run, and only the owner of the session has them. Outputs stay when the machine sleeps or is gone. An administrator can turn both off and set the sizes under **Rules and limits** (`workspace.*`).
 
+A link in a message to a file on the machine opens it here, at its line if the link names one. A file in `outputs` opens among the outputs, also without the machine. For a file that is gone or outside of the workspace, a message says so.
+
 ### Disconnect
 
 **Disconnect** deletes the stored credential. Your sessions keep their files and can no longer fetch or push. With the App, its access to your account also ends at GitHub, so every organization here that uses the same App needs a new connection. A pasted token keeps working at the host until you delete it there.

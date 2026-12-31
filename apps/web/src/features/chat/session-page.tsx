@@ -17,9 +17,9 @@ import { usePages } from '../ports/use-pages.ts';
 import { useTerminals } from '../terminal/kept-terminals.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
 import { useTerminalAccess } from '../terminal/use-terminal-access.ts';
-import { OpenWorkspaceContext } from '../workspace/open-workspace.ts';
 import { changeDirectory, mentionOf } from '../workspace/paths.ts';
 import { usePlace } from '../workspace/use-place.ts';
+import { WorkspaceLinks } from '../workspace/workspace-links.tsx';
 import { WorkspaceSkeleton } from '../workspace/workspace-skeleton.tsx';
 import { StopActivityContext } from './activity-stop.tsx';
 import { ConversationSkeleton, HeaderSkeleton } from './chat-skeleton.tsx';
@@ -152,7 +152,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   return (
     <MachineContext value={mayReach ? { ports, connect: setSshTarget } : null}>
       <StopActivityContext value={stopActivity}>
-        <OpenWorkspaceContext value={go}>
+        <WorkspaceLinks org={slug} sessionId={session.id} go={go}>
           <SessionHeader
             org={slug}
             session={session}
@@ -300,7 +300,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
               }}
             />
           )}
-        </OpenWorkspaceContext>
+        </WorkspaceLinks>
       </StopActivityContext>
     </MachineContext>
   );

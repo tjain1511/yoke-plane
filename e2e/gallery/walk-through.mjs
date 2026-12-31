@@ -853,6 +853,38 @@ async function repositories(admin, member) {
   await workspace.waitFor({ state: 'hidden' });
   done('they read a file, a commit and an artifact beside the conversation');
 
+  const session = new URL(member.url()).pathname.split('/').at(-1);
+  const { directory } = await call(member, 'POST', `/sessions/${session}/workspace/query`, {
+    kind: 'overview',
+  });
+  await send(
+    member,
+    [
+      '/write $YOKE_OUTPUTS/linked.md Opened from the message',
+      `Created [linked.md](${directory}/outputs/linked.md), [notes](notes/today.md:1) and [nothing](notes/gone.md).`,
+    ].join('\n'),
+  );
+  const answered = log(member).getByText('Echo: Created');
+  await answered.waitFor({ timeout: START });
+  await button(member, 'Send').waitFor();
+  const linked = (name) => answered.getByRole('button', { name });
+  await linked('Open linked.md in the workspace').click();
+  await workspace.getByRole('tab', { name: 'Outputs', selected: true }).waitFor();
+  await workspace.getByRole('group', { name: 'Preview of outputs/linked.md' }).waitFor();
+  await workspace.getByText('Opened from the message').waitFor();
+  await look(member, 'm19-real-file-link');
+  await linked('notes: open today.md at line 1 in the workspace').click();
+  await workspace.getByText('Written by the agent').waitFor();
+  await linked('nothing: open gone.md in the workspace').click();
+  await member.getByText('This file no longer exists', { exact: true }).waitFor();
+  // The browser reports that the machine has no such file, in the repository or above it.
+  const missing = 'member: console: .* status of 422 .*';
+  assert.match(problems.splice(0).join('\n'), new RegExp(`^${missing}\n${missing}$`));
+  assert.equal(new URL(member.url()).pathname.split('/').at(-1), session);
+  await button(member, 'Workspace').click();
+  await workspace.waitFor({ state: 'hidden' });
+  done('links of a message to files opened them beside the conversation');
+
   const { id } = await call(admin, 'POST', '/provider-profiles', {
     kind: 'local',
     name: 'second',

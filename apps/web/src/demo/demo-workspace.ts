@@ -327,7 +327,10 @@ export function createDemoWorkspace(now: number) {
       case 'file': {
         const { kind, path, offset } = query;
         const file = FILES[path];
-        if (!file) return { problem: 'not_found' };
+        if (!file) {
+          const isFolder = Object.keys(FILES).some((one) => one.startsWith(`${path}/`));
+          return { problem: isFolder ? 'wrong_kind' : 'not_found' };
+        }
         const inRepository = path.startsWith(`${REPOSITORY}/`);
         return {
           ...{ kind, path, offset, modifiedAt: at(-HOUR), fileKind: file.kind ?? 'text' },
