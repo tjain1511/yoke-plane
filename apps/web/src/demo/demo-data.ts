@@ -302,6 +302,11 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
   broken: () => [{ ...turn, type: 'turn.failed', error: 'provision_failed' }],
   streaming: () => [
     { ...turn, type: 'turn.started' },
+    {
+      ...{ ...turn, type: 'hook.ran', plugin: 'delivery', event: 'SessionStart' },
+      ...{ ok: true, exitCode: 0, durationMs: 38, output: 'Follow the plan of the team.' },
+    },
+    { ...turn, type: 'command.used', command: 'delivery:ship' },
     { ...turn, type: 'skill.used', skill: 'review-change', callId: '0' },
     {
       ...turn,

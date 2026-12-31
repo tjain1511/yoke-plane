@@ -261,6 +261,7 @@ const GROUP_OF: Record<Area, string> = {
   model: 'Models',
   connector: 'Connectors',
   skill: 'Skills',
+  plugin: 'Plugins',
   connections: 'Connections',
   git: 'Repositories',
   quota: 'Quotas and budget',

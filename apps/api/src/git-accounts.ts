@@ -13,6 +13,7 @@ import {
 } from '@yoke/db';
 import {
   type GitCredential,
+  type HostArchive,
   type HostFiles,
   type ReadFiles,
   type GitHost,
@@ -250,6 +251,18 @@ export class GitAccounts {
     const host = this.host(kind);
     if (!account) return host.readFiles(null, fullName, input);
     return this.#asking(tenant, account, ({ token }) => host.readFiles(token, fullName, input));
+  }
+
+  /** All files of a commit. Without an account only what everybody can read. */
+  readArchive(
+    tenant: TenantScope,
+    { host: kind, account }: { host: GitHostKind; account: GitAccount | null },
+    fullName: string,
+    ref: string | null,
+  ): Promise<HostArchive> {
+    const host = this.host(kind);
+    if (!account) return host.readArchive(null, fullName, ref);
+    return this.#asking(tenant, account, ({ token }) => host.readArchive(token, fullName, ref));
   }
 
   // ---------------------------------------------------------------- Pull requests

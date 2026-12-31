@@ -7,6 +7,9 @@ import type { GitHost, HostFileEntry, HostFiles, ReadFiles } from './host.ts';
 /** A page of 100 repositories is about 700 KB. */
 const MAX_RESPONSE_BYTES = 5_000_000;
 const MAX_HOPS = 3;
+/** A repository in one zip file. */
+const MAX_ARCHIVE_BYTES = 48 * 1024 * 1024;
+const ARCHIVE_TIMEOUT_MS = 60_000;
 
 export interface RestRequest {
   method?: string;
@@ -24,6 +27,11 @@ export interface Rest {
    */
   request: (path: string, authorization: string | null, options: RestRequest) => Promise<Response>;
   read: <Schema extends z.ZodType>(response: Response, schema: Schema) => Promise<z.output<Schema>>;
+  /**
+   * Reads a file of any size up to a limit. Hosts send the asker on to another address for those, where the
+   * sign-in does not go.
+   */
+  download: (path: string, authorization: string | null) => Promise<Uint8Array>;
   /** Asks for a repository as git does before it clones or pushes. See `GitHost.gitAccess`. */
   gitAccess: GitHost['gitAccess'];
   /** Everything that goes wrong between this process and the host becomes a `GitHostError`. */
@@ -62,8 +70,42 @@ export function createRest({
     maxResponseBytes: 256_000,
     cut: true,
   });
+  const outboundFile = createOutboundFetch({
+    allowPrivate,
+    timeoutMs: ARCHIVE_TIMEOUT_MS,
+    maxResponseBytes: MAX_ARCHIVE_BYTES,
+  });
+  /** Every status that is no answer as an error. */
+  const refusal = (response: Response): GitHostError => {
+    const { status } = response;
+    if (status === 401) return new GitHostError('token_refused', `${name} does not accept the token`);
+    const limited =
+      response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after');
+    if (status === 429 || (status === 403 && limited)) {
+      return new GitHostError('rate_limited', `${name} asks to wait before the next request`);
+    }
+    if ([301, 302, 307, 308, 403, 404, 451].includes(status)) {
+      return explain(response) ?? new GitHostError('no_access', `${name} does not show this to the account`);
+    }
+    return new GitHostError(
+      status >= 500 ? 'unreachable' : 'unexpected',
+      `${name} answered with status ${String(status)}`,
+    );
+  };
   return {
     outbound,
+    download: async (path, authorization) => {
+      let url = `${apiUrl}${path}`;
+      for (let hops = 0; ; hops++) {
+        const signIn = authorization !== null && url.startsWith(`${apiUrl}/`) ? { authorization } : {};
+        const response = await outboundFile(url, { headers: { 'user-agent': 'yoke', ...signIn } });
+        const location = response.headers.get('location');
+        const isMoved = [301, 302, 307, 308].includes(response.status) && location !== null;
+        if (response.status === 200) return new Uint8Array(await response.arrayBuffer());
+        if (!isMoved || hops === MAX_HOPS || !URL.canParse(location, url)) throw refusal(response);
+        url = new URL(location, url).href;
+      }
+    },
     gitAccess: async (fullName, credential, wants) => {
       const service = wants === 'write' ? 'git-receive-pack' : 'git-upload-pack';
       const addressOf = (repository: string) => `${webUrl}/${repository}.git/info/refs?service=${service}`;
@@ -122,21 +164,7 @@ export function createRest({
       }
       const { status } = response;
       if ((status >= 200 && status < 300) || also.includes(status)) return response;
-      if (status === 401) throw new GitHostError('token_refused', `${name} does not accept the token`);
-      const limited =
-        response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after');
-      if (status === 429 || (status === 403 && limited)) {
-        throw new GitHostError('rate_limited', `${name} asks to wait before the next request`);
-      }
-      if ([301, 302, 307, 308, 403, 404, 451].includes(status)) {
-        const why = explain(response);
-        if (why) throw why;
-        throw new GitHostError('no_access', `${name} does not show this to the account`);
-      }
-      throw new GitHostError(
-        status >= 500 ? 'unreachable' : 'unexpected',
-        `${name} answered with status ${String(status)}`,
-      );
+      throw refusal(response);
     },
     read: async (response, schema) => {
       const parsed = schema.safeParse(await response.json().catch(() => undefined));

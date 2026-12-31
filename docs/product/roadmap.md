@@ -70,6 +70,12 @@ Reusable instructions that work with every harness, as connectors do.
 
 **Done when:** a person adds a skill once, sessions with Claude Code, Codex and Antigravity use it, and it is gone from the next turn after it was switched off.
 
+## M20 · Plugins
+
+Skills, commands, subagents, hooks and MCP servers that somebody packed together, in every harness.
+
+**Done when:** a person adds a public plugin repository, sees and agrees to what it runs, uses its commands, skills, hooks and servers in sessions with Claude Code, Codex and Antigravity, and all of it is gone from the next turn after it was switched off.
+
 ## Not planned
 
 Private networks for machines of Daytona and Railway, until it is known what their sandboxes allow; see [../progress/blockers.md](../progress/blockers.md). Machines of AWS EC2 have them (M18-04).

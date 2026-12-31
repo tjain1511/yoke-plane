@@ -16,14 +16,21 @@ export interface SkillChoicesProps {
   selected: readonly string[];
   /** While a change is on its way. */
   busy?: boolean;
+  label?: string;
   onChange: (selected: string[]) => void;
 }
 
 /** What is disabled cannot be chosen, but what is chosen can always be taken away. */
-export function SkillChoices({ choices, selected, busy = false, onChange }: SkillChoicesProps) {
+export function SkillChoices({
+  choices,
+  selected,
+  busy = false,
+  label = 'Skills',
+  onChange,
+}: SkillChoicesProps) {
   const listId = useId();
   return (
-    <ul aria-label="Skills" className="grid gap-3">
+    <ul aria-label={label} className="grid gap-3">
       {choices.map(({ id, name, description, scope, disabled }) => {
         const checked = selected.includes(id);
         const inputId = `${listId}-${id}`;

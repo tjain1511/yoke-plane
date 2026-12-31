@@ -231,6 +231,14 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M19-01 · review · Always the latest harness: a harness version in a provider profile is an exact one or `latest`, a switch for each harness that is off by default, and new profiles start with the supported versions (owner's request of 2026-12-30) — checked with the unit and integration tests and the provider form in Chromium with invented data; the install functions ran against the real registries in a container. On the hosted installation (Daytona, real accounts, 2026-12-31) each of the three was installed as `latest` and answered; Codex was newer than the supported version. Missing: EC2 and Railway (M4-03)
 - M19-02 · review · Delete provider profiles: refused while a machine, turn, webhook or setting needs one, leftover machines destroyed before its credentials are revoked, and **Remove anyway** to skip that. Decision 0046 (owner's request of 2026-12-30) — checked with the integration tests of the database, the api and the worker that belong to it, and in a browser on the hosted installation (Daytona, 2026-12-31): refused while a session has a machine, and gone otherwise. Missing there: a leftover machine, **Remove anyway**, and a webhook or a setting in the way
 
+## M20 · Plugins
+
+- M20-01 · review · Plugins as records of the platform: read from a repository, a marketplace file or an upload; shown with everything they run before anything is stored; a word for what runs, again when an update changes it; scopes, seven settings, audit, row-level security, API. Decision 0047 (owner's request of 2026-12-31)
+- M20-02 · review · Delivery with each turn to Claude Code, Codex, Antigravity and the scripted harness: skills, commands, subagents, hooks through one runner that never gives rights, MCP servers over stdio. After M20-01 — with the real CLIs and a stand-in for the model
+- M20-03 · review · Plugins in the web app: pages in the settings, choice beside the message box and in the details, commands after `/`, lines in the chat for hooks and commands. After M20-01
+- M20-04 · todo · MCP servers with an address: offered as "connector of plugin X", through the gateway, with the address checks, the rules and the permission to add connectors; their secrets as references. After M20-02. Done when a remote server of a plugin is called through the gateway, is refused for a private address, and is gone with the plugin
+- M20-05 · todo · Proof on a hosted installation with real models of all three harnesses (`e2e/gallery/hosted-plugins.mjs`): the start hook of superpowers is seen, a command from the menu works, a skill is used, a tool of a bundled server is called, and all of it is gone after switching off. After M20-03 and a deployment
+
 ## M4 onwards
 
 Broken down as each milestone nears. Epics are listed in [../product/roadmap.md](../product/roadmap.md).

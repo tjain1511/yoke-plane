@@ -4,7 +4,7 @@ import { explainExhausted } from '../automation/account-pools.ts';
 
 /** The control of the composer where a refusal can be answered. */
 export type ChoiceName =
-  'project' | 'repository' | 'agent' | 'provider' | 'connectors' | 'skills' | 'secrets' | 'mode';
+  'project' | 'repository' | 'agent' | 'provider' | 'connectors' | 'skills' | 'plugins' | 'secrets' | 'mode';
 
 const CHOICE_OF_CODE: Partial<Record<ApiErrorCode, ChoiceName>> = {
   harness_not_enabled: 'agent',
@@ -32,6 +32,7 @@ const CHOICE_OF_FIELD: Record<string, ChoiceName> = {
   permissionMode: 'mode',
   connectorIds: 'connectors',
   skillIds: 'skills',
+  pluginIds: 'plugins',
   secretBindingIds: 'secrets',
 };
 

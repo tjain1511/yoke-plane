@@ -3,6 +3,7 @@ import {
   type ActivityStart,
   activityText,
   type HarnessEvent,
+  type HookRun,
   type LimitHit,
   type PlanLimits,
   type TurnUsage,
@@ -84,6 +85,8 @@ export class TurnOutput {
   /** The last output of each activity. */
   readonly #outputs = new Map<string, string>();
   #approvals = 0;
+  /** Calls that a hook of a plugin wants a person to be asked about. */
+  readonly #askAbout = new Set<string>();
 
   constructor(
     turn: TurnInput,
@@ -176,6 +179,20 @@ export class TurnOutput {
     this.#emit({ type: 'skill.used', callId, ...opened });
   }
 
+  commandUsed(command: string): void {
+    this.#emit({ type: 'command.used', command });
+  }
+
+  /** A hook of a plugin ran, or tried to. */
+  hookRan(run: HookRun): void {
+    this.#emit({ type: 'hook.ran', ...run });
+  }
+
+  /** A person has to be asked about this call, also where a rule allows it. */
+  askAbout(callId: string): void {
+    this.#askAbout.add(callId);
+  }
+
   /** Applies the mode and the tool rules, asking a person where they say so. Rejects if the turn is interrupted. */
   async authorize(call: ToolCall): Promise<Verdict> {
     this.toolRequested(call);
@@ -186,7 +203,7 @@ export class TurnOutput {
     if (planning && call.server !== GATEWAY && !this.#reads(call)) {
       return this.refuse(call, NOT_IN_PLAN_MODE);
     }
-    if (effect === 'allow') return { allow: true };
+    if (effect === 'allow' && !this.#askAbout.has(call.callId)) return { allow: true };
     // A harness may ask again about the same call, for example to retry it.
     const approvalId = `${this.#turn.turnId}:${call.callId}:${String(++this.#approvals)}`;
     this.#emit({ type: 'approval.required', approvalId, ...shown(call) });

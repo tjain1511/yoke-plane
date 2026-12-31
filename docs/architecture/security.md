@@ -139,6 +139,18 @@ A skill is text and files that somebody wrote, and it speaks to the agent. [0041
 - A machine can read the versions of the turn it runs, and nothing else.
 - An import from a private repository uses the git account of the person who asks. The copy can then be read by everybody who can use the skill, which the form says.
 
+## Plugins
+
+A plugin is code that somebody else wrote. [0047](decisions/0047-plugins.md) has the decision and the risks that remain.
+
+- The control plane reads plugins and never runs any of them. Hooks and MCP servers run on the machine of a session only, as the user of the harness, without the harness's login in their environment.
+- What runs is shown and agreed to for each version, by a hash that the api computes itself. An update never changes silently what runs.
+- A hook can refuse, and never allow. Answers that would give rights are dropped, and the chat says so. The rules decide after every hook as they do without one.
+- Hooks and servers can read what the agent can read, also files of the harness on this machine. A hook that breaks does not stop a call: it is no replacement for a rule.
+- A server with an address is not started from a plugin. It has to be a connector.
+- Paths are checked in the contract. An archive is read in memory, with limits on what comes out of it, and links in it are left out.
+- `plugin.enabled`, `plugin.allowHooks`, `plugin.allowServers` and `plugin.allowedOwners` can be locked by an organization.
+
 ## Secrets shown once
 
 A token, a signing secret or a webhook secret is returned by the request that creates it and by no other. The web app keeps it only in the state of the open dialog: not in the query or mutation cache, the URL or browser storage, and it is dropped when the dialog closes. Requests that return such a value take no `Idempotency-Key`, so the server keeps no copy for a replay.

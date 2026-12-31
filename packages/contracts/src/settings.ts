@@ -5,6 +5,7 @@ import { GitHostKind, GitOwner, GitRef, RepositoryAccess } from './git.ts';
 import { HarnessKind, Id, PageQuery, Timestamp, ToolEffect, UserRef } from './common.ts';
 import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
+import { MAX_PLUGIN_BYTES, PluginSourceKind } from './plugins.ts';
 import { MAX_SKILL_BYTES, SkillSourceKind } from './skills.ts';
 import { ConnectionKind } from './secret-sources.ts';
 import { MAX_ARTIFACT_BYTES, MAX_DOWNLOAD_BYTES, MAX_VIEW_BYTES } from './workspace.ts';
@@ -105,6 +106,17 @@ export const SETTING_VALUES = {
   'skill.allowPersonal': z.boolean(),
   'skill.allowedSources': z.array(SkillSourceKind).max(SkillSourceKind.options.length).refine(unique, TWICE),
   'skill.maxBytes': z.number().int().min(1024).max(MAX_SKILL_BYTES),
+  'plugin.enabled': z.boolean(),
+  'plugin.allowPersonal': z.boolean(),
+  'plugin.allowHooks': z.boolean(),
+  'plugin.allowServers': z.boolean(),
+  'plugin.allowedSources': z
+    .array(PluginSourceKind)
+    .max(PluginSourceKind.options.length)
+    .refine(unique, TWICE),
+  /** Owners of repositories, such as `acme` or `gitlab.example.test/group`. Empty: all. */
+  'plugin.allowedOwners': z.array(GitOwner).max(100).refine(unique, TWICE),
+  'plugin.maxBytes': z.number().int().min(1024).max(MAX_PLUGIN_BYTES),
   'tools.builtinEffect': ToolEffect,
   'quota.maxConcurrentSessionsPerUser': z.number().int().min(0).max(100_000).nullable(),
   'quota.maxConcurrentSessionsPerOrganization': z.number().int().min(0).max(100_000).nullable(),

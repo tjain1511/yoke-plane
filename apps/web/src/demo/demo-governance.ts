@@ -248,6 +248,44 @@ const REGISTRY: Record<SettingKey, Described> = {
     'How large the instructions and all files of one skill may be together.',
     { ...limit, unit: 'bytes', default: 1024 * 1024, scopes: TO_ORGANIZATION, timing: 'next_action' },
   ),
+  'plugin.enabled': described(
+    'Plugins',
+    'Whether sessions may have plugins. Turned off, no turn gets one, and nobody can add any. Those that exist are kept.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'plugin.allowPersonal': described(
+    'Personal plugins',
+    'Whether members may add plugins of their own and use them in sessions. Turned off, only administrators add plugins.',
+    { ...access, scopes: TO_ORGANIZATION },
+  ),
+  'plugin.allowHooks': described(
+    'Hooks of plugins',
+    'Whether the hooks of plugins run on the machines of sessions. They run commands at certain moments, and nobody is asked.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'plugin.allowServers': described(
+    'MCP servers of plugins',
+    'Whether the MCP servers of plugins are started on the machines of sessions. The rules for tools apply to what they offer.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'plugin.allowedSources': described(
+    'Where plugins come from',
+    'Whether plugins may be uploaded, or imported from a repository. Plugins that exist already stay as they are.',
+    {
+      ...access,
+      ...{ type: 'list', options: ['upload', 'git'], default: ['upload', 'git'] },
+      scopes: TO_ORGANIZATION,
+    },
+  ),
+  'plugin.allowedOwners': described(
+    'Owners of plugin repositories',
+    'The users, organizations and groups whose repositories plugins may be imported from, for example github/acme or gitlab/group. Empty: all of them.',
+    { ...access, type: 'list', unit: 'git_owners', default: [], scopes: TO_ORGANIZATION },
+  ),
+  'plugin.maxBytes': described('Largest plugin', 'How large all files of one plugin may be together.', {
+    ...{ ...limit, unit: 'bytes', default: 8 * 1024 * 1024 },
+    ...{ scopes: TO_ORGANIZATION, timing: 'next_action' },
+  }),
   'connector.allowPersonal': described(
     'Personal connectors',
     'Whether members may add connectors of their own and use them in sessions.',

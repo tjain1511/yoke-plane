@@ -2,8 +2,9 @@ import { AssistantRuntimeProvider } from '@assistant-ui/react';
 import type { CreateSession, HarnessKind, Session, SessionRepositoryInput } from '@yoke/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Alert, Button, cn, Dialog, DialogContent, Skeleton } from '@yoke/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
+import { usePlugins } from '../../api/plugins-queries.ts';
 import { useCreateSession } from '../../api/queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
@@ -11,6 +12,7 @@ import { chosenAccount } from '../automation/account-pools.ts';
 import { previewOf } from '../attachments/image-drafts.ts';
 import { useComposerImages } from '../attachments/use-composer-images.ts';
 import { Composer } from '../chat/composer.tsx';
+import { commandsOf } from '../chat/directives.ts';
 import { newChatDraft, type Outgoing, readDraft, rememberFirstMessage, writeDraft } from '../chat/drafts.ts';
 import { focusComposer } from '../chat/focus.ts';
 import { UserContent } from '../chat/messages.tsx';
@@ -21,6 +23,7 @@ import { ModeMenu } from '../models/turn-choices.tsx';
 import { NewProject } from '../sessions/new-project.tsx';
 import { NewAccountDialog } from '../settings/harness-account-dialogs.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
+import { defaultSkills, fitsProject } from '../skills/skills.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { LimitIndicator } from '../usage/account-limits.tsx';
 import { AgentPicker } from './agent-picker.tsx';
@@ -51,6 +54,7 @@ function NewChat() {
   const [connectorIds, setConnectorIds] = useState<string[]>([]);
   /** Null until somebody chooses: the session then has those that are on by default. */
   const [skillIds, setSkillIds] = useState<string[] | null>(null);
+  const [pluginIds, setPluginIds] = useState<string[] | null>(null);
   const [secretBindingIds, setSecretBindingIds] = useState<string[]>([]);
   const [repositories, setRepositories] = useState<SessionRepositoryInput[]>([]);
   const [sending, setSending] = useState<Outgoing | null>(null);
@@ -59,6 +63,12 @@ function NewChat() {
   const started = useRef<Outgoing | null>(null);
   const onPage = useIsMounted();
   const draftKey = newChatDraft(slug);
+  const plugins = usePlugins(slug, { enabled: access.usePlugins }).data?.items;
+  const commands = useMemo(() => {
+    const fitting = (plugins ?? []).filter((plugin) => fitsProject(plugin, project?.id));
+    const chosen = pluginIds ?? defaultSkills(fitting, project?.id);
+    return commandsOf(fitting.filter(({ id }) => chosen.includes(id)));
+  }, [plugins, pluginIds, project?.id]);
 
   const images = useComposerImages({
     ...{ draftKey, org: slug, projectId: project?.id, view: catalogue ?? undefined },
@@ -129,7 +139,7 @@ function NewChat() {
             sending,
             choices,
             { project, harness, provider },
-            { connectorIds, skillIds, secretBindingIds, repositories },
+            { connectorIds, skillIds, pluginIds, secretBindingIds, repositories },
           ),
         );
       } else {
@@ -145,10 +155,11 @@ function NewChat() {
     pick: (change) => {
       setRefusal(null);
       choices.pick(change);
-      // Other secrets and skills are offered in another project.
+      // Other secrets, skills and plugins are offered in another project.
       if (change.projectId) {
         setSecretBindingIds([]);
         setSkillIds(null);
+        setPluginIds(null);
       }
     },
     pickForHarness: (kind, change) => {
@@ -210,6 +221,7 @@ function NewChat() {
           onStop={null}
           stopping={false}
           suggestDirectives={harness?.kind === 'fake'}
+          commands={commands}
           maySend={() => {
             if (failed.length > 0) return false;
             if (!settled || missing === null) return true;
@@ -264,6 +276,11 @@ function NewChat() {
                 onSkillsChange={(chosen) => {
                   setRefusal(null);
                   setSkillIds(chosen);
+                }}
+                pluginIds={pluginIds}
+                onPluginsChange={(chosen) => {
+                  setRefusal(null);
+                  setPluginIds(chosen);
                 }}
                 secretBindingIds={secretBindingIds}
                 onSecretsChange={(chosen) => {
@@ -352,11 +369,13 @@ function toInput(
   {
     connectorIds,
     skillIds,
+    pluginIds,
     secretBindingIds,
     repositories,
   }: {
     connectorIds: string[];
     skillIds: string[] | null;
+    pluginIds: string[] | null;
     secretBindingIds: string[];
     repositories: SessionRepositoryInput[];
   },
@@ -372,6 +391,7 @@ function toInput(
     ...(repositories.length > 0 && { repositories }),
     ...(connectorIds.length > 0 && { connectorIds }),
     ...(skillIds !== null && { skillIds }),
+    ...(pluginIds !== null && { pluginIds }),
     ...(secretBindingIds.length > 0 && { secretBindingIds }),
     ...(body !== '' && { firstMessage: body }),
     ...(attachments.length > 0 && { attachmentIds: attachments.map(({ id }) => id) }),

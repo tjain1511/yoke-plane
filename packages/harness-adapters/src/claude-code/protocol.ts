@@ -1,5 +1,6 @@
-import type { ActivityKind, ImageMediaType, LimitHit, ModelUsage } from '@yoke/contracts';
+import type { ActivityKind, ImageMediaType, LimitHit, ModelUsage, PluginHookEvent } from '@yoke/contracts';
 import { z } from 'zod';
+import { hookOutput, type PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
 import { readFileTail } from '../cli/file-tail.ts';
@@ -100,6 +101,7 @@ const Message = z.discriminatedUnion('type', [
       tool_use_id: z.string().optional(),
       agent_id: z.string().optional(),
       input: z.unknown().optional(),
+      callback_id: z.string().optional(),
     }),
   }),
   z.object({
@@ -152,8 +154,18 @@ export function connectClaudeCode(
   io: TurnIo,
   content: UserContent,
   savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean,
+  { hooks, events }: { hooks: PluginHooks; events: readonly PluginHookEvent[] },
 ): TurnProtocol {
   const { output, activities } = io;
+  // It then asks us at each of these events. The hooks of settings and repositories stay as they are.
+  if (events.length > 0) {
+    const asked = events.map((event) => [
+      event,
+      [{ hookCallbackIds: [event], timeout: hooks.seconds(event) + 10 }],
+    ]);
+    const request = { subtype: 'initialize', hooks: Object.fromEntries(asked) as JsonObject };
+    io.send({ type: 'control_request', request_id: 'yoke-initialize', request });
+  }
   io.send({ type: 'user', message: { role: 'user', content } });
   /** Tasks by the call that started them. */
   const taskOf = new Map<string, string>();
@@ -221,7 +233,15 @@ export function connectClaudeCode(
   };
 
   const onControlRequest = ({ request_id, request }: Of<'control_request'>) => {
-    const { subtype, tool_name, tool_use_id, agent_id: activityId, input } = request;
+    const { subtype, tool_name, tool_use_id, agent_id: activityId, input, callback_id } = request;
+    const event = events.find((one) => one === callback_id);
+    if (subtype === 'hook_callback' && event) {
+      io.background(async () => {
+        const response = await runHooks(hooks, output, event, (input ?? {}) as JsonObject);
+        io.send({ type: 'control_response', response: { subtype: 'success', request_id, response } });
+      });
+      return;
+    }
     if (subtype !== 'can_use_tool' || tool_name === undefined) {
       const response = { subtype: 'error', request_id, error: `${subtype} is not supported` };
       io.send({ type: 'control_response', response });
@@ -353,6 +373,7 @@ export function connectClaudeCode(
             if (task.success) onTask(message.subtype, task.data);
             break;
           }
+          if (message.subtype === 'compact_boundary') io.background(() => hooks.compacted());
           if (message.subtype !== 'init') break;
           activities.working();
           if (message.session_id) output.session(message.session_id);
@@ -393,6 +414,35 @@ export function connectClaudeCode(
       io.send({ type: 'control_request', request_id: 'yoke-interrupt', request });
     },
   };
+}
+
+/** What the matchers of an event are for. */
+const SUBJECTS: Partial<Record<PluginHookEvent, string>> = {
+  PreToolUse: 'tool_name',
+  PostToolUse: 'tool_name',
+  PostToolUseFailure: 'tool_name',
+  PreCompact: 'trigger',
+  PostCompact: 'trigger',
+  SubagentStart: 'agent_type',
+  SubagentStop: 'agent_type',
+};
+
+async function runHooks(
+  hooks: PluginHooks,
+  output: TurnIo['output'],
+  event: PluginHookEvent,
+  input: JsonObject,
+): Promise<JsonObject> {
+  const subject = input[SUBJECTS[event] ?? ''];
+  const subjects = typeof subject === 'string' ? [subject] : [];
+  const answer =
+    event === 'Stop' || event === 'SubagentStop'
+      ? await hooks.ended(event, input, subjects)
+      : await hooks.run(event, input, subjects);
+  const callId = input['tool_use_id'];
+  if (event === 'PreToolUse' && answer.ask !== undefined && typeof callId === 'string')
+    output.askAbout(callId);
+  return hookOutput(event, answer);
 }
 
 function toolResult({ content, is_error }: z.infer<typeof ToolResultBlock>): ToolResult {

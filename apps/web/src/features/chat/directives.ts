@@ -1,3 +1,6 @@
+import type { PluginContents } from '@yoke/contracts';
+
+/** Something that a message can begin with. */
 export interface Directive {
   command: string;
   usage: string;
@@ -20,6 +23,51 @@ export function matchingDirectives(text: string): readonly Directive[] {
   const line = text.slice(text.lastIndexOf('\n') + 1);
   if (!/^\/[a-z]*$/.test(line)) return [];
   return DIRECTIVES.filter(({ command }) => command.startsWith(line));
+}
+
+interface WithCommands {
+  name: string;
+  status: 'active' | 'disabled';
+  contents: Pick<PluginContents, 'commands' | 'skills'>;
+}
+
+/** The commands of plugins, and their skills, which can be asked for in the same way. */
+export const commandsOf = (plugins: readonly WithCommands[]): Directive[] =>
+  plugins
+    .filter(({ status }) => status === 'active')
+    .flatMap(({ name, contents: { commands, skills } }) => [
+      ...commands.map((command) => ({
+        command: `/${name}:${command.name}`,
+        usage: `/${name}:${command.name} ${command.argumentHint}`.trim(),
+        description: command.description,
+      })),
+      ...skills
+        .filter((skill) => !commands.some((command) => command.name === skill.name))
+        .map((skill) => ({
+          command: `/${name}:${skill.name}`,
+          usage: `/${name}:${skill.name}`,
+          description: skill.description,
+        })),
+    ]);
+
+/**
+ * Those that the message can still become. A command is the whole message, so only its beginning counts. The
+ * name of the plugin can be left out while searching.
+ */
+export function matchingCommands(text: string, commands: readonly Directive[]): Directive[] {
+  const [, typed] = /^\/([\w:.-]*)$/.exec(text) ?? [];
+  if (typed === undefined) return [];
+  const query = typed.toLowerCase();
+  const rank = ({ command }: Directive) => {
+    const name = command.slice(1).toLowerCase();
+    if (name.startsWith(query) || name.slice(name.indexOf(':') + 1).startsWith(query)) return 0;
+    return name.includes(query) ? 1 : 2;
+  };
+  const ranked = commands.map((command) => ({ command, rank: rank(command) }));
+  return ranked
+    .filter((one) => one.rank < 2)
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ command }) => command);
 }
 
 export const completeDirective = (text: string, { command }: Directive) =>

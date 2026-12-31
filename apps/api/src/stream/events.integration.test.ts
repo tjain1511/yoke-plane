@@ -123,6 +123,11 @@ describe('session event stream', () => {
       { ...turn, type: 'approval.resolved', approval: { ...approval, status: 'allowed', answeredAt: at } },
       { ...turn, type: 'tool.completed', callId: 'c1', ok: true, text: 'ok' },
       { ...turn, type: 'skill.used', skill: 'review', callId: 'c1' },
+      { ...turn, type: 'command.used', command: 'delivery:ship' },
+      {
+        ...{ ...turn, type: 'hook.ran', plugin: 'delivery', event: 'SessionStart' },
+        ...{ ok: true, exitCode: 0, durationMs: 5, output: 'Hello' },
+      },
       { ...turn, type: 'connector.denied', connector: 'github', tool: null, reason: 'policy' },
       { ...turn, type: 'activity.updated', activity },
       { ...turn, type: 'activity.message', activityId: 'a', text: 'Looking' },

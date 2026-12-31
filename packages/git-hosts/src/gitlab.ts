@@ -125,7 +125,7 @@ export function createGitLab({
   const { protocol, host, hostname } = new URL(webUrl);
   const isPublic = webUrl === GITLAB_URL;
   const name = isPublic ? 'GitLab' : `GitLab (${host})`;
-  const { request, read, guarded, gitAccess } = createRest({
+  const { request, read, guarded, gitAccess, download } = createRest({
     name,
     webUrl,
     apiUrl,
@@ -294,6 +294,20 @@ export function createGitLab({
           Buffer.from((await read(await get(`/blobs/${entry.id}`), Blob)).content, 'base64'),
         );
         return { commit, files, truncated: more };
+      }),
+
+    readArchive: (token, fullName, ref) =>
+      guarded(async () => {
+        const authorization = token === null ? null : bearer(token);
+        const repository = `${projectPath(fullName)}/repository`;
+        const options = { signal: AbortSignal.timeout(deadlineMs), also: [400] };
+        const named = encodeURIComponent(ref ?? 'HEAD');
+        const found = await ifVisible(() =>
+          request(`${repository}/commits/${named}`, authorization, options),
+        );
+        if (!found?.ok) throw noSuchFolder(name);
+        const { id: commit } = await read(found, Commit);
+        return { commit, zip: await download(`${repository}/archive.zip?sha=${commit}`, authorization) };
       }),
 
     openPullRequest: (token, fullName, { head, base, title, body, draft }) =>

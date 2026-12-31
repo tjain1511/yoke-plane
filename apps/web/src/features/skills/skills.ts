@@ -1,4 +1,4 @@
-import type { SkillFile, SkillOrigin, SkillScope, SkillView } from '@yoke/contracts';
+import type { PluginOrigin, SkillFile, SkillOrigin, SkillScope, SkillView } from '@yoke/contracts';
 
 export const SCOPE_NAMES: Record<SkillScope, string> = {
   organization: 'Shared',
@@ -14,7 +14,7 @@ export const sizeText = (bytes: number): string =>
       ? `${bytesFormat.format(bytes / 1024)} KiB`
       : `${bytesFormat.format(bytes / 1024 / 1024)} MiB`;
 
-export function originText(origin: SkillOrigin): string {
+export function originText(origin: SkillOrigin | PluginOrigin): string {
   if (origin.kind === 'written') return 'Written here';
   if (origin.kind === 'upload') return 'Uploaded';
   const { fullName, path, commit } = origin;
@@ -30,8 +30,11 @@ export const fitsProject = (
   projectId: string | undefined,
 ): boolean => scope !== 'project' || own === projectId;
 
-/** What a new session in the project has when nobody chooses. The API decides the same way. */
-export const defaultSkills = (skills: readonly SkillView[], projectId: string | undefined): string[] =>
+/** What a new session in the project has when nobody chooses, of skills or plugins. The API decides the same way. */
+export const defaultSkills = (
+  skills: readonly Pick<SkillView, 'id' | 'onByDefault' | 'status' | 'scope' | 'projectId'>[],
+  projectId: string | undefined,
+): string[] =>
   skills
     .filter((skill) => skill.onByDefault && skill.status === 'active' && fitsProject(skill, projectId))
     .map(({ id }) => id);

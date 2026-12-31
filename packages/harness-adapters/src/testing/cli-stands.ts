@@ -1,0 +1,119 @@
+// The real CLIs with a stand-in for the model, for the live tests that need no account.
+import type { HarnessAdapter } from '../adapter.ts';
+import { createAntigravityHarness, createClaudeCodeHarness, createCodexHarness } from '../index.ts';
+import { GeminiStub } from './gemini-stub.ts';
+import { ModelStub, type StubPart } from './model-stub.ts';
+
+export const KEY = 'synthetic-key-0123456789-abcdef';
+
+type GeminiPart = GeminiStub['replies'][number][number];
+/** What a model does in a turn, in the words of each vendor. The last thing it does is to say `end`. */
+export interface Stand {
+  adapter: HarnessAdapter;
+  secretEnv: Record<string, string>;
+  /** Where the harness has its skills, from its HOME. */
+  directory: string;
+  /** Everything that the model was sent, one text for each request. */
+  sent: string[];
+  plan: (...calls: Call[]) => void;
+  stop: () => void;
+}
+export type Call =
+  | { open: string; path: string }
+  | { run: string }
+  | { marker: string }
+  /** The tool of the server of the synthetic plugin. */
+  | { stamp: string };
+
+/** Answers with the planned calls, one for each request. */
+function script(toPart: (call: Call) => StubPart) {
+  let planned: Call[] = [];
+  return {
+    plan: (...calls: Call[]) => {
+      planned = calls;
+    },
+    next: (): StubPart[] => {
+      const call = planned.shift();
+      return [call ? toPart(call) : { text: 'end' }];
+    },
+  };
+}
+
+export const STANDS: Record<string, () => Promise<Stand>> = {
+  'claude-code': async () => {
+    const { plan, next } = script((call) =>
+      'open' in call
+        ? { tool: 'Skill', args: { skill: call.open } }
+        : 'run' in call
+          ? { tool: 'Bash', args: { command: call.run, description: 'test' } }
+          : 'stamp' in call
+            ? { tool: 'mcp__plugin_demo_srv__stamp', args: { text: call.stamp } }
+            : { tool: 'mcp__yoke__echo_marker', args: { marker: call.marker } },
+    );
+    const model = new ModelStub('anthropic', next);
+    const url = await model.start();
+    return {
+      ...{ adapter: createClaudeCodeHarness(), directory: '.claude/skills', sent: model.sent, plan },
+      secretEnv: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: url },
+      stop: () => {
+        model.stop();
+      },
+    };
+  },
+  codex: async () => {
+    const shell = (cmd: string): StubPart => ({
+      tool: 'exec',
+      script: `const r = await tools.exec_command({cmd: ${JSON.stringify(cmd)}}); text(r.output)`,
+    });
+    const { plan, next } = script((call) =>
+      'open' in call
+        ? shell(`cat ${call.path}`)
+        : 'run' in call
+          ? shell(call.run)
+          : {
+              tool: 'exec',
+              script:
+                'stamp' in call
+                  ? `text(await tools.mcp__plugin_demo_srv__stamp(${JSON.stringify({ text: call.stamp })}))`
+                  : `text(await tools.mcp__yoke__echo_marker(${JSON.stringify({ marker: call.marker })}))`,
+            },
+    );
+    const model = new ModelStub('openai', next);
+    const url = await model.start();
+    return {
+      adapter: createCodexHarness({ command: ['codex', '-c', `openai_base_url="${url}/v1"`] }),
+      ...{ directory: '.agents/skills', sent: model.sent, plan },
+      secretEnv: { OPENAI_API_KEY: KEY },
+      stop: () => {
+        model.stop();
+      },
+    };
+  },
+  antigravity: async () => {
+    const model = new GeminiStub();
+    const call = (name: string, args: object) => ({ functionCall: { name, args } }) as GeminiPart;
+    const toPart = (planned: Call) =>
+      'open' in planned
+        ? call('read_file', { Path: planned.path })
+        : 'run' in planned
+          ? call('run_command', { CommandLine: planned.run, WaitMsBeforeAsync: 5_000, toolSummary: 'test' })
+          : call('call_mcp_tool', {
+              ...('stamp' in planned
+                ? {
+                    ...{ ServerName: 'plugin_demo_srv', ToolName: 'stamp' },
+                    Arguments: { text: planned.stamp },
+                  }
+                : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),
+            });
+    return {
+      ...{ adapter: createAntigravityHarness(), directory: '.gemini/config/skills', sent: model.requests },
+      secretEnv: { GEMINI_API_KEY: KEY, GOOGLE_GEMINI_BASE_URL: await model.start() },
+      plan: (...calls) => {
+        model.replies = [...calls.map((planned) => [toPart(planned)]), [{ text: 'end' }]];
+      },
+      stop: () => {
+        model.stop();
+      },
+    };
+  },
+};

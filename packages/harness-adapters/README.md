@@ -121,6 +121,18 @@ Logins come from the turn's `secretEnv`. `src/credentials.ts` maps a stored acco
 
 `skill.used` comes once for each skill in a turn. A call that only reads files of the turn's skills is allowed without a question; anything else about them follows the rules.
 
+### Plugins
+
+Decision 0047. `prepare` writes the plugins of the turn and removes those of the turn before (`src/cli/plugins.ts`). An adapter says in `capabilities().plugins` whether it has subagents and which hooks it can run.
+
+| | Skills | Subagents | Hooks come from | MCP servers |
+| --- | --- | --- | --- | --- |
+| Claude Code | a folder for `--plugin-dir`, written by us, `plugin:skill` | in that folder | `hook_callback` control requests | `--mcp-config` |
+| Codex | `.agents/skills/<plugin>.<skill>` | `.codex/agents/yoke-plugin-*.toml` | `hooks.json` and the relay, trusted by hash | `mcp_servers` |
+| Antigravity | `.gemini/config/skills/<plugin>.<skill>` | `.gemini/config/agents/yoke-plugin-*.md` | `hooks.json` and the relay | MCP config |
+
+`src/cli/hooks.ts` runs every hook and decides what its answer may do. A new event needs a line there and in the adapter. `hook.ran` comes for each run that said something or failed, and once in a turn for a quiet one. `command.used` comes when the message was a command.
+
 ### Tests
 
 The unit tests replay transcripts in `src/testing/fixtures`, recorded from the real CLIs. The Antigravity ones used a local stand-in for the model. Its sign-in and its live limits are tested with `fake-agy-login.mjs`, which says what 1.6.6 says, and `google-stub.ts`; compare them with a new version before its number is raised. `src/testing/fake-cli.mjs` describes the format.
@@ -134,13 +146,13 @@ podman compose --env-file .env.live -f compose.yaml -f deploy/compose/harness-li
 
 `.env.live` provides `YOKE_LIVE_BUDGET_USD` and `CLAUDE_CODE_OAUTH_TOKEN`. The other logins are read from the volume `yoke-plane_harness-home`, which `deploy/compose/harness-live.yaml` says how to fill. A harness without a login is skipped, and so is Antigravity below 5% of its weekly limit. Its tests with a stand-in model always run.
 
-`src/skills.live.test.ts` runs skills and connector calls with all three CLIs and a stand-in for the model (`model-stub.ts`, `gemini-stub.ts`). It needs neither login nor network, only an image with the CLIs in it.
+`src/skills.live.test.ts` and `src/plugins.live.test.ts` run skills, plugins and connector calls with all three CLIs and a stand-in for the model (`model-stub.ts`, `gemini-stub.ts`). They need neither login nor network, only an image with the CLIs in it.
 
 ## Fake harness
 
 `kind: 'fake'` has no model. The message text decides what the turn does, so every dashboard state can be reached offline. The same input always gives the same events, including IDs.
 
-Write one directive per line. They run in order. Any other text, including an unknown `/command`, is echoed. Consecutive plain lines form one echo.
+Write one directive per line. They run in order. Any other text, including an unknown `/command`, is echoed. The server `plugin_<plugin>_<server>` of `/tool` is an MCP server of a plugin. Consecutive plain lines form one echo.
 
 | Line | Events and reply |
 | --- | --- |
@@ -165,7 +177,8 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/limit` | The 5-hour limit is reached: `limits.reported` with 100%, then `turn.failed` with `limit` |
 | `/show <#rrggbb>` | Opens a window in that colour on the desktop of the machine, if one is on (ADR 0040) |
 | `/skills` | Reply `Skills: <names>`, or `Skills: none` |
-| `/skill <name>` | `skill.used`, and the reply is the instructions of that skill, or `No skill <name>` |
+| `/context` | Reply is what the hooks of plugins said before this message, or `no context` |
+| `/skill <name>` | `skill.used`, and the reply is the instructions of that skill, or `No skill <name>`. One of a plugin is `plugin:skill` |
 | `/env <NAME>` | Reply `set` or `unset` for that name in the turn's `secretEnv`; never the value |
 | `/fingerprint <NAME>` | First 8 hex digits of the SHA-256 of that variable, or `unset` |
 | `/refresh <NAME>` | The same for the value that the turn's credential endpoint gives now, or `refused: <reason>` |

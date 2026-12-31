@@ -1,6 +1,6 @@
 # 0041 · Skills are the platform's, and each harness gets them in its own format
 
-**Status:** accepted · 2026-12-30 · asked for by the owner · builds on [0005](0005-in-vm-runtime-dials-out.md), [0025](0025-git-credentials-on-demand.md), [0028](0028-images-in-postgresql.md)
+**Status:** accepted · 2026-12-30 · asked for by the owner · the part "Plugins" is superseded by [0047](0047-plugins.md) · builds on [0005](0005-in-vm-runtime-dials-out.md), [0025](0025-git-credentials-on-demand.md), [0028](0028-images-in-postgresql.md)
 
 **Context.** People want to give their agents reusable instructions, "generic for all harnesses, like MCP". Connectors are generic because MCP is one protocol that every CLI speaks. For instructions there is a common shape, a folder with a `SKILL.md`, but each CLI looks for it somewhere else, tells the model about it differently and opens it with another tool.
 

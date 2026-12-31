@@ -27,7 +27,12 @@ const strictest = (effects: readonly Effect[]): Effect =>
  * Tool rules as Antigravity permissions, where `deny` beats `ask` and `ask` beats `allow`. Each permission is
  * in one of them: without a rule Antigravity decides itself, for example to write files unasked.
  */
-export function permissions(rules: readonly ToolRule[], planning = false): Permissions {
+export function permissions(
+  rules: readonly ToolRule[],
+  planning = false,
+  /** MCP servers of plugins. */
+  servers: readonly string[] = [],
+): Permissions {
   const all: Permissions = { allow: [], ask: [], deny: [] };
   for (const [action, tools] of Object.entries(ACTIONS)) {
     // One permission for two tools: a refusal of one refuses both, a question names the tool.
@@ -37,17 +42,21 @@ export function permissions(rules: readonly ToolRule[], planning = false): Permi
     else all[effect].push(`${action}(*)`);
   }
 
-  const applying = rules.filter(({ server, tool }) => tool !== '*' && ['yoke', '*'].includes(server));
-  const others = toolEffect(rules, 'yoke', '*');
+  for (const server of ['yoke', ...servers]) addServer(all, rules, server);
+  return all;
+}
+
+function addServer(all: Permissions, rules: readonly ToolRule[], server: string): void {
+  const applying = rules.filter((rule) => rule.tool !== '*' && [server, '*'].includes(rule.server));
+  const others = toolEffect(rules, server, '*');
   const named = [...new Set(applying.map(({ tool }) => tool))].map(
-    (tool) => [tool, toolEffect(rules, 'yoke', tool)] as const,
+    (tool) => [tool, toolEffect(rules, server, tool)] as const,
   );
   const rank = { allow: 0, ask: 1, deny: 2 };
   // A stricter one for all tools would also cover the milder ones. Without one Antigravity asks, and the
   // rules answer.
-  if (named.every(([, effect]) => rank[others] <= rank[effect])) all[others].push('mcp(yoke/*)');
-  for (const [tool, effect] of named) if (effect !== others) all[effect].push(`mcp(yoke/${tool})`);
-  return all;
+  if (named.every(([, effect]) => rank[others] <= rank[effect])) all[others].push(`mcp(${server}/*)`);
+  for (const [tool, effect] of named) if (effect !== others) all[effect].push(`mcp(${server}/${tool})`);
 }
 
 /** The files that a call shows, when it does nothing else. */

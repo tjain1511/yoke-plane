@@ -26,6 +26,8 @@ export type Step =
   /** What the instructions of a skill say, or the names of all. */
   | { kind: 'skill'; name: string }
   | { kind: 'skills' }
+  /** What the plugins said before the message. */
+  | { kind: 'context' }
   | { kind: 'agent'; agent: FakeAgent }
   | { kind: 'background'; command: FakeCommand }
   | { kind: 'invalid'; line: string };
@@ -79,7 +81,8 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
   env: (rest) => (/^\w+$/.test(rest) ? { kind: 'env', name: rest } : undefined),
   show: (rest) => (/^#[0-9a-f]{6}$/.test(rest) ? { kind: 'show', colour: rest } : undefined),
   images: (rest) => (rest === '' ? { kind: 'images' } : undefined),
-  skill: (rest) => (/^[a-z0-9-]+$/.test(rest) ? { kind: 'skill', name: rest } : undefined),
+  skill: (rest) => (/^[\w.:-]+$/.test(rest) ? { kind: 'skill', name: rest } : undefined),
+  context: (rest) => (rest === '' ? { kind: 'context' } : undefined),
   skills: (rest) => (rest === '' ? { kind: 'skills' } : undefined),
   read: (rest) => (rest === '' ? undefined : { kind: 'read', path: rest }),
   write: (rest) => {

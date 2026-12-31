@@ -22,11 +22,14 @@ import {
   type DeniedPart,
   isFinished,
   type TimelineItem,
+  type CommandPart,
+  type HookPart,
   type SkillPart,
   type ToolPart,
 } from './timeline.ts';
 import type { Outgoing } from './drafts.ts';
 import { TokenBreakdown } from './token-breakdown.tsx';
+import { CommandNote, HookNote } from './plugin-notes.tsx';
 import { SkillNote } from './skill-note.tsx';
 import { ApprovalCard, DeniedNote, ToolCard } from './tool-card.tsx';
 
@@ -155,6 +158,11 @@ function DeniedPartView({ data }: DataMessagePartProps) {
 
 const SkillPartView = ({ data }: DataMessagePartProps) => <SkillNote skill={(data as SkillPart).skill} />;
 
+const CommandPartView = ({ data }: DataMessagePartProps) => (
+  <CommandNote command={(data as CommandPart).command} />
+);
+const HookPartView = ({ data }: DataMessagePartProps) => <HookNote run={(data as HookPart).run} />;
+
 const ActivitiesPartView = ({ data }: DataMessagePartProps) => (
   <ActivityGroup parts={data as ActivityPart[]} />
 );
@@ -167,6 +175,8 @@ const PARTS = {
       approval: ApprovalPartView,
       denied: DeniedPartView,
       skill: SkillPartView,
+      command: CommandPartView,
+      hook: HookPartView,
       activities: ActivitiesPartView,
     },
   },

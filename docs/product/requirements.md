@@ -30,6 +30,7 @@ A condensed, numbered statement of what the product must do, drawn from `README.
 - R14. An unavailable connector does not block unrelated tools. Tools are the baseline; other MCP features need explicit checks.
 
 - Skills are generic in the same way: written or imported once, chosen for a session, and used by every harness. They give the agent instructions, not rights.
+- Plugins bring skills, commands, subagents, hooks and MCP servers together, and work with every harness as far as it has these. Whoever adds one sees what it runs and agrees to it, again when that changes. A plugin gets no rights: rules, approvals and modes apply as without it.
 
 ## Identity, tenancy and settings
 

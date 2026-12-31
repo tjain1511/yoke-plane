@@ -181,6 +181,17 @@ describe('readFiles', () => {
     expect(await problemOf(tooMuch)).toBe('unexpected');
   });
 
+  it('reads everything of a commit in one file', async () => {
+    const commit = fixture.git('acme/skills', 'rev-parse', 'feat/x');
+    const read = await gitlab.readArchive(null, 'acme/skills', 'feat/x');
+    expect(read.commit).toBe(commit);
+    expect(Buffer.from(read.zip).includes('acme-skills/skills/review/SKILL.md')).toBe(true);
+    const hidden = (key: string | null) => gitlab.readArchive(key, 'acme/hidden', null);
+    expect((await hidden(token)).zip.length).toBeGreaterThan(100);
+    expect(await problemOf(hidden(null))).toBe('no_access');
+    expect(await problemOf(gitlab.readArchive(null, 'acme/skills', 'nope'))).toBe('no_access');
+  });
+
   it('says no_access for whatever is not there for the asker', async () => {
     const ask = (key: string | null, name: string, rest = {}) =>
       problemOf(gitlab.readFiles(key, name, { ref: null, path: 'skills', ...all, ...rest }));

@@ -67,6 +67,8 @@ export interface ApiDependencies {
   artifacts: ArtifactStore;
   /** Where the content of skills is. */
   skills: SkillStore;
+  /** Where the packages of plugins are. */
+  plugins: SkillStore;
   /** Only to check provider profiles; machines belong to the worker. Throws for an unknown kind. */
   computeAdapterFor: (kind: string) => ComputeAdapter;
   /** Reaches the vendors of harnesses, to ask for the limits of a plan. Public addresses only. */

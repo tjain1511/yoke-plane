@@ -30,6 +30,7 @@ import { DetailsSection } from './details-section.tsx';
 import type { DetailsState } from './details-state.ts';
 import { NetworksSection } from './networks-section.tsx';
 import { SecretsSection } from './secrets-section.tsx';
+import { PluginsSection } from './plugins-section.tsx';
 import { SkillsSection } from './skills-section.tsx';
 import { cloneOf, type Timeline } from './timeline.ts';
 
@@ -90,6 +91,7 @@ export function SessionDetails({
         machineStatus={session.machine?.status ?? null}
       />
       <SkillsSection org={org} session={session} access={access} />
+      <PluginsSection org={org} session={session} access={access} />
       <SecretsSection org={org} session={session} access={access} />
       {machine && <PortsSection ports={machine.ports} />}
       <ConnectSection />

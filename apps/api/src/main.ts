@@ -5,6 +5,7 @@ import {
   createDb,
   databaseArtifactStore,
   databaseAttachmentStore,
+  databasePluginStore,
   databaseSkillStore,
   newId,
 } from '@yoke/db';
@@ -33,6 +34,7 @@ const app = buildServer({
   attachments: databaseAttachmentStore,
   artifacts: databaseArtifactStore,
   skills: databaseSkillStore,
+  plugins: databasePluginStore,
   computeAdapterFor: computeAdapters({
     daytona: provider,
     ec2: provider,

@@ -1,5 +1,5 @@
 import { AssistantRuntimeProvider } from '@assistant-ui/react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axeViolations } from '@yoke/ui/testing';
 import { expect, it, vi } from 'vitest';
@@ -171,4 +171,28 @@ it('says why nothing can be written', () => {
   const { input } = open({ disabledReason: 'Only its owner can send messages.' });
   expect(input).toBeDisabled();
   expect(input).toHaveAccessibleDescription('Only its owner can send messages.');
+});
+
+it('offers the commands of plugins, and sends only a whole one', async () => {
+  const command = (name: string, usage = name) => ({
+    command: name,
+    usage,
+    description: `Synthetic ${name}`,
+  });
+  const commands = [command('/demo:ship', '/demo:ship [ticket]'), command('/demo:plan')];
+  const { user, sent, input, container } = open({ commands });
+  await user.type(input, '/');
+  const list = screen.getByRole('listbox', { name: 'Commands' });
+  expect(within(list).getAllByRole('option')).toHaveLength(2);
+  expect(await axeViolations(container)).toEqual([]);
+  await user.type(input, 'sh');
+  await user.keyboard('{Enter}');
+  expect(sent).not.toHaveBeenCalled();
+  expect(input).toHaveValue('/demo:ship ');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  await user.type(input, '42{Enter}');
+  expect(sent).toHaveBeenCalledWith('/demo:ship 42');
+  // One that is written out is sent as it is.
+  await user.type(input, '/demo:plan{Enter}');
+  expect(sent).toHaveBeenLastCalledWith('/demo:plan');
 });

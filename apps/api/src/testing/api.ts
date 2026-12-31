@@ -7,6 +7,7 @@ import {
   createWebSession,
   databaseArtifactStore,
   databaseAttachmentStore,
+  databasePluginStore,
   databaseSkillStore,
   newId,
 } from '@yoke/db';
@@ -170,6 +171,7 @@ export async function startTestApi(
     attachments: databaseAttachmentStore,
     artifacts: databaseArtifactStore,
     skills: databaseSkillStore,
+    plugins: databasePluginStore,
     computeAdapterFor: options.computeAdapterFor ?? computeAdapters({}),
     vendorFetch: options.vendorFetch ?? (() => Promise.reject(new Error('tests reach no vendor'))),
     newId,

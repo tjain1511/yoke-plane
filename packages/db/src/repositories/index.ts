@@ -39,6 +39,7 @@ export * from './secrets.ts';
 export * from './session-marks.ts';
 export * from './sessions.ts';
 export * from './settings.ts';
+export * from './plugins.ts';
 export * from './skills.ts';
 export * from './turn-usage.ts';
 export * from './turns.ts';

@@ -5,6 +5,7 @@ import { ComputeKind, ConnectorIds, HarnessKind, Id, PageQuery, Timestamp, UserR
 import { SessionRepository, SessionRepositoryInput, SessionRepositoryInputs } from './git.ts';
 import { TurnChange, TurnChoice } from './models.ts';
 import { SecretBindingIds } from './secret-sources.ts';
+import { PluginIds } from './plugins.ts';
 import { SkillIds } from './skills.ts';
 import { ResolvedSetting, SETTING_VALUES, SettingKey } from './settings.ts';
 
@@ -200,6 +201,8 @@ export const CreateSession = z.object({
   connectorIds: ConnectorIds.optional(),
   /** Skills its agent gets. When left out: those that are on by default. They can be changed later. */
   skillIds: SkillIds.optional(),
+  /** The same for plugins. */
+  pluginIds: PluginIds.optional(),
   /** Optional secret bindings for its turns. They can be changed later. */
   secretBindingIds: SecretBindingIds.optional(),
   /** Cloned into its machine before the first turn, where the agent then works. Short for one of the next. */

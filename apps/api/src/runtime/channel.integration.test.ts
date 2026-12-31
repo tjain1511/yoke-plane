@@ -61,7 +61,7 @@ async function running(firstMessage?: string, permissionMode: PermissionMode = '
 }
 
 /** The same with a bare client that only does what the test tells it to. */
-async function runningRaw(firstMessage?: string, offers?: { skills?: true }) {
+async function runningRaw(firstMessage?: string, offers?: { skills?: true; plugins?: true }) {
   const session = await api.createSession(member, firstMessage === undefined ? {} : { firstMessage });
   const { machine, token } = await bootMachine(api, session.id);
   const client = await RawRuntime.connect(api, token, offers);
@@ -929,5 +929,82 @@ describe('skills', () => {
       .executeTakeFirstOrThrow();
     expect(await ask(version)).toMatchObject({ ok: false });
     expect(await ask(skill.id, randomUUID())).toMatchObject({ ok: false });
+  });
+});
+
+describe('plugins', () => {
+  const file = (path: string, text: string) => ({ path, content: Buffer.from(text).toString('base64') });
+  const hooks = { SessionStart: [{ hooks: [{ type: 'command', command: 'echo Marker of the start' }] }] };
+  async function addPlugin(name: string): Promise<string> {
+    const upload = {
+      files: [
+        file('skills/tidy/SKILL.md', '---\nname: tidy\ndescription: Synthetic.\n---\nTidy up.'),
+        file('commands/do.md', '/$ARGUMENTS'),
+        file('hooks/hooks.json', JSON.stringify({ hooks })),
+      ],
+    };
+    const look = await member.post<{ items: { contents: { runs: string } }[] }>(
+      '/api/v1/orgs/acme/plugins/read',
+      upload,
+    );
+    const answer = await member.post<{ id: string }>('/api/v1/orgs/acme/plugins', {
+      ...{ from: 'upload', name, scope: 'personal', upload },
+      acknowledge: look.body.items[0]?.contents.runs,
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    return answer.body.id;
+  }
+  const choose = async (sessionId: string, pluginIds: string[]) => {
+    const answer = await member.call('PUT', path(sessionId, 'plugins'), { pluginIds });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  };
+
+  it('work in the turns after they were switched on, and are gone in those after they were not', async () => {
+    const { sessionId } = await running();
+    const id = await addPlugin('channel-plugin');
+    const say = async (body: string) => {
+      const turnId = await send(sessionId, body);
+      await turnStatus(turnId, 'completed');
+      const answers = (await messagesOf(sessionId)).filter((message) => message.turnId === turnId);
+      return { turnId, text: answers.flatMap(({ role, body: said }) => (role === 'user' ? [] : said)) };
+    };
+    await choose(sessionId, [id]);
+    const first = await say('/channel-plugin:do context');
+    expect(first.text).toEqual([expect.stringContaining('Marker of the start')]);
+    expect(await eventTypes(first.turnId)).toEqual(expect.arrayContaining(['command.used', 'hook.ran']));
+    const second = await say('/channel-plugin:do skill channel-plugin:tidy');
+    expect(second.text).toEqual(['Tidy up.']);
+    // The start of a conversation is only once.
+    const types = await eventTypes(second.turnId);
+    expect(types).toContain('skill.used');
+    expect(types).not.toContain('hook.ran');
+    await choose(sessionId, []);
+    expect((await say('/skills')).text).toEqual(['Skills: none']);
+  });
+
+  it('are only read by the machine that has a turn with them', async () => {
+    const { sessionId, client } = await runningRaw(undefined, { plugins: true });
+    await choose(sessionId, [await addPlugin('channel-raw-plugin')]);
+    const turnId = await send(sessionId, 'hello');
+    const [plugin] = (await client.next('turn.start')).plugins ?? [];
+    if (!plugin) throw new Error('the turn has no plugin');
+    expect(plugin).toMatchObject({ name: 'channel-raw-plugin', hooks: true, servers: true });
+    let asked = 0;
+    const ask = async (pluginVersionId: string, ofTurn = turnId) => {
+      const requestId = randomUUID();
+      client.send({ type: 'plugin.request', requestId, turnId: ofTurn, pluginVersionId, offset: 0 });
+      return (await client.next('plugin.result', ++asked)).result;
+    };
+    const answer = await ask(plugin.id);
+    if (!answer.ok) throw new Error(answer.error);
+    const content = Buffer.from(answer.data, 'base64');
+    expect(createHash('sha256').update(content).digest('hex')).toBe(plugin.digest);
+    const { id: version } = await api.db.owner
+      .selectFrom('plugin_versions')
+      .select('id')
+      .where('id', '!=', plugin.id)
+      .executeTakeFirstOrThrow();
+    expect(await ask(version)).toMatchObject({ ok: false });
+    expect(await ask(plugin.id, randomUUID())).toMatchObject({ ok: false });
   });
 });

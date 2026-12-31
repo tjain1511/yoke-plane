@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import type { ToolRule, TurnEvent, TurnSkill } from '@yoke/contracts';
+import type { ToolRule, TurnEvent, TurnPlugin, TurnSkill } from '@yoke/contracts';
 import { getHarnessAdapter, registeredHarnessKinds, type HarnessAdapter } from '@yoke/harness-adapters';
 import {
   FakeControlPlane,
   type FakeControlPlaneOptions,
   type ImageRequestFrame,
+  type PluginRequestFrame,
   type SkillRequestFrame,
 } from '@yoke/testing/control-plane';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -99,6 +100,7 @@ describe('turns', () => {
       activities: true,
       workspace: 1,
       skills: true,
+      plugins: true,
       repositories: true,
     });
 
@@ -693,5 +695,58 @@ describe('skills of a session', () => {
     );
     plane.send({ type: 'turn.interrupt', turnId: T1 });
     expect(events(await plane.turnEnd(T1))).toEqual([{ type: 'turn.failed', error: 'interrupted' }]);
+  });
+});
+
+describe('plugins of a session', () => {
+  const hook = (event: string, command: string) => ({
+    ...{ event, matcher: '', command, args: null, async: false, timeoutSeconds: 10 },
+  });
+  const content = Buffer.from(
+    JSON.stringify({
+      ...{ name: 'demo', agents: [], servers: [] },
+      skills: [
+        { name: 'tidy', description: 'Synthetic', instructions: 'Tidy up.', directory: 'skills/tidy' },
+      ],
+      commands: [
+        { name: 'both', description: '', argumentHint: '', instructions: '/context\n/skill demo:$ARGUMENTS' },
+      ],
+      hooks: [hook('SessionStart', 'cat "$CLAUDE_PLUGIN_ROOT/start.txt"')],
+      files: [
+        { path: 'start.txt', executable: false, content: Buffer.from('Be tidy.').toString('base64') },
+        { path: 'skills/tidy/SKILL.md', executable: false, content: '' },
+      ],
+    }),
+  );
+  const digest = createHash('sha256').update(content).digest('hex');
+  const plugin: TurnPlugin = {
+    ...{ id: crypto.randomUUID(), name: 'demo', digest, bytes: content.length },
+    ...{ hooks: true, servers: true },
+  };
+  const serve = ({ requestId, offset }: PluginRequestFrame, plane: FakeControlPlane) => {
+    const data = content.subarray(offset, offset + 300).toString('base64');
+    plane.send({ type: 'plugin.result', requestId, result: { ok: true, data } });
+  };
+
+  it('bring commands, skills and hooks to the turns that have them', async () => {
+    const plane = await startPlane({ onPlugin: serve });
+    const { workdir } = await startRuntime(plane);
+    const run = async (turnId: string, input: string, plugins: TurnPlugin[]) => {
+      plane.startTurn(turnId, input, { plugins });
+      return events(await plane.turnEnd(turnId));
+    };
+    const first = await run(T1, '/demo:both tidy', [plugin]);
+    expect(first).toContainEqual({ type: 'command.used', command: 'demo:both' });
+    expect(first.find(({ type }) => type === 'hook.ran')).toMatchObject({
+      ...{ plugin: 'demo', event: 'SessionStart', ok: true, output: 'Be tidy.' },
+    });
+    const said = first.flatMap((event) => (event.type === 'message.completed' ? [event.text] : []));
+    expect(said).toEqual(['From the plugin demo (SessionStart):\nBe tidy.', 'Tidy up.']);
+    // Without its hooks, because of a setting.
+    const quiet = await run(T2, '/skills', [{ ...plugin, hooks: false }]);
+    expect(quiet.some(({ type }) => type === 'hook.ran')).toBe(false);
+    expect(JSON.stringify(quiet)).toContain('Skills: demo.tidy');
+    expect(JSON.stringify(await run(T3, '/skills\n/demo:both tidy', []))).toContain('Skills: none');
+    expect(await readdir(join(workdir, '.yoke', 'plugins'))).toEqual([]);
   });
 });

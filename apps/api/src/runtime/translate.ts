@@ -127,6 +127,10 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
       const { type, skill, callId } = event;
       return { kind: 'relay', event: { ...base, type, skill, callId, ...byActivity(event) } };
     }
+    case 'command.used':
+      return { kind: 'relay', event: { ...base, type: event.type, command: event.command } };
+    case 'hook.ran':
+      return { kind: 'relay', event: { ...base, ...event } };
     case 'approval.required':
       return {
         kind: 'approval',
