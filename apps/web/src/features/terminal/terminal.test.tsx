@@ -359,7 +359,7 @@ describe('the terminal', () => {
     // Without a code: the shell ends.
     expect(first.closedWith).toBeNull();
     expect(second.readyState).toBe(1);
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /^Terminal/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close the terminal' }));
     expect(second.closedWith).toBeNull();
     expect(sessionStorage).toHaveLength(0);

@@ -4,7 +4,7 @@ import { ChevronRight, FileText } from 'lucide-react';
 import { useState } from 'react';
 import { useWorkspace } from '../../api/workspace-queries.ts';
 import { counted } from '../git/repositories.ts';
-import { Lines } from '../git/changes-section.tsx';
+import { Lines } from '../git/repository-work.tsx';
 import { DiffView } from './diff-view.tsx';
 import { ChangeLetter, Failed, LoadingRows, Quiet } from './parts.tsx';
 import { directoryOf, joined, nameOf } from './paths.ts';

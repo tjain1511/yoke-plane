@@ -1,15 +1,6 @@
 import type { CloneProgress, Session, SessionRepository } from '@yoke/contracts';
 import { Alert, Button, Checkbox, IconButton, LoadingLine, Tooltip } from '@yoke/ui';
-import {
-  FolderGit2,
-  FolderPlus,
-  GitBranch,
-  GitCommitHorizontal,
-  KeyRound,
-  Plus,
-  RotateCw,
-  X,
-} from 'lucide-react';
+import { FolderGit2, FolderPlus, GitBranch, GitCommitHorizontal, RotateCw, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import {
@@ -19,13 +10,20 @@ import {
   useSessionRepository,
 } from '../../api/git-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
-import { DetailsSection } from '../chat/details-section.tsx';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
-import { CLONE_PROBLEMS, checkedOut, choiceOf, progressText, repositoriesOf } from './repositories.ts';
+import { useOpenWorkspace } from '../workspace/open-workspace.ts';
+import {
+  CLONE_PROBLEMS,
+  checkedOut,
+  choiceOf,
+  counted,
+  progressText,
+  repositoriesOf,
+} from './repositories.ts';
 import { RepositoryDialog } from './repository-dialog.tsx';
 import { useHasGitHost } from './repository-picker.tsx';
 
-interface RepositoriesSectionProps {
+interface RepositoryListProps {
   org: string;
   session: Session;
   access: SessionAccess;
@@ -36,44 +34,21 @@ interface RepositoriesSectionProps {
   progressOf: (repositoryId: string | undefined) => CloneProgress | null;
 }
 
-/** What the session works in, and for its owner a way to change that while it runs. */
-export function RepositoriesSection({
-  org,
-  session,
-  access,
-  isBusy,
-  repositorySeq,
-  progressOf,
-}: RepositoriesSectionProps) {
-  const repositories = repositoriesOf(session);
-  const canChange = access === 'write' && session.status === 'open';
-  const hasHost = useHasGitHost();
-  if (repositories.length === 0 && !(canChange && hasHost)) return null;
+/** What the session works in and what is only on its machine, and for its owner a way to take one away. */
+export function RepositoryList({ access, progressOf, ...props }: RepositoryListProps) {
+  const { session } = props;
   return (
-    <DetailsSection title="Repositories">
-      {repositories.length > 0 && (
-        <ul aria-label="Repositories" className="grid grid-cols-1 gap-3">
-          {repositories.map((repository) => (
-            <Repository
-              key={repository.id ?? repository.fullName}
-              {...{ org, session, repository, canChange, isBusy }}
-              progress={progressText(progressOf(repository.id))}
-            />
-          ))}
-        </ul>
-      )}
-      {repositories.length > 0 && <Reach {...{ org, session, repositories, repositorySeq }} />}
-      {canChange && hasHost && (
-        <AddRepository org={org} session={session}>
-          {(open) => (
-            <Button size="sm" variant="outline" className="justify-self-start" onClick={open}>
-              <Plus aria-hidden />
-              Add repository
-            </Button>
-          )}
-        </AddRepository>
-      )}
-    </DetailsSection>
+    <ul aria-label="Repositories" className="grid grid-cols-1 gap-3">
+      {repositoriesOf(session).map((repository) => (
+        <Repository
+          key={repository.id ?? repository.fullName}
+          {...props}
+          repository={repository}
+          canChange={access === 'write' && session.status === 'open'}
+          progress={progressText(progressOf(repository.id))}
+        />
+      ))}
+    </ul>
   );
 }
 
@@ -83,8 +58,9 @@ function Repository({
   repository,
   canChange,
   isBusy,
+  repositorySeq,
   progress,
-}: Pick<RepositoriesSectionProps, 'org' | 'session' | 'isBusy'> & {
+}: Pick<RepositoryListProps, 'org' | 'session' | 'isBusy' | 'repositorySeq'> & {
   repository: SessionRepository;
   canChange: boolean;
   progress: string | null;
@@ -102,7 +78,7 @@ function Repository({
           href={url}
           target="_blank"
           rel="noreferrer noopener"
-          className="touch-target relative justify-self-start rounded-sm wrap-anywhere underline-offset-4 hover:underline"
+          className="touch-target relative justify-self-start rounded-sm font-medium wrap-anywhere underline-offset-4 hover:underline"
         >
           {fullName}
         </a>
@@ -132,6 +108,7 @@ function Repository({
             </p>
           )
         )}
+        {status === 'ready' && <Unsaved {...{ org, session, repository, repositorySeq }} />}
       </div>
       {canChange && id !== undefined && (
         <Tooltip content="Remove from this session">
@@ -159,27 +136,44 @@ function Repository({
   );
 }
 
-/** What git on the machine may sign in to, as the settings have it now. */
-function Reach({
+/** What would be lost with the machine, and the way to where somebody can commit and push it. */
+function Unsaved({
   org,
   session,
-  repositories,
+  repository,
   repositorySeq,
-}: Pick<RepositoriesSectionProps, 'org' | 'session' | 'repositorySeq'> & {
-  repositories: SessionRepository[];
-}) {
-  // The changes read the same.
-  const place = { sessionId: session.id, repositoryId: repositories[0]?.id };
+}: Pick<RepositoryListProps, 'org' | 'session' | 'repositorySeq'> & { repository: SessionRepository }) {
+  const place = { sessionId: session.id, repositoryId: repository.id };
   const { data } = useSessionRepository(org, place, repositorySeq);
-  const everything = data?.access === 'account';
-  if (!data || (!everything && repositories.every(({ accountId }) => accountId === null))) return null;
-  const these = repositories.length === 1 ? 'this repository' : 'these repositories';
+  const open = useOpenWorkspace();
+  const { uncommitted = 0, unpushed = 0 } = data?.changes?.counts ?? {};
+  const facts = [
+    uncommitted > 0 && `${counted(uncommitted, 'file')} not committed`,
+    unpushed > 0 && `${counted(unpushed, 'commit')} not pushed`,
+  ].filter((fact) => fact !== false);
+  if (facts.length === 0) return null;
   return (
-    <p className="flex items-start gap-2 text-xs text-muted-foreground">
-      <KeyRound aria-hidden className="mt-0.5 size-3 shrink-0" />
-      {everything ? 'Git reaches every repository of the git account' : `Git reaches ${these} only`}
-    </p>
+    <button
+      type="button"
+      aria-label={`Changes of ${repository.fullName}: ${facts.join(', ')}`}
+      className="touch-target relative justify-self-start rounded-sm text-left text-xs text-warning underline-offset-4 hover:underline"
+      onClick={() => {
+        open?.({ view: 'changes', repository: repository.directory ?? undefined });
+      }}
+    >
+      {facts.join(' · ')}
+    </button>
   );
+}
+
+/** What git on the machine may sign in to, as the settings have it now. Null: nothing, or not known yet. */
+export function useGitReach(org: string, session: Session, repositorySeq: number): string | null {
+  const repositories = repositoriesOf(session);
+  const place = { sessionId: session.id, repositoryId: repositories[0]?.id };
+  const { data } = useSessionRepository(org, place, repositorySeq, { enabled: repositories.length > 0 });
+  if (data?.access === 'account') return 'Every repository of the git account';
+  if (!data || repositories.every(({ accountId }) => accountId === null)) return null;
+  return repositories.length === 1 ? 'This repository only' : 'These repositories only';
 }
 
 /** Tries a clone again that failed. Without a running machine the next message does. */
@@ -289,7 +283,7 @@ function RemoveRepository({
   repositoryId,
   fullName,
   onClose,
-}: Pick<RepositoriesSectionProps, 'org' | 'session' | 'isBusy'> & {
+}: Pick<RepositoryListProps, 'org' | 'session' | 'isBusy'> & {
   repositoryId: string;
   fullName: string;
   onClose: () => void;

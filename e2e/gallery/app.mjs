@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
 import { measureFrames } from './frames.mjs';
+import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/app';
@@ -32,9 +33,7 @@ const FINGER_IN_TEXT = 40;
 const AT_ONCE = Number(process.env.VISUAL_AT_ONCE ?? 4);
 /** As in apps/web/src/demo, which has the numbers in SESSION_IDS, PROFILE_IDS, CONNECTOR_IDS and so on. */
 const demoId = (group, number) => `00000000-0000-4000-8${group}-${String(number).padStart(12, '0')}`;
-/** The details of a session, in either form. */
-const DETAILS = ':is(aside, [role=dialog]):has(h2:text-is("Environment"))';
-/** Without the details beside it, which can list the same. */
+/** Without the panel beside it, which can list the same. */
 const conversation = (page) => page.getByRole('log', { name: 'Conversation' });
 const chat = (number) => `/o/acme/sessions/${demoId('004', number)}`;
 
@@ -80,18 +79,8 @@ async function sendAndHold(page, message, pause) {
 /** A picture of `StatusGlyph` that moves. */
 const glyph = (page, state) => page.getByRole('log').locator(`[data-state=${state}]`);
 
-/** A column on wide screens, which is there already, and a sheet on others. */
-async function openDetails(page) {
-  const panel = page.locator(DETAILS);
-  const toggle = page.getByRole('button', { name: 'Session details' });
-  await toggle.waitFor();
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-  await panel.waitFor();
-  return panel;
-}
-
 async function openPorts(page, typed) {
-  const panel = (await openDetails(page)).getByRole('region', { name: 'Ports' });
+  const panel = (await openTab(page, 'Access')).getByRole('region', { name: 'Ports' });
   if (typed.length > 0) await panel.getByRole('button', { name: 'Add a port' }).click();
   for (const [port, label] of typed) {
     await panel.getByRole('textbox', { name: /^Port/ }).fill(port);
@@ -101,19 +90,9 @@ async function openPorts(page, typed) {
   return panel;
 }
 
-/** Beside the conversation, and on a phone or tablet a sheet over it. */
-const workspace = (page) =>
-  page.getByRole('region', { name: 'Workspace' }).or(page.getByRole('dialog', { name: 'Workspace' }));
-
-/** What a session did in the first of its repositories, which is a part of its details. */
-const openChanges = async (page) =>
-  (await openDetails(page))
-    .getByRole('region', { name: 'Changes' })
-    .getByRole('region', { name: 'acme/web' });
-
 /** The whole way there: a commit, a push and a draft. */
 async function openPullRequest(page) {
-  const changes = await openChanges(page);
+  const changes = await openTab(page, 'Changes');
   await changes.getByRole('button', { name: 'Commit', exact: true }).click();
   const committing = page.getByRole('dialog', { name: 'Commit all changes' });
   await committing.getByRole('button', { name: 'Commit', exact: true }).click();
@@ -206,7 +185,7 @@ const PAGES = [
     milestone: 'm12',
     path: chat(14),
     mobile: true,
-    ready: async (page) => (await openDetails(page)).locator('.glyph[data-state=broken]'),
+    ready: async (page) => page.locator('main header .glyph[data-state=broken]'),
   },
   {
     name: 'sessions-at-risk',
@@ -380,18 +359,6 @@ const PAGES = [
     ready: async (page) => {
       await page.getByRole('button', { name: /^Usage limits/ }).click();
       return page.getByText('Refreshing…');
-    },
-  },
-  {
-    name: 'chat-details-limits',
-    milestone: 'm9',
-    path: chat(2),
-    mobile: true,
-    ready: async (page) => {
-      const environment = (await openDetails(page)).getByRole('region', { name: 'Environment' });
-      await environment.getByText('My Claude plan').waitFor();
-      await environment.getByRole('button', { name: 'Limits' }).click();
-      return page.getByRole('region', { name: 'Usage limits' }).getByText(/^Live numbers are unavailable/);
     },
   },
   {
@@ -602,7 +569,7 @@ const PAGES = [
       await page.getByRole('button', { name: /^Model: Gemini Helium/ }).waitFor();
       if (isTouch) return page.getByRole('log');
       // A plan costs nothing, and the model has a list price.
-      const usage = (await openDetails(page)).getByText('At list price, not paid');
+      const usage = (await openRow(page, 'Usage')).getByText('At list price, not paid');
       await usage.scrollIntoViewIfNeeded();
       return usage;
     },
@@ -705,8 +672,7 @@ const PAGES = [
     path: chat(25),
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('region', { name: '2 subagents' }).waitFor();
-      return (await openDetails(page)).getByRole('region', { name: 'Activity' });
+      return page.getByRole('region', { name: '2 subagents' });
     },
   },
   {
@@ -777,25 +743,69 @@ const PAGES = [
   },
   { name: 'chat-failed', path: chat(3), ready: (page) => page.getByRole('button', { name: 'Retry' }) },
   {
-    name: 'chat-details',
+    name: 'panel-overview',
     milestone: 'm11',
     path: chat(2),
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow' }).waitFor();
-      return (await openDetails(page)).getByRole('region', { name: 'Usage' });
+      return (await openTab(page, 'Overview')).getByRole('button', { name: /^Usage/ });
     },
   },
   {
-    name: 'chat-details-hidden',
+    name: 'panel-overview-work',
     milestone: 'm11',
+    path: chat(5),
+    mobile: true,
+    ready: async (page) =>
+      (await openTab(page, 'Overview')).getByRole('button', { name: /^Changes of acme\/web/ }),
+  },
+  {
+    name: 'panel-overview-empty',
+    milestone: 'm11',
+    path: chat(3),
+    mobile: true,
+    ready: async (page) => (await openTab(page, 'Overview')).getByRole('button', { name: 'Add…' }),
+  },
+  {
+    name: 'panel-details',
+    milestone: 'm11',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      const session = (await openRow(page, 'Details')).getByRole('button', { name: 'Copy the session ID' });
+      await session.scrollIntoViewIfNeeded();
+      return session;
+    },
+  },
+  {
+    name: 'panel-add',
+    milestone: 'm11',
+    path: chat(2),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      await (await openTab(page, 'Overview')).getByRole('button', { name: 'Add…' }).click();
+      return page.getByRole('menuitem', { name: 'Connector' });
+    },
+  },
+  {
+    name: 'panel-closed',
+    milestone: 'm11',
+    only: 'desktop',
     path: chat(2),
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow' }).waitFor();
-      const toggle = page.getByRole('button', { name: 'Session details' });
-      if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
-      return page.getByRole('button', { name: 'Session details', expanded: false });
+      await closePanel(page);
+      return page.getByRole('tab', { name: 'Overview', selected: false });
     },
+  },
+  {
+    name: 'panel-changes-paused',
+    milestone: 'm11',
+    path: `${chat(4)}?view=changes`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByText(/The machine is paused/),
   },
   {
     name: 'chat-starting',
@@ -836,7 +846,8 @@ const PAGES = [
     milestone: 'm10',
     path: chat(5),
     mobile: true,
-    ready: async (page) => (await openChanges(page)).getByRole('button', { name: 'Commit', exact: true }),
+    ready: async (page) =>
+      (await openTab(page, 'Changes')).getByRole('button', { name: 'Commit', exact: true }),
   },
   {
     name: 'chat-repositories',
@@ -844,7 +855,7 @@ const PAGES = [
     path: chat(5),
     mobile: true,
     ready: async (page) => {
-      const list = (await openDetails(page)).getByRole('region', { name: 'Repositories' });
+      const list = (await openTab(page, 'Overview')).getByRole('region', { name: 'Repositories' });
       await list.getByText(/^It could not be cloned/).scrollIntoViewIfNeeded();
       return list.getByRole('button', { name: 'Clone again' });
     },
@@ -854,7 +865,7 @@ const PAGES = [
     milestone: 'm13',
     path: chat(5),
     ready: async (page) => {
-      const list = (await openDetails(page)).getByRole('region', { name: 'Repositories' });
+      const list = (await openTab(page, 'Overview')).getByRole('region', { name: 'Repositories' });
       await list.getByRole('button', { name: 'Clone again' }).click();
       return list.getByText('Cloning', { exact: true });
     },
@@ -866,20 +877,9 @@ const PAGES = [
     scope: '[role=alertdialog]',
     mobile: true,
     ready: async (page) => {
-      const list = (await openDetails(page)).getByRole('region', { name: 'Repositories' });
+      const list = (await openTab(page, 'Overview')).getByRole('region', { name: 'Repositories' });
       await list.getByRole('button', { name: 'Remove acme/api' }).click();
       return page.getByRole('alertdialog', { name: 'Remove acme/api?' });
-    },
-  },
-  {
-    name: 'chat-changes-file',
-    milestone: 'm10',
-    path: chat(5),
-    scope: '[role=dialog][data-state=open]',
-    mobile: true,
-    ready: async (page) => {
-      await (await openChanges(page)).getByRole('button', { name: /report\.ts/ }).click();
-      return page.getByRole('dialog', { name: /report\.ts/ }).getByText('return toCsv(sorted);');
     },
   },
   {
@@ -889,7 +889,7 @@ const PAGES = [
     scope: '[role=dialog][data-state=open]',
     mobile: true,
     ready: async (page) => {
-      await (await openChanges(page)).getByRole('button', { name: 'Commit', exact: true }).click();
+      await (await openTab(page, 'Changes')).getByRole('button', { name: 'Commit', exact: true }).click();
       return page.getByRole('dialog', { name: 'Commit all changes' });
     },
   },
@@ -916,7 +916,7 @@ const PAGES = [
     milestone: 'm14',
     path: `${chat(5)}?view=files&path=web/src/export/csv.ts`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('group', { name: 'Text of web/src/export/csv.ts' }),
+    ready: (page) => sessionPanel(page).getByRole('group', { name: 'Text of web/src/export/csv.ts' }),
   },
   {
     name: 'workspace-file-link',
@@ -925,7 +925,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: 'Open report.ts at line 8 in the workspace' }).click();
-      return workspace(page).getByRole('group', { name: 'Text of web/src/export/report.ts' });
+      return sessionPanel(page).getByRole('group', { name: 'Text of web/src/export/report.ts' });
     },
   },
   {
@@ -934,7 +934,7 @@ const PAGES = [
     path: chat(5),
     ready: async (page) => {
       await page.getByRole('button', { name: 'the summary: open summary.md in the workspace' }).click();
-      return workspace(page).getByRole('group', { name: 'Preview of outputs/summary.md' });
+      return sessionPanel(page).getByRole('group', { name: 'Preview of outputs/summary.md' });
     },
   },
   {
@@ -943,7 +943,7 @@ const PAGES = [
     path: `${chat(5)}?view=files`,
     mobile: true,
     ready: async (page) => {
-      const tree = workspace(page).getByRole('tree', { name: 'Files of the workspace' });
+      const tree = sessionPanel(page).getByRole('tree', { name: 'Files of the workspace' });
       await tree.getByText('web', { exact: true }).click();
       await tree.getByText('src', { exact: true }).click();
       return tree.getByRole('treeitem', { name: 'index.ts' });
@@ -954,42 +954,42 @@ const PAGES = [
     milestone: 'm14',
     path: `${chat(5)}?view=files`,
     ready: async (page) => {
-      await workspace(page).getByRole('searchbox', { name: 'Find a file' }).fill('export');
-      return workspace(page).getByRole('list', { name: 'Files found' });
+      await sessionPanel(page).getByRole('searchbox', { name: 'Find a file' }).fill('export');
+      return sessionPanel(page).getByRole('list', { name: 'Files found' });
     },
   },
   {
     name: 'workspace-markdown',
     milestone: 'm14',
     path: `${chat(5)}?view=files&path=web/README.md&wide=true`,
-    ready: (page) => workspace(page).getByRole('group', { name: 'Preview of web/README.md' }),
+    ready: (page) => sessionPanel(page).getByRole('group', { name: 'Preview of web/README.md' }),
   },
   {
     name: 'workspace-large-file',
     milestone: 'm14',
     path: `${chat(5)}?view=files&path=web/data/rows.csv`,
-    ready: (page) => workspace(page).getByText(/^The first .* of /),
+    ready: (page) => sessionPanel(page).getByText(/^The first .* of /),
   },
   {
     name: 'workspace-picture',
     milestone: 'm14',
     path: `${chat(5)}?view=files&path=web/public/logo.svg`,
-    ready: (page) => workspace(page).getByRole('img', { name: 'web/public/logo.svg' }),
+    ready: (page) => sessionPanel(page).getByRole('img', { name: 'web/public/logo.svg' }),
   },
   {
     name: 'workspace-changes',
     milestone: 'm14',
     path: `${chat(5)}?view=changes&path=src/export/report.ts`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('group', { name: 'Changes of src/export/report.ts' }),
+    ready: (page) => sessionPanel(page).getByRole('group', { name: 'Changes of src/export/report.ts' }),
   },
   {
     name: 'workspace-side-by-side',
     milestone: 'm14',
     path: `${chat(5)}?view=changes&path=src/export/report.ts&wide=true`,
     ready: async (page) => {
-      await workspace(page).getByRole('button', { name: 'Before and after side by side' }).click();
-      return workspace(page).getByRole('group', { name: 'Changes of src/export/report.ts' });
+      await sessionPanel(page).getByRole('button', { name: 'Before and after side by side' }).click();
+      return sessionPanel(page).getByRole('group', { name: 'Changes of src/export/report.ts' });
     },
   },
   {
@@ -997,7 +997,7 @@ const PAGES = [
     milestone: 'm14',
     path: `${chat(5)}?view=history`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('list', { name: 'Commits' }),
+    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Commits' }),
   },
   {
     name: 'workspace-commit',
@@ -1005,10 +1005,10 @@ const PAGES = [
     path: `${chat(5)}?view=history`,
     mobile: true,
     ready: async (page) => {
-      await workspace(page)
+      await sessionPanel(page)
         .getByRole('button', { name: /^Write rows as CSV/ })
         .click();
-      return workspace(page).getByRole('group', { name: 'Changes of src/export/csv.ts' });
+      return sessionPanel(page).getByRole('group', { name: 'Changes of src/export/csv.ts' });
     },
   },
   {
@@ -1016,69 +1016,69 @@ const PAGES = [
     milestone: 'm14',
     path: `${chat(5)}?view=outputs`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('list', { name: 'Artifacts' }),
+    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Artifacts' }),
   },
   {
     name: 'workspace-artifact',
     milestone: 'm14',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 1)}`,
-    ready: (page) => workspace(page).getByRole('group', { name: 'Preview of outputs/summary.md' }),
+    ready: (page) => sessionPanel(page).getByRole('group', { name: 'Preview of outputs/summary.md' }),
   },
   {
     name: 'workspace-preview-page',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 4)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByTitle('Preview of outputs/quoting.html'),
+    ready: (page) => sessionPanel(page).getByTitle('Preview of outputs/quoting.html'),
   },
   {
     name: 'workspace-preview-notebook',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 5)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('list', { name: 'Cells' }),
+    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Cells' }),
   },
   {
     name: 'workspace-preview-log',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 6)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByText('sorts by date', { exact: false }),
+    ready: (page) => sessionPanel(page).getByText('sorts by date', { exact: false }),
   },
   {
     name: 'workspace-preview-tree',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 7)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('button', { name: /report/ }),
+    ready: (page) => sessionPanel(page).getByRole('button', { name: /report/ }),
   },
   {
     name: 'workspace-preview-video',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 8)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByLabel('Preview of outputs/report.webm'),
+    ready: (page) => sessionPanel(page).getByLabel('Preview of outputs/report.webm'),
   },
   {
     name: 'workspace-preview-audio',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 9)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByLabel('Preview of outputs/done.wav'),
+    ready: (page) => sessionPanel(page).getByLabel('Preview of outputs/done.wav'),
   },
   {
     name: 'workspace-preview-none',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 10)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('link', { name: 'Download it' }),
+    ready: (page) => sessionPanel(page).getByRole('link', { name: 'Download it' }),
   },
   {
     name: 'workspace-preview-table',
     milestone: 'm21',
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 2)}`,
     mobile: true,
-    ready: (page) => workspace(page).getByRole('table'),
+    ready: (page) => sessionPanel(page).getByRole('table'),
   },
   {
     name: 'workspace-preview-full-screen',
@@ -1086,7 +1086,7 @@ const PAGES = [
     path: `${chat(5)}?view=outputs&artifact=${demoId('041', 4)}`,
     mobile: true,
     ready: async (page) => {
-      await workspace(page).getByRole('button', { name: 'Full screen' }).click();
+      await sessionPanel(page).getByRole('button', { name: 'Full screen' }).click();
       return page.getByRole('dialog', { name: 'outputs/quoting.html' });
     },
   },
@@ -1095,13 +1095,13 @@ const PAGES = [
     milestone: 'm14',
     path: `${chat(4)}?view=files`,
     mobile: true,
-    ready: (page) => workspace(page).getByText('The machine is paused'),
+    ready: (page) => sessionPanel(page).getByText('The machine is paused'),
   },
   {
     name: 'workspace-outputs-gone',
     milestone: 'm14',
     path: `${chat(8)}?view=outputs`,
-    ready: (page) => workspace(page).getByRole('list', { name: 'Artifacts' }),
+    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Artifacts' }),
   },
   {
     name: 'audit',
@@ -1397,7 +1397,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow' }).waitFor();
-      return (await openDetails(page)).getByRole('checkbox', { name: 'Issue tracker' });
+      return (await openRow(page, 'Connectors')).getByRole('checkbox', { name: 'Issue tracker' });
     },
   },
   {
@@ -1458,7 +1458,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByText('Used the skill').waitFor();
-      return (await openDetails(page)).getByRole('checkbox', { name: 'review-change' });
+      return (await openRow(page, 'Skills')).getByRole('checkbox', { name: 'review-change' });
     },
   },
   {
@@ -1514,7 +1514,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow' }).waitFor();
-      const list = (await openDetails(page)).getByRole('list', { name: 'Connectors of plugins' });
+      const list = (await openRow(page, 'Connectors')).getByRole('list', { name: 'Connectors of plugins' });
       await list.scrollIntoViewIfNeeded();
       return list;
     },
@@ -1812,7 +1812,7 @@ const PAGES = [
     path: chat(1),
     mobile: true,
     ready: async (page) => {
-      const database = (await openDetails(page)).getByRole('checkbox', { name: /^PGPASSWORD/ });
+      const database = (await openRow(page, 'Connections')).getByRole('checkbox', { name: /^PGPASSWORD/ });
       await database.scrollIntoViewIfNeeded();
       return database;
     },
@@ -2340,7 +2340,7 @@ const PAGES = [
     scope: '[role=dialog]',
     mobile: true,
     ready: async (page) => {
-      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      await (await openTab(page, 'Access')).getByRole('button', { name: 'SSH command' }).click();
       return page.getByText(/^ssh -p 2222 /);
     },
   },
@@ -2350,7 +2350,7 @@ const PAGES = [
     path: `${chat(1)}?ssh=open`,
     mobile: true,
     ready: async (page) => {
-      const list = (await openDetails(page)).getByRole('group', { name: 'SSH access' });
+      const list = (await openTab(page, 'Access')).getByRole('group', { name: 'SSH access' });
       await list.getByRole('button', { name: 'End all SSH access' }).scrollIntoViewIfNeeded();
       return list.getByRole('button', { name: /^End access: Key laptop/ });
     },
@@ -2362,7 +2362,7 @@ const PAGES = [
     scope: '[role=dialog]',
     mobile: true,
     ready: async (page) => {
-      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      await (await openTab(page, 'Access')).getByRole('button', { name: 'SSH command' }).click();
       return page.getByText(/^You log in with your SSH key/);
     },
   },
@@ -2373,7 +2373,7 @@ const PAGES = [
     scope: '[role=dialog]',
     mobile: true,
     ready: async (page) => {
-      await (await openDetails(page)).getByRole('button', { name: 'SSH command' }).click();
+      await (await openTab(page, 'Access')).getByRole('button', { name: 'SSH command' }).click();
       return page.getByText(/^SSH needs a key here/);
     },
   },

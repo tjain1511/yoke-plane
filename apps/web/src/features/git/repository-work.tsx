@@ -6,28 +6,20 @@ import type {
   SessionRepositoryView,
 } from '@yoke/contracts';
 import { Alert, BusyMark, Button, IconButton, Skeleton } from '@yoke/ui';
-import {
-  ArrowUpFromLine,
-  Files,
-  FolderGit2,
-  GitCommitHorizontal,
-  GitPullRequest,
-  RefreshCw,
-} from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { ArrowUpFromLine, GitCommitHorizontal, GitPullRequest, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
-import { useRefreshPullRequest, useRepositoryAction, useSessionRepository } from '../../api/git-queries.ts';
+import { useRepositoryAction, useSessionRepository } from '../../api/git-queries.ts';
 import type { RepositoryPlace } from '../../api/git.ts';
+import { useRefreshWorkspace } from '../../api/workspace-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { sentence } from '../../lib/format.ts';
-import { DetailsSection } from '../chat/details-section.tsx';
-import { useOpenWorkspace } from '../workspace/open-workspace.ts';
 import { ChangedFiles } from './changed-files.tsx';
 import { CommitDialog, OutcomeAlert, PullRequestDialog } from './change-dialogs.tsx';
 import { CHECKS, PullRequestBadge } from './pull-request-badge.tsx';
-import { counted, repositoriesOf } from './repositories.ts';
+import { counted } from './repositories.ts';
 
-interface ChangesSectionProps {
+interface RepositoryWorkProps {
   org: string;
   session: Session;
   access: SessionAccess;
@@ -35,64 +27,32 @@ interface ChangesSectionProps {
   isBusy: boolean;
   /** Changes with every event about the repository, also of another page. */
   repositorySeq: number;
-}
-
-/** What the session changed in its repositories, and for its owner the way from there to pull requests. */
-export function ChangesSection(props: ChangesSectionProps) {
-  const repositories = repositoriesOf(props.session);
-  const ready = repositories.filter(({ status }) => status === 'ready');
-  if (ready.length === 0) return null;
-  return (
-    <DetailsSection title="Changes">
-      {repositories.length === 1
-        ? ready.map((repository) => (
-            <Repository key={repository.fullName} {...props} repository={repository} />
-          ))
-        : ready.map((repository) => (
-            <NamedRepository key={repository.id ?? repository.fullName} {...props} repository={repository} />
-          ))}
-    </DetailsSection>
-  );
-}
-
-interface RepositoryProps extends ChangesSectionProps {
   repository: SessionRepository;
+  /** With the files that the platform remembers, for when the machine cannot compare them. */
+  withFiles?: boolean;
 }
 
-function NamedRepository(props: RepositoryProps) {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId} className="grid grid-cols-1 gap-3 not-last:pb-2">
-      <h3 id={headingId} className="flex items-start gap-2 font-medium">
-        <FolderGit2 aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 wrap-anywhere">{props.repository.fullName}</span>
-      </h3>
-      <Repository {...props} />
-    </section>
-  );
-}
-
-function Repository({ org, session, access, isBusy, repositorySeq, repository }: RepositoryProps) {
-  const { machine } = session;
-  const sessionId = session.id;
-  const repositoryId = repository.id;
-  const work = useSessionRepository(org, { sessionId, repositoryId }, repositorySeq);
-  const canChange = access === 'write' && session.status === 'open';
-  const { mutate: refreshPullRequest } = useRefreshPullRequest(org, { sessionId, repositoryId });
-  const isOpen = repository.pullRequest?.state === 'open';
-  // When the page opens and after each turn. The API asks the host at most every few seconds.
-  useEffect(() => {
-    if (canChange && isOpen && !isBusy) refreshPullRequest();
-  }, [canChange, isOpen, isBusy, refreshPullRequest]);
-
+/** What the session changed in a repository, and for its owner the way from there to a pull request. */
+export function RepositoryWork({
+  org,
+  session,
+  access,
+  isBusy,
+  repositorySeq,
+  repository,
+  withFiles = false,
+}: RepositoryWorkProps) {
+  const place = { sessionId: session.id, repositoryId: repository.id };
+  const work = useSessionRepository(org, place, repositorySeq);
   return work.data ? (
     <Work
       org={org}
-      place={{ sessionId, repositoryId }}
+      place={place}
       view={work.data}
-      canChange={canChange}
+      canChange={access === 'write' && session.status === 'open'}
       isBusy={isBusy}
-      isRunning={machine?.status === 'running'}
+      isRunning={session.machine?.status === 'running'}
+      withFiles={withFiles}
     />
   ) : work.isError ? (
     <Alert variant="destructive" title="The changes could not be loaded">
@@ -114,12 +74,13 @@ interface WorkProps {
   canChange: boolean;
   isBusy: boolean;
   isRunning: boolean;
+  withFiles: boolean;
 }
 
-function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
+function Work({ org, place, view, canChange, isBusy, isRunning, withFiles }: WorkProps) {
   const { changes, repository, pullRequestName } = view;
   const action = useRepositoryAction(org, place);
-  const openWorkspace = useOpenWorkspace();
+  const refreshFiles = useRefreshWorkspace(org, place.sessionId);
   const [dialog, setDialog] = useState<'commit' | 'pull_request' | null>(null);
   const pullRequest = repository.pullRequest ?? null;
   const next = changes && nextSteps(changes, pullRequest);
@@ -138,7 +99,10 @@ function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
     (next.push || next.pullRequest) && cannotPush,
   ];
   const run = (kind: 'refresh' | 'push') => {
-    action.mutate({ action: { kind }, idempotencyKey: crypto.randomUUID() });
+    action.mutate(
+      { action: { kind }, idempotencyKey: crypto.randomUUID() },
+      { onSettled: () => void refreshFiles() },
+    );
   };
   const doing = action.isPending ? action.variables.action.kind : null;
   const close = () => {
@@ -149,11 +113,22 @@ function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {changes ? (
-            <Summary changes={changes} />
+            <Summary changes={changes} withFiles={withFiles} />
           ) : (
             <p className="text-muted-foreground">Nothing changed yet.</p>
           )}
         </div>
+        {pullRequest && (
+          <a
+            href={pullRequest.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            title={pullRequest.title}
+            className="touch-target relative shrink-0 rounded-md"
+          >
+            <PullRequestBadge pullRequest={pullRequest} />
+          </a>
+        )}
         {canChange && isRunning && (
           <IconButton
             label="Look at the changes again"
@@ -167,23 +142,9 @@ function Work({ org, place, view, canChange, isBusy, isRunning }: WorkProps) {
           </IconButton>
         )}
       </div>
-      {changes && changes.files.length > 0 && (
+      {withFiles && changes && changes.files.length > 0 && (
         <ChangedFiles org={org} place={place} changes={changes} canLook={canChange && isRunning} />
       )}
-      {openWorkspace && canChange && isRunning && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="-ml-2 justify-self-start px-2 text-muted-foreground"
-          onClick={() => {
-            openWorkspace({ view: 'changes', repository: repository.directory ?? undefined });
-          }}
-        >
-          <Files aria-hidden />
-          Read them side by side
-        </Button>
-      )}
-      {pullRequest && <PullRequestLine pullRequest={pullRequest} />}
       {canChange && next && (next.commit || next.push || next.pullRequest) && (
         <div className="grid gap-2">
           <div className="flex flex-wrap gap-2">
@@ -261,7 +222,8 @@ function nextSteps({ branch, base, published, counts }: RepositoryChanges, pullR
   };
 }
 
-function Summary({ changes }: { changes: RepositoryChanges }) {
+/** Where the work stands. How many files changed is only here when they are not listed below with a sum. */
+function Summary({ changes, withFiles }: { changes: RepositoryChanges; withFiles: boolean }) {
   const { base, counts, published } = changes;
   const { files, additions, deletions, uncommitted, ahead, behind, unpushed } = counts;
   const facts = [
@@ -270,6 +232,13 @@ function Summary({ changes }: { changes: RepositoryChanges }) {
     behind > 0 && `${String(behind)} behind`,
     unpushed > 0 ? `${String(unpushed)} not pushed` : published && ahead > 0 && 'all pushed',
   ].filter((fact) => fact !== false);
+  if (!withFiles) {
+    return (
+      <p className="wrap-anywhere">
+        {facts.length > 0 ? sentence(facts.join(', ')) : 'There is nothing to commit or to push.'}
+      </p>
+    );
+  }
   return (
     <div className="grid gap-1">
       <p>
@@ -306,7 +275,7 @@ export function Lines({ additions, deletions }: { additions: number; deletions: 
 export function PullRequestLine({ pullRequest }: { pullRequest: PullRequest }) {
   const { title, url, state, checks } = pullRequest;
   return (
-    <div className="grid justify-items-start gap-1.5 rounded-lg border border-border p-3">
+    <div className="grid justify-items-start gap-1.5 text-sm">
       <PullRequestBadge pullRequest={pullRequest} />
       <a
         href={url}

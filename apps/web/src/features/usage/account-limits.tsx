@@ -243,15 +243,3 @@ export function LimitIndicator({ accountId, refresh }: LimitIndicatorProps) {
     </Popover>
   );
 }
-
-/** The same for the details of a session. Nothing for an API key, or for the account of somebody else. */
-export function SessionAccountLimits({ accountId }: { accountId: string | null | undefined }) {
-  const limits = useLimitsOf(accountId);
-  if (!limits) return null;
-  return (
-    <section aria-label="Usage limits" className="grid gap-4 border-b border-border pb-4">
-      <p className="font-medium wrap-anywhere">{limits.account.label}</p>
-      <LiveLimitsView limits={limits} isOwn />
-    </section>
-  );
-}

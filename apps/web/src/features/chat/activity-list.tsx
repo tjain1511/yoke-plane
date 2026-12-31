@@ -15,7 +15,6 @@ import {
 } from './activities.ts';
 import { ActivityStatusIcon, Elapsed } from './activity-card.tsx';
 import { StopActivity } from './activity-stop.tsx';
-import { DetailsSection } from './details-section.tsx';
 import { focusComposer } from './focus.ts';
 import { activityKey, allParts, type Timeline } from './timeline.ts';
 
@@ -185,14 +184,5 @@ function jumped(panel: EventTarget | null) {
     activeElement !== null &&
     activeElement !== document.body &&
     !(panel instanceof Node && panel.contains(activeElement))
-  );
-}
-
-export function ActivitySection(props: ActivityListProps) {
-  if (props.timeline.activities.length === 0) return null;
-  return (
-    <DetailsSection title="Activity">
-      <ActivityList {...props} />
-    </DetailsSection>
   );
 }

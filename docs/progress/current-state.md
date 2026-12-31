@@ -18,6 +18,7 @@ Merged to `develop` and on the hosted installation after the pass below: plugins
 - Railway with the features of this week (viewers, terminal, ports, editor, desktop, plugins): no session has run there since they were built.
 - Still open from before: a push and a pull request on a real git host, GitLab, AWS roles and the Identity Center, the features of this week on EC2 apart from Vault and private networks, the viewers with Codex and Antigravity, real phones, Safari and Firefox.
 
+- The panel of a session (one panel with five tabs in place of the details and the workspace, see [the audit](../product/session-panel.md)): checked with component tests and with invented data in CI. Not on the hosted installation yet, and the scripts `e2e/gallery/hosted-*.mjs` were adapted to it without a run.
 - The new layout of the settings (`feat/settings-layout`): component tests and the demo with invented data in Chromium, in both themes. Not on an installation, not on a real phone, and not with a screen reader. See [settings-layout.md](../product/settings-layout.md).
 - Depth, motion and feedback (M12-10): component tests and the demo with invented data in Chromium, in both themes, on a desktop, a tablet and a phone, and frames on a processor that is four times slower. Not on an installation, not on a real phone, and not in Safari or Firefox, where the fade between pages and the pull on a sheet can differ.
 

@@ -194,6 +194,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01 — beside the chat on the hosted installation (Daytona, real accounts, 2026-12-31). Missing there: the sheet on a small screen
 - M14-06 · done · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona, in a session with two public repositories. `outputs-asked` failed there at first: a file that somebody simply asked for went into the repository. The agent is told where outputs go since, and the step passed at `fc462b4` on 2026-12-31
 
+- No number yet · review · One panel beside the conversation in place of the details and the workspace: five tabs, one home for each thing (owner's request of 2026-12-31). [What moved where](../product/session-panel.md) — component tests, and the pages of the demo in CI in both themes on a desktop, a tablet and a phone. Missing: on the hosted installation; its scripts are adapted and have not run
+
 ## M15 · Remote access
 
 - M15-01 · review · Terminals: several in tabs, there again after a reload, waiting while the machine starts or sleeps, and nothing lost that was typed before the shell was there (owner's request of 2026-12-30) — tabs and a reload on the hosted installation (Daytona, real accounts, 2026-12-31). Missing there: a terminal that is opened while the machine starts or sleeps

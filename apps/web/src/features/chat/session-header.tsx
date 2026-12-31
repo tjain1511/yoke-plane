@@ -39,7 +39,6 @@ import type { SessionAccess } from '../../lib/access.ts';
 import { useNow } from '../../lib/use-now.ts';
 import { statusOf } from '../sessions/session-status.ts';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
-import { WorkspaceButton } from '../workspace/workspace-button.tsx';
 import { EditorButton } from '../connect/editor-button.tsx';
 import { DesktopButton } from '../desktop/desktop-button.tsx';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
@@ -59,16 +58,13 @@ export interface SessionHeaderProps {
   isBusy: boolean;
   terminalOpen: boolean;
   onTerminalOpenChange: (open: boolean) => void;
-  workspaceId: string;
-  workspaceOpen: boolean;
-  onWorkspaceOpenChange: (open: boolean) => void;
-  workspaceToggle: RefObject<HTMLButtonElement | null>;
   desktopOpen: boolean;
   onDesktopOpenChange: (open: boolean) => void;
-  detailsId: string;
-  detailsOpen: boolean;
-  onDetailsOpenChange: (open: boolean) => void;
-  detailsToggle: RefObject<HTMLButtonElement | null>;
+  panelId: string;
+  /** As a sheet. Beside the conversation the panel has its own tabs, and the button is not there. */
+  panelOpen: boolean;
+  onPanelOpen: () => void;
+  panelToggle: RefObject<HTMLButtonElement | null>;
   /** The session after a change made here. */
   onChanged: (session: Session) => void;
 }
@@ -77,8 +73,7 @@ export function SessionHeader(props: SessionHeaderProps) {
   const { org, session, state, turnFailure, access, isBusy, terminalOpen, onTerminalOpenChange, onChanged } =
     props;
   const { desktopOpen, onDesktopOpenChange } = props;
-  const { detailsId, detailsOpen, onDetailsOpenChange, detailsToggle } = props;
-  const { workspaceId, workspaceOpen, onWorkspaceOpenChange, workspaceToggle } = props;
+  const { panelId, panelOpen, onPanelOpen, panelToggle } = props;
   const { machine, status } = session;
   const update = useUpdateSession(org);
   const [renaming, setRenaming] = useState(false);
@@ -166,12 +161,6 @@ export function SessionHeader(props: SessionHeaderProps) {
                 open={terminalOpen}
                 onOpenChange={onTerminalOpenChange}
               />
-              <WorkspaceButton
-                ref={workspaceToggle}
-                panelId={workspaceId}
-                open={workspaceOpen}
-                onOpenChange={onWorkspaceOpenChange}
-              />
               <EditorButton />
               <DesktopButton
                 org={org}
@@ -180,15 +169,13 @@ export function SessionHeader(props: SessionHeaderProps) {
                 onOpenChange={onDesktopOpenChange}
               />
               <IconButton
-                ref={detailsToggle}
-                label="Session details"
-                variant={detailsOpen ? 'secondary' : 'ghost'}
-                className="size-8"
-                aria-expanded={detailsOpen}
-                aria-controls={detailsOpen ? detailsId : undefined}
-                onClick={() => {
-                  onDetailsOpenChange(!detailsOpen);
-                }}
+                ref={panelToggle}
+                label="Session panel"
+                className="size-8 lg:hidden"
+                aria-haspopup="dialog"
+                aria-expanded={panelOpen}
+                aria-controls={panelOpen ? panelId : undefined}
+                onClick={onPanelOpen}
               >
                 <PanelRight aria-hidden />
               </IconButton>

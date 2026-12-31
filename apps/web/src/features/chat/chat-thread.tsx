@@ -3,7 +3,7 @@ import type { Session, TurnChange } from '@yoke/contracts';
 import { Alert, Button, cn, EmptyState, ScrollEdge, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, ShieldQuestion } from 'lucide-react';
 import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { AddRepositoryButton } from '../git/repositories-section.tsx';
+import { AddRepositoryButton } from '../git/repository-list.tsx';
 import { errorMessage } from '../../api/api-error.ts';
 import { useSessionPlugins } from '../../api/plugins-queries.ts';
 import { useHarnessModels } from '../../api/queries.ts';

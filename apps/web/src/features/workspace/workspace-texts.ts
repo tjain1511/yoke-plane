@@ -1,14 +1,7 @@
 import type { SessionOutputs, WorkspaceProblem } from '@yoke/contracts';
 import { ApiError, errorMessage } from '../../api/api-error.ts';
 import { sentence } from '../../lib/format.ts';
-import type { Range, View } from './workspace-search.ts';
-
-export const VIEW_NAMES: Record<View, string> = {
-  files: 'Files',
-  changes: 'Changes',
-  history: 'History',
-  outputs: 'Outputs',
-};
+import type { Range } from './workspace-search.ts';
 
 export const RANGE_NAMES: Record<Range, string> = {
   base_to_files: 'Everything since the base',

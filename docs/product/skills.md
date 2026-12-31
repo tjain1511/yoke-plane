@@ -17,7 +17,7 @@ Never write a password or a key into a skill. Everybody who can use the skill ca
 ## Use one
 
 - For a new session, beside the message box.
-- In a running session, in its details under **Skills**. A change applies from the next message on.
+- In a running session, in its panel under **Skills**; the first one comes with **Add…**. A change applies from the next message on.
 
 The chat shows a line when the agent used a skill.
 
