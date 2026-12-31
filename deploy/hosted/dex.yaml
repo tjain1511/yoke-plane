@@ -1,6 +1,8 @@
 # Identity provider of the hosted stack. Built into its image (Containerfile.prod, APP=idp), whose
 # entrypoint fills in the variables. It has one user and no default password. YOKE_MEMBER_EMAILS adds
-# more people, for a trial; an installation with a team connects its own identity provider instead.
+# more people with a password, for a trial. YOKE_GOOGLE_CLIENT_ID turns on sign-in with Google, for
+# everybody or for the Workspace domains in YOKE_GOOGLE_DOMAINS; who gets into an organization is still
+# decided by an invitation.
 issuer: https://{{ getenv "YOKE_PUBLIC_HOST" }}/dex
 
 # Signing keys are made anew at a start, which only ends sign-ins that are half done.
@@ -27,6 +29,23 @@ staticClients:
     redirectURIs:
       - https://{{ getenv "YOKE_PUBLIC_HOST" }}/auth/callback
 
+{{- if getenv "YOKE_GOOGLE_CLIENT_ID" }}
+connectors:
+  - type: google
+    id: google
+    name: Google
+    config:
+      clientID: '{{ getenv "YOKE_GOOGLE_CLIENT_ID" }}'
+      # Dex reads this one from its environment itself, so the value is in no file.
+      clientSecret: $YOKE_GOOGLE_CLIENT_SECRET
+      redirectURI: https://{{ getenv "YOKE_PUBLIC_HOST" }}/dex/callback
+{{- if getenv "YOKE_GOOGLE_DOMAINS" }}
+      hostedDomains:
+{{- range (getenv "YOKE_GOOGLE_DOMAINS" | strings.Split ",") }}{{ if . }}
+        - '{{ . }}'
+{{- end }}{{ end }}
+{{- end }}
+{{ end }}
 enablePasswordDB: true
 
 staticPasswords:
