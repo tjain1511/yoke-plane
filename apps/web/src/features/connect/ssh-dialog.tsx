@@ -94,8 +94,9 @@ function Ways({ opened, target }: { opened: SshOpened; target: SshTarget }) {
       {target.type === 'editor' && (
         <div className="grid justify-items-start gap-2">
           <p>
-            VS Code opens now, if it is installed with its Remote - SSH extension. The first time it asks
-            whether you trust this server.
+            VS Code opens now, if it is installed with its Remote - SSH extension. The first time, it asks at
+            the top of its window whether to go on to a server with the fingerprint below: choose Continue.
+            Without an answer it does not connect.
           </p>
           <Button asChild variant="outline" size="sm">
             <a href={editorLink(opened)}>
