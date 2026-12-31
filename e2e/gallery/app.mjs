@@ -19,6 +19,8 @@ const touch = { hasTouch: true, isMobile: true };
 /** An entry with a `height` is as wide as the narrowest phones, and that high. */
 const SIZES = {
   desktop: { viewport: { width: 1440, height: 900 } },
+  /** As much as a browser on a laptop leaves. Only for pages with `laptop`. */
+  laptop: { viewport: { width: 1512, height: 710 } },
   mobile: { viewport: { width: 390, height: 844 }, ...touch },
   tablet: { viewport: { width: 820, height: 1180 }, ...touch },
 };
@@ -138,6 +140,22 @@ async function signInTo(page, code) {
   await field.fill(code);
   await page.getByRole('button', { name: 'Connect' }).click();
 }
+
+/** Each tab of the panel in a session with two repositories and three outputs. */
+const fullPanel = (state, number, own) =>
+  Object.entries({
+    overview: (panel) => panel.getByRole('button', { name: /^Changes of acme\/web/ }),
+    changes: (panel) => panel.getByRole('button', { name: 'Push', exact: true }).first(),
+    outputs: (panel) => panel.getByRole('list', { name: 'Artifacts' }),
+    ...own,
+  }).map(([view, ready]) => ({
+    name: `panel-full-${state}-${view}`,
+    milestone: 'm11',
+    path: `${chat(number)}?view=${view}`,
+    mobile: true,
+    laptop: true,
+    ready: (page) => ready(sessionPanel(page)),
+  }));
 
 const PAGES = [
   {
@@ -848,6 +866,14 @@ const PAGES = [
     mobile: true,
     ready: (page) => sessionPanel(page).getByText(/The machine is paused/),
   },
+  ...fullPanel('paused', 4, {
+    files: (panel) => panel.getByText('The machine is paused'),
+    access: (panel) => panel.getByText(/^The machine is (paused|not running)/).first(),
+  }),
+  ...fullPanel('running', 1, {
+    files: (panel) => panel.getByRole('tree', { name: 'Files of the workspace' }),
+    access: (panel) => panel.getByRole('button', { name: 'Add a port' }),
+  }),
   {
     name: 'chat-starting',
     milestone: 'm12',
@@ -2632,7 +2658,7 @@ async function check(
         .some((element) => element.scrollWidth > element.clientWidth),
     );
     if (wide) problems.push(`${where}: the sidebar scrolls sideways`);
-    if (size !== 'desktop') {
+    if (device.hasTouch) {
       const small = await page.evaluate(findSmallControls, { scope: scope ?? 'body', finger: FINGER });
       for (const control of small) problems.push(`${where}: ${control}`);
     }
@@ -2649,7 +2675,7 @@ async function check(
   } catch (error) {
     problems.push(`${where}: ${error.message}`);
   }
-  if (size === 'desktop' || (mobile && size === 'mobile')) {
+  if (['desktop', 'laptop'].includes(size) || (mobile && size === 'mobile')) {
     const pixels = await page.screenshot({ animations: 'disabled' });
     // 256 colours are enough here and make the committed files much smaller.
     await sharp(pixels)
@@ -2680,6 +2706,7 @@ for (const colorScheme of ['light', 'dark']) {
     if (size === 'tablet' && colorScheme === 'dark') continue;
     for (const page of PAGES) {
       // `only` is for what the other size does not have, such as the sidebar beside the page.
+      if (size === 'laptop' && !page.laptop) continue;
       if (isWanted(page) && (!page.only || page.only === size)) jobs.push([page, colorScheme, size]);
     }
   }
