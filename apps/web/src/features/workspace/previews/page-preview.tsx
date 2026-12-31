@@ -61,6 +61,9 @@ export function PagePreview({ file }: { file: PreviewedFile }) {
   );
 }
 
+/** A page that sends a form while it loads never says that it has loaded. */
+const LOADED_AT_THE_LATEST_MS = 5000;
+
 function Frame({ title, source }: { title: string; source: { src: string } | { srcDoc: string } }) {
   const { resolvedTheme } = useTheme();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -70,6 +73,14 @@ function Frame({ title, source }: { title: string; source: { src: string } | { s
   useEffect(() => {
     frame.current?.contentWindow?.postMessage(themeMessage(resolvedTheme), '*');
   }, [resolvedTheme, isLoaded]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoaded(true);
+    }, LOADED_AT_THE_LATEST_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
   useEffect(() => {
     const listen = ({ source: from, data }: MessageEvent<unknown>) => {
       if (from === null || from !== frame.current?.contentWindow) return;
