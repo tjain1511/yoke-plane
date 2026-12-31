@@ -74,6 +74,10 @@ export interface ReadFiles {
   /** Of all chosen files together. More is refused. */
   maxBytes: number;
 }
+export interface HostArchive {
+  commit: string;
+  zip: Uint8Array;
+}
 export interface HostFiles {
   commit: string;
   files: (HostFileEntry & { content: Uint8Array })[];
@@ -155,6 +159,11 @@ export interface GitHost {
    * what everybody can read. Rejects with `no_access` when there is no such commit or folder.
    */
   readFiles: (token: string | null, fullName: string, input: ReadFiles) => Promise<HostFiles>;
+  /**
+   * All files of one commit as a zip file, in which everything is below one folder. Two or three requests,
+   * however many files there are. Rejects like `readFiles`.
+   */
+  readArchive: (token: string | null, fullName: string, ref: string | null) => Promise<HostArchive>;
 
   /**
    * Opens a pull request. When there is an open one for the same branches, that one is returned, so it is

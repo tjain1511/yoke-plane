@@ -195,7 +195,7 @@ export function createGitHub({
     const message = `the ${name} token needs the permission ${needed.join(' and ')}`;
     return new GitHostError('permission_missing', message, needed);
   };
-  const { outbound, request, read, guarded, gitAccess } = createRest({
+  const { outbound, request, read, guarded, gitAccess, download } = createRest({
     name,
     webUrl,
     apiUrl,
@@ -517,6 +517,20 @@ export function createGitHub({
           Buffer.from((await get(`/git/blobs/${entry.sha}`, Blob)).content, 'base64'),
         );
         return { commit, files, truncated: truncated ?? false };
+      }),
+
+    readArchive: (token, fullName, ref) =>
+      guarded(async () => {
+        const signal = AbortSignal.timeout(deadlineMs);
+        const authorization = token === null ? null : bearer(token);
+        const path = `${repositoryPath(fullName)}/commits/${encodeURIComponent(ref ?? 'HEAD')}?per_page=1`;
+        const found = await ifVisible(() => request(path, authorization, { signal, also: [409, 422] }));
+        if (!found?.ok) throw noSuchFolder(name);
+        const { sha: commit } = await read(found, Commit);
+        return {
+          commit,
+          zip: await download(`${repositoryPath(fullName)}/zipball/${commit}`, authorization),
+        };
       }),
 
     openPullRequest: (token, fullName, { head, base, title, body, draft }) =>
