@@ -85,7 +85,9 @@ export async function look(page, name, scope = 'html', ignored = []) {
   // Not as a script tag, which the policy of a page may forbid.
   await page.evaluate(AXE);
   const violations = await page.evaluate(
-    async ({ scope, rules }) => (await axe.run(scope, { rules })).violations,
+    async ({ scope, rules }) =>
+      // Without what is in frames: those are pages of an agent, which nothing of ours gets into.
+      (await axe.run(scope, { rules, iframes: false })).violations,
     { scope, rules: Object.fromEntries(ignored.map((rule) => [rule, { enabled: false }])) },
   );
   for (const { id, nodes } of violations) {

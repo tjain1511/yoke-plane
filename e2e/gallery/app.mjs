@@ -1022,6 +1022,72 @@ const PAGES = [
     ready: (page) => sessionPanel(page).getByRole('group', { name: 'Preview of outputs/summary.md' }),
   },
   {
+    name: 'workspace-preview-page',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 4)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByTitle('Preview of outputs/quoting.html'),
+  },
+  {
+    name: 'workspace-preview-notebook',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 5)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Cells' }),
+  },
+  {
+    name: 'workspace-preview-log',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 6)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByText('sorts by date', { exact: false }),
+  },
+  {
+    name: 'workspace-preview-tree',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 7)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByRole('button', { name: /report/ }),
+  },
+  {
+    name: 'workspace-preview-video',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 8)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByLabel('Preview of outputs/report.webm'),
+  },
+  {
+    name: 'workspace-preview-audio',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 9)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByLabel('Preview of outputs/done.wav'),
+  },
+  {
+    name: 'workspace-preview-none',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 10)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByRole('link', { name: 'Download it' }),
+  },
+  {
+    name: 'workspace-preview-table',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 2)}`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByRole('table'),
+  },
+  {
+    name: 'workspace-preview-full-screen',
+    milestone: 'm21',
+    path: `${chat(5)}?view=outputs&artifact=${demoId('041', 4)}`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page).getByRole('button', { name: 'Full screen' }).click();
+      return page.getByRole('dialog', { name: 'outputs/quoting.html' });
+    },
+  },
+  {
     name: 'workspace-paused',
     milestone: 'm14',
     path: `${chat(4)}?view=files`,
@@ -2528,7 +2594,8 @@ async function check(
     }
     await page.addScriptTag({ path: AXE_PATH });
     const violations = await page.evaluate(
-      async (scope) => (await axe.run(scope)).violations,
+      // Without what is in frames: those are pages of an agent, which nothing of ours gets into.
+      async (scope) => (await axe.run(scope, { iframes: false })).violations,
       scope ?? 'html',
     );
     for (const { id, nodes } of violations) {

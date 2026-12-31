@@ -220,10 +220,11 @@ Only `projectId` and `harness` are needed. What is left out is chosen like this:
 
 - The questions are `overview` (repositories, branches, commits that were not pushed), `list`, `search`, `file`, `log`, `commit`, `compare` and `diff`: `WorkspaceQuery` in `packages/contracts/src/workspace.ts`. Paths start at the workspace, and a repository is named by its path, so a session can have several.
 - Every answer is bounded: 500 entries of a folder, 200 files found, 100 commits, 1000 changed files, 512 KiB of a file or a diff. A cut answer says so, or how to ask for the next page.
-- `GET …/workspace/file` streams a file, also of a commit, up to `workspace.maxDownloadBytes`. `download=1` saves it and is in the audit log. Only images and PDF are shown by the browser; everything else is a download.
+- `GET …/workspace/file` streams a file, also of a commit, up to `workspace.maxDownloadBytes`. `download=1` saves it and is in the audit log. Images, PDF, sound and film are shown by the browser; everything else is a download. It and `GET …/artifacts/:id` answer a `Range` with one part (206, or 416).
 - Both need `workspace.read`, which only the owner of a session has. No API token has it.
 - Refusals: 409 `machine_not_running`, 422 `not_allowed_by_policy` (`workspace.filesEnabled`), and 422 `workspace_failed` with `details.problem` (`WorkspaceProblem`), such as `not_found`, `not_allowed`, `too_large`, `busy` or `timed_out`.
 - `GET …/outputs` answers from the database, also after the end of the session: the last overview, the artifacts and the images of the conversation. Whoever can read the session can read it. The event `artifact.saved` says that there is a new one.
+- `POST …/sessions/:id/previews` with `{ "kind": "file", "path", "commit" }` or `{ "kind": "artifact", "artifactId" }` answers `{ url, expiresAt }`: where an HTML or SVG file is shown apart from the product ([ADR 0048](decisions/0048-previews-and-vendor-artifacts.md)). `url` is null without `YOKE_PORTS_URL`. `GET …/previews/open?path=…` or `?artifactId=…` leads there. Both are for people at a browser, not for API tokens. `previews` in the outputs says whether there is an address, and what pages may load.
 - `DELETE …/artifacts/:id` is for the owner of the session. The same file is not kept again afterwards.
 
 ### Choose the model and the permission mode

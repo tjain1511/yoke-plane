@@ -9,21 +9,24 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
   buttonVariants,
   cn,
   IconButton,
   RelativeTime,
 } from '@yoke/ui';
-import { ArrowLeft, Code, Download, Eye, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Trash2 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useDeleteArtifact, useText } from '../../api/workspace-queries.ts';
 import { formatBytes } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
 import { WrapToggle } from './controls.tsx';
-import { FileContent, hasPreview } from './file-content.tsx';
+import { FileContent } from './file-content.tsx';
 import { Failed, LoadingRows, Quiet, Toolbar } from './parts.tsx';
 import { nameOf } from './paths.ts';
+import { FileCard } from './previews/file-card.tsx';
+import { previewOf } from './previews/kinds.ts';
+import { PreviewActions } from './previews/preview-actions.tsx';
+import type { PreviewedFile } from './previews/preview-types.ts';
 import { useWorkspaceContext } from './workspace-context.ts';
 import { workspaceError } from './workspace-texts.ts';
 
@@ -63,6 +66,15 @@ function Kept({ artifact, back }: { artifact: Artifact; back: ReactNode }) {
   const isText = fileKind === 'text' || fileKind === 'markdown';
   const tooLong = isText && bytes > outputs.files.viewBytes;
   const text = useText(isText && !tooLong ? url : null);
+  const downloadUrl = workspaceUrls.artifact(org, session.id, artifact, { download: true });
+  const file: PreviewedFile = {
+    ...{ path, kind: fileKind, mediaType: artifact.mediaType, bytes, text: text.data ?? null },
+    ...{ complete: true, url, downloadUrl, version: artifact.sha256 },
+    target: { kind: 'artifact', artifactId: artifact.id },
+  };
+  // A page comes from its own address, however long it is.
+  const isPage = previewOf(file, null) === 'page' && outputs.previews.hasAddress && !source;
+  const needsText = isText && !isPage;
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Toolbar label="Artifact">
@@ -74,22 +86,14 @@ function Kept({ artifact, back }: { artifact: Artifact; back: ReactNode }) {
           </span>
         </h3>
         <div className="flex flex-wrap items-center gap-0.5">
-          {!tooLong && hasPreview(fileKind, path) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="px-2"
-              onClick={() => {
-                setSource(!source);
-              }}
-            >
-              {source ? <Eye aria-hidden /> : <Code aria-hidden />}
-              {source ? 'Preview' : 'Source'}
-            </Button>
+          {!(tooLong && needsText) && (
+            <PreviewActions file={file} source={source} onSourceChange={setSource}>
+              <FileContent file={file} source={source} wrap={preferences.wrap} />
+            </PreviewActions>
           )}
           {isText && !tooLong && <WrapToggle />}
           <a
-            href={workspaceUrls.artifact(org, session.id, artifact, { download: true })}
+            href={downloadUrl}
             download={nameOf(path)}
             aria-label="Download"
             title="Download"
@@ -110,22 +114,14 @@ function Kept({ artifact, back }: { artifact: Artifact; back: ReactNode }) {
           )}
         </div>
       </Toolbar>
-      {tooLong ? (
-        <Quiet>This is too long to show here. Download it to read it.</Quiet>
-      ) : text.isError ? (
+      {tooLong && needsText ? (
+        <FileCard file={file}>This is too long to show here. Download it to read it.</FileCard>
+      ) : needsText && text.isError ? (
         <Failed title="The artifact could not be loaded" query={text} />
-      ) : isText && text.data === undefined ? (
+      ) : needsText && text.data === undefined ? (
         <LoadingRows label="Loading the artifact" rows={12} />
       ) : (
-        <FileContent
-          path={path}
-          kind={fileKind}
-          text={text.data ?? null}
-          url={url}
-          source={source}
-          wrap={preferences.wrap}
-          line={line}
-        />
+        <FileContent file={file} source={source} wrap={preferences.wrap} line={line} />
       )}
       {deleting && (
         <DeleteDialog

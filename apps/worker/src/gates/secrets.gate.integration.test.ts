@@ -57,6 +57,7 @@ const ORG = '/api/v1/orgs/acme';
 const QUERIES = [
   ['/branches', '?repository=acme/web'],
   ['/workspace/file', '?path=outputs/report.md'],
+  ['/previews/open', '?path=outputs/report.html'],
   ['/plugins/:pluginId/file', '?path=commands/go.md'],
 ] as const;
 /** With characters that every encoding writes in another way. */
@@ -660,7 +661,9 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
         const text = (await response.text()) + JSON.stringify([...response.headers]);
         if (who === 'owner' && url.startsWith('/api/v1/orgs/')) {
           // A file is only there while the machine of its session is.
-          const right = url.endsWith('/workspace/file') ? [200, 422] : [200];
+          const right = url.endsWith('/workspace/file')
+            ? [200, 422]
+            : [url.endsWith('/previews/open') ? 303 : 200];
           expect(right, url).toContain(response.status);
         }
         if (response.status === 200) read++;

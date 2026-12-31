@@ -50,3 +50,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0045](0045-harness-versions.md) | A harness version of a provider profile is an exact one or the latest |
 | [0046](0046-removing-provider-profiles.md) | A deleted provider profile is removed after its provider was cleaned up |
 | [0047](0047-plugins.md) | Plugins are copied, shown and agreed to; one hook runner on the machine, which can refuse but never allow |
+| [0048](0048-previews-and-vendor-artifacts.md) | Previews of files run apart from the product; the product hosts no artifacts and has no public links |
