@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { Toast as RadixToast } from 'radix-ui';
 import { useSyncExternalStore } from 'react';
 import { cn } from '../lib/cn.ts';
+import { useGlide } from '../lib/use-glide.ts';
 import { Button, IconButton } from './button.tsx';
 import { FEEDBACK_ICONS, type FeedbackVariant } from './feedback.tsx';
 
@@ -57,6 +58,8 @@ export function toast(options: ToastOptions): number {
 /** Press F8 to move focus to the messages. */
 export function Toaster() {
   const visible = useSyncExternalStore(subscribe, () => entries);
+  // Those below come up when one has gone.
+  const glide = useGlide();
   return (
     <RadixToast.Provider label="Notification" swipeDirection="right">
       {visible.map(({ id, open, title, description, variant = 'info', action, durationMs = 5000 }) => {
@@ -110,7 +113,10 @@ export function Toaster() {
           </RadixToast.Root>
         );
       })}
-      <RadixToast.Viewport className="fixed top-[calc(--spacing(14)+env(safe-area-inset-top))] right-0 z-(--z-toast) flex w-96 max-w-full flex-col gap-2 p-4 max-sm:w-full max-sm:p-3" />
+      <RadixToast.Viewport
+        ref={glide}
+        className="fixed top-[calc(--spacing(14)+env(safe-area-inset-top))] right-0 z-(--z-toast) flex w-96 max-w-full flex-col gap-2 p-4 max-sm:w-full max-sm:p-3"
+      />
     </RadixToast.Provider>
   );
 }

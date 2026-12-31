@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { cn } from '../lib/cn.ts';
+import { TYPE } from '../lib/type.ts';
 import { useMediaQuery } from '../lib/use-media-query.ts';
 import { type Theme, useTheme } from '../theme/theme.tsx';
 import { IconButton } from './button.tsx';
@@ -21,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from './dropdown-menu.tsx';
 import type { HeadingLevel } from './layout.tsx';
+import { ScrollEdge } from './scroll-edge.tsx';
 
 /** From this width on the sidebar stands beside the page. Below it is a drawer. */
 const WIDE = '(min-width: 48rem)';
@@ -81,7 +83,7 @@ export function AppShell({
           <aside
             aria-label="Sidebar"
             className={cn(
-              'sticky top-0 h-dvh shrink-0 overflow-hidden border-r border-border bg-muted/40',
+              'sticky top-0 h-dvh shrink-0 overflow-hidden border-r border-border bg-panel',
               'transition-[width] duration-(--duration-normal) ease-standard',
               isRail ? 'w-13' : 'w-64',
             )}
@@ -167,8 +169,8 @@ export const NavItem = forwardRef<HTMLAnchorElement, NavItemProps>(function NavI
         ref={ref}
         {...(active && { 'aria-current': 'page' as const })}
         className={cn(
-          'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left pointer-coarse:h-10 text-sm font-medium text-muted-foreground',
-          'transition-colors hover:bg-accent hover:text-accent-foreground',
+          'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left pointer-coarse:h-11 text-sm font-medium text-muted-foreground',
+          'transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent',
           'aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground',
           'aria-[current=page]:[&>svg]:text-brand',
           className,
@@ -217,6 +219,7 @@ export function TopBar({ children, actions, narrowOnly = false }: TopBarProps) {
       <NavigationButton />
       <div className="min-w-0 flex-1">{children}</div>
       <div className="flex items-center gap-1">{actions}</div>
+      <ScrollEdge ofBar />
     </header>
   );
 }
@@ -232,7 +235,7 @@ export function PageHeader({ title, description, actions, headingAs: Heading = '
   return (
     <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="grid max-w-2xl gap-1.5">
-        <Heading className="text-2xl font-semibold tracking-tight">{title}</Heading>
+        <Heading className={TYPE.page}>{title}</Heading>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}

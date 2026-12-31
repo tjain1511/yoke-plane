@@ -31,6 +31,7 @@ async function copy(value: string): Promise<CopyState> {
 
 export function CopyButton({ value, label = 'Copy', says = false, icon = Copy, className }: CopyButtonProps) {
   const [state, setState] = useState<CopyState>('idle');
+  const [answered, setAnswered] = useState(false);
   const Icon = state === 'idle' ? icon : COPY_ICONS[state];
 
   useEffect(() => {
@@ -49,19 +50,26 @@ export function CopyButton({ value, label = 'Copy', says = false, icon = Copy, c
         label={label}
         className={cn('size-7 [&_svg]:size-3.5', className)}
         onClick={() => {
+          setAnswered(true);
           void copy(value).then(setState);
         }}
       >
         <Icon
+          // A new element for each state, so that one takes the place of the other.
+          key={state}
           aria-hidden
-          className={cn(state === 'copied' && 'text-success', state === 'failed' && 'text-destructive')}
+          className={cn(
+            answered && 'animate-mark-in',
+            state === 'copied' && 'text-success',
+            state === 'failed' && 'text-destructive',
+          )}
         />
       </IconButton>
       <span
         role="status"
         className={cn(
           says && state !== 'idle'
-            ? 'pointer-events-none absolute bottom-full left-1/2 z-(--z-sticky) mb-1 -translate-x-1/2 animate-pop-in rounded-md bg-primary px-2 py-1 text-xs whitespace-nowrap text-primary-foreground'
+            ? 'pointer-events-none absolute bottom-full left-1/2 z-(--z-sticky) mb-1 -translate-x-1/2 animate-pop-in rounded-md bg-primary px-2 py-1 text-xs whitespace-nowrap text-primary-foreground shadow-md'
             : 'sr-only',
         )}
       >
@@ -81,8 +89,8 @@ function CodeFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-muted/50">
-      <div className="flex h-9 items-center justify-between border-b border-border pr-1 pl-3 pointer-coarse:h-10 pointer-coarse:pr-0">
+    <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-muted/60">
+      <div className="flex h-9 items-center justify-between border-b border-border pr-1 pl-3 pointer-coarse:h-11 pointer-coarse:pr-0">
         <span className="truncate text-xs text-muted-foreground">{title}</span>
         <CopyButton value={copyValue} label={`Copy ${title}`} />
       </div>
@@ -180,7 +188,7 @@ function JsonNode({ name, value, depth, openDepth }: JsonNodeProps) {
       <button
         type="button"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded-sm text-left hover:bg-accent pointer-coarse:min-h-10"
+        className="flex items-center gap-1 rounded-sm text-left hover:bg-accent pointer-coarse:min-h-11"
         onClick={() => {
           setOpen(!open);
         }}

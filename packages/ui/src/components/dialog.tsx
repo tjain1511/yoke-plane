@@ -5,7 +5,9 @@ import { useComposedRefs } from 'radix-ui/internal';
 import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef } from 'react';
 import { useAfterimage } from '../lib/afterimage.ts';
 import { cn } from '../lib/cn.ts';
+import { TYPE } from '../lib/type.ts';
 import { useFocusBack } from '../lib/focus-back.ts';
+import { SHEET_CLOSE, useSheetDrag } from '../lib/sheet-drag.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { Button, type ButtonProps, IconButton } from './button.tsx';
 
@@ -19,12 +21,16 @@ const panelClassName = [
   'max-sm:data-[state=open]:animate-slide-in-bottom max-sm:data-[state=closed]:animate-slide-out-bottom',
   'sm:top-1/2 sm:left-1/2 sm:max-h-[85dvh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2',
   'sm:rounded-xl sm:border sm:p-6',
-  'sm:data-[state=open]:animate-pop-in sm:data-[state=closed]:animate-pop-out',
+  'sm:data-[state=open]:animate-dialog-in sm:data-[state=closed]:animate-dialog-out',
+].join(' ');
+/** What a finger takes hold of. The whole sheet follows it, so this only says that it can. */
+const gripClassName = [
+  'max-sm:before:absolute max-sm:before:top-2 max-sm:before:left-1/2 max-sm:before:h-1 max-sm:before:w-9',
+  "max-sm:before:-translate-x-1/2 max-sm:before:rounded-full max-sm:before:bg-input/60 max-sm:before:content-['']",
 ].join(' ');
 const headerClassName = 'grid gap-1.5 pr-8 pointer-coarse:pr-10';
 /** On a phone the buttons share a line, or have one each when their words need it. */
 const footerClassName = 'flex gap-2 max-sm:flex-wrap-reverse max-sm:*:grow max-sm:*:basis-32 sm:justify-end';
-const titleClassName = 'text-lg font-semibold';
 const descriptionClassName = 'text-sm text-muted-foreground';
 
 function CloseButton({ className }: { className?: string }) {
@@ -32,6 +38,7 @@ function CloseButton({ className }: { className?: string }) {
     <RadixDialog.Close asChild>
       <IconButton
         label="Close"
+        {...{ [SHEET_CLOSE]: '' }}
         className={cn('absolute top-3 right-3 size-8 pointer-coarse:top-2 pointer-coarse:right-2', className)}
       >
         <X aria-hidden />
@@ -55,7 +62,7 @@ export const DialogFooter = withClass(
   ].join(' '),
   'DialogFooter',
 );
-export const DialogTitle = withClass(RadixDialog.Title, titleClassName, 'DialogTitle');
+export const DialogTitle = withClass(RadixDialog.Title, TYPE.dialog, 'DialogTitle');
 export const DialogDescription = withClass(
   RadixDialog.Description,
   descriptionClassName,
@@ -63,7 +70,7 @@ export const DialogDescription = withClass(
 );
 
 function Overlay({ of: Element }: { of: typeof RadixDialog.Overlay }) {
-  return <Element ref={useAfterimage()} className={overlayClassName} />;
+  return <Element ref={useAfterimage()} data-overlay="" className={overlayClassName} />;
 }
 
 /** Needs a DialogTitle, and a DialogDescription or `aria-describedby={undefined}`. */
@@ -72,11 +79,16 @@ export const DialogContent = forwardRef<
   ComponentPropsWithoutRef<typeof RadixDialog.Content>
 >(function DialogContent({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) {
   const focus = useFocusBack(onOpenAutoFocus, onCloseAutoFocus);
-  const element = useComposedRefs(ref, useAfterimage());
+  const element = useComposedRefs(ref, useAfterimage(), useSheetDrag('bottom'));
   return (
     <RadixDialog.Portal>
       <Overlay of={RadixDialog.Overlay} />
-      <RadixDialog.Content ref={element} className={cn(panelClassName, className)} {...focus} {...props}>
+      <RadixDialog.Content
+        ref={element}
+        className={cn(panelClassName, gripClassName, className)}
+        {...focus}
+        {...props}
+      >
         {children}
         <CloseButton />
       </RadixDialog.Content>
@@ -88,7 +100,7 @@ export const AlertDialog = RadixAlertDialog.Root;
 export const AlertDialogTrigger = RadixAlertDialog.Trigger;
 export const AlertDialogHeader = withClass('div', 'grid gap-1.5', 'AlertDialogHeader');
 export const AlertDialogFooter = withClass('div', footerClassName, 'AlertDialogFooter');
-export const AlertDialogTitle = withClass(RadixAlertDialog.Title, titleClassName, 'AlertDialogTitle');
+export const AlertDialogTitle = withClass(RadixAlertDialog.Title, TYPE.dialog, 'AlertDialogTitle');
 export const AlertDialogDescription = withClass(
   RadixAlertDialog.Description,
   descriptionClassName,
@@ -155,7 +167,7 @@ export const Sheet = RadixDialog.Root;
 export const SheetTrigger = RadixDialog.Trigger;
 export const SheetClose = RadixDialog.Close;
 export const SheetHeader = withClass('div', 'grid gap-1.5 p-5 pr-12', 'SheetHeader');
-export const SheetTitle = withClass(RadixDialog.Title, titleClassName, 'SheetTitle');
+export const SheetTitle = withClass(RadixDialog.Title, TYPE.dialog, 'SheetTitle');
 export const SheetDescription = withClass(RadixDialog.Description, descriptionClassName, 'SheetDescription');
 
 export interface SheetContentProps
@@ -164,7 +176,7 @@ export interface SheetContentProps
 export const SheetContent = forwardRef<ComponentRef<typeof RadixDialog.Content>, SheetContentProps>(
   function SheetContent({ side, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) {
     const focus = useFocusBack(onOpenAutoFocus, onCloseAutoFocus);
-    const element = useComposedRefs(ref, useAfterimage());
+    const element = useComposedRefs(ref, useAfterimage(), useSheetDrag(side ?? 'right'));
     return (
       <RadixDialog.Portal>
         <Overlay of={RadixDialog.Overlay} />

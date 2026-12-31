@@ -16,9 +16,12 @@ export function CollapsibleCard({ summary, children, defaultOpen = false, classN
   return (
     <RadixCollapsible.Root
       defaultOpen={defaultOpen}
-      className={cn('min-w-0 overflow-hidden rounded-lg border border-border bg-card text-sm', className)}
+      className={cn(
+        'min-w-0 overflow-hidden rounded-lg border border-border bg-card text-sm shadow-xs',
+        className,
+      )}
     >
-      <RadixCollapsible.Trigger className="group flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:-outline-offset-2">
+      <RadixCollapsible.Trigger className="group flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50 active:bg-muted focus-visible:-outline-offset-2 pointer-coarse:min-h-11">
         <ChevronRight
           aria-hidden
           className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"

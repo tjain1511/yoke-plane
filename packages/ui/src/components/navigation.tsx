@@ -1,24 +1,45 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Tabs as RadixTabs } from 'radix-ui';
-import { type ComponentPropsWithoutRef, forwardRef, type ReactNode, useEffect, useRef } from 'react';
+import {
+  type ComponentPropsWithoutRef,
+  type ComponentRef,
+  forwardRef,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from 'react';
 import { cn } from '../lib/cn.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { Button } from './button.tsx';
+import { SlidingMark } from './sliding-mark.tsx';
+
+/** What a row of choices lies in. The chosen one lies on a SlidingMark. */
+const trackClassName = 'relative isolate flex w-fit max-w-full items-center gap-1 rounded-lg bg-muted p-1';
 
 export const Tabs = withClass(RadixTabs.Root, 'grid gap-4', 'Tabs');
 /** Give it an `aria-label`. */
-export const TabsList = withClass(
-  RadixTabs.List,
-  'flex h-9 w-fit max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-muted p-1 pointer-coarse:h-12',
-  'TabsList',
-);
+export const TabsList = forwardRef<
+  ComponentRef<typeof RadixTabs.List>,
+  ComponentPropsWithoutRef<typeof RadixTabs.List>
+>(function TabsList({ className, children, ...props }, ref) {
+  return (
+    <RadixTabs.List
+      ref={ref}
+      className={cn(trackClassName, 'h-9 overflow-x-auto pointer-coarse:h-13', className)}
+      {...props}
+    >
+      <SlidingMark of="[role=tab][data-state=active]" />
+      {children}
+    </RadixTabs.List>
+  );
+});
 export const TabsTrigger = withClass(
   RadixTabs.Trigger,
   [
-    'inline-flex h-7 items-center gap-2 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground pointer-coarse:h-10',
+    'inline-flex h-7 items-center gap-2 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground pointer-coarse:h-11',
     'transition-colors hover:text-foreground focus-visible:outline-offset-0',
     'disabled:pointer-events-none disabled:opacity-50',
-    'data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs',
+    'data-[state=active]:text-foreground',
     '[&_svg]:size-4',
   ].join(' '),
   'TabsTrigger',
@@ -49,18 +70,51 @@ export function SubNav({ label, children, current }: SubNavProps) {
       aria-label={label}
       className={cn(
         // One line that scrolls on a small screen, as many lines as it takes on others.
-        'relative flex w-fit max-w-full items-center gap-1 rounded-lg bg-muted p-1',
-        'max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:flex-wrap pointer-coarse:[&>a]:h-10',
+        trackClassName,
+        'max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:flex-wrap pointer-coarse:[&>a]:h-11',
         // Closer together, so that all settings pages fit on one line of a laptop.
         'sm:gap-0.5 sm:[&>a]:px-2',
         '[&>a]:inline-flex [&>a]:h-7 [&>a]:shrink-0 [&>a]:items-center [&>a]:rounded-md [&>a]:px-3 [&>a]:text-sm',
         '[&>a]:font-medium [&>a]:whitespace-nowrap [&>a]:text-muted-foreground [&>a:hover]:text-foreground',
-        '[&>a:focus-visible]:outline-offset-0 [&>a[aria-current=page]]:bg-background',
-        '[&>a[aria-current=page]]:text-foreground [&>a[aria-current=page]]:shadow-xs',
+        '[&>a]:transition-colors [&>a:focus-visible]:outline-offset-0 [&>a[aria-current=page]]:text-foreground',
       )}
     >
+      <SlidingMark of="a[aria-current=page]" />
       {children}
     </nav>
+  );
+}
+
+export interface SegmentsProps<T extends string> {
+  /** Names the group. */
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+}
+
+/** One of a few, such as a filter. Looks like Tabs, but changes what one page shows, so these are toggle buttons. */
+export function Segments<T extends string>({ label, value, options, onChange }: SegmentsProps<T>) {
+  return (
+    <div role="group" aria-label={label} className={cn(trackClassName, 'h-9 pointer-coarse:h-13')}>
+      <SlidingMark of="[aria-pressed=true]" />
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={option === value}
+          className={cn(
+            'inline-flex h-7 items-center rounded-md px-3 text-xs font-medium whitespace-nowrap select-none pointer-coarse:h-11 pointer-coarse:text-sm',
+            'text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-0 aria-pressed:text-foreground',
+          )}
+          onClick={() => {
+            onChange(option);
+          }}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -91,13 +145,13 @@ export function Stepper({ label, steps, current }: StepperProps) {
             <span
               aria-hidden
               className={cn(
-                'flex size-6 items-center justify-center rounded-full border text-xs font-medium [&_svg]:size-3.5',
+                'flex size-6 items-center justify-center rounded-full border text-xs font-medium transition-colors [&_svg]:size-3.5',
                 active || done
                   ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border bg-background',
               )}
             >
-              {done ? <Check /> : index + 1}
+              {done ? <Check className="animate-mark-in" /> : index + 1}
             </span>
             {/* On a phone only the step in progress has room for its name. */}
             <span className={cn(!active && 'max-sm:sr-only')}>{step}</span>
@@ -134,7 +188,7 @@ export interface BreadcrumbItemProps {
 
 export function BreadcrumbItem({ children, current = false }: BreadcrumbItemProps) {
   return (
-    <li className="group inline-flex items-center gap-1.5 pointer-coarse:[&>a]:-mx-1 pointer-coarse:[&>a]:-my-2.5 pointer-coarse:[&>a]:px-1 pointer-coarse:[&>a]:py-2.5 [&>a]:rounded-sm [&>a:hover]:text-foreground">
+    <li className="group inline-flex items-center gap-1.5 pointer-coarse:[&>a]:-mx-1 pointer-coarse:[&>a]:-my-3 pointer-coarse:[&>a]:px-1 pointer-coarse:[&>a]:py-3 [&>a]:rounded-sm [&>a:hover]:text-foreground">
       {current ? (
         <span aria-current="page" className="font-medium text-foreground">
           {children}
@@ -166,7 +220,7 @@ export const Table = forwardRef<HTMLTableElement, TableProps>(function Table(
       aria-label={label}
       tabIndex={0}
       // Relative, so that hidden text for screen readers in a far column does not widen the page.
-      className="@container/table relative w-full overflow-x-auto rounded-xl border border-border bg-card focus-visible:-outline-offset-2"
+      className="@container/table relative w-full overflow-x-auto rounded-xl border border-border bg-card shadow-xs focus-visible:-outline-offset-2"
     >
       <table
         ref={ref}
@@ -250,7 +304,7 @@ export function TableSortHead({ children, direction, onSort, className }: TableS
     <th scope="col" aria-sort={direction ?? 'none'} className={cn(headClassName, className)}>
       <button
         type="button"
-        className="-mx-1 inline-flex items-center gap-1.5 rounded-sm px-1 py-0.5 hover:text-foreground pointer-coarse:h-10"
+        className="-mx-1 inline-flex items-center gap-1.5 rounded-sm px-1 py-0.5 hover:text-foreground pointer-coarse:h-11"
         onClick={() => {
           onSort(direction === 'ascending' ? 'descending' : 'ascending');
         }}

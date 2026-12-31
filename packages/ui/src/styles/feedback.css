@@ -180,10 +180,10 @@
  * From one page to the next, where the browser can: the old one fades out while the new one comes. Only the
  * part beside the sidebar is a picture; everything else stays as it is and can be used.
  */
-:root {
+[data-turning] {
   view-transition-name: none;
 }
-#content {
+[data-turning] #content {
   view-transition-name: page;
 }
 ::view-transition {
