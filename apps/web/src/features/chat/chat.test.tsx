@@ -1514,8 +1514,8 @@ describe('the connection', () => {
 });
 
 it('offers the way back to the latest message after scrolling up', async () => {
-  const { user } = await openChat({ messages: [message(1, 'assistant', 'Long')] });
-  const jump = () => screen.getByRole('button', { name: 'Jump to latest', hidden: true });
+  const { user, stream } = await openChat({ messages: [message(1, 'assistant', 'Long')] });
+  const jump = () => screen.getByRole('button', { name: /^Jump to latest/, hidden: true });
   expect(jump()).toBeDisabled();
   let scrollTop = 0;
   const scrollTo = vi.fn();
@@ -1533,8 +1533,31 @@ it('offers the way back to the latest message after scrolling up', async () => {
   await waitFor(() => {
     expect(jump()).toBeEnabled();
   });
+  // Something new does not pull the page down, and the button says that there is some.
+  expect(jump()).toHaveAccessibleName('Jump to latest');
+  stream.send({ v: 1, type: 'message.created', message: message(2, 'assistant', 'More') });
+  await waitFor(() => {
+    expect(jump()).toHaveAccessibleName(/There is something new/);
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
   await user.click(jump());
   expect(scrollTo).toHaveBeenCalled();
+});
+
+it('says over the page that there is no network, and only once', async () => {
+  const { stream } = await openChat();
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  act(() => {
+    window.dispatchEvent(new Event('offline'));
+    stream.fail({ final: false });
+  });
+  expect(await screen.findByText(/^You are offline/)).toBeInTheDocument();
+  expect(screen.queryByText('Reconnecting')).toBeNull();
+  online.mockRestore();
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(screen.queryByText(/^You are offline/)).toBeNull();
 });
 
 describe('the details of a session', () => {

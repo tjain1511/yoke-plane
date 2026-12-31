@@ -287,7 +287,7 @@ function PortsNotice({ ports }: Extract<Notice, { type: 'ports_opened' }>) {
                 variant="link"
                 size="sm"
                 aria-label={`Open port ${String(port)}`}
-                className="ml-2 h-auto p-0 text-xs pointer-coarse:min-h-10"
+                className="ml-2 h-auto p-0 text-xs pointer-coarse:min-h-11"
                 onClick={() => {
                   machine?.ports.visit(port);
                 }}

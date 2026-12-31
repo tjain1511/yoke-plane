@@ -142,7 +142,7 @@ const indent = (depth: number) => ({
 });
 const itemClassName =
   'outline-none focus-visible:[&>div]:outline-2 focus-visible:[&>div]:-outline-offset-2 focus-visible:[&>div]:outline-ring';
-const rowClassName = 'flex min-h-7 items-center gap-1.5 pr-3 pointer-coarse:min-h-10';
+const rowClassName = 'flex min-h-7 items-center gap-1.5 pr-3 pointer-coarse:min-h-11';
 
 /** Something about a folder in place of its files. It is one of them for the keyboard. */
 function Note({

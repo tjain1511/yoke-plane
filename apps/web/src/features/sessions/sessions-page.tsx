@@ -2,16 +2,18 @@ import type { SessionListItem } from '@yoke/contracts';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Avatar,
-  Button,
   Card,
   EmptyState,
   ErrorState,
   PageHeader,
   Pagination,
   RelativeTime,
+  Segments,
   SessionStatusBadge,
   Skeleton,
   useArrivals,
+  useChange,
+  useGlide,
 } from '@yoke/ui';
 import { Archive, Pin } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
@@ -52,7 +54,7 @@ export function SessionsPage() {
         actions={startSession}
       />
       <div className="mb-4 flex flex-wrap gap-3">
-        <FilterTabs
+        <Segments
           label="Status"
           value={status}
           options={[
@@ -64,7 +66,7 @@ export function SessionsPage() {
           }}
         />
         {access.readAllSessions && (
-          <FilterTabs
+          <Segments
             label="Owner"
             value={owner}
             options={[
@@ -83,39 +85,6 @@ export function SessionsPage() {
   );
 }
 
-interface FilterTabsProps<T extends string> {
-  label: string;
-  value: T;
-  options: readonly (readonly [T, string])[];
-  onChange: (value: T) => void;
-}
-
-/** Looks like tabs, but filters one list, so it is a group of toggle buttons. */
-function FilterTabs<T extends string>({ label, value, options, onChange }: FilterTabsProps<T>) {
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex h-9 w-fit items-center gap-1 rounded-lg bg-muted p-1 pointer-coarse:h-12"
-    >
-      {options.map(([option, text]) => (
-        <Button
-          key={option}
-          size="sm"
-          variant={option === value ? 'outline' : 'ghost'}
-          aria-pressed={option === value}
-          className={option === value ? 'h-7' : 'h-7 text-muted-foreground'}
-          onClick={() => {
-            onChange(option);
-          }}
-        >
-          {text}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 function SessionList({
   query,
   emptyAction,
@@ -128,6 +97,7 @@ function SessionList({
   const sessions = useSessions(slug, { ...query, cursor });
   const now = useNow();
   const arrivals = useArrivals(sessions.data !== undefined);
+  const glide = useGlide();
 
   if (sessions.isPending) return <SessionListSkeleton />;
   // A failed refresh keeps the list on screen.
@@ -165,9 +135,9 @@ function SessionList({
   }
   const { onPrevious, onNext } = controls(nextCursor);
   return (
-    <div className="grid gap-4">
+    <div className="grid animate-fade-in gap-4">
       <Card className="block overflow-hidden py-0">
-        <ul {...arrivals} aria-label="Sessions" className="divide-y divide-border">
+        <ul ref={glide} {...arrivals} aria-label="Sessions" className="relative divide-y divide-border">
           {items.map((session) => (
             <SessionRow key={session.id} session={session} now={now} showOwner={query.owner === 'all'} />
           ))}
@@ -196,10 +166,14 @@ function SessionRow({ session, now, showOwner }: SessionRowProps) {
   const pullRequest = pullRequests.find(({ state }) => state === 'open') ?? pullRequests[0];
   const statusId = useId();
   const status = statusOf(session, session.state, session.turnFailure);
+  const change = useChange(status.label);
   // Without a name they have left the organization.
   const owner = session.owner?.displayName ?? `Former member ${shortId(session.ownerUserId)}`;
   return (
-    <li className="arrive relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/50 lg:flex-nowrap">
+    <li
+      {...change}
+      className="arrive highlight flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/60 has-[a:active]:bg-muted lg:flex-nowrap"
+    >
       <div className="flex min-w-0 flex-1 basis-full items-center gap-3 lg:basis-0">
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">

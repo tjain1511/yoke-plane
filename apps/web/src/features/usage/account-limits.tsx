@@ -226,7 +226,7 @@ export function LimitIndicator({ accountId, refresh }: LimitIndicatorProps) {
       <PopoverTrigger
         aria-label={`Usage limits${WORDS[level]}`}
         className={cn(
-          'inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent pointer-coarse:size-10',
+          'inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-accent pointer-coarse:size-11',
           TONES[level],
         )}
       >
