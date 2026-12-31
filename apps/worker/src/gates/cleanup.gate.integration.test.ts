@@ -230,6 +230,14 @@ const generations = async (w: World) =>
 /** Each brings a session to where the named job is about to run. */
 const PREPARE = {
   provision: async (w: World) => w.h.session(),
+  start: async (w: World) => {
+    const session = await w.h.session();
+    const runner = w.h.runner();
+    await runner.tick();
+    await runner.settled();
+    expect((await w.h.machine(session.sessionId)).status).toBe('booting');
+    return session;
+  },
   pause: async (w: World) => {
     const session = await w.h.runningSession();
     w.h.clock.advance(IDLE_SECONDS);
@@ -255,6 +263,7 @@ const PREPARE = {
 type Work = keyof typeof PREPARE;
 const JOB: Record<Work, JobKind> = {
   provision: 'turn.dispatch',
+  start: 'vm.start_runtime',
   pause: 'vm.pause',
   resume: 'turn.dispatch',
   destroy: 'vm.destroy',
@@ -266,6 +275,8 @@ describe('gate 5: a worker that is killed', { timeout: 60_000 }, () => {
     ['provision', 'create', 'memory'],
     ['provision', 'bootstrap', 'memory'],
     ['provision', 'end', 'memory'],
+    ['start', 'bootstrap', 'memory'],
+    ['start', 'end', 'memory'],
     ['pause', 'pause', 'memory'],
     ['pause', 'pause', 'disk'],
     ['pause', 'end', 'memory'],
@@ -495,8 +506,12 @@ describe('gate 5: two workers with the same job', { timeout: 60_000 }, () => {
       await PREPARE[name](w);
       const before = w.provider.count(operation);
       const workers = ['w1', 'w2', 'w3'].map((id) => w.h.runner(id));
-      await Promise.all(workers.map((worker) => worker.tick()));
-      await Promise.all(workers.map((worker) => worker.settled()));
+      // Again for the jobs that a job adds.
+      let claimed: number[];
+      do {
+        claimed = await Promise.all(workers.map((worker) => worker.tick()));
+        await Promise.all(workers.map((worker) => worker.settled()));
+      } while (claimed.some((count) => count > 0));
       expect(w.provider.count(operation) - before).toBe(1);
       await w.converge();
       report.add(`3 workers at once: ${name} | "${operation}" is called once`);

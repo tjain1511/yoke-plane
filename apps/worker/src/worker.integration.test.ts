@@ -101,6 +101,60 @@ describe('a whole worker with the local adapter', () => {
     }
   });
 
+  it('finishes a boot that the worker before it was stopped in, with the same runtime', async () => {
+    const h = new Harness(db.app, acme);
+    /** The runtime starts, and the first worker never hears of it. */
+    let begun = 0;
+    const deaf: ComputeAdapter = {
+      ...adapter,
+      bootstrap: async (...args) => {
+        await adapter.bootstrap(...args);
+        begun++;
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const start = (used: ComputeAdapter) =>
+      startWorker({
+        deps: {
+          ...h.deps,
+          clock: systemClock,
+          adapterFor: () => used,
+          settings: { ...h.deps.settings, controlPlaneUrl: plane.url },
+        },
+        databaseUrl: db.appUrl,
+        jobs: { concurrency: 5, deliveryConcurrency: 5, leaseSeconds: 60, pollSeconds: 600 },
+        clockIntervalSeconds: 1,
+        reconcileIntervalSeconds: 600,
+      });
+    const startJob = () =>
+      db.owner
+        .selectFrom('jobs')
+        .select(['leased_by', 'finished_at'])
+        .where('kind', '=', 'vm.start_runtime')
+        .executeTakeFirst();
+    let worker = start(deaf);
+    try {
+      const { sessionId } = await h.session();
+      await expect.poll(() => begun, { timeout: 10_000 }).toBe(1);
+      await plane.waitForConnection();
+      await worker.stop();
+      // Not after the end of the lease, but now.
+      expect(await startJob()).toEqual({ leased_by: null, finished_at: null });
+
+      worker = start(adapter);
+      await expect
+        .poll(async () => (await startJob())?.finished_at, { timeout: 10_000 })
+        .toBeInstanceOf(Date);
+      expect(await h.machine(sessionId)).toMatchObject({ status: 'booting', generation: 1 });
+      expect(plane.received.filter(({ frame }) => frame.type === 'hello')).toHaveLength(1);
+    } finally {
+      await worker.stop();
+      for await (const { ref } of adapter.list(h.ctx)) await adapter.destroy(h.ctx, ref);
+      await plane.close();
+      await rm(baseDir, { recursive: true, force: true });
+    }
+  }, 40_000);
+
   it('turns a queued turn into a connected runtime, and destroys it completely', async () => {
     const h = new Harness(db.app, acme);
     const worker = startWorker({

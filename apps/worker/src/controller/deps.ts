@@ -1,7 +1,7 @@
 import type { ComputeAdapter } from '@yoke/compute-adapters';
 import type { Db } from '@yoke/db';
 import type { Clock } from '@yoke/domain';
-import type { SecretStore } from '@yoke/secrets';
+import type { Keyring, SecretStore } from '@yoke/secrets';
 import type { Logger } from 'pino';
 import type { EventSender } from '../events/send.ts';
 import type { CredentialResolver } from './credentials.ts';
@@ -30,6 +30,8 @@ export interface ControllerDeps {
   startedAt: Date;
   credentials: CredentialResolver;
   secrets: SecretStore;
+  /** The tokens that new runtimes connect with are derived from these keys. */
+  keyring: Keyring;
   sendEvent: EventSender;
   settings: ControllerSettings;
 }

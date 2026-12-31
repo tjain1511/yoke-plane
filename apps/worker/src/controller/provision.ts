@@ -21,7 +21,7 @@ import { enqueueBootTimeout } from './boot-timeout.ts';
 import { enqueueRearm } from './backstop.ts';
 import { type Compute, computeFor, destroyAndVerify } from './compute.ts';
 import { type ControllerDeps, secondsAfter } from './deps.ts';
-import { mintBootToken, startRuntime } from './runtime-start.ts';
+import { type BootCause, requestRuntimeStart } from './runtime-start.ts';
 import {
   applyMachineEvent,
   auditMachine,
@@ -43,15 +43,15 @@ const isPermanent = (error: unknown): error is Error =>
   error instanceof IncompatibleProviderError;
 
 /**
- * Takes a machine from `requested` or `provisioning` to `booting` with its runtime started. Several
- * workers may do this at once, or one may continue what another left: `create` returns the same
- * machine for the same key, and only the worker that records it starts the runtime.
+ * Takes a machine from `requested` or `provisioning` to `booting`, and leaves the start of its runtime to
+ * a job of its own. Several workers may do this at once, or one may continue what another left: `create`
+ * returns the same machine for the same key, and only the worker that records it adds that job.
  */
 export async function provision(
   deps: ControllerDeps,
   tenant: TenantScope,
   machineId: string,
-  bootAttempt: number,
+  cause: BootCause,
 ): Promise<void> {
   const machine = await withTenant(deps.db, tenant, (trx) => getMachine(trx, tenant, machineId));
   if (!machine) return;
@@ -78,15 +78,12 @@ export async function provision(
   }
 
   const recorded = await withMachine(deps, tenant, machineId, async (trx, current) => {
-    if (current.status !== 'provisioning') return { status: current.status, token: null };
-    return {
-      status: current.status,
-      token: await recordCreated(trx, deps, tenant, current, ref, bootAttempt, providerMaxSeconds),
-    };
+    if (current.status === 'provisioning') {
+      await recordCreated(trx, deps, tenant, current, ref, cause, providerMaxSeconds);
+    }
+    return current.status;
   });
-  if (recorded?.token) {
-    await startRuntime(deps, tenant, machineId, compute, ref, recorded.token, bootAttempt);
-  } else if (!recorded || !isLiveMachine(recorded.status) || recorded.status === 'destroying') {
+  if (!recorded || !isLiveMachine(recorded) || recorded === 'destroying') {
     // It was given up while the provider was still creating it.
     await destroyAndVerify(compute, ref);
   }
@@ -112,9 +109,9 @@ async function recordCreated(
   tenant: TenantScope,
   machine: Machine,
   ref: MachineRef,
-  bootAttempt: number,
+  cause: BootCause,
   providerMaxSeconds: number | null,
-): Promise<string> {
+): Promise<void> {
   const session = await lockSession(trx, tenant, machine.sessionId);
   if (!session) throw new Error(`session ${machine.sessionId} does not exist`);
   const now = deps.clock.now();
@@ -125,9 +122,9 @@ async function recordCreated(
     ...(idleDeadlineAt > machine.idleDeadlineAt && { idleDeadlineAt }),
   });
   const booting = await applyMachineEvent(trx, deps, tenant, machine, 'provider_ready');
-  await enqueueBootTimeout(trx, deps, tenant, booting, bootAttempt);
+  await enqueueBootTimeout(trx, deps, tenant, booting, cause.bootAttempt);
   await enqueueRearm(trx, deps, tenant, booting, providerMaxSeconds);
-  return mintBootToken(trx, deps, tenant, machine);
+  await requestRuntimeStart(trx, deps, tenant, machine, cause);
 }
 
 /** The provider refused, so nothing exists there. */
@@ -163,7 +160,7 @@ export async function continueProvisioning(
   tenant: TenantScope,
   { machineId }: JobPayload<'vm.continue_provision'>,
 ): Promise<JobOutcome> {
-  await provision(deps, tenant, machineId, 1);
+  await provision(deps, tenant, machineId, { bootAttempt: 1 });
   return DONE;
 }
 

@@ -66,7 +66,11 @@ The clock loop runs a single indexed query for machines whose deadline has passe
 
 Provider backstop: when creating or resuming, the adapter sets the provider's own timeout to the remaining lifetime plus five minutes where the provider has one, so a machine cannot outlive a dead control plane by much. Where the provider ceiling is below the product lifetime (Daytona: 24 hours per timeout) the controller re-arms it before it fires.
 
-**Resume without memory.** Where the provider's pause keeps only the disk (`capabilities.pause` is `disk`, as on EC2), the processes are gone after a resume. The worker then mints a new first token and calls `bootstrap` once; the claim is taken under the session lock, so a repeated or concurrent job cannot start a second runtime. `resuming` becomes `running` only when the runtime says hello. The tokens of the runtime that ended with the pause stay valid until the new one is presented. A start that fails counts as a failed boot: the machine is destroyed, the turn stays queued and the next machine gets the history replayed. If the worker dies between minting the token and starting the runtime, nobody retries and the boot timeout gives the machine up, with its disk.
+**Resume without memory.** Where the provider's pause keeps only the disk (`capabilities.pause` is `disk`, as on EC2), the processes are gone after a resume. The worker then asks for a new runtime (below); that is decided under the session lock, so a repeated or concurrent job does not ask for a second one. `resuming` becomes `running` only when the runtime says hello. The tokens of the runtime that ended with the pause stay valid until the new one is presented. A start that fails counts as a failed boot: the machine is destroyed, the turn stays queued and the next machine gets the history replayed.
+
+**Starting a runtime, also after an interruption.** The transaction that records a created or resumed machine also writes the hash of the runtime's first token and the job `vm.start_runtime`, whose key is the ID of that token. The token is derived from this ID and the key-encryption key (`packages/secrets/src/derived-token.ts`) and stored nowhere. When a worker dies or is replaced in the middle, the next one repeats the job with the same token: `bootstrap` installs what is missing, and leaves a runtime with this token alone if it runs already, on every provider. So there is one machine and one runtime. The job does nothing once the runtime has connected or the machine was given up. The boot timeout counts from the first try and stays the backstop.
+
+A worker that is asked to stop claims nothing more, gives its jobs five seconds, and then hands back those that are not done, so another worker takes them at once. After a crash they wait for the end of the lease (`YOKE_JOB_LEASE_SECONDS`, 60).
 
 ## Sending a message
 
@@ -86,7 +90,9 @@ sequenceDiagram
     W->>D: claim job (SKIP LOCKED, lease)
     alt no running machine
         W->>D: insert session_vm(generation g, requested), job(session.ensure_vm)
-        W->>C: create(machineKey) → bootstrap(token)
+        W->>C: create(machineKey)
+        W->>D: session_vm → booting, hash of the token, job(vm.start_runtime)
+        W->>C: bootstrap(token)
         R->>A: connect(token)
         A->>D: session_vm → running
     end

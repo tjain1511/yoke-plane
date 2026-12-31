@@ -62,6 +62,7 @@ const worker = startWorker({
     startedAt: systemClock.now(),
     credentials: development ? withFallback(stored, fromEnvironment) : stored,
     secrets,
+    keyring,
     sendEvent: createEventSender({
       allowPrivate: config.YOKE_ALLOW_PRIVATE_CONNECTORS,
       timeoutMs: config.YOKE_EVENT_DELIVERY_TIMEOUT_SECONDS * 1000,
