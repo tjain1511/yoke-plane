@@ -56,6 +56,7 @@ const ORG = '/api/v1/orgs/acme';
 const QUERIES = [
   ['/branches', '?repository=acme/web'],
   ['/workspace/file', '?path=outputs/report.md'],
+  ['/plugins/:pluginId/file', '?path=commands/go.md'],
 ] as const;
 /** With characters that every encoding writes in another way. */
 const synthetic = (what: string) => `synthetic-${what}-${randomUUID()}-"&+/=%\\`;
@@ -594,6 +595,10 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       accountIds: [],
     });
     expect(own.id).toBeTruthy();
+    await ask(admin, 'POST', '/plugins', {
+      ...{ from: 'upload', name: 'gate', scope: 'organization' },
+      upload: { files: [{ path: 'commands/go.md', content: Buffer.from('Go.').toString('base64') }] },
+    });
     await ask(admin, 'POST', '/invitations', { email: 'new@example.test' });
     await ask(admin, 'PUT', '/settings', {
       scope: 'organization',

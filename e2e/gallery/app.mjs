@@ -1343,7 +1343,9 @@ const PAGES = [
         .getByLabel('Choose a zip file')
         .setInputFiles({ name: 'plugins.zip', mimeType: 'application/zip', buffer: Buffer.from('demo') });
       await page.getByRole('radio', { name: 'delivery' }).click();
-      return page.getByRole('checkbox', { name: 'I have seen what it runs' });
+      const word = page.getByRole('checkbox', { name: 'I have seen what it runs' });
+      await word.scrollIntoViewIfNeeded();
+      return word;
     },
   },
   {
