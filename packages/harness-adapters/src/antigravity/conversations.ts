@@ -358,11 +358,23 @@ export class Conversations {
 
   /** The CLI tells nobody that a person ended a command of a subagent. One that waits for it would do so for ever. */
   #commandStopped(conversation: Conversation, call: Call): void {
-    this.#complete(call, 'the command was ended', { status: 'CANCELED', exit_code: null });
-    this.#io.endedUnheard(call.callId, commandEnd(null, true));
+    this.#endUnheard(call);
     const { id, idle, said: result } = conversation;
     if (!idle || this.#hasCommand(conversation) || !this.#io.activities.has(id)) return;
     this.#io.endedUnheard(id, { status: 'completed', ending: 'finished', exitCode: null, result });
+  }
+
+  /** A subagent was stopped. The CLI ends its commands with it, and tells nobody of them either. */
+  agentStopped(id: string): void {
+    for (const call of this.#all.get(id)?.calls.values() ?? []) {
+      if (this.#io.activities.has(call.callId)) this.#endUnheard(call);
+    }
+    this.#io.endedUnheard(id, commandEnd(null, true));
+  }
+
+  #endUnheard(call: Call): void {
+    this.#complete(call, 'the command was ended', { status: 'CANCELED', exit_code: null });
+    this.#io.endedUnheard(call.callId, commandEnd(null, true));
   }
 
   /** What the CLI tells an agent: that one of its subagents or commands is done. */

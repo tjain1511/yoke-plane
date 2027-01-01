@@ -171,7 +171,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     stopAgent: (id) => {
       toAgent(id, () => {
         io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: id } });
-        endedUnheard(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
+        conversations.agentStopped(id);
       });
     },
   });
