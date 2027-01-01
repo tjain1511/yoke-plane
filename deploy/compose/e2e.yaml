@@ -25,6 +25,7 @@ services:
       YOKE_GITHUB_APP_CLIENT_ID: e2e-client
       YOKE_GITHUB_APP_CLIENT_SECRET: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}-client-secret
       YOKE_GITHUB_URL: http://git-host:8721
+      YOKE_AWS_SSO_ENDPOINT: http://aws-sso:8723
       YOKE_GITHUB_API_URL: http://git-host:8721/api/v3
       YOKE_DEV_TURN_ENV: '{"E2E_SECRET":"${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}"}'
 
@@ -111,6 +112,31 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Stands in for AWS IAM Identity Center, where everybody confirms every code.
+  aws-sso:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["tsx", "/workspace/e2e/src/fixtures/aws-sso.ts"]
+    environment:
+      PORT: "8723"
+      CONTROL_PORT: "8724"
+      # Every token and key contains it, so the search of the logs covers them.
+      MARK: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8724/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   # A git host with an App, a person and a private repository.
   git-host:
     image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
@@ -167,6 +193,7 @@ services:
       marker-http: { condition: service_healthy }
       oauth-mcp: { condition: service_healthy }
       git-host: { condition: service_healthy }
+      aws-sso: { condition: service_healthy }
       receiver: { condition: service_healthy }
     environment:
       <<: *timers

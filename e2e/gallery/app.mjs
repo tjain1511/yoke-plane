@@ -2075,7 +2075,55 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('link', { name: 'Open Customer database' }).waitFor();
-      return page.getByText('A secret could not be read');
+      return page.getByText('A connection that this session needs does not work');
+    },
+  },
+  {
+    // Somebody's sign-in to AWS ended: the line in the conversation, the mark in the panel, the banner.
+    name: 'connections-ended-chat',
+    milestone: 'm18',
+    path: chat(9),
+    awsEnded: true,
+    mobile: true,
+    ready: async (page) => {
+      await openRow(page, 'Connections');
+      await page.getByRole('region', { name: 'Sign-in to AWS' }).waitFor();
+      return page.getByText(/^Started without the connection Sandbox account/);
+    },
+  },
+  {
+    name: 'connections-ended',
+    milestone: 'm18',
+    path: `/o/acme/settings/secrets/${demoId('020', 8)}`,
+    awsEnded: true,
+    mobile: true,
+    ready: (page) => page.getByText(/^Failing since/),
+  },
+  {
+    name: 'connections-leave-out',
+    milestone: 'm18',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    awsEnded: true,
+    mobile: true,
+    ready: async (page) => {
+      await control(page, 'Connections').click();
+      const keys = page.getByRole('checkbox', { name: /^Keys for AWS programs from Sandbox account/ });
+      await keys.click();
+      return keys;
+    },
+  },
+  {
+    name: 'connections-sign-in-again',
+    milestone: 'm18',
+    path: '/o/acme/new',
+    scope: '[role=dialog]',
+    awsEnded: true,
+    mobile: true,
+    ready: async (page) => {
+      const banner = page.getByRole('region', { name: 'Sign-in to AWS' });
+      await banner.getByRole('button', { name: 'Sign in again' }).click();
+      return page.getByText('ABCD-EFGH');
     },
   },
   {
@@ -2855,7 +2903,19 @@ async function checkWidth(page, where) {
 
 async function check(
   browser,
-  { name, path, ready, signedOut, silentVendor, scope, mobile, height, pictureAt, milestone = 'm1' },
+  {
+    name,
+    path,
+    ready,
+    signedOut,
+    silentVendor,
+    awsEnded,
+    scope,
+    mobile,
+    height,
+    pictureAt,
+    milestone = 'm1',
+  },
   colorScheme,
   size,
 ) {
@@ -2871,6 +2931,9 @@ async function check(
   }
   if (silentVendor) {
     await context.addInitScript(() => sessionStorage.setItem('yoke-demo-silent-vendor', '1'));
+  }
+  if (awsEnded) {
+    await context.addInitScript(() => sessionStorage.setItem('yoke-demo-aws-ended', '1'));
   }
   const page = await context.newPage();
   page.on('console', (message) => {
