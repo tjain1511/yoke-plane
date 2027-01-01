@@ -762,10 +762,9 @@ export class Runtime {
 
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
-    const { start } = options;
-    const secretEnv = { ...this.#options.desktop?.shellEnv, ...start.secretEnv };
-    const note = [options.note, this.#browserNote(start)].filter(Boolean).join('\n\n');
-    return { ...options, ...(note !== '' && { note }), start: { ...start, secretEnv } };
+    const env = { ...this.#options.desktop?.shellEnv, ...options.env };
+    const note = [options.note, this.#browserNote(options.start)].filter(Boolean).join('\n\n');
+    return { ...options, env, ...(note !== '' && { note }) };
   }
 
   /** Once in each session of the harness, like the note about repositories. */

@@ -367,8 +367,8 @@ async function describeImages({ images = [] }: TurnInput): Promise<string> {
 }
 
 /** Starts a program with a window, as an agent does. It outlives the turn. */
-async function show(colour: string, { secretEnv, workdir }: TurnInput): Promise<string> {
-  const display = secretEnv['DISPLAY'];
+async function show(colour: string, { env, secretEnv, workdir }: TurnInput): Promise<string> {
+  const display = { ...env, ...secretEnv }['DISPLAY'];
   if (display === undefined) return 'There is no desktop';
   const program = spawn(
     'xterm',

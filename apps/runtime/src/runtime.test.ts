@@ -123,6 +123,21 @@ describe('the shared browser', () => {
     const told = expect.stringMatching(/^\[Environment of this session.*agent-browser.*\]$/) as string;
     expect(notes).toEqual([undefined, told, undefined, told]);
   });
+
+  it('reaches the harness as plain variables, which are not masked like secrets', async () => {
+    const seen: unknown[] = [];
+    const plane = await startPlane();
+    await startRuntime(plane, {
+      desktop: desktop(),
+      ...scripted(async function* ({ env, secretEnv }) {
+        seen.push(env, secretEnv);
+        yield await Promise.resolve({ type: 'turn.completed', ok: true, denied: [] });
+      }),
+    });
+    plane.startTurn(T1, 'go', { secretEnv: { NAME: 'synthetic-value' } });
+    await plane.turnEnd(T1);
+    expect(seen).toEqual([expect.objectContaining(DISPLAYED), { NAME: 'synthetic-value' }]);
+  });
 });
 
 describe('turns', () => {
