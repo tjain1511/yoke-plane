@@ -42,8 +42,10 @@ export interface ComposerProps {
   stopping: boolean;
   /** Suggests the directives of the scripted harness. */
   suggestDirectives: boolean;
-  /** Commands of plugins, to choose from after a slash. */
+  /** Commands of the product and of plugins, to choose from after a slash. */
   commands?: readonly Directive[];
+  /** Asked with the whole text. True when it was a command for the page, which is then not sent. */
+  onCommand?: (text: string) => boolean;
   /** What else can be given to the agent, next to images. */
   tools?: ReactNode;
   /** What the next turns use. Shown below the text. */
@@ -65,6 +67,7 @@ export function Composer({
   stopping,
   suggestDirectives,
   commands = NO_COMMANDS,
+  onCommand,
   tools,
   choices,
   options,
@@ -86,9 +89,15 @@ export function Composer({
     text,
   );
 
+  const runCommand = () => {
+    if (!onCommand?.(text.trim())) return false;
+    composer.setText('');
+    return true;
+  };
   /** For the Enter key and for the button, which the library handles apart. */
   const hold = (event: SyntheticEvent) => {
-    if (cannotSend || maySend?.() === false) event.preventDefault();
+    if (runCommand()) event.preventDefault();
+    else if (cannotSend || maySend?.() === false) event.preventDefault();
     else if (onlyImages && !isRunning) {
       // The library sends nothing without a text.
       event.preventDefault();
@@ -121,6 +130,11 @@ export function Composer({
             aria-describedby={disabledReason === null ? hintId : noteId}
             aria-invalid={tooLong}
             {...suggestions.inputProps}
+            onKeyDown={(event) => {
+              // While the agent works as well, when nothing can be sent.
+              if (event.key === 'Enter' && !hasModifier(event) && runCommand()) event.preventDefault();
+              else suggestions.inputProps.onKeyDown?.(event);
+            }}
             autoFocus={autoFocus}
             disabled={disabledReason !== null}
             placeholder={disabledReason === null ? 'Ask the agent to do something' : ''}
@@ -233,7 +247,7 @@ function useSuggestions(
   useEffect(() => {
     if (current !== undefined) chosen.current?.scrollIntoView({ block: 'nearest' });
   }, [current]);
-  if (directives.length === 0) return { list: null, inputProps: {} };
+  if (directives.length === 0) return { list: null, inputProps: { onKeyDown: undefined } };
 
   const index = Math.min(selected, directives.length - 1);
   const optionId = (at: number) => `${listId}-${String(at)}`;
@@ -263,7 +277,7 @@ function useSuggestions(
     list: (
       <div className="absolute inset-x-0 bottom-full z-(--z-popover) mb-2 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md animate-rise-in">
         <p className="flex items-center justify-between px-2 py-1.5 text-xs text-muted-foreground">
-          <span>{commands.length > 0 ? 'Commands of plugins' : 'Directives of the scripted harness'}</span>
+          <span>{commands.length > 0 ? 'Commands' : 'Directives of the scripted harness'}</span>
           <span className="max-sm:hidden">
             <Kbd>Tab</Kbd> to insert
           </span>

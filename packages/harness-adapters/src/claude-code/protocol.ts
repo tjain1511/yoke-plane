@@ -44,6 +44,8 @@ const Task = z.object({
   task_type: z.string().optional(),
   is_backgrounded: z.boolean().optional(),
   prompt: z.string().optional(),
+  subagent_type: z.string().optional(),
+  usage: z.object({ total_tokens: z.number().int().nonnegative() }).optional().catch(undefined),
   parent_task_id: z.string().nullish(),
   status: z.string().optional(),
   summary: z.string().optional(),
@@ -215,6 +217,9 @@ export function connectClaudeCode(
       mainModel = model;
       output.model(model);
     }
+    if (activityId !== undefined && model !== undefined && model !== NO_MODEL) {
+      activities.progress(activityId, { model });
+    }
     for (const block of message.message.content) {
       const said = Text.safeParse(block);
       if (said.success && !message.parent_tool_use_id && !message.is_api_error_message) {
@@ -318,6 +323,7 @@ export function connectClaudeCode(
         detail: (kind === 'subagent' ? task.prompt : command) ?? null,
         parentId,
         reports: 'progress' as const,
+        ...(task.subagent_type !== undefined && { role: task.subagent_type }),
       };
       const begin = (isBackgrounded: boolean) => {
         if (kind === 'background_command') commands.add(id);
@@ -337,6 +343,7 @@ export function connectClaudeCode(
       return;
     }
     if (!activities.has(id)) return;
+    if (task.usage) activities.progress(id, { tokens: task.usage.total_tokens });
     const stopped = { status: 'cancelled', ending: 'stopped', exitCode: null, result: null } as const;
     if (subtype === 'task_updated' && task.patch?.status === 'killed') activities.ended(id, stopped);
     if (subtype !== 'task_notification') return;
@@ -396,7 +403,7 @@ export function connectClaudeCode(
             const { backgroundTaskId, backgroundOutputPath } = written.data;
             waitedFor.get(backgroundTaskId)?.();
             waitedFor.delete(backgroundTaskId);
-            activities.reportOutput(backgroundTaskId, () => readFileTail(backgroundOutputPath));
+            activities.reportOutput(backgroundTaskId, readFileTail(backgroundOutputPath));
           }
           break;
         case 'control_request':

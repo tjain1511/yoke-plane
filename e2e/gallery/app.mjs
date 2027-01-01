@@ -69,16 +69,20 @@ async function enter(page, command) {
   await page.keyboard.press('Enter');
 }
 
+/** The demo stays where it waits for so long, so that a picture shows what would be over at once. */
+const hold = (page, pause) =>
+  page.evaluate((pause) => {
+    const start = globalThis.setTimeout;
+    globalThis.setTimeout = (run, ms, ...rest) => start(run, ms === pause ? 600_000 : ms, ...rest);
+  }, pause);
+
 /**
  * Sends a message and stops the demo at its first pause of so many milliseconds, so that what is on its way
  * stays on its way.
  */
 async function sendAndHold(page, message, pause) {
   await page.getByRole('textbox', { name: 'Message' }).fill(message);
-  await page.evaluate((pause) => {
-    const start = globalThis.setTimeout;
-    globalThis.setTimeout = (run, ms, ...rest) => start(run, ms === pause ? 600_000 : ms, ...rest);
-  }, pause);
+  await hold(page, pause);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
@@ -767,6 +771,42 @@ const PAGES = [
     },
   },
   {
+    name: 'background-overview',
+    milestone: 'm11',
+    path: `${chat(24)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      const list = sessionPanel(page).getByRole('list', { name: 'Background work' });
+      return list.getByRole('button', { name: 'Stop python3 -m http.server 8080' });
+    },
+  },
+  {
+    name: 'background-command',
+    milestone: 'm11',
+    path: `${chat(24)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page)
+        .getByRole('button', { name: /^Background task: pnpm test/ })
+        .click();
+      return sessionPanel(page)
+        .getByRole('region', { name: 'Output' })
+        .getByText(/23 passed/);
+    },
+  },
+  {
+    name: 'background-agent',
+    milestone: 'm11',
+    path: `${chat(21)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page)
+        .getByRole('button', { name: /^Subagent: Find callers/ })
+        .click();
+      return sessionPanel(page).getByText(/Four files name it/);
+    },
+  },
+  {
     name: 'activity-done',
     milestone: 'm11',
     path: chat(25),
@@ -992,6 +1032,51 @@ const PAGES = [
     },
   },
   { name: 'chat-paused', path: chat(4), ready: (page) => page.getByText(/The machine is paused/) },
+  {
+    name: 'chat-paused-menu',
+    path: chat(4),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: /^Status: Paused/ }).click();
+      return page.getByRole('menuitem', { name: /^Wake machine/ });
+    },
+  },
+  {
+    name: 'chat-cleared',
+    path: chat(17),
+    mobile: true,
+    ready: (page) => page.getByRole('separator', { name: 'Conversation cleared' }),
+  },
+  {
+    name: 'chat-clear-dialog',
+    path: chat(3),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('textbox', { name: 'Message' }).fill('/clear');
+      await page.keyboard.press('Enter');
+      return page.getByRole('alertdialog', { name: 'Clear the conversation?' });
+    },
+  },
+  {
+    name: 'chat-start-machine',
+    path: chat(17),
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('log').getByRole('button', { name: 'Start machine' }).click();
+      return page.getByRole('alertdialog', { name: 'Start a new machine?' });
+    },
+  },
+  {
+    name: 'desktop-waking',
+    path: chat(4),
+    mobile: true,
+    ready: async (page) => {
+      await hold(page, 300);
+      await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+      return page.getByRole('region', { name: 'Desktop' }).getByText('The machine is waking up');
+    },
+  },
   { name: 'chat-expiring', path: chat(5), ready: (page) => page.getByText(/will be destroyed at/) },
   {
     name: 'chat-changes',
@@ -2611,8 +2696,9 @@ const PAGES = [
     path: chat(4),
     mobile: true,
     ready: async (page) => {
+      await hold(page, 300);
       await page.getByRole('button', { name: 'Terminal', exact: true }).click();
-      return page.getByText(/^The machine is not running\. Send a message to start or wake it, and/);
+      return page.getByText('The machine is waking up. The terminal opens as soon as it runs.');
     },
   },
   {

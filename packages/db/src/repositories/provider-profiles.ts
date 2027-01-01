@@ -1,5 +1,5 @@
 import type { ComputeKind, SessionProvider } from '@yoke/contracts';
-import { err, ok, type RemovalFacts, type Result, SETTINGS } from '@yoke/domain';
+import { err, offersPause, ok, type RemovalFacts, type Result, SETTINGS } from '@yoke/domain';
 import { sql } from 'kysely';
 import type { Db } from '../client.ts';
 import type { JsonObject } from '../schema.ts';
@@ -87,12 +87,20 @@ export async function getProviderRefs(
 ): Promise<Map<string, SessionProvider>> {
   if (profileIds.length === 0) return new Map();
   const rows = await trx
-    .selectFrom('provider_profiles')
-    .select(['id', 'kind', 'name'])
-    .where('organization_id', '=', tenant.organizationId)
-    .where('id', 'in', [...new Set(profileIds)])
+    .selectFrom('provider_profiles as p')
+    .innerJoin('provider_profile_versions as v', (join) =>
+      join.onRef('v.profile_id', '=', 'p.id').onRef('v.version', '=', 'p.current_version'),
+    )
+    .select(['p.id', 'p.kind', 'p.name', 'v.capabilities'])
+    .where('p.organization_id', '=', tenant.organizationId)
+    .where('p.id', 'in', [...new Set(profileIds)])
     .execute();
-  return new Map(rows.map((row) => [row.id, row]));
+  return new Map(
+    rows.map(({ capabilities, ...profile }) => {
+      const canPause = offersPause(capabilities);
+      return [profile.id, { ...profile, ...(canPause !== null && { canPause }) }];
+    }),
+  );
 }
 
 /** One profile at its current version. Undefined when it was deleted. */

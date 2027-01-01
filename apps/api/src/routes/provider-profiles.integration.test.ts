@@ -238,7 +238,7 @@ describe('provider profiles', () => {
     expect(status, JSON.stringify(body)).toBe(200);
     expect(ProviderProfileDetail.strict().parse(body)).toEqual({ ...before, name });
     expect((await member.get<Session>(`${ORG}/sessions/${started.id}`)).body.provider).toEqual({
-      ...{ id, kind: 'daytona', name },
+      ...{ id, kind: 'daytona', name, canPause: true },
     });
 
     // Again changes nothing and is not audited.

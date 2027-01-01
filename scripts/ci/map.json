@@ -11,6 +11,7 @@
       "demo": ["token", "pool", "webhook", "event"],
       "steps": ["automation"]
     },
+    "apps/web/src/features/background/": { "demo": ["activity", "panel", "background"], "steps": ["chat"] },
     "apps/web/src/features/chat/": {
       "demo": ["chat", "message", "composer", "activity", "model", "mode-menu"],
       "steps": ["chat", "earlier"]
@@ -26,6 +27,10 @@
     "apps/web/src/features/governance/": {
       "demo": ["rules", "usage", "members", "model-prices"],
       "steps": ["governance", "costs"]
+    },
+    "apps/web/src/features/machine/": {
+      "demo": ["chat-paused", "chat-start", "desktop", "terminal"],
+      "steps": ["wake"]
     },
     "apps/web/src/features/models/": { "demo": ["model", "mode-menu", "new-session"], "steps": ["chat"] },
     "apps/web/src/features/new-chat/": { "demo": ["new-session"], "steps": ["chat"] },
@@ -125,6 +130,8 @@
     "apps/api/src/routes/secret-sources": { "e2e": ["secrets"] },
     "apps/api/src/routes/session-marks": { "e2e": ["access"] },
     "apps/api/src/routes/session-move": { "e2e": ["move"] },
+    "apps/api/src/session-machine": { "e2e": ["wake"] },
+    "apps/api/src/session-clear": { "e2e": ["clear"] },
     "apps/api/src/routes/session-repository": { "e2e": ["repositories"] },
     "apps/api/src/routes/settings": { "e2e": ["governance/"] },
     "apps/api/src/routes/skills": { "e2e": ["skills"] },

@@ -355,6 +355,53 @@ export function useEndSession(org: string, sessionId: string) {
   return useMutation({ mutationFn: () => api.endSession(org, sessionId), onSuccess: store });
 }
 
+/** Wakes the machine of a session without a message, or has a new one started. */
+export function useWakeMachine(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: ({ sessionId, startNew }: { sessionId: string; startNew: boolean }) =>
+      api.wakeMachine(org, sessionId, { startNew }, crypto.randomUUID()),
+    onSuccess: useStoreSession(org),
+  });
+}
+
+export function usePauseMachine(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (sessionId: string) => api.pauseMachine(org, sessionId),
+    onSuccess: useStoreSession(org),
+  });
+}
+
+/** The harness still works although it was asked to stop. */
+export class NotStopped extends Error {}
+
+/** How long a harness may take to stop, and how often to look. */
+const STOPPING = { forMs: 30_000, everyMs: 500 };
+
+/** Lets the agent forget the conversation. `stop`: what it does now ends first, and so does what waits. */
+export function useClearConversation(org: string) {
+  const { api } = useServices();
+  const stopAll = async (sessionId: string) => {
+    const asked = new Set<string>();
+    for (const until = Date.now() + STOPPING.forMs; Date.now() < until;) {
+      const turnId = openTurn((await api.timeline(org, sessionId)).items);
+      if (turnId === undefined) return;
+      if (!asked.has(turnId)) await api.interruptTurn(org, sessionId, turnId);
+      asked.add(turnId);
+      await new Promise((resolve) => setTimeout(resolve, STOPPING.everyMs));
+    }
+    throw new NotStopped('The agent did not stop in time. Try again in a moment.');
+  };
+  return useMutation({
+    mutationFn: async ({ sessionId, stop }: { sessionId: string; stop: boolean }) => {
+      if (stop) await stopAll(sessionId);
+      return api.clearConversation(org, sessionId, crypto.randomUUID());
+    },
+    onSettled: useRefreshSessionLists(org),
+  });
+}
+
 /** Stops the turn at work, or takes back the one that waits. Says whether there was one. */
 export function useStopTurn(org: string) {
   const { api } = useServices();

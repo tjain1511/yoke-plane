@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { Activity, ActivityHarnessEvent, ActivityId, ACTIVITY_OUTPUT_CHARS } from './activities.ts';
+import {
+  Activity,
+  ActivityHarnessEvent,
+  ActivityId,
+  ActivityProgress,
+  ACTIVITY_OUTPUT_CHARS,
+} from './activities.ts';
 import { ListeningPort, MachineBrowser } from './access.ts';
 import { Id, Timestamp } from './common.ts';
 import {
@@ -187,6 +193,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     activityId: ActivityId,
     tail: z.string().max(ACTIVITY_OUTPUT_CHARS),
   }),
+  /** How far an agent is, instead of what was said before. */
+  z.object({
+    ...turn,
+    type: z.literal('activity.progress'),
+    activityId: ActivityId,
+    ...ActivityProgress.shape,
+    at: Timestamp,
+  }),
   /** `waiting`: the main agent has answered, and something in the background still runs. */
   z.object({ ...turn, type: z.literal('agent.state'), state: z.enum(['working', 'waiting']) }),
   /** With what it was started. Missing in older events. */
@@ -351,6 +365,16 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
   }),
   /** The next machine comes from another provider profile. Files of the last one were not copied. */
   z.object({ ...base, type: z.literal('session.moved'), from: SessionProvider, to: SessionProvider }),
+  /**
+   * The agent starts over with the next message and knows nothing of what was said until here. The machine
+   * and everything on it stay. The messages stay in the history.
+   */
+  z.object({
+    ...base,
+    type: z.literal('session.cleared'),
+    /** `seq` of the last message that it does not know any more. */
+    throughSeq: z.number().int().positive(),
+  }),
   z.object({ ...base, type: z.literal('session.updated'), session: Session }),
 ]);
 export type StoredSessionEvent = z.infer<typeof StoredSessionEvent>;

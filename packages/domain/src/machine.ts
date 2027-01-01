@@ -11,7 +11,8 @@ export type MachineEvent =
   | 'runtime_connected' // the in-VM runtime completed its handshake
   | 'idle_deadline' // platform idle clock fired
   | 'paused' // the provider confirmed the pause
-  | 'wake' // a message or authorised reconnect needs it
+  | 'pause' // a person wants it paused now
+  | 'wake' // a message needs it, or a person who wants to work on it
   | 'end' // lifetime deadline, user ended the session, or policy
   | 'boot_timeout'
   | 'provider_rejected'
@@ -21,7 +22,7 @@ const TABLE: Record<MachineStatus, Partial<Record<MachineEvent, MachineStatus>>>
   requested: { claim: 'provisioning', end: 'destroying', provider_rejected: 'failed' },
   provisioning: { provider_ready: 'booting', provider_rejected: 'failed', end: 'destroying' },
   booting: { runtime_connected: 'running', boot_timeout: 'destroying', end: 'destroying' },
-  running: { idle_deadline: 'pausing', end: 'destroying' },
+  running: { idle_deadline: 'pausing', pause: 'pausing', end: 'destroying' },
   pausing: { paused: 'paused', end: 'destroying' },
   paused: { wake: 'resuming', end: 'destroying' },
   resuming: { runtime_connected: 'running', boot_timeout: 'destroying', end: 'destroying' },

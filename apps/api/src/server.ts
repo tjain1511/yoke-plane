@@ -33,6 +33,7 @@ import { registerAccessRoutes } from './routes/access.ts';
 import { registerAccountPoolRoutes } from './routes/account-pools.ts';
 import { registerAttachmentRoutes } from './routes/attachments.ts';
 import { registerAuditRoutes } from './routes/audit.ts';
+import { registerBackgroundRoutes } from './routes/background.ts';
 import { registerConnectorOAuthCallback, registerConnectorOAuthRoutes } from './routes/connector-oauth.ts';
 import { registerConnectorRoutes } from './routes/connectors.ts';
 import { registerConversationRoutes } from './routes/conversation.ts';
@@ -150,6 +151,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerSessionRoutes(organization, tenant, deps);
           registerSessionRepositoryRoutes(organization, tenant, deps, git);
           registerWorkspaceRoutes(organization, tenant, { ...deps, answers }, keys);
+          registerBackgroundRoutes(organization, { ...deps, answers });
           registerSessionDefaultRoutes(organization, tenant, config);
           registerAccessRoutes(organization, tenant, config, sshAt);
           registerConversationRoutes(organization, tenant, deps);

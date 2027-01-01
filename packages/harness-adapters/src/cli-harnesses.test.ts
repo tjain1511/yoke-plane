@@ -542,6 +542,20 @@ describe('sessions', () => {
     { ...claude, transcript: 'claude-code-plain' },
     { ...codex, transcript: 'codex-plain' },
     { ...agy, transcript: 'antigravity-stream' },
+  ])('$transcript starts over without an id, as after a clear', async ({ transcript, ...harness }) => {
+    const { events, cli } = await run(harness, { transcript, harnessSessionId: null });
+    // The id of the new conversation, for the turns after this one.
+    expect(ofType(events, 'session.started')).toEqual([
+      { type: 'session.started', harnessSessionId: SESSION },
+    ]);
+    const given = `${cli.args.join(' ')} ${JSON.stringify(cli.received)}`;
+    expect(given).not.toMatch(/--resume|--continue|thread\/resume|session\/load|session\/resume/);
+  });
+
+  it.each([
+    { ...claude, transcript: 'claude-code-plain' },
+    { ...codex, transcript: 'codex-plain' },
+    { ...agy, transcript: 'antigravity-stream' },
   ])('$transcript puts restored messages in front of a new session', async ({ transcript, ...harness }) => {
     const restore = { text: 'EARLIER MESSAGES', omittedMessages: 0 };
     const { cli } = await run(harness, { transcript, restore });

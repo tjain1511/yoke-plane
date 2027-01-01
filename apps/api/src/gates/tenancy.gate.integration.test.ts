@@ -28,7 +28,7 @@ import { pathOf, type ResourceIds, resourceIds } from '../testing/resources.ts';
 
 interface Probe {
   /** For path parameters that are not the foreign ones. */
-  params?: Partial<ResourceIds> & { host?: string; version?: string };
+  params?: Partial<ResourceIds> & { host?: string; version?: string; processId?: string };
   query?: string;
   body?: object;
   /** Names nothing of the other organization, or only filters by it: may succeed. */
@@ -256,6 +256,9 @@ const CASES: Record<string, Case> = {
     { body: { providerProfileId: us.profileId } },
     { params: { sessionId: us.sessionId }, body: { providerProfileId: them.profileId } },
   ],
+  'POST /sessions/:sessionId/machine/wake': () => [{ body: {} }, { body: { startNew: true } }],
+  'POST /sessions/:sessionId/machine/pause': plain,
+  'POST /sessions/:sessionId/clear': plain,
   'GET /session-defaults': (them) => [{ query: `projectId=${them.projectId}` }],
   'GET /sessions/:sessionId/messages': plain,
   'POST /sessions/:sessionId/messages': (them, us) => [
@@ -282,6 +285,12 @@ const CASES: Record<string, Case> = {
     {},
     { params: { sessionId: us.sessionId } },
   ],
+  'GET /sessions/:sessionId/turns/:turnId/activities/:activityId/output': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+  ],
+  'GET /sessions/:sessionId/processes': plain,
+  'POST /sessions/:sessionId/processes/:processId/stop': () => [{ params: { processId: '1-1' } }],
   'GET /sessions/:sessionId/access': plain,
   'POST /sessions/:sessionId/access': () => [
     { body: { kind: 'terminal' } },

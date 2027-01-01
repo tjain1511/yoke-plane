@@ -68,5 +68,6 @@ it('moves a session to another provider profile, with its conversation only (M9-
     id: second.id,
     kind: 'local',
     name: 'second-renamed',
+    canPause: true,
   });
 });

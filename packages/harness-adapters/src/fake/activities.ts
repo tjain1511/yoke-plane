@@ -1,7 +1,11 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { HarnessEvent } from '@yoke/contracts';
 import { z } from 'zod';
 import type { TurnInput } from '../adapter.ts';
+import { cleanEnv, pathWith } from '../clean-env.ts';
+import { OutputBuffer } from '../cli/file-tail.ts';
 import { EventQueue } from '../cli/event-queue.ts';
 import { SecretFilter } from '../cli/redaction.ts';
 import { RunningActivities } from '../cli/running-activities.ts';
@@ -9,6 +13,7 @@ import { TurnOutput, type Outcome } from '../cli/turn-output.ts';
 import type { TurnControl } from '../control.ts';
 
 const LINE_MS = 250;
+const OUTPUT_CHARS = 512 * 1024;
 const DEFAULT_LIMIT_MS = 30 * 60_000;
 /** The names of tools that change nothing. */
 const READING = /^(read|list|get|search)/;
@@ -20,6 +25,8 @@ export const FakeCommand = z.strictObject({
   title: z.string().optional(),
   seconds: Seconds.default(1),
   exit: z.number().int().default(0),
+  /** Really runs it, in a shell of its own, instead of pretending to. */
+  real: z.boolean().default(false),
 });
 export type FakeCommand = z.infer<typeof FakeCommand>;
 
@@ -36,6 +43,10 @@ export interface FakeAgent {
   /** The main agent waits for it. */
   foreground?: boolean;
   fail?: string;
+  role?: string;
+  model?: string;
+  /** What each step uses. */
+  tokens?: number;
 }
 /** `/agent`: a subagent. */
 export const FakeAgent: z.ZodType<FakeAgent> = z.lazy(() =>
@@ -59,11 +70,15 @@ export const FakeAgent: z.ZodType<FakeAgent> = z.lazy(() =>
       .optional(),
     foreground: z.boolean().optional(),
     fail: z.string().optional(),
+    role: z.string().optional(),
+    model: z.string().optional(),
+    tokens: z.number().int().positive().optional(),
   }),
 ) as z.ZodType<FakeAgent>;
 
 /** The subagents and commands of one fake turn. They go through the same code as those of the real CLIs. */
 export class FakeActivities {
+  readonly #turn: TurnInput;
   readonly #control: TurnControl;
   readonly #queue: EventQueue;
   readonly #output: TurnOutput;
@@ -75,6 +90,7 @@ export class FakeActivities {
   #count = 0;
 
   constructor(turn: TurnInput, control: TurnControl, queue: EventQueue) {
+    this.#turn = turn;
     this.#control = control;
     this.#queue = queue;
     const reads = ({ tool }: { tool: string }) => READING.test(tool);
@@ -104,6 +120,7 @@ export class FakeActivities {
     const id = `agent-${String(++this.#count)}`;
     const abort = this.#begin(id, callId, parentId, {
       ...{ kind: 'subagent', title: agent.title, detail: `Do this: ${agent.title}` },
+      ...(agent.role !== undefined && { role: agent.role }),
     });
     const work = this.#runAgent({ id, parentId }, agent, abort.signal);
     if (agent.foreground) await work;
@@ -114,14 +131,16 @@ export class FakeActivities {
     const id = `command-${String(++this.#count)}`;
     const { command: detail, title = detail } = command;
     const abort = this.#begin(id, callId, parentId, { kind: 'background_command', title, detail });
-    this.#watch(this.#runCommand(id, command, abort.signal));
+    this.#watch(
+      command.real ? this.#runProcess(id, detail, abort.signal) : this.#runCommand(id, command, abort.signal),
+    );
   }
 
   #begin(
     id: string,
     callId: string | null,
     parentId: string | null,
-    what: { kind: 'subagent' | 'background_command'; title: string; detail: string },
+    what: { kind: 'subagent' | 'background_command'; title: string; detail: string; role?: string },
   ): AbortController {
     const abort = new AbortController();
     this.#running.started({ id, ...what, callId, parentId, reports: 'progress' }, () => {
@@ -136,9 +155,13 @@ export class FakeActivities {
     stop: AbortSignal,
   ): Promise<void> {
     const signal = AbortSignal.any([stop, this.#control.signal]);
+    const { model, tokens } = agent;
     let said = '';
+    let used = 0;
+    if (model !== undefined) this.#running.progress(id, { model });
     try {
       for (const step of agent.do ?? []) {
+        if (tokens !== undefined) this.#running.progress(id, { tokens: (used += tokens) });
         if (typeof step === 'string') {
           said = step;
           this.#output.activityMessage(id, step);
@@ -188,11 +211,11 @@ export class FakeActivities {
 
   async #runCommand(id: string, { seconds, exit }: FakeCommand, stop: AbortSignal): Promise<void> {
     const signal = AbortSignal.any([stop, this.#control.signal]);
-    let output = '';
-    this.#running.reportOutput(id, () => output);
+    const output = new OutputBuffer(OUTPUT_CHARS);
+    this.#running.reportOutput(id, output.read);
     try {
       for (let line = 1; line <= Math.max(1, (seconds * 1_000) / LINE_MS); line++) {
-        output += `line ${String(line)}\n`;
+        output.add(`line ${String(line)}\n`);
         await sleep(Math.min(LINE_MS, seconds * 1_000), undefined, { signal });
       }
       const status = exit === 0 ? 'completed' : 'failed';
@@ -202,6 +225,42 @@ export class FakeActivities {
       if (!stop.aborted) throw error;
       this.#running.ended(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
     }
+  }
+
+  /** As a real harness does it: in a process group of its own, which a stop ends. */
+  async #runProcess(id: string, command: string, stop: AbortSignal): Promise<void> {
+    const { workdir, toolPath, env: given, secretEnv } = this.#turn;
+    const env = cleanEnv(process.env, { ...given, ...secretEnv });
+    env['PATH'] = pathWith(toolPath, env['PATH']);
+    const output = new OutputBuffer(OUTPUT_CHARS);
+    const child = spawn('/bin/sh', ['-c', command], {
+      ...{ cwd: workdir, env, detached: true },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    this.#running.reportOutput(id, output.read);
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.setEncoding('utf8').on('data', (text: string) => {
+        output.add(text);
+      });
+    }
+    const end = () => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, 'SIGTERM');
+      } catch {
+        // It has just ended.
+      }
+    };
+    const signal = AbortSignal.any([stop, this.#control.signal]);
+    signal.addEventListener('abort', end, { once: true });
+    const [code] = (await once(child, 'exit')) as [number | null];
+    signal.removeEventListener('abort', end);
+    if (this.#control.signal.aborted) return;
+    this.#running.ended(
+      id,
+      stop.aborted
+        ? { status: 'cancelled', ending: 'stopped', exitCode: null, result: null }
+        : { status: code === 0 ? 'completed' : 'failed', ending: 'finished', exitCode: code, result: null },
+    );
   }
 
   /** Nobody awaits it. When it breaks, so does the turn. */

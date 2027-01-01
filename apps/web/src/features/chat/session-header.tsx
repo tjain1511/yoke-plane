@@ -1,6 +1,6 @@
 import { type Session, type SessionState, UpdateSession } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, IconButton, Input, NavigationButton, SessionStatusBadge } from '@yoke/ui';
+import { Alert, Button, IconButton, Input, NavigationButton } from '@yoke/ui';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import { type ReactNode, type SubmitEvent, useRef, useState } from 'react';
 import { useIsPinned } from '../../api/queries.ts';
@@ -13,6 +13,8 @@ import { useSessionActions } from '../sessions/use-session-actions.tsx';
 import { endOfMachine, isWorkAtRisk } from '../sessions/work-at-risk.tsx';
 import { EditorButton } from '../connect/editor-button.tsx';
 import { DesktopButton } from '../desktop/desktop-button.tsx';
+import { useMachinePower } from '../machine/machine-power.ts';
+import { MachineStatusMenu } from '../machine/machine-status-menu.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { TerminalButton } from '../terminal/terminal-button.tsx';
 
@@ -40,6 +42,7 @@ export function SessionHeader(props: SessionHeaderProps) {
   const { org, session, state, turnFailure, access, terminalOpen, onTerminalOpenChange, onChanged } = props;
   const { desktopOpen, onDesktopOpenChange, panelToggle } = props;
   const { me } = useOrg();
+  const power = useMachinePower();
   const bar = useRef<HTMLElement>(null);
   const pinned = useIsPinned(org, session, session.ownerUserId === me.user.id) ?? null;
   const listed: ActionSession = { ...session, pinned, unread: false, state };
@@ -81,9 +84,9 @@ export function SessionHeader(props: SessionHeaderProps) {
               <h1 className="truncate text-base font-semibold tracking-tight max-md:text-sm" title={title}>
                 {title}
               </h1>
-              <SessionStatusBadge
+              <MachineStatusMenu
                 status={statusOf(session, state, turnFailure)}
-                className="lg:order-1 lg:ml-auto max-lg:border-0 max-lg:bg-transparent max-lg:p-0"
+                className="lg:order-1 lg:ml-auto"
               />
             </div>
             {canWrite && (
@@ -119,6 +122,8 @@ export function SessionHeader(props: SessionHeaderProps) {
                 onAction={(action) => {
                   // Here the title itself can be changed.
                   if (action === 'rename') setRenaming(true);
+                  // And here the machine can be followed.
+                  else if (power && (action === 'wake' || action === 'start_machine')) power.turnOn();
                   else actions.act(action, listed);
                 }}
               />

@@ -1,4 +1,4 @@
-import { GitCommit, Id, Revision, WorkspacePath } from '@yoke/contracts';
+import { ActivityId, GitCommit, Id, Revision, WorkspacePath } from '@yoke/contracts';
 import { z } from 'zod';
 
 /** `outputs` is one artifact. Without one it is the overview, which lists them. */
@@ -26,6 +26,9 @@ export const WorkspaceSearch = z.object({
   range: loose(z.enum(RANGES)),
   branch: loose(Revision),
   artifact: loose(Id),
+  /** What ran next to the agent, and in which turn. Both or neither. */
+  turn: loose(Id),
+  activity: loose(ActivityId),
   /** It has the whole page. */
   wide: loose(z.boolean()),
 });

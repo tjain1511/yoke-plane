@@ -180,6 +180,7 @@ const modeChanged: StoredSessionEvent = {
   ...{ v: 1, type: 'session.mode_changed', permissionMode: 'plan', previous: null, reason: 'user' },
 };
 
+const cleared: StoredSessionEvent = { v: 1, type: 'session.cleared', throughSeq: 2 };
 const moved: StoredSessionEvent = {
   ...{ v: 1, type: 'session.moved' },
   from: { id: uuid(60), kind: 'daytona', name: 'team-eu' },
@@ -245,6 +246,10 @@ const says = (activityId: string, text: string): StoredSessionEvent => ({
   ...{ v: 1, type: 'activity.message', turnId: TURN },
   ...{ activityId, text },
 });
+const gotOn = (activityId: string, tokens: number): StoredSessionEvent => ({
+  ...{ v: 1, type: 'activity.progress', turnId: TURN },
+  ...{ activityId, tokens, model: 'small', at: '2027-01-01T12:00:00.000Z' },
+});
 const prints = (activityId: string, tail: string): StoredSessionEvent => ({
   ...{ v: 1, type: 'activity.output', turnId: TURN },
   ...{ activityId, tail },
@@ -276,6 +281,7 @@ it('has a rule for every event type of the contract', () => {
     activity('x'),
     says('x', 'Looking'),
     prints('x', 'line 1'),
+    gotOn('x', 10),
     agentIs('waiting'),
     budgetWarning,
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
@@ -292,6 +298,7 @@ it('has a rule for every event type of the contract', () => {
     modelChanged,
     modeChanged,
     moved,
+    cleared,
     repositoryStatus('cloning'),
     ...WORK,
     ...ANOTHER,
@@ -746,9 +753,11 @@ describe('live and after a reload', () => {
       activity('y', { parentId: 'x', kind: 'background_command' }),
       says('x', 'Looking'),
       prints('y', 'one'),
+      gotOn('x', 10),
       agentIs('waiting'),
       inside('x', requested('x2')),
       prints('y', 'one\ntwo'),
+      gotOn('x', 25),
       activity('y', { parentId: 'x', kind: 'background_command', ...ended }),
       activity('x', { callId: 'x1', ...ended, status: 'cancelled', ending: 'machine_ended' }),
     ].map((event) => inTurn(event, OTHER_TURN)),
@@ -757,6 +766,7 @@ describe('live and after a reload', () => {
     status({ status: 'destroying', failure: 'machine_lost' }),
     status({ status: 'destroyed', failure: 'machine_lost' }),
     moved,
+    cleared,
     user(5, 'Once more', uuid(3)),
     status({ status: 'requested', generation: 2 }),
     status({ status: 'running', generation: 2 }),

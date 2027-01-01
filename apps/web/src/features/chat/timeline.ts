@@ -56,6 +56,8 @@ export interface Timeline {
   items: readonly TimelineItem[];
   /** Everything that ran next to the agent, as far as this page knows, in the order it became known. */
   activities: readonly Activity[];
+  /** The key of the one that did something last. Null: none did, as far as this page knows. */
+  newestActivity: string | null;
   /** In the order they became known. */
   turns: readonly Turn[];
   /** The event that last changed what is known about the limits of the plan. 0: none did. */
@@ -194,6 +196,8 @@ export type Notice =
   | ({ type: 'model_changed'; reason: 'user' | 'not_allowed' } & ModelChoice)
   | { type: 'mode_changed'; reason: 'user' | 'not_allowed'; permissionMode: PermissionMode | null }
   | { type: 'moved'; from: SessionProvider; to: SessionProvider }
+  /** The agent does not know what is above. */
+  | { type: 'cleared' }
   | {
       type: 'budget';
       scope: BudgetScope;
@@ -253,6 +257,7 @@ export const EMPTY_TIMELINE: Timeline = {
   machine: null,
   items: [],
   activities: [],
+  newestActivity: null,
   turns: [],
   limitsSeq: 0,
   repositorySeq: 0,
@@ -402,6 +407,12 @@ function applyEvent(timeline: Timeline, event: SessionEvent, seq: number): Timel
 
 /** The effect of one stored event. The only way anything the server did gets on screen. */
 function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number): Timeline {
+  const next = applyEffect(timeline, event, seq);
+  if (!('activityId' in event) || event.activityId === undefined) return next;
+  return { ...next, newestActivity: activityKey({ turnId: event.turnId, id: event.activityId }) };
+}
+
+function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number): Timeline {
   switch (event.type) {
     case 'message.created': {
       const next = withMessage(timeline, event.message, seq);
@@ -452,6 +463,19 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       const part = findActivity(timeline, event.turnId, event.activityId);
       return part ? replacePart(timeline, part, { ...part, output: event.tail }) : timeline;
     }
+    case 'activity.progress': {
+      const { turnId, activityId, at, tokens, model } = event;
+      const known = timeline.activities.find(
+        ({ id, ...other }) => id === activityId && other.turnId === turnId,
+      );
+      if (!known) return timeline;
+      return withActivity(timeline, {
+        ...known,
+        ...(tokens !== undefined && { tokens }),
+        ...(model !== undefined && { model }),
+        lastActivityAt: at,
+      });
+    }
     case 'agent.state':
       return patchTurn(timeline, event.turnId, { waiting: event.state === 'waiting' });
     case 'approval.required':
@@ -494,6 +518,8 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       const { from, to } = event;
       return addNotice(timeline, `moved:${String(seq)}`, { type: 'moved', from, to });
     }
+    case 'session.cleared':
+      return addNotice(timeline, `cleared:${String(seq)}`, { type: 'cleared' });
     case 'budget.warning': {
       const { scope, level, percent, resetsAt } = event;
       const notice = { type: 'budget', scope, level, percent, resetsAt } as const;
@@ -819,7 +845,11 @@ function withApproval(timeline: Timeline, approval: Approval): Timeline {
 
 // ---------------------------------------------------------------- Activities
 
-const findActivity = (timeline: Timeline, turnId: string | null, id: string): ActivityPart | undefined => {
+export const findActivity = (
+  timeline: Timeline,
+  turnId: string | null,
+  id: string,
+): ActivityPart | undefined => {
   const found = findPart(
     timeline,
     (part, item) => part.type === 'activity' && item.turnId === turnId && part.activity.id === id,
@@ -1158,3 +1188,7 @@ function findPart(
 
 const isStreamOf = (part: AssistantPart, item: AssistantItem, turnId: string | null) =>
   part.type === 'text' && part.streaming && item.turnId === turnId;
+
+/** Where the agent's memory begins, in the items. -1: it knows all of them. */
+export const lastCleared = ({ items }: Pick<Timeline, 'items'>): number =>
+  items.findLastIndex((item) => item.kind === 'notice' && item.notice.type === 'cleared');

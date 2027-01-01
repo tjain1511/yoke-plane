@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { HarnessModelsView, Session } from '@yoke/contracts';
+import type { HarnessModelsView, MachineView, Session } from '@yoke/contracts';
 import type { SessionAccess } from '../../lib/access.ts';
 import type { ConnectorNames } from '../connectors/connectors.ts';
 import type { Modes } from '../models/modes.ts';
@@ -30,6 +30,8 @@ export interface ChatContextValue {
   repeatLastMessage: () => void;
   /** The turn whose failure is the latest news; only that one can be retried. */
   retryableTurnId: string | null;
+  /** What the newest line about the machine says of it. */
+  latestMachine: MachineView | null;
 }
 
 export const ChatContext = createContext<ChatContextValue | null>(null);

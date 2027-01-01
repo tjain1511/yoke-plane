@@ -60,6 +60,15 @@ const QUERIES = [
   ['/previews/open', '?path=outputs/report.html'],
   ['/plugins/:pluginId/file', '?path=commands/go.md'],
 ] as const;
+/** What the owner gets from the routes with these endings, where it is not always 200. */
+const EXPECTED: readonly (readonly [string, readonly number[]])[] = [
+  // Only there while the machine of the session is.
+  ['/workspace/file', [200, 422]],
+  ['/processes', [200, 422]],
+  // No command of these sessions is in the background. The runtime has its own tests for what one writes.
+  ['/activities/:activityId/output', [404]],
+  ['/previews/open', [303]],
+];
 /** With characters that every encoding writes in another way. */
 const synthetic = (what: string) => `synthetic-${what}-${randomUUID()}-"&+/=%\\`;
 
@@ -660,10 +669,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
         const response = await browser.fetch('GET', pathOf(url, ids) + query);
         const text = (await response.text()) + JSON.stringify([...response.headers]);
         if (who === 'owner' && url.startsWith('/api/v1/orgs/')) {
-          // A file is only there while the machine of its session is.
-          const right = url.endsWith('/workspace/file')
-            ? [200, 422]
-            : [url.endsWith('/previews/open') ? 303 : 200];
+          const right = EXPECTED.find(([end]) => url.endsWith(end))?.[1] ?? [200];
           expect(right, url).toContain(response.status);
         }
         if (response.status === 200) read++;

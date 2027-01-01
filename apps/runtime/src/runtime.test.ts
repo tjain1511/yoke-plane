@@ -158,7 +158,7 @@ describe('turns', () => {
       access: ['port'],
       images: true,
       activities: true,
-      workspace: 1,
+      workspace: 2,
       skills: true,
       plugins: true,
       repositories: true,

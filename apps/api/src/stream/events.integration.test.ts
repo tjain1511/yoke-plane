@@ -132,6 +132,7 @@ describe('session event stream', () => {
       { ...turn, type: 'activity.updated', activity },
       { ...turn, type: 'activity.message', activityId: 'a', text: 'Looking' },
       { ...turn, type: 'activity.output', activityId: 'a', tail: 'line 1' },
+      { ...turn, type: 'activity.progress', activityId: 'a', tokens: 1200, model: 'small', at },
       { ...turn, type: 'agent.state', state: 'waiting' },
       { ...turn, type: 'message.completed', message },
       { ...turn, type: 'turn.completed', denied: [] },
@@ -150,6 +151,7 @@ describe('session event stream', () => {
         ...{ v: 1, type: 'session.moved', from: { id: crypto.randomUUID(), kind: 'daytona', name: 'a' } },
         to: { id: crypto.randomUUID(), kind: 'aws-ec2', name: 'b' },
       },
+      { v: 1, type: 'session.cleared', throughSeq: 1 },
       { ...turn, type: 'repository.changes', counts },
       { v: 1, type: 'repository.added', repository },
       {

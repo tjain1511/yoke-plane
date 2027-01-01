@@ -3,6 +3,7 @@ export { createAntigravityHarness } from './antigravity/adapter.ts';
 export { createClaudeCodeHarness } from './claude-code/adapter.ts';
 export * from './clean-env.ts';
 export type { CliHarnessOptions } from './cli/options.ts';
+export { isHarnessProcess } from './cli/process.ts';
 export { HarnessNotInstalledError } from './cli/version.ts';
 export { createCodexHarness } from './codex/adapter.ts';
 export * from './control.ts';

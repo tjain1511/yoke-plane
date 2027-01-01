@@ -23,10 +23,17 @@ import {
   SessionRepositoryInput,
   SessionRepositoryQuery,
   UpdateSession,
+  WakeMachine,
 } from '@yoke/contracts';
 import type { WorkspaceUrls } from '../api/workspace.ts';
 import type { EventStream } from '../services.tsx';
-import { ACTIVITY_SESSION_IDS, activitiesOf, activityScenes } from './demo-activities.ts';
+import {
+  ACTIVITY_SESSION_IDS,
+  activitiesOf,
+  activityScenes,
+  outputOf,
+  processesOf,
+} from './demo-activities.ts';
 import { createDemoAutomation } from './demo-automation.ts';
 import { createDemoConnectors } from './demo-connectors.ts';
 import { createDemoPlugins } from './demo-plugins.ts';
@@ -108,6 +115,8 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const projects: Record<string, Project[]> = { acme: data.projects(now), globex: data.projects(now) };
   const repositories = createDemoRepositories(now);
   const workspace = createDemoWorkspace(now);
+  /** Processes that somebody stopped. */
+  const ended = new Set<string>();
   const conversations = new Map<string, Conversation>();
   const pinned = new Set<string>([data.SESSION_IDS.expiring]);
   const unread = new Set<string>([data.SESSION_IDS.failed]);
@@ -119,7 +128,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   }
   stageScenes();
   // Not in the list of sessions: see there.
-  const unlisted = new Set<string>();
+  const unlisted = new Set<string>([data.SESSION_IDS.cleared]);
   for (const { session, events, activeTurn } of activityScenes(now)) {
     conversations.set(session.id, { ...conversation(session, events), activeTurn });
     // One of them shows what a list says of background tasks.
@@ -538,6 +547,15 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);
     }
+    if (resource === 'processes') {
+      if (method !== 'GET') {
+        ended.add(itemId ?? '');
+        return new Response(null, { status: 204 });
+      }
+      const left = processesOf(target.session.id, activitiesOf(target.events), now);
+      return json({ items: left.filter((process) => !ended.has(process.id)), nextCursor: null });
+    }
+    if (rest[4] === 'output') return json(outputOf(target.events, rest[3] ?? ''));
     if (resource === 'workspace' || resource === 'outputs' || resource === 'artifacts') {
       return workspace.route(target.session, method, rest, body);
     }
@@ -577,6 +595,29 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       send(target, { v: 1, type: 'session.updated', session: target.session });
       tearDown(target);
       return json(target.session, 202);
+    }
+    if (resource === 'machine' && itemId === 'wake') {
+      const { startNew } = WakeMachine.parse(body);
+      const { machine } = target.session;
+      const isGone = !machine || ['destroying', 'destroyed', 'failed'].includes(machine.status);
+      if (isGone && !startNew) return failure(409, 'machine_gone', 'the session has no machine to wake');
+      void later(target, 300).then(() => wakeMachine(target));
+      return json(target.session, 202);
+    }
+    if (resource === 'machine' && itemId === 'pause') {
+      setMachine(target, { status: 'pausing', idleDeadlineAt: null });
+      void later(target, 900).then(() => {
+        setMachine(target, { status: 'paused' });
+      });
+      return json(target.session, 202);
+    }
+    if (resource === 'clear') {
+      if (target.activeTurn) return failure(409, 'session_busy', 'a turn is queued or running');
+      const said = messagesIn(target.events).length;
+      const last = target.events.findLast(({ event }) => event.type === 'session.cleared')?.event;
+      if (said === (last?.type === 'session.cleared' ? last.throughSeq : 0)) return json({ cleared: false });
+      send(target, { v: 1, type: 'session.cleared', throughSeq: said });
+      return json({ cleared: true });
     }
     if (resource === 'move') return move(target, MoveSession.parse(body));
     return failure(404, 'not_found', 'There is no such page.');

@@ -232,7 +232,7 @@ function reach(path, map) {
 
 /** What takes longest runs in parts, when all of it runs. A selection stays in one piece. */
 export const WALK_PARTS = [
-  'first-seconds chat desktop',
+  'first-seconds chat desktop wake',
   'connectors secrets governance costs repositories automation earlier sign-in-error',
 ];
 const DEMO_PARTS = 3;

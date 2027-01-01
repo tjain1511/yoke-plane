@@ -9,6 +9,7 @@ import {
   ConnectorDetail,
   ConnectorList,
   ConnectorOAuthStart,
+  ConversationCleared,
   type CreateConnector,
   type CreateHarnessAccount,
   type CreateProject,
@@ -49,6 +50,7 @@ import {
   type UpdateConnector,
   type UpdateProviderProfile,
   type UpdateSession,
+  type WakeMachine,
 } from '@yoke/contracts';
 import { z } from 'zod';
 import { ApiError, errorFromResponse } from './api-error.ts';
@@ -56,6 +58,7 @@ import { gitApi } from './git.ts';
 import { governanceCalls } from './governance.ts';
 import { automationApi } from './automation.ts';
 import { secretsApi } from './secrets.ts';
+import { backgroundApi } from './background.ts';
 import { workspaceApi } from './workspace.ts';
 import { pluginsApi } from './plugins.ts';
 import { skillsApi } from './skills.ts';
@@ -257,6 +260,20 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     moveSession: (org: string, sessionId: string, body: MoveSession, idempotencyKey: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/move`, { schema: Session, body, idempotencyKey }),
 
+    wakeMachine: (org: string, sessionId: string, body: WakeMachine, idempotencyKey: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/machine/wake`, {
+        schema: Session,
+        body,
+        idempotencyKey,
+      }),
+    pauseMachine: (org: string, sessionId: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/machine/pause`, { schema: Session }),
+    clearConversation: (org: string, sessionId: string, idempotencyKey: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/clear`, {
+        schema: ConversationCleared,
+        idempotencyKey,
+      }),
+
     postMessage: (org: string, sessionId: string, body: PostMessage, idempotencyKey: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/messages`, {
         schema: PostMessageAccepted,
@@ -434,5 +451,6 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     ...pluginsApi(authenticated),
     ...gitApi(authenticated),
     ...workspaceApi(authenticated),
+    ...backgroundApi(authenticated),
   };
 }

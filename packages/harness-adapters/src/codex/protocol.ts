@@ -1,5 +1,7 @@
+import type { ModelUsage } from '@yoke/contracts';
 import { z } from 'zod';
 import type { JsonObject } from '../cli/json-lines.ts';
+import { OutputBuffer } from '../cli/file-tail.ts';
 import { shownCommand } from '../cli/reading.ts';
 import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
 import type { ToolCall, ToolResult, Verdict } from '../cli/turn-output.ts';
@@ -14,8 +16,8 @@ import {
 import { trustHooks } from './plugins.ts';
 
 const SERVER = 'codex';
-/** How much of a command's output is held. More than is shown, so that a secret at the cut is whole. */
-const OUTPUT_CHARS = 32 * 1024;
+/** How much of a command's output is held, for whoever wants to see more than its end. */
+const OUTPUT_CHARS = 512 * 1024;
 
 const Item = z.discriminatedUnion('type', [
   z.object({ type: z.literal('agentMessage'), id: z.string(), text: z.string() }),
@@ -56,6 +58,7 @@ const Item = z.discriminatedUnion('type', [
     kind: z.string(),
     agentThreadId: z.string(),
     agentPath: z.string().nullish(),
+    model: z.string().nullish(),
   }),
   z.object({ type: z.literal('webSearch'), id: z.string(), query: z.string().optional() }),
 ]);
@@ -153,9 +156,12 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     return known;
   };
   /** Commands that run, by item, with the thread that started them. */
-  const commands = new Map<string, { item: Command; thread: string; output: string }>();
+  const commands = new Map<string, { item: Command; thread: string; output: OutputBuffer }>();
   /** Subagents by thread: what to call them, and the last thing that they said. */
-  const agents = new Map<string, { title: string; parentId: string | null; said: string | null }>();
+  const agents = new Map<
+    string,
+    { title: string; model: string | null; parentId: string | null; said: string | null }
+  >();
   /** Activities that were asked to stop. Codex then says that they failed. */
   const stopped = new Set<string>();
   const activityOf = (thread: string | null | undefined) =>
@@ -290,9 +296,9 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
   const startAgent = (thread: string) => {
     const agent = agents.get(thread);
     if (!agent) return;
-    const { title, parentId } = agent;
+    const { title, model, parentId } = agent;
     const start = { id: thread, kind: 'subagent', title, detail: null, callId: null, parentId } as const;
-    activities.started({ ...start, reports: 'progress' }, () => {
+    activities.started({ ...start, model, reports: 'progress' }, () => {
       const { turnId } = tokensOf(thread);
       if (turnId === undefined) return;
       stopped.add(thread);
@@ -317,6 +323,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         detail: line,
         callId: id,
         parentId,
+        cwd: command.item.cwd,
       } as const;
       const { processId } = command.item;
       const stop = () => {
@@ -324,13 +331,13 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         if (processId) terminate(thread, processId);
       };
       activities.started({ ...start, reports: 'progress' }, processId ? stop : undefined);
-      activities.reportOutput(id, () => command.output);
+      activities.reportOutput(id, command.output.read);
     }
   };
 
   const commandEnded = ({ id, status, exitCode, aggregatedOutput }: Command) => {
     const command = commands.get(id);
-    if (command && aggregatedOutput) command.output = aggregatedOutput;
+    if (command && aggregatedOutput) command.output.set(aggregatedOutput);
     const code = exitCode ?? null;
     activities.ended(
       id,
@@ -383,6 +390,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       const parentId = activityOf(thread)?.activityId ?? null;
       agents.set(item.agentThreadId, {
         title: name === undefined || name === '' ? 'Subagent' : name,
+        model: item.model ?? null,
         parentId,
         said: null,
       });
@@ -400,7 +408,9 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       return;
     }
     const call = { ...toolCall(item), ...activityOf(thread) };
-    if (item.type === 'commandExecution' && !completed) commands.set(item.id, { item, thread, output: '' });
+    if (item.type === 'commandExecution' && !completed) {
+      commands.set(item.id, { item, thread, output: new OutputBuffer(OUTPUT_CHARS) });
+    }
     if (item.type === 'commandExecution' && completed) commandEnded(item);
     if (item.type === 'fileChange') changes.set(item.id, item.changes);
     if (item.type === 'mcpToolCall' && !completed) unasked.push(call);
@@ -424,9 +434,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       case 'item/commandExecution/outputDelta': {
         const event = OutputDelta.safeParse(params);
         const command = event.success ? commands.get(event.data.itemId) : undefined;
-        if (event.success && command) {
-          command.output = (command.output + event.data.delta).slice(-OUTPUT_CHARS);
-        }
+        if (event.success) command?.output.add(event.data.delta);
         break;
       }
       case 'item/agentMessage/delta': {
@@ -444,6 +452,8 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         );
         output.usage(used);
         output.usageSoFar(used);
+        const agent = event.data.threadId;
+        if (agents.has(agent)) activities.progress(agent, { tokens: sumOf(tokensOf(agent).usage(null)) });
         break;
       }
       case 'account/rateLimits/updated': {
@@ -510,6 +520,13 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     },
   };
 }
+
+const sumOf = (usage: readonly ModelUsage[]): number =>
+  usage.reduce(
+    (sum, { inputTokens, cacheReadTokens, outputTokens }) =>
+      sum + inputTokens + cacheReadTokens + outputTokens,
+    0,
+  );
 
 function toolCall(item: ToolItem): ToolCall {
   const callId = item.id;

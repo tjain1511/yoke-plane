@@ -3,17 +3,26 @@ import { useRouter } from '@tanstack/react-router';
 import { toast } from '@yoke/ui';
 import { type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
-import { useMarkSessionSeen, usePinSession, useStopTurn, useUpdateSession } from '../../api/queries.ts';
+import {
+  useMarkSessionSeen,
+  usePauseMachine,
+  usePinSession,
+  useStopTurn,
+  useUpdateSession,
+  useWakeMachine,
+} from '../../api/queries.ts';
+import { ClearConversationDialog } from '../chat/clear-dialog.tsx';
 import { MoveDialog } from '../chat/move-dialog.tsx';
+import { StartMachineDialog } from '../machine/start-machine-dialog.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import {
   ArchiveSessionDialog,
   EndSessionDialog,
   RenameSessionDialog,
 } from '../shell/sidebar/session-dialogs.tsx';
-import { type ActionSession, moveObstacle, type SessionAction } from './session-actions.ts';
+import { type ActionSession, isBusy, moveObstacle, type SessionAction } from './session-actions.ts';
 
-type DialogAction = 'rename' | 'move' | 'archive' | 'end';
+type DialogAction = 'rename' | 'move' | 'archive' | 'end' | 'clear' | 'start_machine';
 
 /** A change that shows at once, and can be taken back. */
 interface Change {
@@ -39,6 +48,8 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
   const { mutateAsync: pin } = usePinSession(slug);
   const { mutateAsync: update, isPending, variables } = useUpdateSession(slug);
   const { mutateAsync: stop } = useStopTurn(slug);
+  const { mutateAsync: wake } = useWakeMachine(slug);
+  const { mutateAsync: pause } = usePauseMachine(slug);
   const markSeen = useMarkSessionSeen(slug);
   const [dialog, setDialog] = useState<{ action: DialogAction; session: ActionSession } | null>(null);
 
@@ -122,6 +133,33 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
           });
         }
       },
+      turnOn: async (session: Session, startNew: boolean) => {
+        try {
+          onChanged?.(await wake({ sessionId: session.id, startNew }));
+          toast({
+            title: startNew ? 'The machine is starting' : 'The machine is waking up',
+            description: session.title,
+          });
+        } catch (error) {
+          toast({
+            variant: 'destructive',
+            title: startNew ? 'The machine was not started' : 'The machine was not woken',
+            description: errorMessage(error),
+          });
+        }
+      },
+      pause: async (session: Session) => {
+        try {
+          onChanged?.(await pause(session.id));
+          toast({ title: 'The machine is pausing', description: session.title });
+        } catch (error) {
+          toast({
+            variant: 'destructive',
+            title: 'The machine was not paused',
+            description: errorMessage(error),
+          });
+        }
+      },
       copyLink: async ({ id }: Session) => {
         const { href } = router.buildLocation({
           to: '/o/$orgSlug/sessions/$sessionId',
@@ -137,7 +175,7 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
         }
       },
     };
-  }, [slug, router, pin, update, stop, onChanged, container]);
+  }, [slug, router, pin, update, stop, wake, pause, onChanged, container]);
 
   const act = useCallback(
     (action: SessionAction, session: ActionSession) => {
@@ -155,6 +193,17 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
         case 'stop':
           void commands.stop(session);
           break;
+        case 'wake':
+          void commands.turnOn(session, false);
+          break;
+        case 'pause':
+          void commands.pause(session);
+          break;
+        case 'start_machine':
+          // Without a machine before there are no files that went with it.
+          if (session.machine === null) void commands.turnOn(session, true);
+          else setDialog({ action, session });
+          break;
         case 'copy_link':
           void commands.copyLink(session);
           break;
@@ -162,6 +211,7 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
         case 'move':
         case 'archive':
         case 'end':
+        case 'clear':
           setDialog({ action, session });
           break;
         case 'open':
@@ -195,6 +245,7 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
         }}
         onRename={commands.rename}
         onArchive={commands.archive}
+        onStart={(session) => commands.turnOn(session, true)}
         onChanged={onChanged}
       />
     ),
@@ -207,11 +258,12 @@ interface SessionDialogProps extends Pick<SessionActionsOptions, 'container'> {
   onClose: () => void;
   onRename: (session: Session, title: string) => Promise<void>;
   onArchive: (session: Session, archived: boolean) => Promise<void>;
+  onStart: (session: Session) => Promise<void>;
   onChanged: ((session: Session) => void) | undefined;
 }
 
 function SessionDialog(props: SessionDialogProps) {
-  const { action, session, container, onClose, onRename, onArchive, onChanged } = props;
+  const { action, session, container, onClose, onRename, onArchive, onStart, onChanged } = props;
   const { slug } = useOrg();
   /** What may get the focus afterwards, the best one first. */
   const places = useRef<Place[]>([]);
@@ -257,6 +309,18 @@ function SessionDialog(props: SessionDialogProps) {
             onChanged?.(ended);
             close(session.status === 'open');
             toast({ variant: 'success', title: 'Session ended', description: ended.title });
+          }}
+        />
+      );
+    case 'clear':
+      return <ClearConversationDialog {...common} org={slug} busy={isBusy(session)} />;
+    case 'start_machine':
+      return (
+        <StartMachineDialog
+          onClose={common.onClose}
+          onFocusBack={common.onFocusBack}
+          onStart={() => {
+            void onStart(session);
           }}
         />
       );
