@@ -25,12 +25,13 @@ export async function answerImageRequest(
   return withTenant(db, binding, async (trx) => {
     const machine = await getMachine(trx, binding, binding.machineId);
     const turn = await getTurn(trx, binding, turnId);
-    // One that waits is given to the agent of the turn that runs.
+    // A message that was given to the agent of the turn that runs. One that only waits was not.
     const runs = (one: Turn) => isTurnActive(one.status) && one.generation === binding.generation;
     const isGiven =
       turn?.sessionId === binding.sessionId &&
       (runs(turn) ||
         (turn.status === 'queued' &&
+          turn.joinDeliveredAt !== null &&
           (await listUnfinishedTurns(trx, binding, binding.sessionId)).some(runs)));
     if (!isGiven || !machine || !isLiveMachine(machine.status)) {
       return { ok: false, error: 'the turn does not run on this machine' };

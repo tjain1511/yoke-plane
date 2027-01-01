@@ -172,8 +172,10 @@ export async function sendDue(
       lateMessages(trx, binding, { config, redeliver: reconnected, now: now() }),
     );
     for (const { waitingTurnId, frame } of late) {
-      if (!(await send(frame))) return 'ok';
+      // Marked before sending, because only then may the machine ask for its images. If it is lost, the
+      // next connection repeats it.
       await inTenant((trx) => markJoinDelivered(trx, binding, { turnId: waitingTurnId, now: now() }));
+      if (!(await send(frame))) return 'ok';
     }
     for (const message of await inTenant((trx) => listDueActivityMessages(trx, binding, query))) {
       const { id, turnId, activityId, body: text } = message;
