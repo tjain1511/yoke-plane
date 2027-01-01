@@ -109,6 +109,7 @@ export const SETTING_VALUES = {
   'provider.defaultProfileId': Id.nullable(),
   'connector.defaultEffect': ToolEffect,
   'connector.allowPersonal': z.boolean(),
+  'connector.allowHarness': z.boolean(),
   'skill.allowPersonal': z.boolean(),
   'skill.allowedSources': z.array(SkillSourceKind).max(SkillSourceKind.options.length).refine(unique, TWICE),
   'skill.maxBytes': z.number().int().min(1024).max(MAX_SKILL_BYTES),

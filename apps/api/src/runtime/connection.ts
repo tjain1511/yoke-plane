@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type ArtifactReply,
   type ControlFrame,
+  type ConnectorCredentialResult,
   type CredentialsResult,
   type GitCredentialsResult,
   type ImageResult,
@@ -41,6 +42,7 @@ import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { secondsToAnswer } from '../workspace.ts';
 import { ArtifactReceiver } from './artifacts.ts';
+import { answerConnectorRequest } from './connector-access.ts';
 import { answerCredentialsRequest } from './credentials.ts';
 import { type DispatchCause, sendDue } from './dispatch.ts';
 import { answerGitCredentialsRequest } from './git-credentials.ts';
@@ -53,6 +55,7 @@ import { answerPluginRequest, answerSkillRequest } from './skills.ts';
 
 type Hello = Extract<RuntimeFrame, { type: 'hello' }>;
 type CredentialsRequest = Extract<RuntimeFrame, { type: 'credentials.request' }>;
+type ConnectorRequest = Extract<RuntimeFrame, { type: 'connector.request' }>;
 type GitCredentialsRequest = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 type RepositoryResult = Extract<RuntimeFrame, { type: 'repository.result' }>;
 type PullRequestRequest = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
@@ -124,6 +127,8 @@ export class RuntimeConnection {
   /** Said in the hello. A runtime from before there were skills gets its turns without them. */
   #takesSkills = false;
   #takesPlugins = false;
+  #takesConnectors = false;
+  #connectorRequests = 0;
   #clonesBetweenTurns = false;
   #closeReason: string | undefined;
 
@@ -383,8 +388,7 @@ export class RuntimeConnection {
     }
 
     if (frame.data.type === 'connector.request') {
-      const result = { ok: false, ended: false, error: 'there is no such connector' } as const;
-      await this.#send({ type: 'connector.result', requestId: frame.data.requestId, result });
+      this.#answerConnector(this.#binding, frame.data);
       return;
     }
 
@@ -490,6 +494,27 @@ export class RuntimeConnection {
         this.#requests--;
       }
     });
+  }
+
+  /** All at once: a sign-in is renewed by one of them, and the others wait for it. */
+  #answerConnector(binding: RuntimeBinding, asked: ConnectorRequest): void {
+    const { requestId, connectorId } = asked;
+    const reply = (result: ConnectorCredentialResult['result']) =>
+      this.#send({ type: 'connector.result', requestId, result });
+    if (this.#connectorRequests >= MAX_WAITING_REQUESTS) {
+      void reply({ ok: false, ended: false, error: 'too many requests at once' });
+      return;
+    }
+    this.#connectorRequests++;
+    void answerConnectorRequest(this.#deps, binding, asked)
+      .catch((error: unknown): ConnectorCredentialResult['result'] => {
+        this.#log.error({ err: error, connectorId }, 'could not answer a request for access to a connector');
+        return { ok: false, ended: false, error: 'the control plane could not get it' };
+      })
+      .then(reply)
+      .finally(() => {
+        this.#connectorRequests--;
+      });
   }
 
   /** Like `#answer`, in a line of its own: a slow secret source does not hold up git. */
@@ -633,6 +658,7 @@ export class RuntimeConnection {
     this.#hasWorkspace = hello.workspace !== undefined;
     this.#takesSkills = hello.skills ?? false;
     this.#takesPlugins = hello.plugins ?? false;
+    this.#takesConnectors = hello.connectors ?? false;
     this.#clonesBetweenTurns = hello.repositories ?? false;
     this.#order = order;
     this.#log = this.#log.child({
@@ -684,6 +710,7 @@ export class RuntimeConnection {
             hasWorkspace: this.#hasWorkspace,
             takesSkills: this.#takesSkills,
             takesPlugins: this.#takesPlugins,
+            takesConnectors: this.#takesConnectors,
             now: () => clock.now(),
             send: async (frame) => {
               const sent = await this.#send(frame);

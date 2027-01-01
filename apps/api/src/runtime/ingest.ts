@@ -40,6 +40,7 @@ import {
 import { warnOfBudgets } from '../cost-budgets.ts';
 import { recordPackages } from '../availability.ts';
 import { recordRepository, settleRepositories } from '../git-repositories.ts';
+import { auditHarnessCall, connectorOfCall, recordHarnessConnectors } from '../harness-connectors.ts';
 import { recordMachineServers } from '../machine-servers.ts';
 import { turnDuration } from '../metrics.ts';
 import { moveTurn } from '../turns.ts';
@@ -216,6 +217,11 @@ async function store(
   const unchanged = () => state(waitingSince ? 'waiting' : 'working', stoppedAt !== null);
   switch (translation.kind) {
     case 'relay':
+      if (translation.event.type === 'tool.completed') {
+        const session = await requireSession(trx, binding);
+        await auditHarnessCall(trx, binding, session, { turnId, result: translation.event, now });
+      }
+      return translation.event;
     case 'end':
       return translation.event;
     case 'harness_session': {
@@ -283,9 +289,15 @@ async function store(
       // No news, but something has to take its place.
       return last ?? { v: 1, type: 'session.updated', session: await requireSession(trx, binding) };
     }
-    case 'connectors':
-      // No turn is given one yet.
-      return { v: 1, type: 'session.updated', session: await requireSession(trx, binding) };
+    case 'connectors': {
+      const session = await requireSession(trx, binding);
+      const events = await recordHarnessConnectors(trx, binding, {
+        ...{ session, turnId, missing: translation.missing, now },
+      });
+      const last = events.pop();
+      for (const event of events) await appendEvent(trx, binding, { sessionId, event });
+      return last ?? { v: 1, type: 'session.updated', session };
+    }
     case 'servers':
       return recordMachineServers(trx, binding, { turnId, servers: translation.servers });
     case 'answer': {
@@ -298,9 +310,12 @@ async function store(
       return { v: 1, type: 'message.completed', turnId, message };
     }
     case 'approval': {
-      const { harnessApprovalId, callId, connector, tool, activityId, questions } = translation;
-      const { effective } = await requireSession(trx, binding);
-      const timeoutSeconds = heldSetting(effective, 'session.approvalTimeoutSeconds');
+      const { harnessApprovalId, callId, connector, activityId, questions } = translation;
+      const session = await requireSession(trx, binding);
+      const call = { server: connector, tool: translation.tool };
+      const known = await connectorOfCall(trx, binding, session, call);
+      const tool = known?.tool ?? translation.tool;
+      const timeoutSeconds = heldSetting(session.effective, 'session.approvalTimeoutSeconds');
       const { record } = await createApproval(trx, binding, {
         harnessApprovalId,
         activityId,
@@ -312,6 +327,7 @@ async function store(
         sessionId,
         turnId,
         source: 'harness',
+        ...(known?.rememberable && { rememberConnectorId: known.id }),
         expiresAt: new Date(now.getTime() + timeoutSeconds * 1000),
       });
       return { v: 1, type: 'approval.required', turnId, approval: record.approval };

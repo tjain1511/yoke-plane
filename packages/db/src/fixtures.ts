@@ -9,6 +9,8 @@ import {
   beginIdempotent,
   createApproval,
   createConnector,
+  createConnectorHarnessSignInStart,
+  putConnectorHarnessSignIn,
   changeSessionUnavailable,
   createAccessGrant,
   createPageTicket,
@@ -334,6 +336,12 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     await putConnectorToolRule(trx, tenant, rule);
     await setSessionConnectors(trx, tenant, { sessionId, connectors: [connector.value], now });
     await allowToolForSession(trx, tenant, { sessionId, connectorId, tool: 't', now });
+    await putConnectorHarnessSignIn(trx, tenant, {
+      ...{ connectorId, userId: tenant.userId, harness: 'fake', secretId, expiresAt: null, now },
+    });
+    await createConnectorHarnessSignInStart(trx, tenant, {
+      ...{ id: newId(), connectorId, harness: 'fake', expiresAt },
+    });
     await enableRepositoryServers(trx, tenant, {
       ...{ sessionId, now },
       servers: [{ digest: '0'.repeat(64), name: 'synthetic' }],

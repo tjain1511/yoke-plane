@@ -1,9 +1,11 @@
-import type { ControlFrame, Message } from '@yoke/contracts';
+import type { ControlFrame, Message, ToolRule } from '@yoke/contracts';
 import {
   type Db,
   getClearedThrough,
+  getJoinedChoice,
   getMachine,
   getSession,
+  getTurn,
   getTurnInput,
   listDueActivityMessages,
   listDueActivityStops,
@@ -48,6 +50,13 @@ import { refuseForCost } from '../cost-budgets.ts';
 import { loginForTurn } from '../harness-accounts.ts';
 import type { GitHostConfig } from '../git-hosts.ts';
 import { turnRepositories } from '../git-repositories.ts';
+import {
+  type HarnessAccessPlan,
+  type HarnessAccessRead,
+  harnessConnectorsForTurn,
+  harnessToolRules,
+  readHarnessAccess,
+} from '../harness-connectors.ts';
 import { serversForTurn } from '../machine-servers.ts';
 import { pluginsForTurn } from '../plugins.ts';
 import { skillsForTurn } from '../skills.ts';
@@ -55,7 +64,7 @@ import { loadSettings, type SettingsConfig, withLoginSettings } from '../setting
 import { networksForTurn } from '../private-networks.ts';
 import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '../session-secrets.ts';
 import type { SourceReader } from '../source-reader.ts';
-import { choiceForAgent, GATEWAY_TOOL_RULE } from '../turn-choice.ts';
+import { choiceForAgent, GATEWAY_TOOL_RULE, modeOf } from '../turn-choice.ts';
 import { failTurn, moveTurn } from '../turns.ts';
 import { lateMessages, textOf } from './late-messages.ts';
 import { markRuntimeConnected } from './machine-status.ts';
@@ -67,7 +76,14 @@ export interface DispatchContext {
   db: Db;
   config: SettingsConfig &
     GitHostConfig &
-    Pick<ApiConfig, 'YOKE_DEV_TOOL_RULES' | 'YOKE_DEV_TURN_ENV' | 'YOKE_GATEWAY_URL'>;
+    Pick<
+      ApiConfig,
+      | 'YOKE_DEV_TOOL_RULES'
+      | 'YOKE_DEV_TURN_ENV'
+      | 'YOKE_GATEWAY_URL'
+      | 'YOKE_SIGN_IN_TOKEN'
+      | 'YOKE_SIGN_IN_URL'
+    >;
   secrets: SecretStore;
   sources: SourceReader;
   clock: Clock;
@@ -84,6 +100,8 @@ export interface DispatchContext {
   takesSkills: boolean;
   /** The same for plugins. */
   takesPlugins: boolean;
+  /** Its harnesses can connect to connectors themselves. */
+  takesConnectors: boolean;
   now: () => Date;
   /** Resolves to false when the frame did not leave this process. */
   send: (frame: ControlFrame) => Promise<boolean>;
@@ -102,19 +120,34 @@ export interface DispatchCause {
 /** How often a turn is built again because its bindings changed or one before it failed. */
 const MAX_ATTEMPTS = 10;
 
+/** What was read for a turn with no transaction open. */
+interface Read {
+  secrets?: SecretsRead;
+  access?: HarnessAccessRead;
+}
+/** What has to be read first. */
+type ToRead = { plan: SecretsPlan } | { access: HarnessAccessPlan };
+const isToRead = (result: unknown): result is ToRead =>
+  typeof result === 'object' && result !== null && ('plan' in result || 'access' in result);
+
 /**
- * Runs `work` in a transaction. When it needs values from secret sources it returns the plan to read
- * them; they are read with no transaction open, and `work` runs again with them.
+ * Runs `work` in a transaction. When it needs values from secret sources or renewed sign-ins it returns what
+ * to read; that is read with no transaction open, and `work` runs again with it.
  */
 async function withSecrets<T>(
   context: DispatchContext,
-  work: (trx: Trx, read: SecretsRead | undefined) => Promise<T | { plan: SecretsPlan }>,
+  work: (trx: Trx, read: Read) => Promise<T | ToRead>,
 ): Promise<T> {
-  let read: SecretsRead | undefined;
+  const { binding } = context;
+  let read: Read = {};
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const result = await withTenant(context.db, context.binding, (trx) => work(trx, read));
-    if (typeof result !== 'object' || result === null || !('plan' in result)) return result;
-    read = await readSecrets(context, context.binding, result.plan);
+    const result = await withTenant(context.db, binding, (trx) => work(trx, read));
+    if (!isToRead(result)) return result;
+    if ('plan' in result) read = { ...read, secrets: await readSecrets(context, binding, result.plan) };
+    else {
+      const more = await readHarnessAccess(context, binding, result.access, { sessionId: binding.sessionId });
+      read = { ...read, access: new Map([...(read.access ?? []), ...more]) };
+    }
   }
   throw new Error('the secret bindings of the session did not stay the same for long enough');
 }
@@ -138,14 +171,20 @@ export async function sendDue(
   }
 
   const answers = await inTenant((trx) => listDueApprovalAnswers(trx, binding, query));
-  for (const { approval, harnessApprovalId } of answers) {
+  for (const { approval, harnessApprovalId, rememberConnectorId } of answers) {
     if (harnessApprovalId === null) continue;
+    // The answer may count for more than this call.
+    const toolRules =
+      context.takesConnectors && rememberConnectorId !== null
+        ? await inTenant((trx) => rulesNow(trx, binding, approval.turnId))
+        : undefined;
     const sent = await send({
       type: 'approval.resolve',
       turnId: approval.turnId,
       approvalId: harnessApprovalId,
       decision: approval.status === 'allowed' ? 'allow' : 'deny',
       ...(approval.answers && { answers: approval.answers }),
+      ...(toolRules && { toolRules }),
     });
     if (!sent) return 'ok';
     // Marked after sending: a crash in between sends it twice, never not at all.
@@ -209,14 +248,14 @@ async function takeNextTurn(
   trx: Trx,
   context: DispatchContext,
   machine: Machine,
-  read: SecretsRead | undefined,
-): Promise<TurnStart | { plan: SecretsPlan } | undefined> {
+  read: Read,
+): Promise<TurnStart | ToRead | undefined> {
   const { binding, now } = context;
   const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
   if (turns.some(({ status }) => isTurnActive(status))) return undefined;
   for (const [index, turn] of turns.entries()) {
     const start = await buildTurnStart(trx, context, machine, turn, turns.slice(index), read);
-    if ('plan' in start) return start;
+    if (isToRead(start)) return start;
     if ('wait' in start) return undefined;
     if (start.ok) {
       await moveTurn(trx, binding, turn, 'dispatched', now(), { generation: binding.generation });
@@ -235,8 +274,8 @@ async function takeNextTurn(
 async function undeliveredTurn(
   trx: Trx,
   context: DispatchContext,
-  read: SecretsRead | undefined,
-): Promise<TurnStart | TurnInterrupt | { plan: SecretsPlan } | undefined> {
+  read: Read,
+): Promise<TurnStart | TurnInterrupt | ToRead | undefined> {
   const { binding, now } = context;
   await lockSession(trx, binding, binding.sessionId);
   const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
@@ -245,7 +284,7 @@ async function undeliveredTurn(
   const machine = await getMachine(trx, binding, binding.machineId);
   if (!machine) return undefined;
   const start = await buildTurnStart(trx, context, machine, turn, turns, read);
-  if ('plan' in start) return start;
+  if (isToRead(start)) return start;
   if ('wait' in start) return undefined;
   if (start.ok) return start.frame;
   await failTurn(trx, binding, turn, start.error, now());
@@ -253,11 +292,11 @@ async function undeliveredTurn(
   return { type: 'turn.interrupt', turnId: turn.id };
 }
 
-/** `plan`: first read these secret sources, then build it again. */
+/** `ToRead`: first read that, then build it again. */
 type BuiltTurn =
   | { ok: true; frame: TurnStart; found: Required<Availability> }
   | { ok: false; error: string }
-  | { plan: SecretsPlan }
+  | ToRead
   /** Something is still on its way. Whoever finishes it says so. */
   | { wait: true };
 
@@ -267,7 +306,7 @@ async function buildTurnStart(
   machine: Machine,
   turn: Turn,
   unfinished: readonly Turn[],
-  read: SecretsRead | undefined,
+  { secrets: secretsRead, access }: Read,
 ): Promise<BuiltTurn> {
   const { binding, config, secrets, now } = context;
   const { sessionId } = binding;
@@ -290,10 +329,10 @@ async function buildTurnStart(
     if (!('ok' in networks) || !networks.ok) return networks;
     joined = networks.found;
   }
-  const wanted = { session, turnId: turn.id, purpose: 'turn', settings, read } as const;
+  const wanted = { session, turnId: turn.id, purpose: 'turn', settings, read: secretsRead } as const;
   const plan = await planSecrets(trx, binding, context, wanted);
-  if (plan && plan.key !== read?.key) return { plan };
-  const bound = plan ? read : undefined;
+  if (plan && plan.key !== secretsRead?.key) return { plan };
+  const bound = plan ? secretsRead : undefined;
   if (bound && !bound.ok) return bound;
 
   const allowed = withLoginSettings(config, settings);
@@ -306,6 +345,10 @@ async function buildTurnStart(
     const error = await refuseForCost(trx, binding, settings, { ...payer, turnId: turn.id, sessionId });
     if (error !== null) return { ok: false, error };
   }
+  const connected = await harnessConnectorsForTurn(trx, binding, {
+    ...{ session, settings, takes: context.takesConnectors, read: access },
+  });
+  if ('access' in connected) return connected;
   await setTurnAccount(trx, binding, { turnId: turn.id, account: login.account });
 
   // Only the first turn on a machine that replaces one the agent already worked on needs history.
@@ -338,6 +381,7 @@ async function buildTurnStart(
     joined,
     ...(bound ? [bound] : []),
     await connectorsForTurn(trx, binding, session),
+    connected.found,
     await gitAccountsForTurn(trx, binding, sessionId, now()),
     ...(packed ? [packed.found] : []),
     ...(plugged ? [plugged.found] : []),
@@ -350,7 +394,11 @@ async function buildTurnStart(
     restore: history.length > 0 ? await restoreFrom(trx, binding, settings, history) : null,
     harnessSessionId: machine.harnessSessionRef,
     ...choice,
-    toolRules: gatewayUrl === null ? choice.toolRules : [...choice.toolRules, GATEWAY_TOOL_RULE],
+    toolRules: [
+      ...choice.toolRules,
+      ...(gatewayUrl === null ? [] : [GATEWAY_TOOL_RULE]),
+      ...(await harnessToolRules(trx, binding, session, choice.permissionMode)),
+    ],
     gatewayUrl,
     // Bindings cannot name what signs a harness in; if one ever did, the login would still win.
     secretEnv: { ...bound?.environment, ...login.secretEnv },
@@ -368,12 +416,20 @@ async function buildTurnStart(
     ...(packed && { skills: packed.skills }),
     ...(plugged && { plugins: plugged.plugins }),
     ...(servers && { servers }),
+    ...(connected.connectors.length > 0 && { connectors: connected.connectors }),
     unavailable: turn.status === 'queued' ? found.missing : await knownMissing(trx, binding),
     ...(found.unknown.some(({ kind }) => kind === 'skill' || kind === 'plugin') && { reportPackages: true }),
     agentBrowser: settings['access.agentBrowser'].value,
     ...(turn.requestId !== null && { requestId: turn.requestId }),
   };
   return { ok: true, frame, found };
+}
+
+/** For what the agent of a turn uses since the last message that it took. */
+async function rulesNow(trx: Trx, binding: RuntimeBinding, turnId: string): Promise<ToolRule[]> {
+  const session = await getSession(trx, binding, binding.sessionId);
+  const choice = (await getJoinedChoice(trx, binding, turnId)) ?? (await getTurn(trx, binding, turnId));
+  return session && choice ? harnessToolRules(trx, binding, session, modeOf(choice)) : [];
 }
 
 /** As it was said when the turn was sent the first time. The machine finds out about its packages itself. */
@@ -410,7 +466,8 @@ async function gatewayFor(
   machine: Machine,
   { turnId, keeps }: { turnId: string; keeps: boolean },
 ): Promise<string | null> {
-  if (!keeps && (await listSessionConnectors(trx, { organizationId }, sessionId)).length === 0) return null;
+  const connectors = await listSessionConnectors(trx, { organizationId }, sessionId);
+  if (!keeps && connectors.every(({ harnesses }) => harnesses !== null)) return null;
   const token = await mintGatewayToken(
     trx,
     { organizationId, sessionId, generation, machineId, turnId },

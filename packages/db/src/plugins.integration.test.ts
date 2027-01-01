@@ -200,6 +200,7 @@ describe('plugins', () => {
       const chosen = await createConnector(trx, acme, {
         ...of.value,
         ownerUserId: acme.userId,
+        harnesses: undefined,
         plugin: undefined,
         now,
       });

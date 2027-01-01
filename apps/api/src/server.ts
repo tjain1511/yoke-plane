@@ -34,7 +34,9 @@ import { registerAccountPoolRoutes } from './routes/account-pools.ts';
 import { registerAttachmentRoutes } from './routes/attachments.ts';
 import { registerAuditRoutes } from './routes/audit.ts';
 import { registerBackgroundRoutes } from './routes/background.ts';
+import { registerConnectorHarnessSignInRoutes } from './routes/connector-harness-sign-ins.ts';
 import { registerMachineServerRoutes } from './routes/machine-servers.ts';
+import { registerMachineSignInRoutes } from './routes/machine-sign-ins.ts';
 import { registerConnectorOAuthCallback, registerConnectorOAuthRoutes } from './routes/connector-oauth.ts';
 import { registerConnectorRoutes } from './routes/connectors.ts';
 import { registerBackgroundControlRoutes } from './routes/background-control.ts';
@@ -146,6 +148,8 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerHarnessModelRoutes(organization, tenant, config);
           registerConnectorRoutes(organization, tenant, deps);
           registerConnectorOAuthRoutes(organization, deps, keys);
+          registerConnectorHarnessSignInRoutes(organization, deps);
+          registerMachineSignInRoutes(organization, deps, access);
           registerGitRoutes(organization, tenant, deps, keys, git);
           registerSkillRoutes(organization, tenant, deps, git);
           registerPluginRoutes(organization, tenant, deps, git);

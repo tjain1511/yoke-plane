@@ -16,6 +16,7 @@ import { isSameChoice, isTurnActive, joinOf, messageAbout } from '@yoke/domain';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
 import type { ApiConfig } from '../config.ts';
 import { refuseForCost } from '../cost-budgets.ts';
+import { harnessToolRules } from '../harness-connectors.ts';
 import { loadSettings, type SettingsConfig } from '../settings.ts';
 import { choiceForAgent, GATEWAY_TOOL_RULE } from '../turn-choice.ts';
 import { failTurn } from '../turns.ts';
@@ -96,6 +97,8 @@ export async function lateMessages(
     if (!isGiven && (await isRefused(trx, binding, { config, session, active, turn, now }))) continue;
     const { attachments } = input;
     const uses = choiceForAgent(config, session, turn);
+    const connectorRules = await harnessToolRules(trx, binding, session, uses.permissionMode);
+    const toolRules = [...uses.toolRules, GATEWAY_TOOL_RULE, ...connectorRules];
     due.push({
       waitingTurnId: turn.id,
       frame: {
@@ -104,7 +107,7 @@ export async function lateMessages(
         messageId: input.id,
         text: await textOf(trx, binding, sessionId, input),
         ...(attachments && { images: { turnId: turn.id, items: attachments } }),
-        choice: { ...uses, toolRules: [...uses.toolRules, GATEWAY_TOOL_RULE] },
+        choice: { ...uses, toolRules },
       },
     });
     choice = turn;

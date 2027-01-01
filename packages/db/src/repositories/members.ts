@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { isoOrNull } from '../values.ts';
 import { removeAwsSignIns } from './aws-sign-ins.ts';
+import { removeConnectorHarnessSignIns } from './connector-harness.ts';
 import { removeConnector } from './connectors.ts';
 import { removePersonalSecretSources } from './secret-sources.ts';
 import { databasePluginStore, removePlugin } from './plugins.ts';
@@ -168,6 +169,7 @@ export async function revokePersonalAccess(
   const secretIds = [
     ...(await removeAwsSignIns(trx, tenant, { userId })),
     ...(await removePersonalSecretSources(trx, tenant, { userId, now })),
+    ...(await removeConnectorHarnessSignIns(trx, tenant, { userId })),
   ];
   for (const { id } of connectors) {
     secretIds.push(...(await removeConnector(trx, tenant, { connectorId: id, now })));

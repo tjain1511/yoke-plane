@@ -9,6 +9,7 @@ export * from './approvals.ts';
 export * from './attachments.ts';
 export * from './audit.ts';
 export * from './connector-oauth.ts';
+export * from './connector-harness.ts';
 export * from './connectors.ts';
 export * from './event-subscriptions.ts';
 export * from './events.ts';

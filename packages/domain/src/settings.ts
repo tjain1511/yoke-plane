@@ -290,6 +290,16 @@ export const SETTINGS: SettingRegistry = {
     narrows: true,
     timing: 'next_action',
   },
+  'connector.allowHarness': {
+    ...access,
+    // Off by default, which must not keep an organization from turning it on. A lock does.
+    narrows: false,
+    title: 'Connectors that the harness connects to',
+    description:
+      'For MCP servers that only admit official clients, such as Claude Code. Each person signs in once. The platform then keeps an access that the server gave to the vendor’s program for that person, and gives it to this program in that person’s own sessions only. The agent there can read it, the calls do not pass the connector gateway, and the terms of the server may not allow it: check them before you turn this on.',
+    default: false,
+    scopes: DOWN_TO_ORGANIZATION,
+  },
   'skill.allowPersonal': {
     ...access,
     title: 'Personal skills',

@@ -302,6 +302,11 @@ const REGISTRY: Record<SettingKey, Described> = {
     ...{ ...limit, unit: 'bytes', default: 8 * 1024 * 1024 },
     ...{ scopes: TO_ORGANIZATION, timing: 'next_action' },
   }),
+  'connector.allowHarness': described(
+    'Connectors that the harness connects to',
+    'For MCP servers that only admit official clients, such as Claude Code. Each person signs in once. The platform then keeps an access that the server gave to the vendor’s program for that person, and gives it to this program in that person’s own sessions only. The agent there can read it, the calls do not pass the connector gateway, and the terms of the server may not allow it: check them before you turn this on.',
+    { type: 'boolean', default: false, scopes: TO_ORGANIZATION, narrows: false, timing: 'next_action' },
+  ),
   'connector.allowPersonal': described(
     'Personal connectors',
     'Whether members may add connectors of their own and use them in sessions.',
@@ -1021,6 +1026,7 @@ export function createDemoGovernance(now: number, me: Me) {
       'budget.monthlyCostMicros': entry(100_000_000),
       'budget.monthlyCostMicrosPerProject': entry(80_000_000),
       'budget.monthlyCostMicrosPerUser': entry(75_000_000),
+      'connector.allowHarness': entry(true),
       'connector.allowPersonal': entry(false),
       'usage.hourlyRateMicros': entry({ [PROFILE_HOURS.teamEu]: 120_000 }),
     },

@@ -51,7 +51,7 @@ const SWEEP_GRACE_MS = 10_000;
 
 const BrowserParams = z.tuple([Slug, Id, Id]);
 
-type HubDeps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'timings'> & {
+export type HubDeps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'timings'> & {
   parseCookies: (header: string) => Record<string, string | undefined>;
 };
 
@@ -216,6 +216,16 @@ export class AccessHub {
         if (standing.end || connection.kind === 'exec') return standing;
         return sharedStanding(this.#deps, tenant, grant, connection);
       },
+    });
+  }
+
+  /** One command that a person lets the platform run, under a grant for a terminal that no browser gets. */
+  connectCommand(tenant: TenantScope, grant: StoredGrant, command: string): Promise<MachineConnection> {
+    return this.#connectShared(tenant, grant, {
+      kind: 'exec',
+      port: null,
+      start: { type: 'start', pty: null, command, subsystem: null },
+      standing: () => standingOf(this.#deps, tenant, grant, { signedIn: true }),
     });
   }
 

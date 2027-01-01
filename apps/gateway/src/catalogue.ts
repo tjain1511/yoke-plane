@@ -159,8 +159,10 @@ async function discoveryTarget(
  */
 export async function listCallerTools(gateway: Gateway, caller: Caller): Promise<ExposedTool[]> {
   const { db, config, log } = gateway;
-  const usable = ({ disabledAt, transport }: Connector) =>
-    disabledAt === null && (transport !== 'stdio' || config.YOKE_ALLOW_STDIO_CONNECTORS);
+  const usable = ({ disabledAt, harnesses, transport }: Connector) =>
+    disabledAt === null &&
+    harnesses === null &&
+    (transport !== 'stdio' || config.YOKE_ALLOW_STDIO_CONNECTORS);
   const load = () =>
     withTenant(db, caller, (trx) => listSessionConnectors(trx, caller, caller.sessionId)).then((all) =>
       all.filter(usable),

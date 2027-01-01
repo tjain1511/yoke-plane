@@ -5,6 +5,7 @@ import type {
   ConnectorPolicy,
   ConnectorToolChanges,
   ConnectorTransport,
+  HarnessKind,
   ToolEffect,
 } from '@yoke/contracts';
 import { err, ok, type Result, toolChanges } from '@yoke/domain';
@@ -12,9 +13,10 @@ import { type Selectable, sql } from 'kysely';
 import type { Database, StoredTool } from '../schema.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { newId, storableText, toJson } from '../values.ts';
+import { removeConnectorHarnessSignIns } from './connector-harness.ts';
 import type { CredentialInfo } from './provider-profiles.ts';
 
-/** An MCP server that sessions reach through the gateway. */
+/** An MCP server that sessions reach through the gateway, or with the program of their harness. */
 export interface Connector {
   id: string;
   /** Null when everybody in the organization may use it. */
@@ -30,6 +32,8 @@ export interface Connector {
   headerName: string | null;
   credentialVariable: string | null;
   credentialMode: ConnectorCredentialMode;
+  /** Whose own program connects to it (ADR 0053). Null: the gateway does, for every harness. */
+  harnesses: HarnessKind[] | null;
   policy: ConnectorPolicy;
   /** The last tool list. Null until the server answered once. */
   tools: StoredTool[] | null;
@@ -58,6 +62,7 @@ export const toConnector = (row: Selectable<Database['connectors']>): Connector 
   headerName: row.header_name,
   credentialVariable: row.credential_variable,
   credentialMode: row.credential_mode,
+  harnesses: row.harnesses,
   policy: {
     defaultEffect: row.default_effect,
     allowReadOnly: row.allow_read_only,
@@ -104,6 +109,7 @@ export type NewConnector = Pick<
   | 'credentialMode'
   | 'policy'
 > & {
+  harnesses?: HarnessKind[] | undefined;
   /** Lock the plugin, and check that the server has no connector yet. */
   plugin?: ConnectorPlugin | undefined;
   now: Date;
@@ -132,6 +138,7 @@ export async function createConnector(
       header_name: input.headerName,
       credential_variable: input.credentialVariable,
       credential_mode: input.credentialMode,
+      harnesses: input.harnesses ? toJson(input.harnesses) : null,
       default_effect: input.policy.defaultEffect,
       allow_read_only: input.policy.allowReadOnly,
       policy_locked: input.policy.locked,
@@ -266,8 +273,10 @@ export async function removeConnector(
     .where('connector_id', '=', connectorId)
     .returning('client_secret_id')
     .execute();
+  const signIns = await removeConnectorHarnessSignIns(trx, tenant, { connectorId });
   await notifyConnectorChange(trx, tenant);
   return [
+    ...signIns,
     ...credentials.map(({ secret_id }) => secret_id),
     ...clients.flatMap(({ client_secret_id }) => client_secret_id ?? []),
   ];
@@ -534,6 +543,22 @@ export async function isToolAllowedForSession(
     .where('tool', '=', tool)
     .executeTakeFirst();
   return row !== undefined;
+}
+
+/** The tools of a connector that somebody allowed for the rest of a session. */
+export async function listToolsAllowedForSession(
+  trx: Trx,
+  tenant: TenantScope,
+  { sessionId, connectorId }: Omit<SessionTool, 'tool'>,
+): Promise<Set<string>> {
+  const rows = await trx
+    .selectFrom('session_tool_grants')
+    .select('tool')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('session_id', '=', sessionId)
+    .where('connector_id', '=', connectorId)
+    .execute();
+  return new Set(rows.map(({ tool }) => tool));
 }
 
 /** Without `tool` for every tool of the connector, and without `userId` for everybody. */

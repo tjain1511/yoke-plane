@@ -494,6 +494,7 @@ export interface Database {
     header_name: string | null;
     credential_variable: string | null;
     credential_mode: ConnectorCredentialMode;
+    harnesses: Json<HarnessKind[] | null>;
     default_effect: ToolEffect;
     allow_read_only: boolean;
     policy_locked: boolean;
@@ -521,6 +522,27 @@ export interface Database {
     created_at: Generated<Date>;
     revoked_at: Date | null;
     sign_in_required_at: Date | null;
+  };
+  connector_harness_sign_ins: {
+    organization_id: string;
+    connector_id: string;
+    user_id: string;
+    harness: HarnessKind;
+    secret_id: string;
+    version: number;
+    signed_in_at: Date;
+    expires_at: Date | null;
+    renewed_at: Date | null;
+    renewing_until: Date | null;
+    ended_at: Date | null;
+  };
+  connector_harness_sign_in_starts: {
+    id: string;
+    organization_id: string;
+    connector_id: string;
+    user_id: string;
+    harness: HarnessKind;
+    expires_at: Date;
   };
   connector_oauth: {
     organization_id: string;

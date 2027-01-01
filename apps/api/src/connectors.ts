@@ -1,5 +1,6 @@
 import {
   type Connector,
+  getSession,
   listConnectorGrants,
   listConnectors,
   listPluginConnectors,
@@ -82,6 +83,7 @@ export async function grantConnectors(
   const { trx, ctx, now } = call;
   requirePermission(call, 'connector.use', { type: 'session', id: sessionId });
   const usable = new Map((await listConnectors(trx, ctx)).map((connector) => [connector.id, connector]));
+  const session = await getSession(trx, ctx, sessionId);
   const kept = new Set((await listSessionConnectors(trx, ctx, sessionId)).map(({ id }) => id));
   const names = new Set<string>();
   const personal = (await loadSettings(trx, ctx, config))['connector.allowPersonal'];
@@ -97,6 +99,12 @@ export async function grantConnectors(
     }
     if (connector.ownerUserId !== null && !personal.value && !kept.has(id)) {
       throw personalConnectorRefused(personal);
+    }
+    if (connector.harnesses && session && !connector.harnesses.includes(session.harness) && !kept.has(id)) {
+      throw new ApiError(
+        'connector_not_allowed',
+        `the connector "${connector.name}" is not for the harness of this session`,
+      );
     }
     if (names.has(connector.name)) {
       throw new ApiError(

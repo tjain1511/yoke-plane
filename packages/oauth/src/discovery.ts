@@ -91,12 +91,9 @@ function covers(resource: string, url: URL): boolean {
   return origin === url.origin && (url.pathname === path || url.pathname.startsWith(`${path}/`));
 }
 
-/** A request without a token is refused with a pointer to the metadata, if the server has one. */
-async function askWithoutToken(
-  url: URL,
-  { fetch, allowInsecure }: OAuthOptions,
-): Promise<{ metadataUrl?: URL; scopes?: string[] }> {
-  const response = await fetch(url, {
+/** What an MCP client says first, without a token. */
+const greet = (url: URL, { fetch }: OAuthOptions): Promise<Response> =>
+  fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({
@@ -112,6 +109,24 @@ async function askWithoutToken(
   }).catch((error: unknown) => {
     throw toOAuthError(error, 'the connector');
   });
+
+/** Whether an MCP server talks to clients that nobody signed in. */
+export async function answersAnybody(address: string, options: OAuthOptions): Promise<boolean> {
+  const response = await greet(new URL(address), options);
+  await response.body?.cancel();
+  return (
+    response.ok &&
+    /^(application\/json|text\/event-stream)\b/.test(response.headers.get('content-type') ?? '')
+  );
+}
+
+/** A request without a token is refused with a pointer to the metadata, if the server has one. */
+async function askWithoutToken(
+  url: URL,
+  options: OAuthOptions,
+): Promise<{ metadataUrl?: URL; scopes?: string[] }> {
+  const { allowInsecure } = options;
+  const response = await greet(url, options);
   const header = response.headers.get('www-authenticate') ?? '';
   if (response.status !== 401 || !/\bbearer\b/i.test(header)) return {};
   const parameter = (name: string) => new RegExp(`\\b${name}="([^"]*)"`, 'i').exec(header)?.[1];

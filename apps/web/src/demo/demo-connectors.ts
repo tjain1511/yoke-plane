@@ -3,11 +3,13 @@ import {
   type ConnectorToolView,
   ConnectorView,
   CreateConnector,
+  FinishConnectorHarnessSignIn,
   PutConnectorCredential,
   PutConnectorOAuth,
   PutConnectorToolRule,
   PutSessionConnectors,
   type SessionConnectorView,
+  StartConnectorHarnessSignIn,
   type ToolEffect,
   UpdateConnector,
 } from '@yoke/contracts';
@@ -27,6 +29,8 @@ export const CONNECTOR_IDS = {
   calendar: demoId('012', 7),
   /** Of the plugin `delivery`. */
   board: demoId('012', 8),
+  /** Of the harness, not of the gateway. */
+  sketches: demoId('012', 9),
 } as const;
 
 type Tool = Pick<ConnectorToolView, 'name' | 'description' | 'annotations' | 'rules'>;
@@ -104,6 +108,7 @@ export function connectorDetails(now: number): ConnectorDetail[] {
         policy: { defaultEffect: 'ask', allowReadOnly: false, locked: false },
         credential: null,
         needsCredential: false,
+        harnesses: null,
         manageable: true,
         createdAt: at(-12 * DAY),
         discovery: {
@@ -252,6 +257,20 @@ export function connectorDetails(now: number): ConnectorDetail[] {
     ),
     connector(
       {
+        id: CONNECTOR_IDS.sketches,
+        name: 'sketches',
+        displayName: 'Sketchbook',
+        url: 'https://sketches.example.test/mcp',
+        auth: 'oauth',
+        harnesses: [{ harness: 'claude-code', status: 'signed_in', signedInAt: at(-2 * DAY) }],
+      },
+      [
+        tool('list_boards', 'Lists the boards that you can open.', { readOnly: true }),
+        tool('add_note', 'Puts a note on a board.'),
+      ],
+    ),
+    connector(
+      {
         id: CONNECTOR_IDS.board,
         name: 'delivery-board',
         displayName: 'Delivery board',
@@ -271,11 +290,13 @@ export const listConnectors = (details: ConnectorDetail[]) => ({
   items: details.map((connector) => ConnectorView.parse(connector)),
   nextCursor: null,
   offeredTransports: ['http', 'stdio'],
+  offeredHarnesses: ['claude-code'],
 });
 
 export const grantedOf = (connector: ConnectorView, grantedAt: string): SessionConnectorView => {
   const { id, name, displayName, scope, status, plugin, needsCredential } = connector;
-  return { id, name, displayName, scope, status, plugin, needsCredential, grantedAt };
+  const harnesses = connector.harnesses?.map(({ harness }) => harness) ?? null;
+  return { id, name, displayName, scope, status, plugin, harnesses, needsCredential, grantedAt };
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -322,6 +343,8 @@ export function createDemoConnectors(now: number) {
       policy: input.policy ?? template.policy,
       plugin: http?.plugin ? { ...http.plugin, name: pluginName(http.plugin.id) } : null,
       url: http?.url ?? null,
+      harnesses:
+        http?.harnesses?.map((harness) => ({ harness, status: 'signed_out', signedInAt: null })) ?? null,
       command: stdio?.command ?? null,
       args: stdio?.args ?? [],
       environment: Object.keys(stdio?.environment ?? {}),
@@ -330,7 +353,9 @@ export function createDemoConnectors(now: number) {
       credential: null,
       needsCredential: input.auth !== 'none',
       oauth:
-        input.auth === 'oauth' ? { status: 'signed_out', issuer: null, scopes: [], client: null } : undefined,
+        input.auth === 'oauth' && !http?.harnesses
+          ? { status: 'signed_out', issuer: null, scopes: [], client: null }
+          : undefined,
       discovery: {
         toolCount: 0,
         hash: null,
@@ -371,6 +396,13 @@ export function createDemoConnectors(now: number) {
     if (action === 'oauth' && connector.oauth) {
       return method === 'PUT' ? putClient(connector, body) : startSignIn(connector, connector.oauth);
     }
+    if (action === 'harness-sign-ins') return signInWithHarness(connector, method, body);
+    if (action === 'harnesses') {
+      const harnesses = (connector.harnesses ?? []).map(
+        (view) => ({ ...view, status: 'signed_out', signedInAt: null }) as const,
+      );
+      return save({ ...connector, harnesses, needsCredential: true });
+    }
     if (action === 'refresh') {
       const { tools, discovery } = connector;
       return save({
@@ -402,6 +434,32 @@ export function createDemoConnectors(now: number) {
       ...(status && { status }),
       ...(credentialMode && { credentialMode }),
       ...(policy && { policy }),
+    });
+  }
+
+  /** Any address that could be one is taken. */
+  function signInWithHarness(connector: ConnectorDetail, method: string, body: unknown) {
+    const start = StartConnectorHarnessSignIn.safeParse(body);
+    if (start.success) {
+      const address = new URL('/authorize?client_id=official', connector.url ?? 'https://mcp.example.test');
+      return json({
+        id: crypto.randomUUID(),
+        authorizationUrl: address.href,
+        expiresAt: new Date(Date.now() + 5 * MINUTE).toISOString(),
+      });
+    }
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    FinishConnectorHarnessSignIn.parse(body);
+    const at = new Date().toISOString();
+    return save({
+      ...withTools(connector, connector.tools.length > 0 ? connector.tools : FOUND),
+      needsCredential: false,
+      harnesses: (connector.harnesses ?? []).map((view) => ({
+        ...view,
+        status: 'signed_in',
+        signedInAt: at,
+      })),
+      discovery: { ...connector.discovery, refreshedAt: at, problem: null },
     });
   }
 
@@ -480,6 +538,7 @@ export function createDemoConnectors(now: number) {
   /** `null` for a resource that is not about the catalogue. */
   function route(method: string, path: string[], body: unknown): Response | null {
     const [resource, id, action] = path;
+    if (resource === 'connector-address-checks') return json({ kind: 'sign_in' });
     if (resource !== 'connectors') return null;
     if (id === undefined) return method === 'GET' ? json(listConnectors(connectors)) : create(body);
     const connector = connectors.find((item) => item.id === id);
