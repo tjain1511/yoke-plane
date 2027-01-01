@@ -605,7 +605,11 @@ describe('what runs next to the main agent', () => {
       [agent('Look', { wait: 0.6 }, 'seen'), command('pnpm dev', 600)].join('\n'),
     );
     await waiting(first);
-    const second = await send(sessionId, 'next');
+    // The same agent would read it at once.
+    const message = { body: 'next', model: 'fake-deep' };
+    const { body } = await member.post<{ turnId: string }>(path(sessionId, 'messages'), message);
+    const second = body.turnId;
+    await notifyMachine(api, await currentMachine(api, sessionId));
     await turnStatus(second, 'completed');
     const { activities } = (await watch(sessionId)).snapshot;
     const by = (id: string) => activities.find((activity) => activity.turnId === first && activity.id === id);

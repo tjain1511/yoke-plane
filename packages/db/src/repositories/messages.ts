@@ -1,8 +1,8 @@
-import type { Attachment, Message, TurnChoice } from '@yoke/contracts';
+import type { Attachment, Message, MessageAbout, TurnChoice } from '@yoke/contracts';
 import { type Selectable, sql } from 'kysely';
 import type { Database, TurnTrigger } from '../schema.ts';
 import type { TenantScope, Trx } from '../tenancy.ts';
-import { newId, storableText } from '../values.ts';
+import { newId, storableText, toJson } from '../values.ts';
 import { attachmentsOf, attachToMessage } from './attachments.ts';
 import { enqueueJob } from './jobs.ts';
 import { touchSession } from './sessions.ts';
@@ -14,6 +14,7 @@ const toMessage = (row: Selectable<Database['messages']>): Message => ({
   role: row.role,
   body: row.body,
   turnId: row.turn_id,
+  ...(row.about && { about: row.about }),
   createdAt: row.created_at.toISOString(),
 });
 
@@ -31,7 +32,13 @@ async function withAttachments(trx: Trx, tenant: TenantScope, messages: Message[
 export async function appendMessage(
   trx: Trx,
   tenant: TenantScope,
-  input: { sessionId: string; role: Message['role']; body: string; turnId: string | null },
+  input: {
+    sessionId: string;
+    role: Message['role'];
+    body: string;
+    turnId: string | null;
+    about?: MessageAbout | undefined;
+  },
 ): Promise<Message> {
   const { seq } = await trx
     .updateTable('sessions')
@@ -50,6 +57,7 @@ export async function appendMessage(
       role: input.role,
       body: storableText(input.body),
       turn_id: input.turnId,
+      about: input.about ? toJson(input.about) : null,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
@@ -92,6 +100,16 @@ export async function getTurnInput(
   return row && (await withAttachments(trx, tenant, [toMessage(row)]))[0];
 }
 
+export async function getMessage(trx: Trx, tenant: TenantScope, id: string): Promise<Message | undefined> {
+  const row = await trx
+    .selectFrom('messages')
+    .selectAll()
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', id)
+    .executeTakeFirst();
+  return row && (await withAttachments(trx, tenant, [toMessage(row)]))[0];
+}
+
 /**
  * Stores a user's message with its queued turn and `turn.dispatch` job, and counts it as activity.
  * All or nothing, because it is one transaction.
@@ -104,6 +122,8 @@ export async function postMessage(
     body: string;
     /** From `imagesToSend`. */
     attachments?: readonly Attachment[];
+    /** The activity that it is about, of the same session. */
+    about?: MessageAbout | undefined;
     trigger?: TurnTrigger;
     requestId?: string | undefined;
     /** The model and the mode of the turn. Left out: the harness decides, and asks. */
@@ -119,6 +139,7 @@ export async function postMessage(
     role: 'user',
     body: input.body,
     turnId: turn.id,
+    about: input.about,
   });
   await attachToMessage(trx, tenant, { sessionId, id: message.id }, attachments);
   await enqueueJob(trx, tenant, {

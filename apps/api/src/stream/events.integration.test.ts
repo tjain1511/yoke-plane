@@ -134,6 +134,12 @@ describe('session event stream', () => {
       { ...turn, type: 'activity.output', activityId: 'a', tail: 'line 1' },
       { ...turn, type: 'activity.progress', activityId: 'a', tokens: 1200, model: 'small', at },
       { ...turn, type: 'agent.state', state: 'waiting' },
+      {
+        ...{ ...turn, type: 'question.asked', callId: 'c2' },
+        questions: [{ id: '1', header: null, question: 'Which?', options: [], multiple: false }],
+      },
+      { ...turn, type: 'turn.hurried' },
+      { ...turn, type: 'turn.joined', into: crypto.randomUUID() },
       { ...turn, type: 'message.completed', message },
       { ...turn, type: 'turn.completed', denied: [] },
       { ...turn, type: 'turn.failed', error: 'machine_lost' },

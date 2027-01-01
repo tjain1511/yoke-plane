@@ -1,21 +1,16 @@
-import { ActivityId, AnswerApproval, Id, PageQuery, PostMessage, type TurnView } from '@yoke/contracts';
+import { AnswerApproval, type Approval, Id, InterruptTurn, PageQuery, PostMessage } from '@yoke/contracts';
 import {
   answerApproval,
   appendEvent,
-  getActivity,
   getApproval,
-  getCurrentMachine,
   getTurn,
   InvalidCursorError,
   listMessages,
   listPendingApprovals,
-  notifyRuntimeControl,
   requestTurnInterrupt,
-  saveActivity,
   touchSession,
-  type Turn,
 } from '@yoke/db';
-import { isTurnFinished, requestActivityStop } from '@yoke/domain';
+import { isTurnFinished } from '@yoke/domain';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
@@ -26,7 +21,6 @@ import {
   readableSession,
   sessionIdOf,
   stayMember,
-  type TenantCall,
   type TenantRoutes,
   writableSession,
 } from '../http/tenant.ts';
@@ -34,10 +28,10 @@ import { parse } from '../http/validation.ts';
 import { approvalWait } from '../metrics.ts';
 import { sendMessage } from '../session-start.ts';
 import { cancelQueuedTurn, moveTurn } from '../turns.ts';
+import { notifyRuntime, pauseTurn, viewTurn } from './background-control.ts';
 
 const ApprovalParams = z.object({ approvalId: Id });
 const TurnParams = z.object({ turnId: Id });
-const ActivityParams = TurnParams.extend({ activityId: ActivityId });
 
 function sequenceCursor(cursor: string | undefined): number {
   if (cursor === undefined) return 0;
@@ -45,15 +39,21 @@ function sequenceCursor(cursor: string | undefined): number {
   return Number(cursor);
 }
 
-const viewTurn = (turn: Turn): TurnView => {
-  const { id, status, model, reasoningEffort, permissionMode, reportedModel } = turn;
-  return { id, status, model, reasoningEffort, permissionMode, reportedModel };
-};
-
-/** Wakes whoever holds the connection of the session's machine. */
-async function notifyRuntime({ trx, ctx }: TenantCall, sessionId: string): Promise<void> {
-  const machine = await getCurrentMachine(trx, ctx, sessionId);
-  if (machine) await notifyRuntimeControl(trx, ctx, machine.id);
+/** An answer has to fit what was asked. */
+function checkAnswers({ questions }: Approval, { decision, answers }: AnswerApproval): void {
+  const refuse = (message: string) => new ApiError('validation_failed', message);
+  if (!questions) {
+    if (answers) throw refuse('the agent asked for a permission, and not for answers');
+    return;
+  }
+  if (decision === 'deny') return;
+  const given = Object.entries(answers ?? {}).filter(([, chosen]) => chosen.length > 0);
+  if (given.length === 0) throw refuse('answer at least one of the questions');
+  for (const [id, chosen] of given) {
+    const question = questions.find((one) => one.id === id);
+    if (!question) throw refuse(`there is no question "${id}"`);
+    if (!question.multiple && chosen.length > 1) throw refuse(`question "${id}" takes one answer`);
+  }
 }
 
 /** Messages, approvals and interrupts of one session. */
@@ -105,10 +105,12 @@ export function registerConversationRoutes(
       const { trx, ctx, now } = call;
       const { approvalId } = parse(ApprovalParams, call.request.params);
       const session = await writableSession(call, sessionIdOf(call.request), 'approval.answer');
-      const { decision } = parse(AnswerApproval, call.request.body);
+      const given = parse(AnswerApproval, call.request.body);
+      const { decision } = given;
       const existing = await getApproval(trx, ctx, approvalId);
       if (existing?.sessionId !== session.id) throw notFound('approval');
-      const answer = await answerApproval(trx, ctx, { approvalId, decision, now });
+      checkAnswers(existing.approval, given);
+      const answer = await answerApproval(trx, ctx, { approvalId, ...given, now });
       if (!answer?.changed) {
         throw new ApiError('approval_not_pending', 'the approval was already answered or has expired', {
           details: { status: existing.approval.status },
@@ -174,9 +176,17 @@ export function registerConversationRoutes(
           details: { status: turn.status },
         });
       }
+      const { keepBackground } = parse(InterruptTurn, call.request.body ?? {});
       let { status } = turn;
       if (status === 'queued') {
+        if (turn.joinDeliveredAt !== null) {
+          throw new ApiError('turn_not_running', 'the agent already has this message', {
+            details: { status },
+          });
+        }
         status = await cancelQueuedTurn(trx, ctx, turn, 'user', now);
+      } else if (keepBackground) {
+        status = await pauseTurn(call, session, turn);
       } else {
         await requestTurnInterrupt(trx, ctx, { turnId, now });
         await notifyRuntime(call, session.id);
@@ -187,50 +197,12 @@ export function registerConversationRoutes(
           ...ctx,
           action: 'turn.interrupt',
           target: { type: 'turn', id: turnId },
-          detail: { sessionId: session.id },
+          detail: { sessionId: session.id, ...(keepBackground && { keepBackground }) },
         },
         now,
       );
       call.reply.code(202);
       return { ...viewTurn(turn), status };
-    }),
-  );
-  // Stops one subagent or command, and not the turn that it belongs to.
-  app.post(
-    '/sessions/:sessionId/turns/:turnId/activities/:activityId/stop',
-    tenant(async (call) => {
-      const { trx, ctx, now } = call;
-      const { turnId, activityId } = parse(ActivityParams, call.request.params);
-      const session = await writableSession(call, sessionIdOf(call.request), 'session.message');
-      const turn = await getTurn(trx, ctx, turnId);
-      const current = await getActivity(trx, ctx, { turnId, id: activityId });
-      if (turn?.sessionId !== session.id || !current) throw notFound('activity');
-      const stopping = requestActivityStop(current);
-      call.reply.code(202);
-      if (!stopping.ok) {
-        if (stopping.error === 'already_stopping') return current;
-        const message =
-          stopping.error === 'ended' ? 'it has already ended' : 'the harness cannot stop this one by itself';
-        throw new ApiError('activity_not_stoppable', message, { details: { reason: stopping.error } });
-      }
-      const activity = stopping.value;
-      await saveActivity(trx, ctx, { sessionId: session.id, activity, now });
-      await appendEvent(trx, ctx, {
-        sessionId: session.id,
-        event: { v: 1, type: 'activity.updated', turnId, activity },
-      });
-      await notifyRuntime(call, session.id);
-      await appendUserAction(
-        trx,
-        {
-          ...ctx,
-          action: 'activity.stop',
-          target: { type: 'turn', id: turnId },
-          detail: { sessionId: session.id, activityId, kind: activity.kind },
-        },
-        now,
-      );
-      return activity;
     }),
   );
 }

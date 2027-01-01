@@ -13,7 +13,12 @@ export async function moveTurn(
   turn: Pick<Turn, 'id' | 'status'>,
   event: TurnEvent,
   now: Date,
-  extra: { generation?: number; error?: string; usage?: Record<string, number> } = {},
+  extra: {
+    generation?: number;
+    error?: string;
+    usage?: Record<string, number>;
+    joinedTurnId?: string;
+  } = {},
 ): Promise<TurnStatus> {
   const next = nextTurnStatus(turn.status, event);
   if (!next.ok) throw new Error(next.error);

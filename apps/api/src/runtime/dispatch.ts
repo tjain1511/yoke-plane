@@ -1,13 +1,14 @@
 import type { ControlFrame, Message, ToolRule } from '@yoke/contracts';
 import {
   type Db,
-  findTurnToFinish,
   getMachine,
   getSession,
   getTurnInput,
+  listDueActivityMessages,
   listDueActivityStops,
   listDueApprovalAnswers,
   listDueInterrupts,
+  listDuePauses,
   listMessages,
   listSessionConnectors,
   listToolNames,
@@ -16,10 +17,13 @@ import {
   listUnfinishedTurns,
   lockSession,
   type Machine,
+  markActivityMessageDelivered,
   markActivityStopDelivered,
   markApprovalDelivered,
   markFinishDelivered,
   markInterruptDelivered,
+  markJoinDelivered,
+  markPauseDelivered,
   mintGatewayToken,
   type RuntimeBinding,
   type Trx,
@@ -51,6 +55,7 @@ import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '..
 import type { SourceReader } from '../source-reader.ts';
 import { modeOf } from '../turn-choice.ts';
 import { failTurn, moveTurn } from '../turns.ts';
+import { lateMessages, textOf } from './late-messages.ts';
 import { markRuntimeConnected } from './machine-status.ts';
 
 type TurnStart = Extract<ControlFrame, { type: 'turn.start' }>;
@@ -75,6 +80,8 @@ export interface DispatchContext {
   takesImages: boolean;
   /** It reports activities, can stop one, and can be told to finish. */
   hasActivities: boolean;
+  /** It takes messages for a turn that runs, and can stop the main agent alone. */
+  takesMessages: boolean;
   /** It reports its repositories, and hands over artifacts. */
   hasWorkspace: boolean;
   /** It can fetch skills and give them to its harnesses. */
@@ -118,7 +125,7 @@ async function withSecrets<T>(
 
 /**
  * Sends a runtime everything that is due, in order: answers to its approvals, interrupts, stops of single
- * activities, that another message waits, and the next turn when none is active. Returns `gone` when the machine is being removed.
+ * activities, messages for the turn that runs, and the next turn when none is active. Returns `gone` when the machine is being removed.
  */
 export async function sendDue(
   context: DispatchContext,
@@ -142,6 +149,7 @@ export async function sendDue(
       turnId: approval.turnId,
       approvalId: harnessApprovalId,
       decision: approval.status === 'allowed' ? 'allow' : 'deny',
+      ...(approval.answers && { answers: approval.answers }),
     });
     if (!sent) return 'ok';
     // Marked after sending: a crash in between sends it twice, never not at all.
@@ -153,15 +161,35 @@ export async function sendDue(
     await inTenant((trx) => markInterruptDelivered(trx, binding, { turnId, now: now() }));
   }
 
+  // An older runtime knows only the whole turn.
+  const keepBackground = context.takesMessages && { keepBackground: true };
+  for (const turnId of await inTenant((trx) => listDuePauses(trx, binding, query))) {
+    if (!(await send({ type: 'turn.interrupt', turnId, ...keepBackground }))) return 'ok';
+    await inTenant((trx) => markPauseDelivered(trx, binding, { turnId, now: now() }));
+  }
+
   if (context.hasActivities) {
+    const { config, takesMessages } = context;
+    const lateness = { config, takesMessages, redeliver: reconnected };
     for (const { turnId, id } of await inTenant((trx) => listDueActivityStops(trx, binding, query))) {
       if (!(await send({ type: 'activity.stop', turnId, activityId: id }))) return 'ok';
       await inTenant((trx) => markActivityStopDelivered(trx, binding, { turnId, id, now: now() }));
     }
-    const holding = await inTenant((trx) => findTurnToFinish(trx, binding, query));
-    if (holding !== undefined) {
-      if (!(await send({ type: 'turn.finish', turnId: holding }))) return 'ok';
-      await inTenant((trx) => markFinishDelivered(trx, binding, { turnId: holding, now: now() }));
+    const late = await inTenant((trx) => lateMessages(trx, binding, { ...lateness, now: now() }));
+    for (const { turnId, messageId, text } of late?.messages ?? []) {
+      if (!(await send({ type: 'turn.message', turnId: late?.into ?? '', messageId, text }))) return 'ok';
+      await inTenant((trx) => markJoinDelivered(trx, binding, { turnId, now: now() }));
+    }
+    if (late?.finish) {
+      if (!(await send({ type: 'turn.finish', turnId: late.into }))) return 'ok';
+      await inTenant((trx) => markFinishDelivered(trx, binding, { turnId: late.into, now: now() }));
+    }
+  }
+  if (context.takesMessages) {
+    for (const message of await inTenant((trx) => listDueActivityMessages(trx, binding, query))) {
+      const { id, turnId, activityId, body: text } = message;
+      if (!(await send({ type: 'activity.message', turnId, activityId, messageId: id, text }))) return 'ok';
+      await inTenant((trx) => markActivityMessageDelivered(trx, binding, { id, now: now() }));
     }
   }
 
@@ -305,7 +333,7 @@ async function buildTurnStart(
     type: 'turn.start',
     turnId: turn.id,
     harness: session.harness,
-    input: input.body,
+    input: await textOf(trx, binding, sessionId, input),
     restore: history.length > 0 ? await restoreFrom(trx, binding, settings, history) : null,
     harnessSessionId: machine.harnessSessionRef,
     // Decided when the turn was queued.

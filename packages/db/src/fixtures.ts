@@ -55,6 +55,7 @@ import {
   mintRuntimeToken,
   pinSession,
   saveActivity,
+  createActivityMessage,
   putConnectorOAuth,
   putConnectorToolRule,
   recordLimitHit,
@@ -172,6 +173,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
         ...{ result: null, stopping: false, startedAt: now.toISOString(), endedAt: null },
       },
     });
+    await createActivityMessage(trx, tenant, { sessionId, turnId, activityId: 'a1', body: 'Go on', now });
     await createUpload(trx, tenant, databaseAttachmentStore, {
       ...{ name: 'a.png', mediaType: 'image/png', width: 1, height: 1, now },
       content: Buffer.from('not read again'),

@@ -115,6 +115,7 @@ export class RuntimeConnection {
   /** Said in the hello. A runtime that cannot fetch images gets no turn that has any. */
   #takesImages = false;
   #hasActivities = false;
+  #takesMessages = false;
   /** It answers questions about its files, and hands over artifacts. */
   #hasWorkspace = false;
   #artifacts: ArtifactReceiver | undefined;
@@ -622,6 +623,7 @@ export class RuntimeConnection {
     this.#binding = binding;
     this.#takesImages = hello.images ?? false;
     this.#hasActivities = hello.activities ?? false;
+    this.#takesMessages = hello.messages ?? false;
     this.#hasWorkspace = hello.workspace !== undefined;
     this.#takesSkills = hello.skills ?? false;
     this.#takesPlugins = hello.plugins ?? false;
@@ -672,6 +674,7 @@ export class RuntimeConnection {
             binding,
             takesImages: this.#takesImages,
             hasActivities: this.#hasActivities,
+            takesMessages: this.#takesMessages,
             hasWorkspace: this.#hasWorkspace,
             takesSkills: this.#takesSkills,
             takesPlugins: this.#takesPlugins,
