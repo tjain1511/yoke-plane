@@ -1,5 +1,5 @@
-# Live tests of the harness adapters: the three unmodified vendor CLIs plus this repository's
-# packages. Debian (glibc) because the vendor binaries are not documented for musl.
+# Live tests of the harness adapters and the sign-in service: the three unmodified vendor CLIs plus this
+# repository's packages. Debian (glibc) because the vendor binaries are not documented for musl.
 FROM docker.io/library/node:22.24.0-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git \
@@ -23,8 +23,10 @@ WORKDIR /workspace
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json vitest.live.config.ts ./
 COPY --chown=node:node packages/contracts/ packages/contracts/
 COPY --chown=node:node packages/harness-adapters/ packages/harness-adapters/
+COPY --chown=node:node packages/config/ packages/config/
+COPY --chown=node:node apps/sign-in/ apps/sign-in/
 COPY --chown=node:node packages/testing/fixtures/ packages/testing/fixtures/
 RUN corepack install \
- && pnpm install --frozen-lockfile --filter yoke-plane --filter '@yoke/harness-adapters...' \
+ && pnpm install --frozen-lockfile --filter yoke-plane --filter '@yoke/sign-in...' \
  && rm -rf /home/node/.local/share/pnpm /home/node/.cache
 CMD ["pnpm", "run", "test:live"]

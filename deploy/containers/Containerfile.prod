@@ -72,6 +72,9 @@ ENV NODE_ENV=production
 COPY deploy/containers/healthcheck.mjs /opt/yoke/healthcheck.mjs
 COPY --from=agy /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=agy /usr/local/bin/agy /usr/local/bin/agy
+# Claude Code, for sign-ins to MCP servers (ADR 0053). The version is the one that its adapter was tested with; a
+# test compares them. `script` of bsdutils, which is in the image, gives it a terminal.
+RUN npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358 && npm cache clean --force
 WORKDIR /app
 COPY --from=build /out/app ./
 USER node
