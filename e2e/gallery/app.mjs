@@ -148,12 +148,11 @@ async function signInTo(page, code) {
   await page.getByRole('button', { name: 'Connect' }).click();
 }
 
-/** Each tab of the panel in a session with two repositories and three outputs. */
+/** Each tab of the panel, and the commits, in a session with two repositories and three artifacts. */
 const fullPanel = (state, number, own) =>
   Object.entries({
     overview: (panel) => panel.getByRole('button', { name: /^Changes of acme\/web/ }),
     changes: (panel) => panel.getByRole('button', { name: 'Push', exact: true }).first(),
-    outputs: (panel) => panel.getByRole('list', { name: 'Artifacts' }),
     ...own,
   }).map(([view, ready]) => ({
     name: `panel-full-${state}-${view}`,
@@ -193,7 +192,7 @@ const tabRow = (name, { rem, names }) => ({
       .getByRole('tab')
       .evaluateAll((tabs) => tabs.filter((tab) => tab.querySelector('.truncate').offsetWidth > 1).length);
     // The sheet of a tablet has room for all of them, that of a phone has not.
-    const expected = isTouch ? (page.viewportSize().width < 600 ? 1 : 5) : names;
+    const expected = isTouch ? (page.viewportSize().width < 600 ? 1 : 4) : names;
     assert.equal(visible, expected, 'tabs with a visible name');
     return panel.getByRole('button', { name: /^Changes of acme\/web/ });
   },
@@ -947,16 +946,18 @@ const PAGES = [
     mobile: true,
     ready: (page) => sessionPanel(page).getByText(/The machine is paused/),
   },
-  tabRow('default', { names: 5 }),
+  tabRow('default', { names: 4 }),
   tabRow('narrow', { rem: 24, names: 1 }),
-  tabRow('wide', { rem: 64, names: 5 }),
+  tabRow('wide', { rem: 64, names: 4 }),
   ...fullPanel('paused', 4, {
     files: (panel) => panel.getByText('The machine is paused'),
     access: (panel) => panel.getByText('The machine is paused'),
+    history: (panel) => panel.getByRole('list', { name: 'Branches' }).first(),
   }),
   ...fullPanel('running', 1, {
     files: (panel) => panel.getByRole('tree', { name: 'Files of the workspace' }),
     access: (panel) => panel.getByRole('button', { name: 'Add a port' }),
+    history: (panel) => panel.getByRole('list', { name: 'Commits' }),
   }),
   {
     name: 'chat-starting',
@@ -1164,11 +1165,16 @@ const PAGES = [
     },
   },
   {
-    name: 'workspace-outputs',
+    // More artifacts than are shown at first, from an address of before.
+    name: 'workspace-artifacts',
     milestone: 'm14',
     path: `${chat(5)}?view=outputs`,
     mobile: true,
-    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Artifacts' }),
+    ready: async (page) => {
+      const more = sessionPanel(page).getByRole('button', { name: /^Show all/ });
+      await more.scrollIntoViewIfNeeded();
+      return more;
+    },
   },
   {
     name: 'workspace-artifact',
@@ -1250,10 +1256,17 @@ const PAGES = [
     ready: (page) => sessionPanel(page).getByText('The machine is paused'),
   },
   {
-    name: 'workspace-outputs-gone',
+    name: 'workspace-artifacts-gone',
     milestone: 'm14',
-    path: `${chat(8)}?view=outputs`,
+    path: `${chat(8)}?view=overview`,
     ready: (page) => sessionPanel(page).getByRole('list', { name: 'Artifacts' }),
+  },
+  {
+    name: 'workspace-history-gone',
+    milestone: 'm14',
+    path: `${chat(8)}?view=history`,
+    mobile: true,
+    ready: (page) => sessionPanel(page).getByRole('list', { name: 'Branches' }),
   },
   {
     name: 'audit',

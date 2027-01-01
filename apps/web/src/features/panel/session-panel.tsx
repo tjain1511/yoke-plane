@@ -197,7 +197,7 @@ function Contents({
   // The changes have a button that asks the machine too, for those who may.
   const canReadAgain =
     tab === 'files' ||
-    tab === 'outputs' ||
+    tab === 'overview' ||
     place.view === 'history' ||
     (tab === 'changes' && access !== 'write');
   const views = (
@@ -256,12 +256,16 @@ function Contents({
       >
         <h2 className="sr-only">{name}</h2>
         {tab === 'overview' ? (
-          <Overview
-            {...{ org, session, access, timeline, isBusy }}
-            onShowOutputs={() => {
-              show('outputs');
-            }}
-          />
+          place.view === 'outputs' && place.artifact !== undefined ? (
+            views
+          ) : (
+            <Overview
+              {...{ org, session, access, timeline, isBusy }}
+              onOpenArtifact={(artifact) => {
+                go({ view: 'outputs', artifact });
+              }}
+            />
+          )
         ) : tab === 'access' ? (
           <AccessView machineStatus={session.machine?.status ?? null} />
         ) : tab === 'changes' ? (
