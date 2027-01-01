@@ -22,9 +22,7 @@ function endingSignIn(
     if (signIn.status === 'ended') return true;
     // Begun again and not finished.
     if (signIn.status === 'pending') return failure?.code === 'sign_in_required';
-    return (
-      signIn.status === 'signed_in' && signIn.endsAt !== null && Date.parse(signIn.endsAt) - now < SOON_MS
-    );
+    return signIn.endsAt !== null && Date.parse(signIn.endsAt) - now < SOON_MS;
   });
 }
 
