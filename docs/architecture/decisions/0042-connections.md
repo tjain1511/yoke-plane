@@ -1,6 +1,6 @@
 # 0042 · Connections: the identity of the installation, and credentials that end with their turn
 
-**Status:** accepted · 2026-12-30 · extends [0017](0017-dynamic-secret-sources.md) · amended 2027-01-01 (points 12 to 16)
+**Status:** accepted · 2026-12-30 · extends [0017](0017-dynamic-secret-sources.md), and is extended by [0043](0043-private-networks.md) · amended 2027-01-01 (points 12 to 16)
 
 **Context.** People want to set up AWS, Vault and private networks once, and have every allowed session reach them. Secret sources already did a part of it, but needed a long-lived key for AWS and for Vault, left what they made at Vault to end by itself, and gave AWS programs no region and no profile.
 

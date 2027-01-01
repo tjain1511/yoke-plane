@@ -1,6 +1,6 @@
 # 0026 · The machine commits and pushes, the control plane opens the pull request
 
-**Status:** accepted · 2026-12-30 · asked for by the owner · builds on [0025](0025-git-credentials-on-demand.md)
+**Status:** accepted · 2026-12-30 · asked for by the owner · builds on [0025](0025-git-credentials-on-demand.md) · [0035](0035-commands-for-the-agent.md) lets the agent open the pull request too
 
 **Context.** A session can clone a private repository and push to it. What it changed was visible only in the terminal, commits were up to the agent, and a pull request had to be opened at the host. People also work with GitLab. The files are on a machine that is not trusted and may pause or disappear at any time; the account of the person is in the control plane.
 

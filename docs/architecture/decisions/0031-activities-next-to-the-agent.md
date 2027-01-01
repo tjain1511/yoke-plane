@@ -1,6 +1,6 @@
 # 0031 · Subagents and background commands are activities, and keep their turn open
 
-**Status:** accepted · 2026-12-30 · asked for by the owner · builds on [0005](0005-in-vm-runtime-dials-out.md), [0006](0006-controller-owns-clocks.md), [0010](0010-sse-for-browser-streams.md)
+**Status:** accepted · 2026-12-30 · asked for by the owner · builds on [0005](0005-in-vm-runtime-dials-out.md), [0006](0006-controller-owns-clocks.md), [0010](0010-sse-for-browser-streams.md) · two points changed by [0051](0051-background-work.md), marked below
 
 **Context.** An agent starts other agents and leaves commands running. The chat showed at most the call that started them, and our Claude Code adapter killed them about five seconds after the first answer, because it took that answer for the end of the turn. People want to know at any moment what runs, what it does and how it ended, also after a reload.
 

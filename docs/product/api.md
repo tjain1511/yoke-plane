@@ -97,9 +97,9 @@ Errors look like `{"error": {"code": "…", "message": "…", "details": {…}}}
 
 ## Secrets that sessions get
 
-An admin can give sessions passwords and keys of other systems as environment variables, from a typed value, from Vault or from an AWS role ([setup](../development/setup.md#secrets-for-sessions)). They are read anew for every message you send, so a session that slept for days works with current ones. If one cannot be read, the turn fails at once and says which.
+An admin can give sessions passwords and keys of other systems as environment variables, from a typed value, from Vault or from an AWS role ([setup](../development/setup.md#connections)). They are read anew for every message you send, so a session that slept for days works with current ones. One that cannot be read is left out, and the conversation says which; the turn fails only when the connection is marked as needed or the setting `connections.whenUnavailable` says so.
 
-- Some count for every session of a project. Others you choose yourself, when you create a session (`secretBindingIds`) or later (`PUT /sessions/<id>/secret-bindings`, or **Connections** in the panel of the session). **Settings → Secrets** lists all of them by name. The choice counts from your next message.
+- Some count for every session of a project. Others you choose yourself, when you create a session (`secretBindingIds`) or later (`PUT /sessions/<id>/secret-bindings`, or **Connections** in the panel of the session). **Settings → Connections** lists all of them by name. The choice counts from your next message.
 - The agent and everything it runs can use these values. They are masked in the conversation and in logs when they are at least six characters long.
 - In a turn that takes longer than a key lives, a program can ask for the current values at `$YOKE_CREDENTIALS_URL`.
 
@@ -122,11 +122,11 @@ People see their own plans. Whoever may read all usage sees everybody's, with th
 
 ## Repositories
 
-`"repository": { "host": "github", "fullName": "acme/web", "ref": "main" }` lets a session work in a repository of the [git account](git.md) of its owner. `"repository": { "url": "https://github.com/acme/public" }` needs no account. A webhook takes the same and uses the account of the admin who made it. A service token has no git account, so it can only use public addresses.
+`"repository": { "host": "github", "fullName": "acme/web", "ref": "main" }` lets a session work in a repository of the [git account](git.md) of its owner. `"repository": { "url": "https://github.com/acme/public" }` needs no account. A session takes up to ten as `"repositories": [ … ]` instead. A webhook takes one `repository` and uses the account of the admin who made it. A service token has no git account, so it can only use public addresses.
 
 `GET /git/accounts` lists your accounts, `GET /git/accounts/:id/repositories?query=web` what they reach, `GET /git/accounts/:id/branches?repository=acme/web` the branches. Connecting an account needs a browser.
 
-What a session did in its repository is at `/sessions/:id/repository`:
+What a session did in a repository is at `/sessions/:id/repository`. With several, `?repositoryId=` names one:
 
 | Request | What it does |
 | --- | --- |

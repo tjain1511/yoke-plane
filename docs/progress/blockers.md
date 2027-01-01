@@ -4,13 +4,11 @@ Nothing here stops work. Each entry is a question for the owner with the default
 
 | # | Question | Default taken | Revisit before |
 | --- | --- | --- | --- |
-| B1 | Resolved 2026-12-29: the owner confirmed popular, robust libraries may be used freely. | Radix primitives, Tailwind with our tokens, assistant-ui for chat (ADR 0013, 0014). | closed |
-| B2 | Subscription logins: which modes may a deployment store? | Personal deployment may enable stored subscriptions; shared deployments default to API keys only (ADR 0008). | M2 |
-| B3 | Resolved 2026-12-29 by a live run: Daytona accepts a timer that reaches past 24 hours after creation, but each call can set at most 24 hours from now. | The worker re-arms the provider timer (`vm.rearm_backstop`) at 75% of what remains. No sandbox has actually been kept past 24 hours. | closed |
-| B4 | No latency or cost targets were set. | Record measurements; no pass or fail. | M4 |
-| B5 | VPN profiles are in the brief and untested on every provider. | Built for AWS EC2 (decision 0043). Daytona and Railway stay without it until somebody tries whether their sandboxes allow a network interface. | M3 |
-| B6 | `master` holds only the initial brief. | Work integrates on `develop`; nothing is merged to `master` or pushed. | any release |
-| B7 | OAuth-based connectors need two real test accounts. | Build the OAuth flow against a local test authorisation server; mark real-provider OAuth unverified. | M3 |
+| B2 | Subscription logins: which modes may a deployment store? | Personal deployment may enable stored subscriptions; shared deployments default to API keys only (ADR 0008). | sharing the installation |
+| B4 | No latency or cost targets were set. | Record measurements; no pass or fail. | sharing the installation |
+| B5 | Private networks for machines: on which providers? | Built for AWS EC2 (decision 0043). Daytona and Railway stay without it until somebody tries whether their sandboxes allow a network interface. | somebody needs them there |
+| B6 | `master` holds only the initial brief. | Work integrates on `develop`, which is pushed and is the default branch; nothing is merged to `master`. | a release |
+| B7 | OAuth-based connectors need two real test accounts. | The flow is built and ran against a local test authorization server; with a real provider it is unverified. | sharing the installation |
 | B9 | Budgets for money (M9-05): when to warn, what to do with turns that run, and with subscriptions? | Warn at 80%, fixed. Running turns end normally, so a month can end above its budget. Subscriptions never count and are never refused, and neither are turns without a price stopped (ADR 0027). | real API keys are used |
 | B10 | Who may set and see the budget of a person? | One amount for everybody, set by an admin; people can lower their own. Only the person sees their bar. An admin cannot set an amount for one person; the costs by person are on the usage page. | M9-05 is done |
 | B11 | How long may a pooled account rest because its harness says so (M9-06)? | Until that time and a minute more, at most 32 days. A time in the past or later than that is ignored. | real API keys are used |
@@ -22,13 +20,15 @@ Nothing here stops work. Each entry is a question for the owner with the default
 
 ## Needs the owner (cannot be defaulted)
 
-- **B8 · How a cloud sandbox reaches the control plane during development.** The in-VM runtime dials out to the control plane (ADR 0005). With the control plane on a laptop, a Daytona, EC2 or Railway machine has no route to it. Two ways forward, both the owner's call:
-  1. Run the control plane somewhere reachable (a small hosted instance with TLS). This is also what any real deployment needs.
-  2. A development-only public tunnel from the laptop that forwards only `/runtime/v1/connect` (token-protected, single-use tokens). An automated attempt to build this was stopped by the session's permission check, because it exposes a local service to the internet without the owner present.
-  **Resolved 2026-12-29:** the first way, on one EC2 instance ([decision 0020](../architecture/decisions/0020-single-instance-hosted-control-plane.md), [hosted.md](../development/hosted.md)). Machines at Daytona, EC2 and Railway reached it and ran turns of real harnesses (M8-02). A control plane on a laptop is still out of their reach.
 - **How long the hosted instance stays.** It costs money while it runs, also without sessions. Default: it stays until the owner says otherwise; [hosted.md](../development/hosted.md#operate) says how to take it down.
 - Billing check on Daytona, AWS and Railway for the live runs.
 - **Public ports are off by default.** Anybody with the address could use what an agent runs, and certificate logs show the addresses. Default: an admin turns `access.publicPortsEnabled` on (ADR 0038).
 - **How long access lasts.** `access.maxGrantSeconds` went from one hour to eight by default, for terminals and ports too, because an editor that loses its connection every hour is of little use (ADR 0039). An organization can set less.
 - **SSH is on by default**, for the owner of a session only, and ends with their sign-in. `access.sshEnabled` turns it off.
 - **One-time SSH names stay on by default**, because without them nobody has a first click without a key. `access.sshNamesEnabled` turns them off (ADR 0039).
+
+## Closed
+
+- **B1** (2026-12-29): popular libraries may be used. Radix primitives, Tailwind with our tokens, assistant-ui for the chat (ADR 0013, 0014).
+- **B3** (2026-12-29): Daytona accepts a timer that reaches past 24 hours after creation, but each call can set at most 24 hours from now. The worker sets it again at 75% of what remains. No sandbox has been kept past 24 hours.
+- **B8** (2026-12-29): cloud machines reach a control plane that runs on a public machine, here one EC2 instance ([decision 0020](../architecture/decisions/0020-single-instance-hosted-control-plane.md), [hosted.md](../development/hosted.md)). One on a laptop stays out of their reach: a public tunnel was not built.

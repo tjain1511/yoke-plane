@@ -1,6 +1,12 @@
 # Task tracker
 
-Status values: `todo`, `doing`, `review`, `done`, `blocked`. A task is `done` only when its acceptance criteria are met, its checks pass in a container, docs are updated and it is merged to `develop`. Update this file in the same merge.
+| Status | Meaning |
+| --- | --- |
+| `todo`, `doing`, `blocked` | Not built, being built, waiting for what the task names |
+| `review` | Merged to `develop` with its checks. Something that the task names has not been seen with the real thing yet |
+| `done` | The acceptance criteria are met, with the evidence that the task names |
+
+Update this file in the same merge. IDs are never used again.
 
 Format: `ID · status · title — acceptance (depends on)`.
 
@@ -62,7 +68,7 @@ Hardening found during M1 (with M1-40)
 
 - M2-01 · done · Claude Code harness adapter: headless turns and live approval over stream-json control messages; tool rules; resume; clean child environment — recorded-fixture unit tests plus a live test profile
 - M2-02 · done · Codex harness adapter over `codex app-server` (same contract) — brought forward from M4, shares the work
-- M2-03 · review · Antigravity harness adapter (print mode, denied-action handling; ACP approval if quota allows) — brought forward from M4
+- M2-03 · done · Antigravity harness adapter (print mode, denied-action handling; ACP approval if quota allows) — brought forward from M4 Print mode was replaced by the Agent Client Protocol in M2-14
 - M2-04 · done · Compute adapter calls take a provider context with resolved credentials; worker updated (M1-24)
 - M2-05 · done · Daytona compute adapter with capability flags, idempotency key, labels, backstop timeout re-arm, verified destroy
 - M2-06 · done · Runtime bootstrap on a real machine: ship the runtime bundle and harness CLIs, start it, dial out (M2-05)
@@ -83,6 +89,14 @@ Hardening found during M1 (with M1-40)
 - M3-04 · done · OAuth sign-in for connectors, through the api and renewed by the gateway; tried against our own test server only, not with a real provider (M3-01)
 - M3-05 · done · Secret sources (typed in, Vault, AWS role) read for every turn, and the credential endpoint in the machine; tried with a real Vault in development mode and a stand-in for AWS STS, not with AWS or a real harness (M3-01)
 - M3-06 · done · Pages for OAuth sign-in and secret sources: setup with a client form, sign-in and out per person, sources with their check, what sessions get, the choice per session — signed in through our own test server and used a typed-in value in a real browser; the forms for Vault and AWS were tested against a fake API and in the demo only (M3-04, M3-05)
+- M3-07 · review · Connectors ask in the mode Auto too, answers that count for the session or always, and the page of a connector shows what happens in each mode (reported by the owner, 2027-01-01) — [0022](../architecture/decisions/0022-auto-by-default.md). Missing: a real connector in a real session
+
+## M4 · More providers
+
+- M4-01 · done · EC2 and Railway compute adapters, offered by the API and used by the worker — live against both providers: create once per key, bootstrap, an echo turn, deadline backstop, verified destruction; EC2 also stop and start. The control-plane stub ran inside each machine (B8)
+- M4-02 · done · After a resume the worker starts the runtime again on providers whose pause keeps only the disk — tested with the local adapter and real runtime processes; not run on a live EC2 instance (M4-01)
+- M4-03 · done · EC2 and Railway in the provider pages of the web app, with what each needs and can do — checked with invented data only, not against either provider (M4-01)
+- M4-04 · done · A session on a machine at EC2 and one at Railway, through the public API of the hosted control plane, and opened in the web app after its end — Claude Code only
 
 ## M5 · Settings and governance
 
@@ -97,18 +111,11 @@ Hardening found during M1 (with M1-40)
 - M6-02 · done · Pages in the web app for tokens, pools, webhooks with their deliveries, and event subscriptions (M6-01) — tokens and a webhook were created and removed in a real browser against the real services; pools, event subscriptions and lists of deliveries were tested against a fake API and in the demo only
 - M6-03 · todo · Real vendor errors against the classification that makes an account of a pool rest; only the documented texts are tested (M6-01)
 
-## M4 · More providers
-
-- M4-01 · done · EC2 and Railway compute adapters, offered by the API and used by the worker — live against both providers: create once per key, bootstrap, an echo turn, deadline backstop, verified destruction; EC2 also stop and start. The control-plane stub ran inside each machine (B8)
-- M4-02 · done · After a resume the worker starts the runtime again on providers whose pause keeps only the disk — tested with the local adapter and real runtime processes; not run on a live EC2 instance (M4-01)
-- M4-03 · done · EC2 and Railway in the provider pages of the web app, with what each needs and can do — checked with invented data only, not against either provider (M4-01)
-- M4-04 · done · A session on a machine at EC2 and one at Railway, through the public API of the hosted control plane, and opened in the web app after its end — Claude Code only
-
 ## M7 · Remote access and rollout gates
 
 - M7-01 · done · Remote access relay and web terminal — a grant, a single-use ticket and two sockets that meet in the api; every trigger cuts a real shell on the local provider; ports through the API, their page is M7-07 (decision 0018)
-- M7-02 · todo · Native SSH and VS Code Remote SSH through the relay; needs a helper on the user's computer that opens the WebSocket (M7-01)
-- M7-03 · todo · A page for a VNC desktop; needs a desktop in the machine image, the `port` relay is its transport (M7-01)
+- M7-02 · done · Native SSH and VS Code Remote SSH through the relay; needs a helper on the user's computer that opens the WebSocket (M7-01) — built as M15-04 and M15-05, without a helper
+- M7-03 · done · A page for a VNC desktop; needs a desktop in the machine image, the `port` relay is its transport (M7-01) — built as M16-01 and M16-02
 - M7-04 · done · Terminals and ports on Daytona, EC2 and Railway — a page and 5 MB read through a port of a machine at each, over the API; the page for ports came later (M7-07)
 - M7-05 · done · The five rollout gates as tests, `pnpm test:gates`, with what they claim and measured in [rollout-gates.md](../development/rollout-gates.md); on the local provider with the fake harness only, and the limits listed there stay open (M7-01)
 - M7-06 · done · Metrics of api, worker and gateway, and one request ID through all logs, see [operations.md](../development/operations.md); no dashboards or alert rules, and never scraped by a real Prometheus (M7-05)
@@ -118,7 +125,7 @@ Hardening found during M1 (with M1-40)
 ## M8 · Hosted control plane
 
 - M8-01 · done · The control plane on one public machine: production Compose stack behind Caddy, one generated administrator, bundle and install scripts, see [hosted.md](../development/hosted.md) — checked offline with `e2e/hosted.sh`, installed on EC2 and upgraded there once (decision 0020)
-- M8-02 · done · Deploy to the sandbox account and run the cloud walk-throughs — Claude Code on Daytona, EC2 and Railway and Codex on Daytona passed; the fix on `fix/hosted-logs` runs on the instance and is not merged; owner: coordinator (M8-01)
+- M8-02 · done · Deploy to the sandbox account and run the cloud walk-throughs — Claude Code on Daytona, EC2 and Railway and Codex on Daytona passed (M8-01)
 - M8-03 · done · A connector called from a cloud machine through the public gateway — Claude Code on Daytona and EC2 with a public server without sign-in; not tried on Railway, with Codex, or with a credential (M8-02)
 - M8-04 · done · The first turn after a pause on Daytona waited 15 s for the runtime to notice that its connection was dead — it now notices the pause from its clocks and connects at once: 6.5 and 7.0 s to the first words instead of 20.6 (M8-02)
 - M8-05 · done · In every turn with a connector the gateway answers Claude Code's first request with 400 and the CLI carries on — it is a `server/discover` probe for MCP 2026-07-28, which the gateway does not speak; 400 is the prescribed answer and makes the CLI go on with `initialize`. Kept, pinned with a test, documented in [components.md](../architecture/components.md#connector-gateway), and the reason is now in the log. Codex starts with `initialize` (seen in the runs of M8-03)
@@ -137,6 +144,7 @@ Hardening found during M1 (with M1-40)
 - M9-10 · done · Limits of now: opening the limits of a plan asks the vendor, with the last known numbers in sight; the gauge has no percentage; the chat names the account of the session (decision 0029, owner's request of 2026-12-30) — Codex only, on the hosted installation with a real login; a setup token of Claude Code was tried for real and is refused (403, scope `user:profile`), so there the numbers stay those of the last turn, as for Antigravity
 - M9-11 · done · Models of Antigravity: choosing the model and its effort, the model that answered under each answer, and tokens by model, as for the other harnesses (owner's report of 2026-12-30, decision 0033). — two models, their efforts and the default answered in one chat on the hosted installation at `4bf2e1d`, each named with its tokens. The two corrections that this found work there since `fa1fb4b`: the sentence for a model that the plan lacks when an effort is chosen, and a model for every token in a turn with a subagent. Not verified: the models that need a paid plan. After M2-13, M9-01
 - M9-12 · done · Live limits of Antigravity: opening the limits runs `agy usage --json` in the sign-in service, which has the CLI, with the stored login of the account (decisions 0029, 0032, 0034). — tests of the adapter, the service and the api with a stand-in for the program. With a real login on the hosted installation at `0591a97`: the answer took 7 s, a minute after a turn, and the panel said that it is of now. After M2-14
+- M9-13 · review · Waking a paused machine, starting a new one and pausing without a message, from the status, **Terminal**, **Desktop**, the panel and the menu of a session; and **Clear conversation** (`/clear`) (owner's requests) — [0050](../architecture/decisions/0050-machines-without-messages.md). Missing: real providers, a real harness after a clear, and a look on the hosted installation
 
 ## M10 · Repositories
 
@@ -157,6 +165,8 @@ Hardening found during M1 (with M1-40)
 - M11-10 · done · Markdown in messages: the box styles code, code blocks, bold and italic while somebody types, with the keys that a code block needs, in a session and for a new one; sent messages are rendered like answers; every message can be copied as it was written (owner's request of 2026-12-30)
 - M11-11 · done · Tokens of one turn by kind, on the line below its answer: input, read from and written to the cache, output, total, and the cost if the turn has one. What a harness did not report is called that (owner's request of 2026-12-30)
 - M11-12 · done · A new chat without "More options": no title, which comes from the first message, and no list of limits. Optional secrets are a choice in the line below the composer, where a project has any (owner's request of 2026-12-30)
+- M11-13 · review · Background work, first part (owner's request of 2027-01-01): agents and commands with what they use, the whole output of a command, and what the machine itself sees running — [decision 0051](../architecture/decisions/0051-background-work.md). Checked with real child processes, recordings of the CLIs and the scripted harness. Missing: real sessions.
+- M11-14 · review · Background work, second part (owner's rule of 2027-01-01): a message never waits for background work and never ends it, with any harness, model or mode; Stop ends the main agent alone; only what runs now is listed. Also stopping a subagent of Antigravity, **Stop all**, writing to a subagent of Antigravity, **Bring into the conversation**, and the questions of an agent as a form. Seen with real models of all three on the hosted installation; missing there: the faults that this found, after their fix.
 
 ## M12 · Brand and polish
 
@@ -168,12 +178,14 @@ Hardening found during M1 (with M1-40)
 - M12-06 · review · (its layout with two indicators is superseded by M12-07) Two states of a session, shown apart wherever a session is listed or open: what it does (working, needs approval, queued, background tasks, idle, failed, archived) and what its machine does. The machine is the small computer of M12-04 with a picture for each status. In All sessions two fixed columns, in the sidebar two marks, in the bar of a session and in its details both with words. Lists get `state` from the API, derived from the turns and approvals (owner's requests of 2026-12-30: "cute little icons" for running, paused and shut down, and "the session state should show the session is actually running or active and one for its VM") — the full set was not run on the last commit, by the owner's decision of 2026-12-30: gate and browser run passed there, the demo pass only one commit before
 - M12-07 · review · One status of a session, drawn as its machine, instead of the two of M12-06: needs approval, failed, working, queued or background tasks, else what the machine does. Four more pictures of the small computer; the ones there were did not change. The warning that a machine will be destroyed follows the status, and shows 48 hours before, in the list and in the chat. Lists get `turnFailure` from the API. See [conventions.md](../development/conventions.md#ui) (owner's request of 2026-12-30) — the full set was not run, by the owner's decision of 2026-12-30: only format, lint, type check and the tests of what changed. Seen on the hosted installation (Daytona, real accounts, 2026-12-31) with all three harnesses: one mark in the bar and in the sidebar, "Running", with "Machine running · agent is idle" in the tooltip. Missing there: the other states side by side, and the warning in the list
 - M12-08 · review · The scripted harness does not exist outside of development: no list, setting or form of a hosted installation has it, and no session can be started with it, unless `YOKE_ENABLED_HARNESSES` names it. Old sessions stay readable (owner's request of 2026-12-30) — the full set was not run, by the owner's decision of 2026-12-30
-- M12-09 · review · Checks in GitHub Actions in two tiers: what a change affects, or the full set for changes to several areas; the policy is in `docs/development/testing.md` (owner's decision of 2026-12-30) — every branch is checked when it is pushed; the full set passed in every job
+- M12-09 · done · Checks in GitHub Actions in two tiers: what a change affects, or the full set for changes to several areas; the policy is in `docs/development/testing.md` (owner's decision of 2026-12-30) — every branch is checked when it is pushed; the full set passed in every job — the full set passed in run 52793239822
 - M12-10 · review · Depth, motion and feedback in the whole app (owner's request of 2026-12-31): surfaces, heights, durations and curves as tokens for both themes, with a test that refuses others; sheets that follow a finger; lists, tabs and numbers that move to their new state; renaming, pinning and archiving shown before the server answers, with a way back; a note without a network; 44 pixels under a finger. The rules are in [brand.md](../product/brand.md#depth-and-motion) — checked with component tests and in CI in Chromium with invented data, in both themes, on a desktop, a tablet and a phone. Missing: the hosted installation, a real phone, Safari and Firefox
+- M12-11 · review · The settings in one layout: five groups beside the page, a page of their own on a phone, a search over pages and rules, and the same header, lists, forms and danger zone everywhere; no change of what they do (owner's request of 2026-12-31) — [settings-layout.md](../product/settings-layout.md). Checked with component tests and the demo in Chromium at desktop and phone width. Missing: a look on the hosted installation and on a real phone
+- M12-12 · review · The actions of a session in one menu, in the sidebar, in All sessions and in the bar of a session, and several sessions at once in All sessions (owner's request of 2026-12-31) — [navigation.md](../product/navigation.md). Only routes that existed. Missing: a look on the hosted installation and on a real phone
 
 ## M13 · Repositories
 
-Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
+Owner's request of 2026-12-30. Decisions 0035 and 0036.
 
 - M13-01 · review · One set of components for every wait in `packages/ui` (`LoadingLine`, `LoadingRows`, `BusyMark`, and `cloning` for `StatusGlyph`), used in the whole web app, with a test that refuses any other way to draw one
 - M13-02 · review · A connection that explains itself: the exact permission that a token lacks, single sign-on, renamed repositories, classic tokens, trying an account, replacing its token, and one endpoint that finds a repository by anything that somebody pastes. Verified against the fixture of a git host; at GitHub, reading only, trying an account and finding a repository by four kinds of address (`repo-connect`). Missing at GitHub: single sign-on, a renamed repository, a classic token, replacing a token
@@ -184,6 +196,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M13-07 · review · The harness and the terminal start in the first repository, with every harness, also after a pause and on another provider — every harness starts there on the hosted installation (Daytona, real accounts, 2026-12-31). Missing: after a pause and on another provider, with a real machine
 - M13-08 · review · The agent can always push and open a pull request: git signs in for its own commands too, and `gh pr create` works without the program of the vendor — on the hosted installation (Daytona, real accounts, 2026-12-31) `gh pr view` answers with all three harnesses, and `list`, `status` and `auth status` with Claude Code. Missing: a push and a pull request at the real GitHub, for which no repository was named
 - M13-09 · review · How far a clone is, as git reports it, in the conversation and the details, and trying again after a failure — missing: a real repository that is large enough to show progress
+- M13-10 · todo · Enforce selected-repository GitHub access for sessions using pasted personal access tokens. Keep the token in the control plane and verify the VM can clone selected private repositories and is refused access to other private repositories the token can reach. Deploy the combined changes after verification.
 
 ## M14 · Workspace viewers
 
@@ -193,8 +206,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M14-04 · review · Artifacts: the folder that `YOKE_OUTPUTS` names and the tool `register_artifact`, with copies in the control plane. After M14-03 — the folder on the hosted installation (Daytona, real accounts, 2026-12-31), also for a file that somebody just asks for. Missing there: `register_artifact`
 - M14-05 · review · The panel beside the chat, a sheet on small screens, with links to every place. After M14-01 — beside the chat on the hosted installation (Daytona, real accounts, 2026-12-31). Missing there: the sheet on a small screen
 - M14-06 · done · The steps `files-view`, `history-view` and `outputs-view` of `e2e/hosted-live.sh` with Claude Code on Daytona, in a session with two public repositories. `outputs-asked` failed there at first: a file that somebody simply asked for went into the repository. The agent is told where outputs go since, and the step passed at `fc462b4` on 2026-12-31
-
-- No number yet · review · One panel beside the conversation in place of the details and the workspace: five tabs, one home for each thing (owner's request of 2026-12-31); opened from the header, with one width and its own surface after the second look. [What moved where](../product/session-panel.md) — component tests, and the pages of the demo in CI in both themes on a desktop, a tablet and a phone. Missing: on the hosted installation; its scripts are adapted and have not run
+- M14-07 · review · One panel beside the conversation in place of the details and the workspace: five tabs, one home for each thing (owner's request of 2026-12-31); opened from the header, with one width and its own surface after the second look. [The panel](../product/session-panel.md) — component tests, and the pages of the demo in CI in both themes on a desktop, a tablet and a phone. Missing: on the hosted installation; its scripts are adapted and have not run
+- M14-08 · review · [Session panel](../product/session-panel.md) (2027-01-01) — one compact line of four tabs at every width, every kind in Agent with "None" where it has nothing, and Repositories always there with **Add repository**. Pull requests and artifacts moved into Overview without an Outputs tab (owner's request); branches and commits not pushed are in Changes → Commits. Checked with component tests and the demo in CI. Missing: a look on the hosted installation and on a real phone
 
 ## M15 · Remote access
 
@@ -212,7 +225,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M16-01 · review · The desktop of a machine in the browser: installed and started when somebody opens it, relayed like a terminal, with watching, clipboard, governance, audit and the idle clock. Decision 0040 (owner's request of 2026-12-30) — installed, started and cut off on the hosted installation (Daytona, real accounts, 2026-12-31). Missing there: watching only, the settings, the idle clock
 - M16-02 · review · The view beside the chat: noVNC loaded when needed, three sizes, full screen, keys for a phone, reconnecting, a picture of the screen in the next message. After M16-01 — the view and a picture in the next message on the hosted installation (Daytona, real accounts, 2026-12-31). Missing there: a phone, full screen, reconnecting
 - M16-03 · review · The offline path: the local provider's machines have a desktop, the scripted harness opens a window on it, stand-ins for tests. After M16-01
-- M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
+- M16-04 · done · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. The desktop and its browser then ran at Daytona, Railway and EC2, at EC2 also after a pause (2027-01-01). After M16-01
 - M16-05 · review · Open HTTP and HTTPS sign-in links from desktop terminals using the session browser. New Terminal tabs and SSH processes also inherit the browser launcher after Desktop starts. Offline regression covers both `BROWSER` and the fallback `xdg-open`. Hosted OAuth remains unverified.
 - M16-06 · review · One desktop Firefox controlled by agent-browser in isolated sessions, including first use before the viewer opens. See decision 0049. Checked at Daytona with the three harnesses, and at Railway and EC2 with two of them each. The note and the words of a waiting command are newer than that.
 - M16-07 · review · Taking the browser of a session and handing it back, the agent's request for a person, links of programs in the conversation, and a setting for agents. Decision 0052. After M16-06. Checked at Daytona with the three harnesses, and at Railway and EC2 with two of them each. The note and the words of a waiting command are newer than that.
@@ -255,19 +268,3 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M21-01 · review · Previews in Files and Outputs: HTML apart from the product, film and sound in parts, tables, trees, notebooks, logs with colours, a card for the rest; full screen and a new tab. Decision 0048 (owner's request of 2026-12-31) — tests of the api with the local provider, component tests, a hostile page in Chromium in CI, and `HOSTED_STEPS=previews-view` on Daytona with Claude Code on 2026-12-31, also after the end of the session. Missing: Safari, Firefox, real phones, and film in H.264, which the browser of the tests cannot play
 - M21-02 · blocked · Artifacts of claude.ai from Claude Code by default, under the approval rules, with a link in the chat and among the outputs. The vendor leaves them off for `-p` and the Agent SDK, and asks for a full `/login` instead of the stored token; a real session is not offered the tools; see decision 0048. Next: the owner decides
 - M21-03 · review · What Codex and Antigravity have at their vendors: hosted sites from ChatGPT and Codex, nothing found for the CLI; no link for artifacts of Antigravity. Nothing built. Decision 0048
-
-## Without a milestone
-
-- review · Background work, first part (owner's request of 2027-01-01): agents and commands with what they use, the whole output of a command, and what the machine itself sees running — [decision 0051](../architecture/decisions/0051-background-work.md). Checked with real child processes, recordings of the CLIs and the scripted harness. Missing: real sessions.
-- review · Background work, second part (owner's rule of 2027-01-01): a message never waits for background work and never ends it, with any harness, model or mode; Stop ends the main agent alone; only what runs now is listed. Also stopping a subagent of Antigravity, **Stop all**, writing to a subagent of Antigravity, **Bring into the conversation**, and the questions of an agent as a form. Seen with real models of all three on the hosted installation; missing there: the faults that this found, after their fix.
-- todo · Enforce selected-repository GitHub access for sessions using pasted personal access tokens. Keep the token in the control plane and verify the VM can clone selected private repositories and is refused access to other private repositories the token can reach. Deploy the combined changes after verification.
-
-- review · Connectors ask in the mode Auto too, answers that count for the session or always, and the page of a connector shows what happens in each mode (reported by the owner, 2027-01-01) — [0022](../architecture/decisions/0022-auto-by-default.md). Missing: a real connector in a real session
-- review · [Session panel](../product/session-panel.md) (2027-01-01) — one compact line of four tabs at every width, every kind in Agent with "None" where it has nothing, and Repositories always there with **Add repository**. Pull requests and artifacts moved into Overview without an Outputs tab (owner's request); branches and commits not pushed are in Changes → Commits. Checked with component tests and the demo in CI. Missing: a look on the hosted installation and on a real phone
-- review · The settings in one layout: five groups beside the page, a page of their own on a phone, a search over pages and rules, and the same header, lists, forms and danger zone everywhere; no change of what they do (owner's request of 2026-12-31) — [settings-layout.md](../product/settings-layout.md). Checked with component tests and the demo in Chromium at desktop and phone width. Missing: a look on the hosted installation and on a real phone
-- review · The actions of a session in one menu, in the sidebar, in All sessions and in the bar of a session, and several sessions at once in All sessions (owner's request of 2026-12-31) — [navigation.md](../product/navigation.md). Only routes that existed. Missing: a look on the hosted installation and on a real phone
-- review · Waking a paused machine, starting a new one and pausing without a message, from the status, **Terminal**, **Desktop**, the panel and the menu of a session; and **Clear conversation** (`/clear`) (owner's requests) — [0050](../architecture/decisions/0050-machines-without-messages.md). Missing: real providers, a real harness after a clear, and a look on the hosted installation
-
-## M4 onwards
-
-Broken down as each milestone nears. Epics are listed in [../product/roadmap.md](../product/roadmap.md).

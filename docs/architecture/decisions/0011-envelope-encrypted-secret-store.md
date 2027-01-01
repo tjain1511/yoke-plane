@@ -1,6 +1,6 @@
 # 0011 · Envelope-encrypted secret store behind an interface
 
-**Status:** accepted · 2026-12-29
+**Status:** accepted · 2026-12-29 · extended by [0017](0017-dynamic-secret-sources.md)
 
 **Context.** The platform stores provider credentials, connector credentials and harness logins. The offline path must work with no external service. The owner plans to source some credentials from Vault and AWS IAM at application level and pass them to sessions as environment values.
 

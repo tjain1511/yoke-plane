@@ -1,6 +1,6 @@
 # 0034 · Antigravity runs over the Agent Client Protocol
 
-**Status:** accepted · 2026-12-30 · extends [0022](0022-auto-by-default.md), [0028](0028-images-in-postgresql.md), [0031](0031-activities-next-to-the-agent.md) and [0033](0033-models-of-antigravity.md)
+**Status:** accepted · 2026-12-30 · extends [0022](0022-auto-by-default.md), [0028](0028-images-in-postgresql.md), [0031](0031-activities-next-to-the-agent.md) and [0033](0033-models-of-antigravity.md) · how an action is refused is changed by [0051](0051-background-work.md)
 
 **Context.** The adapter used the print mode of Antigravity's CLI (`agy -p`). It takes no images and cannot ask, so `ask` was a refusal, and of subagents and background commands it said little or nothing. The CLI has a second interface, `agy acp`: JSON-RPC over stdio, one process for as many turns as wanted. What was found out with the unmodified CLI 1.6.6, without network and with a stand-in for the model:
 

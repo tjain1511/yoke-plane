@@ -31,7 +31,7 @@ A session VM is untrusted. It runs code chosen by a language model acting on use
 | --- | --- | --- |
 | Browser → api | Requests | OIDC sign-in, server-side session, CSRF token, role check per request |
 | VM → api | Runtime frames | Bootstrap token bound to one machine generation, revoked once its successor is used; the connection can read and write only that session's turn data |
-| Browser → VM | Terminal and port data | Through the api only: a grant, a single-use ticket, cookie and `Origin`; checked again on every change, cut by the api |
+| Browser or SSH client → VM | Terminal, port, SSH and desktop data | Through the api only: a grant, a single-use ticket, cookie and `Origin`; checked again on every change, cut by the api |
 | VM → gateway | Tool calls | Per-session connector token; policy and grant checked on every call |
 | Control plane → provider | Create, pause, destroy | Organization's provisioning credential, resolved per call, least privilege documented per adapter |
 | Control plane → VM | Turn input, per-turn secrets | Only over the runtime channel; never baked into images or creation-time environment |
@@ -46,7 +46,7 @@ A session VM is untrusted. It runs code chosen by a language model acting on use
 
 ## Authentication and authorisation
 
-- Sign-in is OIDC authorisation code with PKCE. Organizations may require SSO and name their provider; the api then refuses other methods for that organization. Development uses a local Dex instance with static users.
+- Sign-in is OIDC authorisation code with PKCE. An installation has one identity provider for all its organizations; an organization cannot yet require a provider of its own. Development uses a local Dex instance with static users.
 - Roles per organization: `owner`, `admin`, `member`, `viewer`. Permissions are a fixed table in `packages/domain` (for example `session.create`, `session.access`, `approval.answer`, `provider.manage`, `settings.write`). Viewers cannot open a shell or answer an approval.
 - Role and membership are read on every request, not stored in the session token, so removal takes effect on the next request.
 - Connections that stay open (event streams, agent streams of the management MCP endpoint, terminals) are checked again when `NOTIFY rights_changes` arrives, and every 5 seconds without it. Measured in the revocation gate: the slowest effect was 124 ms against a bound of 2 s. Revoking a harness account or a provider profile does not stop a turn that already runs; it stops the next one.
@@ -55,7 +55,7 @@ A session VM is untrusted. It runs code chosen by a language model acting on use
 
 ## Secrets
 
-- **Store:** `SecretStore` interface. First implementation: envelope encryption in PostgreSQL. Each value is encrypted with a random data key (AES-256-GCM); data keys are wrapped by a key-encryption key supplied to the control plane out of band (environment in development, a KMS or Vault transit key in production). Rotation re-wraps data keys without re-encrypting values. A Vault-backed store can replace it behind the same interface.
+- **Store:** `SecretStore` interface. Its implementation is envelope encryption in PostgreSQL. Each value is encrypted with a random data key (AES-256-GCM); data keys are wrapped by a key-encryption key supplied to the control plane in its environment (`YOKE_SECRETS_KEK`). Rotation re-wraps data keys without re-encrypting values.
 - **References, not values:** tables hold `secret_id`. API responses return masked status only. The browser sends a secret once over TLS and never receives it back.
 - **Delivery to a VM:** resolved by the api when it sends the turn, sent in the `turn.start` frame, held in runtime memory for that turn, passed to exactly the processes that need it through a clean-environment launcher. Otherwise two of three harnesses were seen to hand every variable to child tools.
 - **Expiring credentials** (Vault tokens, AWS session credentials) are resolved fresh at each turn. They are never placed in a machine's creation-time environment, which cannot be changed after a sleep. See [ADR 0017](decisions/0017-dynamic-secret-sources.md).
@@ -72,7 +72,7 @@ A session VM is untrusted. It runs code chosen by a language model acting on use
 
 ## Git
 
-People connect their own account of a git host, and their sessions work in one repository each ([ADR 0025](decisions/0025-git-credentials-on-demand.md)).
+People connect their own account of a git host, and their sessions work in up to ten repositories ([ADR 0025](decisions/0025-git-credentials-on-demand.md), [0036](decisions/0036-several-repositories.md)). `git.repositoryAccess` says whether a machine gets credentials for those only (`selected`, the default) or for all that the account reaches.
 
 | Credential | Where it is | How long it works |
 | --- | --- | --- |
@@ -83,8 +83,8 @@ People connect their own account of a git host, and their sessions work in one r
 | Personal access token of GitHub or GitLab | Secret store; for a machine as in the line above, but unchanged | As its owner chose at the host |
 
 - **On the machine** no token is in a file, in `.git/config`, in the address of the remote, in an argument or in the environment of the harness. git gets it from a helper that asks the runtime over a socket in a directory of mode 0700, and the runtime asks the api. Tokens are also taken out of everything that the harness prints.
-- **Every request is checked anew** by the api: an open session with a live machine, exactly the address of its repository, an owner who is still a member with the right and has the account connected, and the settings `git.*`. So disconnecting, removing a member and changing a rule count at the next request, without waiting for the machine.
-- **What a compromised machine can get:** a token for this one repository, with the right to push if the App has it, for as long as the session lives, and with it whatever is in the repository. The last one that it got works for up to 8 hours, also after the session. Disconnecting the account ends the authorization at GitHub and with it all of them. With a personal token it gets that token, with everything that its owner allowed for it and until it expires; that is why only fine-grained tokens are accepted, and why an organization can turn them off.
+- **Every request is checked anew** by the api: an open session with a live machine, exactly the address of one of its repositories (with `selected`), an owner who is still a member with the right and has the account connected, and the settings `git.*`. So disconnecting, removing a member and changing a rule count at the next request, without waiting for the machine.
+- **What a compromised machine can get:** a token for each repository of the session, with the right to push if the App has it, for as long as the session lives, and with it whatever is in them. The last one that it got works for up to 8 hours, also after the session. Disconnecting the account ends the authorization at GitHub and with it all of them. With a personal token it gets that token, with everything that its owner allowed for it and until it expires; that is why only fine-grained tokens are accepted, and why an organization can turn them off.
 - **A GitLab token reaches every project of its owner**, because GitLab has no tokens of a person for one project. The api answers only for the session's repository, but whoever takes the token out of the machine can use it for all of them. The page where it is entered says so, and an organization can turn off tokens or GitLab.
 - **Committing and pushing from the web app** needs `repository.change`, which only the owner of a session has, and never happens on the base branch. Pull requests are opened by the api. A machine has no request for that, but a pasted token may have the right.
 - **What a machine reports is untrusted:** names of files, subjects of commits and diffs are limited in size, shown as text, and escaped in the description of a pull request. The runtime takes known secret values out of diffs and of what git prints. A secret that the agent wrote into a file is still in the file, and in the commit if somebody commits it.
@@ -125,8 +125,8 @@ People connect their own account of a git host, and their sessions work in one r
 ## Connector safety
 
 - Tool metadata from MCP servers is untrusted text. It is shown to users as data and never interpreted as instructions by the platform.
-- Destinations are checked against the organization's network policy before a remote connector is registered or called.
-- Stdio connectors run inside the session VM with explicit environment, filesystem and network permissions.
+- The address of a remote connector has to be public `https`, unless `YOKE_ALLOW_PRIVATE_CONNECTORS` is set. That is checked when it is registered and when it is called.
+- Stdio connectors run on the gateway's host as the gateway's user, with `PATH`, an empty `HOME` and the variables of the connector, and without a sandbox. They are off outside of development (`YOKE_ALLOW_STDIO_CONNECTORS`).
 - Revoking a grant blocks the next call in running sessions.
 - Tokens from an OAuth sign-in are one secret per person. A sign-in belongs to the browser that started it: another person who follows the link back is refused, so nobody can be made to use an account that is not theirs. The answer must come from the issuer that was asked.
 - Authorization servers are found through addresses that connectors give, so every request to one is limited to public addresses (checked again when connecting), without redirects, in size and in time.
@@ -159,7 +159,7 @@ A token, a signing secret or a webhook secret is returned by the request that cr
 
 ## Remote access
 
-Measured on the providers: an open SSH tunnel outlives its grant on Daytona and survives firewall rule removal on EC2. Interactive access therefore never goes to the provider. Terminals and connections to ports are relayed by the api over a second connection that the runtime opens ([ADR 0018](decisions/0018-remote-access-relay.md), [sequence](components.md#terminals-and-ports)). SSH uses the same relay ([ADR 0039](decisions/0039-ssh-through-the-control-plane.md)). VNC is not built.
+Measured on the providers: an open SSH tunnel outlives its grant on Daytona and survives firewall rule removal on EC2. Interactive access therefore never goes to the provider. Terminals and connections to ports are relayed by the api over a second connection that the runtime opens ([ADR 0018](decisions/0018-remote-access-relay.md), [sequence](components.md#terminals-and-ports)). SSH ([ADR 0039](decisions/0039-ssh-through-the-control-plane.md)) and the desktop ([ADR 0040](decisions/0040-desktop-of-a-machine.md)) use the same relay.
 
 - **Who:** `session.access`, members and above, for their own sessions. Admins may do it in sessions of others only with `access.adminsMayOpen`, which is off. Admins can see and end every grant (`access.manage`). API tokens cannot open access.
 - **What the browser needs:** the ticket of the grant (single use, 30 seconds), the cookie of the sign-in that asked for it, and the `Origin` of the web app. Cookies alone are not enough, because browsers send them with a WebSocket of any site.
@@ -177,7 +177,7 @@ Measured on the providers: an open SSH tunnel outlives its grant on Daytona and 
 
 ## Network egress
 
-Where a provider supports it (Daytona allow-lists; EC2 security groups and routes) the session's network profile is applied at creation and recorded on the machine row. A profile a provider cannot enforce is rejected before launch; isolation is never silently downgraded.
+A machine reaches the internet without limits by default. A provider profile for Daytona can block or allow destinations with `networkPolicy` in its configuration, over the API; EC2 and Railway cannot, and say so in their capabilities (`egressPolicy`). Nothing is silently downgraded: a session that needs more than a provider offers is refused before launch.
 
 ## Audit
 
