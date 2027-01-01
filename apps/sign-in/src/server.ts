@@ -1,3 +1,4 @@
+import { dropConnectionsAfter } from '@yoke/config';
 import {
   HarnessSignInAnswer,
   healthResponse,
@@ -25,6 +26,8 @@ import { beginHarnessSignIn, SignIns, type SignInsOptions } from './sign-ins.ts'
 const Params = z.object({ id: Id });
 /** A login may have 100,000 characters, which are longer in JSON. */
 const LOGIN_BYTES = 256 * 1024;
+/** Long, because a renewal that is cut loses a login. Within the limit of `closeOnSignal`. */
+const SHUTDOWN_GRACE_MS = 7_000;
 const digest = (text: string) => createHash('sha256').update(text).digest();
 
 export interface SignInServerDependencies {
@@ -127,6 +130,10 @@ export function buildServer({ token, logger, options }: SignInServerDependencies
     done();
   });
 
+  app.addHook('preClose', (done) => {
+    dropConnectionsAfter(app.server, SHUTDOWN_GRACE_MS);
+    done();
+  });
   app.addHook('onClose', async () => {
     await Promise.all([signIns.close(), serverSignIns.close()]);
   });

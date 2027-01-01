@@ -5,6 +5,8 @@ import { expect, it } from 'vitest';
 import { ME } from '../../demo/demo-data.ts';
 import { apiError, FakeServer } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+// Loaded before the first test, see `renderApp`.
+import './ssh-keys-page.tsx';
 
 const KEYS = '/api/v1/me/ssh-keys';
 const laptop: SshKey = {

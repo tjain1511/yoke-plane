@@ -19,6 +19,9 @@ import { sessionPanel } from '../../testing/session-panel.ts';
 import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { Markdown } from '../chat/markdown.tsx';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
+import './workspace-views.tsx';
 
 const now = Date.now();
 const example = sessions(now).find(({ id }) => id === SESSION_IDS.expiring);

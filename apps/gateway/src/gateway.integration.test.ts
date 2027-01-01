@@ -1058,6 +1058,11 @@ it('does not wait for clients that left before they were let in', async () => {
     await sleep(wait / 4);
     socket.destroy();
   }
+  // Nor for one that opened a connection in advance, as HTTP clients do, and never used it.
+  const arrived = once(other.app.server, 'connection');
+  const silent = connect(Number(port), '127.0.0.1');
+  cleanups.push(() => silent.destroy());
+  await arrived;
   const started = performance.now();
   await other.app.close();
   expect(performance.now() - started).toBeLessThan(3_000);

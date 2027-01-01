@@ -28,6 +28,8 @@ import { renderApp } from '../../testing/render-app.tsx';
 import { openRow, openTab } from '../../testing/session-panel.ts';
 import { CONNECTORS, MODELS } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
 
 const now = Date.now();
 const [example] = sessions(now);

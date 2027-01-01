@@ -1,3 +1,4 @@
+import { dropConnectionsAfter } from '@yoke/config';
 import { healthResponse, Id } from '@yoke/contracts';
 import {
   claimConnectorRefresh,
@@ -35,7 +36,7 @@ export type GatewayDependencies = Pick<Gateway, 'config' | 'db' | 'clock' | 'sec
 
 /** Wires the gateway together. `close()` settles open calls first. */
 export function buildServer(deps: GatewayDependencies): FastifyInstance {
-  const { config, db, clock, logger, newId } = deps;
+  const { config, db, clock, logger, newId, timings } = deps;
   const app = Fastify({ logger, genReqId: newId, bodyLimit: BODY_LIMIT });
   const pool = new UpstreamPool({
     connectTimeoutMs: config.YOKE_CONNECTOR_CONNECT_TIMEOUT_SECONDS * 1000,
@@ -144,6 +145,8 @@ export function buildServer(deps: GatewayDependencies): FastifyInstance {
     await endpoint.close();
     await Promise.all([pool.close(), listener?.close()]);
     app.server.closeIdleConnections();
+    // After the open calls were settled, so what remains has nothing to wait for.
+    dropConnectionsAfter(app.server, timings.shutdownGraceMs);
   });
   return app;
 }

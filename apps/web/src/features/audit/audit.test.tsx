@@ -5,6 +5,8 @@ import { expect, it } from 'vitest';
 import { audit, COLLEAGUE_ID, ME } from '../../demo/demo-data.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+// Loaded before the first test, see `renderApp`.
+import './audit-page.tsx';
 
 const AUDIT = 'GET /api/v1/orgs/acme/audit';
 const signedInAs = (role: Role): Me => ({

@@ -8,6 +8,10 @@ import { apiError, FakeServer } from '../../testing/fake-server.ts';
 import { kept } from '../../testing/kept.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { answerSettings, CONNECTORS } from '../../testing/settings-answers.ts';
+// Loaded before the first test, see `renderApp`.
+import './connector-page.tsx';
+import './connectors-page.tsx';
+import './new-connector-page.tsx';
 
 const PAGES = '/o/acme/settings/connectors';
 const API = '/api/v1/orgs/acme/connectors';

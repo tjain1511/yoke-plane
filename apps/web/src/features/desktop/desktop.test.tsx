@@ -20,6 +20,10 @@ import { snapshotOf } from '../../testing/snapshot.ts';
 import { DesktopChannel } from './desktop-channel.ts';
 import { DESKTOP_TEXTS } from './desktop-texts.ts';
 import { keysymOf } from './desktop-keys.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
+import './desktop-page.tsx';
+import './desktop-screen.tsx';
 
 /** jsdom draws nothing, so a client that only remembers takes the place of noVNC. */
 const { FakeRfb } = vi.hoisted(() => {

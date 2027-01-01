@@ -18,11 +18,11 @@ import {
   withTenant,
 } from '@yoke/db';
 import { dumpOrganization, populateTenant, type TestTenant } from '@yoke/db/testing';
-import ssh2 from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { startTestApi, type TestApi, TestBrowser } from '../testing/api.ts';
 import { pathOf, type ResourceIds, resourceIds } from '../testing/resources.ts';
+import { newSshKey } from '../testing/ssh-key.ts';
 
 // Rollout gate 1, over HTTP: whoever knows the IDs of another organization still gets nothing.
 
@@ -757,7 +757,7 @@ describe('gate 1: tenant isolation over HTTP', () => {
   });
 
   it('keeps SSH keys to the person who added them', async () => {
-    const { public: publicKey } = ssh2.utils.generateKeyPairSync('ed25519');
+    const { public: publicKey } = newSshKey();
     const added = await both.post<SshKey>('/api/v1/me/ssh-keys', { publicKey });
     expect(added.status).toBe(201);
     const before = await dump(api.acme.organizationId);

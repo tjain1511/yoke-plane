@@ -6,6 +6,8 @@ import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { snapshotOf, stored } from '../../testing/snapshot.ts';
+// Loaded before the first test, see `renderApp`.
+import './session-page.tsx';
 
 const now = Date.now();
 const [example] = sessions(now);

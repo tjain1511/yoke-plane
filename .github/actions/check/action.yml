@@ -47,6 +47,9 @@ runs:
               grep -E '^ *(Tests|Test Files) |problems? found|^== passed|^(tests|secret): |^ *(×|FAIL) |^ *[0-9]+:[0-9]+ +error|error TS|^\[warn\]' |
               tail -n 40
             grep -E '^(peak|processes)' "$RUNNER_TEMP/result/$check.memory"
+            # Tests are not retried, so a slow one is the only sign before it fails.
+            sed 's/\x1b\[[0-9;]*m//g' "$log" | sed -nE 's/^ *(✓|×) (.*) ([0-9]{4,})ms$/\3 ms \2/p' |
+              sort -rn | head -n 5 | sed 's/^/slow: /'
             echo "$machine"
           } >"$RUNNER_TEMP/said"
           printf '**%s**: %s after %s s\n```\n%s\n```\n' \

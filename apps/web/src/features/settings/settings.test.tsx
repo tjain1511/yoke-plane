@@ -25,6 +25,12 @@ import { formatDateTime } from '../../lib/format.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { ACCOUNTS, answerSettings, HARNESSES, LIMITS, PROFILES } from '../../testing/settings-answers.ts';
+// Loaded before the first test, see `renderApp`.
+import './harness-accounts-page.tsx';
+import './new-provider-page.tsx';
+import './provider-page.tsx';
+import './providers-page.tsx';
+import './settings-page.tsx';
 
 const SETTINGS = '/o/acme/settings';
 const API = '/api/v1/orgs/acme';
@@ -1029,7 +1035,10 @@ describe('harness accounts', () => {
       await user.paste(` ${SECRET} `);
       await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
       expect(await screen.findByText('My Google plan was added')).toBeInTheDocument();
-      expect(screen.getByText(/You signed in as person@example.test/)).toBeInTheDocument();
+      // All of the text, because for a moment it is also part of what a screen reader gets.
+      expect(
+        screen.getByText('You signed in as person@example.test. New sessions can use it.'),
+      ).toBeInTheDocument();
       expect(server.callsTo(`POST ${ONE}`)[0]?.body).toEqual({ code: SECRET });
       expect(kept(queryClient)).not.toContain(SECRET);
       // It is over already.

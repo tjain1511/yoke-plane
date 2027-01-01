@@ -74,6 +74,7 @@ function setUp({
   parentGrantId = null,
   viewOnly = false,
   record = () => Promise.resolve(),
+  onConnected = () => Promise.resolve(),
 }: {
   kind?: 'terminal' | 'port' | 'desktop';
   flows?: boolean;
@@ -83,6 +84,7 @@ function setUp({
   viewOnly?: boolean;
   /** Writes the end into the audit log. */
   record?: () => Promise<void>;
+  onConnected?: () => Promise<void>;
 } = {}) {
   const browser = new FakeSocket();
   const machine = new FakeSocket();
@@ -107,15 +109,16 @@ function setUp({
       typed.push(at);
       return Promise.resolve();
     },
-    onConnected: () => Promise.resolve(),
+    onConnected,
     onEnded: (reason, bytes) => {
       ends.push({ reason, bytes });
       return record();
     },
   });
-  const join = (opened = '{"type":"opened"}') => {
+  const join = async (opened = '{"type":"opened"}') => {
     relay.attachMachine(machine as unknown as WebSocket);
     machine.receive(opened);
+    await vi.advanceTimersByTimeAsync(0);
   };
   return { relay, browser, machine, ends, typed, join };
 }
@@ -131,7 +134,7 @@ describe('AccessRelay', () => {
 
   it('passes nothing after its end and counts what it passed before', async () => {
     const { relay, browser, machine, ends, join } = setUp();
-    join();
+    await join();
     expect(browser.isPaused).toBe(false);
     browser.receive(Buffer.from('ls'));
     machine.receive(Buffer.from('file'));
@@ -146,7 +149,7 @@ describe('AccessRelay', () => {
     expect(ends).toEqual([{ reason: 'ended_by_admin', bytes: { toMachine: 2, fromMachine: 4 } }]);
   });
 
-  it('lets only who uses a desktop take the browser of it', () => {
+  it('lets only who uses a desktop take the browser of it', async () => {
     const hold = '{"type":"hold","held":true}';
     for (const [options, passes] of [
       [{ kind: 'desktop' }, true],
@@ -154,18 +157,49 @@ describe('AccessRelay', () => {
       [{ kind: 'terminal' }, false],
     ] as const) {
       const { relay, browser, machine, join } = setUp(options);
-      join();
+      await join();
       browser.receive(hold);
       expect(machine.frames.some((frame) => (frame as { type: string }).type === 'hold')).toBe(passes);
       relay.end('closed');
     }
   });
 
+  it('passes nothing before the connection is written down, and then all of it', async () => {
+    let written: () => void = () => undefined;
+    const { browser, machine, ends, join } = setUp({
+      onConnected: () => new Promise((resolve) => (written = resolve)),
+    });
+    await join();
+    expect(machine.isPaused).toBe(true);
+    // All of this may have come with one packet.
+    machine.receive(Buffer.from('output'));
+    machine.receive('{"type":"exit","code":0,"signal":null}');
+    machine.close();
+    expect([browser.sent, browser.isPaused, ends]).toEqual([[], true, []]);
+    written();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(browser.text).toBe('output');
+    const types = browser.frames.map((frame) => (frame as { type: string }).type);
+    expect(types).toEqual(['ready', 'exit', 'ended']);
+    expect(ends).toEqual([{ reason: 'closed', bytes: { toMachine: 0, fromMachine: 6 } }]);
+  });
+
+  it('gives no access that cannot be written down', async () => {
+    const { browser, machine, ends, join } = setUp({
+      onConnected: () => Promise.reject(new Error('the database is away')),
+    });
+    await join();
+    machine.receive(Buffer.from('output'));
+    expect(browser.frames).toEqual([{ type: 'ended', reason: 'platform_unavailable' }]);
+    expect(browser.text).toBe('');
+    expect(ends).toHaveLength(1);
+  });
+
   it('tells the browser of its end when that is written down', async () => {
     let written: () => void = () => undefined;
     const record = () => new Promise<void>((resolve) => (written = resolve));
     const { relay, browser, machine, join } = setUp({ record });
-    join();
+    await join();
     relay.end('ended_by_admin');
     // The machine is cut, and nothing passes.
     expect(machine.readyState).toBe(3);
@@ -183,19 +217,19 @@ describe('AccessRelay', () => {
   it('does not wait for that forever, nor for one connection of many', async () => {
     const record = () => new Promise<void>(() => undefined);
     const slow = setUp({ record });
-    slow.join();
+    await slow.join();
     slow.relay.end('expired');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(slow.browser.frames.at(-1)).toEqual({ type: 'ended', reason: 'expired' });
     const page = setUp({ kind: 'port', parentGrantId: 'page', record });
-    page.join();
+    await page.join();
     page.relay.end('closed');
     expect(page.browser.readyState).toBe(3);
   });
 
-  it('stops reading one side while the other does not keep up', () => {
+  it('stops reading one side while the other does not keep up', async () => {
     const { browser, machine, join } = setUp();
-    join();
+    await join();
     machine.receive(Buffer.alloc(MIB));
     expect(machine.isPaused).toBe(true);
     expect(browser.isPaused).toBe(false);
@@ -205,7 +239,7 @@ describe('AccessRelay', () => {
 
   it('ends when it could not be checked for a while', async () => {
     const { ends, join } = setUp({ check: () => Promise.reject(new Error('the database is away')) });
-    join();
+    await join();
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 4);
     expect(ends).toEqual([]);
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
@@ -214,14 +248,14 @@ describe('AccessRelay', () => {
 
   it('ends when a check never comes back', async () => {
     const { ends, join } = setUp({ check: () => new Promise(() => undefined) });
-    join();
+    await join();
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 6);
     expect(ends[0]?.reason).toBe('platform_unavailable');
   });
 
   it('ends when nothing moved for the idle timeout', async () => {
     const { machine, ends, join } = setUp();
-    join();
+    await join();
     await vi.advanceTimersByTimeAsync(50_000);
     machine.receive(Buffer.from('x'));
     await vi.advanceTimersByTimeAsync(50_000);
@@ -232,7 +266,7 @@ describe('AccessRelay', () => {
 
   it('notices a side that no longer answers, unless it is only not read', async () => {
     const { machine, browser, ends, join } = setUp();
-    join();
+    await join();
     machine.answersPings = false;
     machine.pause();
     const keepBusy = setInterval(() => {
@@ -248,7 +282,7 @@ describe('AccessRelay', () => {
 
   it('counts typing as activity, not the terminal, its output or an open socket', async () => {
     const { machine, browser, typed, join } = setUp();
-    join();
+    await join();
     machine.receive(Buffer.from('output'));
     browser.receive(Buffer.from('\x1b[1;1R'));
     browser.receive(JSON.stringify({ type: 'resize', cols: 80, rows: 24 }));
@@ -266,7 +300,7 @@ describe('AccessRelay', () => {
     const { relay, browser, typed, join } = setUp({
       check: () => new Promise((resolve) => answers.push(resolve)),
     });
-    join();
+    await join();
     // This check has read the settings already. Then they change, and somebody types.
     relay.recheck();
     browser.receive(Buffer.from('x'));
@@ -284,7 +318,7 @@ describe('AccessRelay', () => {
       check: () =>
         works ? Promise.resolve({ end: null, inputIsActivity: true }) : Promise.reject(new Error('away')),
     });
-    join();
+    await join();
     const at = new Date();
     browser.receive(Buffer.from('l'));
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
@@ -307,9 +341,9 @@ describe('a terminal whose browser says what it drew', () => {
     browser.receive(JSON.stringify({ type: 'ack', bytes }));
   };
 
-  it('tells the machine, which keeps to the window by itself', () => {
+  it('tells the machine, which keeps to the window by itself', async () => {
     const { browser, machine, join } = setUp({ flows: true });
-    join(FLOWS);
+    await join(FLOWS);
     machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES));
     expect(machine.isPaused).toBe(false);
     drawn(browser, 10);
@@ -324,9 +358,9 @@ describe('a terminal whose browser says what it drew', () => {
     expect(machine.isPaused).toBe(true);
   });
 
-  it('holds up a machine that is older than the window', () => {
+  it('holds up a machine that is older than the window', async () => {
     const { browser, machine, join } = setUp({ flows: true });
-    join();
+    await join();
     machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES));
     browser.drain();
     expect(machine.isPaused).toBe(true);
@@ -335,9 +369,9 @@ describe('a terminal whose browser says what it drew', () => {
     expect(machine.frames).toEqual([]);
   });
 
-  it('answers for a browser that is older than the window', () => {
+  it('answers for a browser that is older than the window', async () => {
     const { browser, machine, join } = setUp();
-    join(FLOWS);
+    await join(FLOWS);
     expect(browser.frames).toEqual([{ type: 'ready', expiresAt: '2026-01-01T01:00:00.000Z' }]);
     machine.receive(Buffer.alloc(100_000));
     expect(machine.frames).toEqual([]);
@@ -345,9 +379,9 @@ describe('a terminal whose browser says what it drew', () => {
     expect(machine.frames).toEqual([{ type: 'ack', bytes: 100_000 }]);
   });
 
-  it('gives a browser that comes back what it missed, once', () => {
+  it('gives a browser that comes back what it missed, once', async () => {
     const { relay, browser, machine, ends, join } = setUp({ flows: true });
-    join(FLOWS);
+    await join(FLOWS);
     browser.receive(Buffer.from('ls'));
     machine.receive(Buffer.from('one '));
     machine.receive(Buffer.from('two '));
@@ -383,9 +417,9 @@ describe('a terminal whose browser says what it drew', () => {
     expect(ends).toEqual([{ reason: 'expired', bytes: { toMachine: 3, fromMachine: 13 } }]);
   });
 
-  it('takes a new connection before it notices that the old one is dead', () => {
+  it('takes a new connection before it notices that the old one is dead', async () => {
     const { relay, browser, machine, ends, join } = setUp({ flows: true });
-    join(FLOWS);
+    await join(FLOWS);
     const second = new FakeSocket();
     relay.resume(second, 0);
     expect(browser.readyState).toBe(3);
@@ -396,7 +430,7 @@ describe('a terminal whose browser says what it drew', () => {
 
   it('holds the shell up while nobody looks, and ends it when nobody comes', async () => {
     const { browser, machine, ends, join, relay } = setUp({ flows: true, idleTimeoutMs: 1_800_000 });
-    join();
+    await join();
     const key = keyOf(browser);
     browser.terminate();
     machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES));
@@ -410,23 +444,23 @@ describe('a terminal whose browser says what it drew', () => {
 
   it('ends at once when the browser says goodbye, or rights are lost while it is away', async () => {
     const leaving = setUp({ flows: true });
-    leaving.join();
+    await leaving.join();
     leaving.browser.close();
     expect(leaving.ends[0]?.reason).toBe('closed');
 
     let end: AccessEndReason | null = null;
     const away = setUp({ flows: true, check: () => Promise.resolve({ end, inputIsActivity: true }) });
-    away.join();
+    await away.join();
     away.browser.terminate();
     end = 'signed_out';
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.accessCheckMs * 2);
     expect(away.ends[0]?.reason).toBe('signed_out');
   });
 
-  it('says how far away the machine is', () => {
+  it('says how far away the machine is', async () => {
     const { browser, machine, join } = setUp({ flows: true });
     machine.answersPings = false;
-    join(FLOWS);
+    await join(FLOWS);
     browser.receive('{"type":"ping","id":1}');
     vi.advanceTimersByTime(80);
     machine.emit('pong', machine.probes[0]);
@@ -439,10 +473,10 @@ describe('a terminal whose browser says what it drew', () => {
     expect(machine.frames).toEqual([]);
   });
 
-  it('tells the answers of several probes apart, and believes none that waited or is made up', () => {
+  it('tells the answers of several probes apart, and believes none that waited or is made up', async () => {
     const { browser, machine, join } = setUp({ flows: true });
     machine.answersPings = false;
-    join(FLOWS);
+    await join(FLOWS);
     const measured = () => {
       browser.receive('{"type":"ping","id":1}');
       return (browser.frames.at(-1) as { machineMs: number | null }).machineMs;
@@ -465,9 +499,9 @@ describe('a terminal whose browser says what it drew', () => {
     expect(measured()).toBe(120);
   });
 
-  it('passes on what the two ends add to the distance', () => {
+  it('passes on what the two ends add to the distance', async () => {
     const { browser, machine, join } = setUp({ flows: true });
-    join('{"type":"opened","flow":true,"measures":true}');
+    await join('{"type":"opened","flow":true,"measures":true}');
     browser.receive('{"type":"ping","id":1}');
     expect(browser.frames.at(-1)).toMatchObject({
       parts: { relayMs: null, runtimeMs: null, answerMs: null },
@@ -518,9 +552,9 @@ describe('AccessRelay of a desktop', () => {
     expect(second.ends).toMatchObject([{ reason: 'machine_unreachable' }]);
   });
 
-  it('has a larger window than a terminal', () => {
+  it('has a larger window than a terminal', async () => {
     const { browser, machine, join } = setUp({ kind: 'desktop', flows: true });
-    join('{"type":"opened","flow":true}');
+    await join('{"type":"opened","flow":true}');
     machine.receive(Buffer.alloc(TERMINAL_WINDOW_BYTES * 2 + 1));
     browser.drain();
     expect(machine.isPaused).toBe(false);
@@ -537,7 +571,7 @@ describe('AccessRelay of a desktop', () => {
       kind: 'desktop',
       check: () => Promise.resolve(standing),
     });
-    join();
+    await join();
     for (let second = 0; second < 80; second += 10) {
       await vi.advanceTimersByTimeAsync(10_000);
       // A film on it is not a person.
@@ -557,7 +591,7 @@ describe('AccessRelay of a desktop', () => {
       kind: 'desktop',
       check: () => Promise.resolve({ end: null, inputIsActivity: false }),
     });
-    join();
+    await join();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(typed).toEqual([]);
   });

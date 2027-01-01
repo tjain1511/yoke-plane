@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { startTestApi, type TestApi, type TestBrowser, until } from '../../testing/api.ts';
 import { LocalMachines } from '../../testing/machines.ts';
 import { moveMachine } from '../../testing/runtime.ts';
+import { newSshKey } from '../../testing/ssh-key.ts';
 
 const ORG = '/api/v1/orgs/acme';
 const KEYS = '/api/v1/me/ssh-keys';
@@ -533,7 +534,7 @@ describe('the client of OpenSSH', () => {
 
   it('is cut and refused with a name once names are turned off, and goes on with a key', async () => {
     const { username, sessionId } = await machineWithName();
-    const key = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'laptop' });
+    const key = newSshKey();
     const added = await member.post<SshKey>(KEYS, { publicKey: key.public });
     const file = join(machines.baseDir, `key-${added.body.id}`);
     await writeFile(file, key.private, { mode: 0o600 });
@@ -651,13 +652,12 @@ describe('strangers at the SSH port', () => {
 });
 
 describe('SSH with a key of the person', () => {
-  const newKey = () => ssh2.utils.generateKeyPairSync('ed25519', { comment: 'laptop' });
   const add = (browser: TestBrowser, publicKey: string) =>
     browser.post<SshKey & ErrorEnvelope>(KEYS, { publicKey });
 
   it('logs in to a session by its ID, until the key is removed', async () => {
     const { sessionId, directory } = await machines.start(api, member);
-    const key = newKey();
+    const key = newSshKey();
     const login = () => connect({ username: sessionId, privateKey: key.private });
     await expect(login()).rejects.toThrow(/authentication/i);
     const { status, body } = await add(member, key.public);
@@ -684,7 +684,7 @@ describe('SSH with a key of the person', () => {
 
   it('opens nothing to a key without its private half, or for sessions of others', async () => {
     const { sessionId } = await machines.start(api, member);
-    const [mine, theirs] = [newKey(), newKey()];
+    const [mine, theirs] = [newSshKey(), newSshKey()];
     const stranger = await api.browser('member2@example.test');
     await add(member, mine.public);
     await add(stranger, theirs.public);
@@ -706,7 +706,7 @@ describe('SSH with a key of the person', () => {
 
   it('says why there is nothing to see while the machine sleeps', async () => {
     const { sessionId, machine } = await machines.start(api, member);
-    const key = newKey();
+    const key = newSshKey();
     await add(member, key.public);
     await moveMachine(api, machine, ['idle_deadline']);
     const client = await connect({ username: sessionId, privateKey: key.private });
@@ -723,7 +723,7 @@ describe('SSH with a key of the person', () => {
       return [status, body.error.message];
     };
     expect(await refused('nonsense')).toEqual([400, 'this is not an SSH public key']);
-    expect((await refused(newKey().private))[1]).toMatch(/private key/);
+    expect((await refused(newSshKey().private))[1]).toMatch(/private key/);
     const weak = ssh2.utils.generateKeyPairSync('rsa', { bits: 1024 });
     expect((await refused(weak.public))[1]).toMatch(/2048 bits/);
     const viewer = await api.browser('member2@example.test');

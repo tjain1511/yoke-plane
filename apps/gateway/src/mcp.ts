@@ -94,6 +94,7 @@ export class McpEndpoint {
     const closed = new Promise<void>((resolve) => {
       response.once('close', resolve);
     });
+    const isOpen = () => !response.writableEnded && !response.destroyed;
     const end = () => {
       response.end();
       if (request.method === 'GET') response.destroy();
@@ -106,7 +107,8 @@ export class McpEndpoint {
       if (this.#stopping.signal.aborted) end();
     }
     try {
-      await transport.handleRequest(request, response, body);
+      // Ended while its tools were looked up, at shutdown for example. There is nothing left to answer.
+      if (isOpen()) await transport.handleRequest(request, response, body);
       await closed;
     } finally {
       watch?.();

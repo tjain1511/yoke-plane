@@ -10,6 +10,8 @@ import { renderApp } from '../../testing/render-app.tsx';
 import { openTab, sessionPanel } from '../../testing/session-panel.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { signInSteps } from './texts.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
 
 const now = Date.now();
 const example = sessions(now).find(({ id }) => id === SESSION_IDS.approval);

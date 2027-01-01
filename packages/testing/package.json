@@ -16,6 +16,7 @@
     "./rfb-client": "./src/rfb-client.ts",
     "./slow-network": "./src/slow-network.ts",
     "./sts": "./src/sts.ts",
+    "./teardown": "./src/teardown.ts",
     "./vault": "./src/vault.ts",
     "./vnc-server": "./src/vnc-server.ts"
   },

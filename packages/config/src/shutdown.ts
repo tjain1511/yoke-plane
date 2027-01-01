@@ -1,3 +1,5 @@
+import type { Server } from 'node:http';
+
 interface ShutdownLog {
   info(message: string): void;
   error(details: object, message: string): void;
@@ -27,4 +29,18 @@ export function closeOnSignal(close: () => Promise<void>, log: ShutdownLog, limi
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+}
+
+/**
+ * Call it when a server begins to close. Node waits without a limit for a connection that never sent a
+ * request, and does not count it as idle: browsers, proxies and HTTP clients open some in advance. What is
+ * still open after `graceMs` is dropped.
+ */
+export function dropConnectionsAfter(server: Server, graceMs: number): void {
+  const drop = setTimeout(() => {
+    server.closeAllConnections();
+  }, graceMs);
+  server.once('close', () => {
+    clearTimeout(drop);
+  });
 }

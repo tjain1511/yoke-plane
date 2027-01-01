@@ -6,6 +6,7 @@ import type { ConnectorDetail, PermissionMode, Session, SessionEvent, TurnStart 
 import { type Machine, newId } from '@yoke/db';
 import { createSecretStore, keyringFrom } from '@yoke/secrets';
 import { testKey } from '@yoke/secrets/testing';
+import { teardownStep } from '@yoke/testing/teardown';
 import type { FastifyInstance } from 'fastify';
 import { startTestApi, type TestApi, type TestBrowser } from '../../../api/src/testing/api.ts';
 import { bootMachine, RawRuntime } from '../../../api/src/testing/runtime.ts';
@@ -90,7 +91,13 @@ export async function startTestGateway(
       newId,
       logger: { ...loggerOptions('trace'), stream: { write: (line: string) => logs.push(line) } },
       // Polling is off, so tests show that notifications work.
-      timings: { pollMs: 600_000, progressMs: 50, streamCheckMs: 600_000, ...options.timings },
+      timings: {
+        pollMs: 600_000,
+        progressMs: 50,
+        streamCheckMs: 600_000,
+        shutdownGraceMs: 200,
+        ...options.timings,
+      },
     });
     await server.listen({ host: '127.0.0.1', port: listenOn });
     return server;
@@ -137,7 +144,8 @@ export async function startTestGateway(
       return `http://127.0.0.1:${String(replicaPort)}`;
     },
     close: async () => {
-      await Promise.all([app, ...replicas].map((server) => server.close()));
+      const servers = Promise.all([app, ...replicas].map((server) => server.close()));
+      await teardownStep('closing the gateway', servers);
       await api.close();
     },
   };

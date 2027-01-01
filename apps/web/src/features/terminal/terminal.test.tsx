@@ -10,7 +10,7 @@ import {
 } from '@yoke/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listed, machine, ME, sessions } from '../../demo/demo-data.ts';
 import { accessRoute } from '../../demo/demo-terminal.ts';
 import { FakeAccessSocket } from '../../testing/fake-access-socket.ts';
@@ -19,6 +19,9 @@ import { renderApp } from '../../testing/render-app.tsx';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { END_TEXTS } from './end-texts.ts';
 import { TerminalLink } from './terminal-link.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
+import './terminal-screen.tsx';
 
 /** jsdom draws nothing, so an emulator that only remembers takes the place of xterm. */
 const { FakeTerminal } = vi.hoisted(() => {
@@ -158,6 +161,9 @@ const path = `/api/v1/orgs/acme/sessions/${session.id}`;
 const OPEN = `POST ${path}/access`;
 const GRANT = '00000000-0000-4000-8000-000000000077';
 
+afterEach(() => {
+  vi.useRealTimers();
+});
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -560,18 +566,19 @@ describe('the terminal', () => {
       first.print(text);
       terminal().moveCursor();
     };
+    // The time that the page itself takes, on a busy machine, is no part of the distance.
+    vi.useFakeTimers({ toFake: ['performance'] });
     first.tell(readyWith('key-1'));
     expect(first.of('ping')).toEqual([{ type: 'ping', id: 1 }]);
     first.tell({ type: 'pong', id: 1, received: 0, machineMs: 250 });
-    const distance = await screen.findByRole('button', { name: /^Distance: (2[5-9]|[3-9]\d)\d ms$/ });
-    expect(distance).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Distance: 250 ms' })).toBeInTheDocument();
     const predicted = () => container.querySelector('[data-predictions]')?.textContent;
     print('sh$ ');
     first.print('');
     terminal().onType('l');
     expect(predicted()).toBe('');
-    // Comes later than any answer could.
-    await new Promise((resolve) => setTimeout(resolve, 180));
+    // An answer that is earlier than the distance allows would not count.
+    vi.advanceTimersByTime(180);
     terminal().moveCursor();
     terminal().text += 'l';
     terminal().moveCursor();

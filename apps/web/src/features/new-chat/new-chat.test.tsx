@@ -27,6 +27,8 @@ import {
   refreshOf,
 } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
+// Loaded before the first test, see `renderApp`.
+import './new-chat-page.tsx';
 
 const ORG = '/api/v1/orgs/acme';
 const CREATE = `POST ${ORG}/sessions`;

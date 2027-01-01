@@ -8,6 +8,10 @@ import { createDemoPlugins, PLUGIN_IDS, pluginViews } from '../../demo/demo-plug
 import { apiError, FakeServer, type RecordedCall } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { answerSettings } from '../../testing/settings-answers.ts';
+// Loaded before the first test, see `renderApp`.
+import './new-plugin-page.tsx';
+import './plugin-page.tsx';
+import './plugins-page.tsx';
 
 const PAGES = '/o/acme/settings/plugins';
 const API = '/api/v1/orgs/acme/plugins';
