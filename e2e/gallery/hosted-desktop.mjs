@@ -22,7 +22,7 @@ field.oninput = () => {
 
 export function desktop(context, tools) {
   const { page, api, check, eventually, picture } = context;
-  const { start, note, messages, lastTurn, session } = tools;
+  const { start, note, messages, lastTurn, session, openTerminal } = tools;
   const panel = page.getByRole('region', { name: 'Desktop' });
   const screen = panel.getByRole('application');
   const seconds = (since) => ((Date.now() - since) / 1000).toFixed(1);
@@ -183,5 +183,73 @@ export function desktop(context, tools) {
     });
   }
 
-  return { open, cutoff, openPanel };
+  /** One turn. The message does not say how the browser is used. */
+  async function browser() {
+    const machine = async () => (await api('GET', `/sessions/${session()}`)).machine;
+    await check('the agent finds the browser by itself, and asks for a person', async () => {
+      const wish =
+        'Open https://example.com in the browser of this session and tell me its heading. Then you need me to ' +
+        'type a code into that page: ask me for it, wait until I am done, and answer with the heading and the word finished.';
+      await start(() => page.keyboard.type(wish));
+      const since = Date.now();
+      await eventually('the request of the agent', INSTALL, async () => (await machine()).browser?.asked);
+      note(`asked after ${seconds(since)} s: ${(await machine()).browser.asked.text}`);
+      await log(page).getByText('The agent needs you in the browser').waitFor();
+      await look(page, picture('browser-asked'));
+      await button(page, 'Open desktop').click();
+      await panel.getByText('Connected', { exact: true }).waitFor({ timeout: INSTALL });
+      await button(panel, 'Take control').click();
+      await eventually('the person to have it', 15_000, async () => (await machine()).browser.held);
+      await look(page, picture('browser-held'));
+      await button(panel, 'Hand back').click();
+      const answer = await answered(await lastTurn(), 'request');
+      note(`the agent: ${answer.slice(-300)}`);
+      assert.match(answer, /Example Domain/i);
+      assert.match(answer, /finished/i);
+    });
+    await check('links open from a terminal tab, and a waiting sign-in hears back', async () => {
+      await button(panel, 'Close the desktop').click();
+      const { printed, enter, close } = await openTerminal();
+      const openedBy = async (command, site) => {
+        const before = (await machine()).browser?.opened?.id;
+        await enter(command);
+        await eventually(`the page of ${command}`, 30_000, async () => {
+          const { opened } = (await machine()).browser;
+          return opened?.id !== before && opened?.site === site;
+        });
+      };
+      await openedBy('xdg-open https://example.com/xdg', 'example.com');
+      await openedBy('sensible-browser https://example.org/sensible', 'example.org');
+      await openedBy('"$BROWSER" https://example.net/variable', 'example.net');
+      await openedBy(
+        'python3 -m webbrowser https://example.com/python || xdg-open https://example.com/python',
+        'example.com',
+      );
+      // What a command line does for a sign-in: it prints a link, opens it and waits for the answer.
+      const login =
+        'node -e \'const s=require("http").createServer((q,r)=>{r.end();console.log("heard-"+(40+2));s.close();s.closeAllConnections()})' +
+        '.listen(8765,"127.0.0.1",()=>require("child_process").spawn("xdg-open",["http://127.0.0.1:8765/callback"]))\'';
+      await openedBy(
+        `export PATH="$PATH:$(dirname "$(readlink -f /opt/yoke/desktop/node)")"; ${login}`,
+        '127.0.0.1:8765',
+      );
+      await printed.getByText('heard-42').waitFor({ timeout: 30_000 });
+      await close();
+      await look(page, picture('browser-opened'));
+    });
+    await check('what the browser costs', async () => {
+      const { printed, enter, close } = await openTerminal();
+      await enter(
+        `awk '/MemTotal|MemAvailable/ {print $1 int($2/1024)}' /proc/meminfo; grep -h Pss: $(ls -d /proc/[0-9]*/ | while read p; do grep -qa firefox $p/cmdline 2>/dev/null && echo $p/smaps_rollup; done) 2>/dev/null | awk '{s+=$2} END {print "firefox-mb:" int(s/1024)}'`,
+      );
+      await printed
+        .getByText(/firefox-mb:\d+/)
+        .last()
+        .waitFor();
+      note((await printed.innerText()).slice(-400));
+      await close();
+    });
+  }
+
+  return { open, cutoff, openPanel, browser };
 }

@@ -923,6 +923,7 @@ export async function steps(names, context) {
     'ssh-endpoint': ways.sshEndpoint,
     'desktop-open': screen.open,
     'desktop-cutoff': screen.cutoff,
+    'desktop-browser': screen.browser,
     'antigravity-models': agy.models,
     'antigravity-images': agy.images,
     'antigravity-approval': agy.approval,
