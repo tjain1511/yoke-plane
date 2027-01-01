@@ -109,7 +109,7 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
           )
         }
       >
-        <SignInBanner />
+        <SignInBanner inChat={inChat} />
         {/* The same elements for every page: another tree would mount the chat, and its stream, twice. */}
         <div
           className={

@@ -1,5 +1,5 @@
 import type { SecretSourceView } from '@yoke/contracts';
-import { IconButton } from '@yoke/ui';
+import { cn, IconButton } from '@yoke/ui';
 import { KeyRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useSecretSources } from '../../api/secrets-queries.ts';
@@ -36,7 +36,7 @@ const readDismissed = () => {
 };
 
 /** Offers whoever signed in to AWS for a connection to do it again, before or after it ended. */
-export function SignInBanner() {
+export function SignInBanner({ inChat }: { inChat: boolean }) {
   const { slug, me, access } = useOrg();
   const now = useNow();
   const sources = useSecretSources(slug, { enabled: access.useSecrets });
@@ -50,7 +50,11 @@ export function SignInBanner() {
   return (
     <section
       aria-label="Sign-in to AWS"
-      className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/50 px-gutter py-1 text-sm"
+      className={cn(
+        'flex shrink-0 items-center gap-2 border-border bg-muted/50 py-1 text-sm',
+        // A chat goes to the edges, other pages have a margin.
+        inChat ? 'border-b px-gutter' : 'mb-6 rounded-lg border px-4',
+      )}
     >
       <KeyRound aria-hidden className="size-4 shrink-0 text-warning" />
       <p className="min-w-0 flex-1 wrap-anywhere">

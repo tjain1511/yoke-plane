@@ -547,11 +547,13 @@ describe('a source', () => {
   it('says since when it fails and for how many, and whether sessions need it', async () => {
     const since = new Date(Date.now() - 2 * 3_600_000).toISOString();
     const failure = { since, code: 'unavailable', problem: 'Vault did not answer', sessions: 3 } as const;
-    const failing = { ...database, required: false, failure };
+    const validation = { checkedAt: since, problem: null };
+    const failing = { ...database, required: false, failure, validation };
     const { server, user, container } = open(`/${database.id}`, { sources: [failing] });
     const alert = (await screen.findByText(/^Failing since/)).closest('[role=alert], [role=status], div');
     expect(alert).toHaveTextContent('Failing since 2 hours ago');
     expect(screen.getByText('Vault did not answer. 3 open sessions go on without it.')).toBeVisible();
+    expect(screen.queryByText('The connection works')).toBeNull();
     const needed = screen.getByRole('switch', { name: 'Sessions need this connection' });
     expect(needed).not.toBeChecked();
     const PATCH = `PATCH ${SOURCES}/${database.id}`;

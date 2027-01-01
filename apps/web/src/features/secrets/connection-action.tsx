@@ -5,7 +5,7 @@ import { useOrg } from '../shell/org-context.ts';
 import { SignInAgain } from './sign-in-again.tsx';
 
 /** Looks like a link in a sentence, and is as large as a finger where there is one. */
-const inText = 'h-auto p-0 text-xs pointer-coarse:min-h-11';
+const inText = 'h-auto p-0 text-xs pointer-coarse:min-h-11 pointer-coarse:text-xs';
 
 /** What whoever looks at a session can do about a connection that does not work. */
 export function ConnectionAction({

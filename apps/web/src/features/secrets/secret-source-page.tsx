@@ -414,6 +414,8 @@ function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () 
         </LoadingLine>
       ) : (
         checkedAt !== null &&
+        // Turns found out since that it does not.
+        !(problem === null && source.failure) &&
         (problem === null ? (
           <Alert variant="success" title="The connection works">
             {isNetwork
