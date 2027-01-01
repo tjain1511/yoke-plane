@@ -75,7 +75,10 @@
 #                       (seven, with HOSTED_CONNECTOR_URL=https://learn.microsoft.com/api/mcp),
 #                       `connection-refused` (two; AWS is shown made-up keys), `repository-settings` (two),
 #                       `panel-tour` (one) and `sessions-list` (one). `machine-again`, after another step:
-#                       its machine is destroyed, and the page starts a new one
+#                       its machine is destroyed, and the page starts a new one. `list-actions` (one turn):
+#                       a machine paused, woken and started from all sessions and from the sidebar, and
+#                       `wake-race`, after it, opens the terminal and the desktop in the moment of waking.
+#                       `time-limit` (one turn), alone: a command in the background when the machine ends
 #                       `claude-tools` (one turn), alone: which tools Claude Code offers in a session
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
