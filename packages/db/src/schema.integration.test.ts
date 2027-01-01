@@ -230,6 +230,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     listening_ports: 'jsonb',
     announced_ports: '_int4',
     work_directory: 'text?',
+    browser: 'jsonb?',
   },
   access_grants: {
     id: 'uuid',

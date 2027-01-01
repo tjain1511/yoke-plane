@@ -328,7 +328,11 @@ Invitations (`POST …/invitations`) send no email. They are accepted when someb
 
 The Terminal button in a session's header opens a shell on its machine. It works in the Compose stack with the local provider. The menu in the bar of the terminal has everything it can do, with the keys for it.
 
-- **Keys:** F6 leaves the terminal. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+Shift+F searches (Cmd+C, Cmd+V, Cmd+F and Cmd+K to clear on a Mac). Ctrl with a letter always goes to the shell. What you select is copied, unless you turn that off.
+- **Links.** `xdg-open`, `sensible-browser`, `python3 -m webbrowser` and `$BROWSER` open a page there from a terminal tab, over SSH and from the agent, and return at once.
+- **Take control** makes the browser commands of the agent wait until **Hand back** or until you close the desktop. When the agent needs you, for a sign-in for example, the conversation says so. Press **Done** or **Hand back** when you have done it. The setting **Agents use the browser of the desktop** turns all of this off for agents.
+- **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. Where your browser refuses its clipboard, a field to paste into opens. **More** has the keys that your browser keeps for itself (Esc, Alt+Tab, Ctrl+T, Ctrl+W, Ctrl+Alt+Del). In full screen, browsers that can do it pass them on.
+- **Touch:** tap to click, hold for the other button, drag two fingers to scroll. The keyboard button brings up the keyboard of a phone.
+- **More** also has the size (as large as the panel, fitted, or 100%), the quality of the picture, watching only, and a window of its own.
 - **The number beside "Connected"** is the time to the machine and back. When it is long enough to notice, keys are shown dimmed until the machine echoes them. "Show keys before the echo" turns that on or off for good.
 - **When the connection breaks,** the shell waits for 10 minutes and the terminal comes back by itself. So it does when you reload the page, leave it or hide the terminal. Closing the terminal ends the shell.
 - **Several terminals:** **New terminal** adds one beside the others. The arrow keys move between their tabs, Delete closes one.

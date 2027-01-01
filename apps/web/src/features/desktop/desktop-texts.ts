@@ -72,7 +72,7 @@ export const DESKTOP_TEXTS: LinkTexts = {
 export const STEP_TEXTS: Record<DesktopStep, { title: string; explanation: string | null }> = {
   installing: {
     title: 'Installing the desktop',
-    explanation: 'Once per machine. It takes about a minute, and the agent can go on meanwhile.',
+    explanation: 'Once per machine, in about 40 seconds. The agent can go on meanwhile.',
   },
   starting: { title: 'Starting the desktop', explanation: null },
 };

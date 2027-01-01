@@ -34,6 +34,20 @@ export const ListeningPort = z.object({
 });
 export type ListeningPort = z.infer<typeof ListeningPort>;
 
+/**
+ * The browser on the desktop of a machine, which a person and the agent share (ADR 0052). Missing where the
+ * machine has none to share.
+ */
+export const MachineBrowser = z.object({
+  /** A person has it. What the agent asks of it waits. */
+  held: z.boolean(),
+  /** What the agent wants a person to do there. Null once it is done, or nobody waits for it any more. */
+  asked: z.object({ id: Id, text: z.string().min(1).max(300), at: Timestamp }).nullable(),
+  /** The last link that a program opened there. Only its host: the rest of a sign-in link is a secret. */
+  opened: z.object({ id: Id, site: z.string().max(300), at: Timestamp }).nullable(),
+});
+export type MachineBrowser = z.infer<typeof MachineBrowser>;
+
 /** Why access ended. */
 export const AccessEndReason = z.enum([
   /** The user closed it, or the shell or the other end of the port did. */
@@ -297,6 +311,12 @@ const Resize = z.object({ type: z.literal('resize'), cols: size, rows: size });
 const Ack = z.object({ type: z.literal('ack'), bytes: ByteCount });
 
 /**
+ * From who uses a desktop: takes the shared browser from the agent, or gives it back, which also says that
+ * what the agent asked for is done. It ends with the connection.
+ */
+const Hold = z.object({ type: z.literal('hold'), held: z.boolean() });
+
+/**
  * Text frames of the browser on the access stream. Binary frames are the bytes themselves, in both
  * directions, and are never read by the platform.
  */
@@ -313,6 +333,7 @@ export const AccessClientFrame = z.discriminatedUnion('type', [
    * The platform does not read what goes to the machine, and a client asks for new pictures by itself.
    */
   z.object({ type: z.literal('active') }),
+  Hold,
 ]);
 export type AccessClientFrame = z.infer<typeof AccessClientFrame>;
 
@@ -376,13 +397,14 @@ export type ProcessStart = z.infer<typeof ProcessStart>;
 
 /**
  * Text frames to the machine on the socket that carries the bytes. `ack` only if `opened` said `flow`,
- * `start` and `eof` only for an `exec`.
+ * `start` and `eof` only for an `exec`, `hold` only for a desktop that is more than watched.
  */
 export const AccessMachineCommand = z.discriminatedUnion('type', [
   Resize,
   Ack,
   ProcessStart,
   z.object({ type: z.literal('eof') }),
+  Hold,
 ]);
 export type AccessMachineCommand = z.infer<typeof AccessMachineCommand>;
 /** The first byte of every binary frame that an `exec` sends says where the rest comes from. */

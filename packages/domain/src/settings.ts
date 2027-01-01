@@ -581,6 +581,14 @@ export const SETTINGS: SettingRegistry = {
     default: true,
     scopes: DOWN_TO_PROJECT,
   },
+  'access.agentBrowser': {
+    ...access,
+    title: 'Agents use the browser of the desktop',
+    description:
+      'Whether agents may use the browser on the desktop of their machine, with every site that somebody signed in to there. People keep it. It counts from the next message on.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
   'access.desktopWatching': {
     ...access,
     // Off by default, like the access of admins.

@@ -720,11 +720,24 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
           activities: activitiesOf(target.events),
           activeTurn: target.activeTurn,
         });
+        askInBrowser(target);
         void sayWhatIsLeft(target);
       }, 60);
       return stream;
     },
   };
+
+  /** With `?desktop=asked` in the address of the page. */
+  function askInBrowser(target: Conversation) {
+    if (new URLSearchParams(location.search).get('desktop') !== 'asked') return;
+    const at = new Date().toISOString();
+    const text = 'Please sign in to the bike shop, and then press Done.';
+    const asked = { id: crypto.randomUUID(), text, at };
+    send(target, {
+      ...{ v: 1, type: 'browser.changed', news: 'asked' },
+      browser: { held: false, asked, opened: null },
+    });
+  }
 
   /** The turn stays unfinished, so the end of the text shows how streaming looks. */
   async function sayWhatIsLeft(target: Conversation) {

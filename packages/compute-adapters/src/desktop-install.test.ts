@@ -1,14 +1,15 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DESKTOP_INSTALLER, desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
+import { AGENT_BROWSER_COMMAND, DESKTOP_INSTALLER, desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
 
 const run = promisify(execFile);
 
@@ -63,15 +64,16 @@ case "$*" in *tigervnc*) for name in Xvnc jwm xterm; do printf '#!/bin/sh\\n' >$
   await run('mkfifo', [join(root, 'run/request')]);
 });
 afterEach(async () => {
-  if (installer?.exitCode === null) {
+  if (installer?.pid !== undefined && installer.exitCode === null) {
     const exited = once(installer, 'exit');
-    installer.kill('SIGKILL');
+    // With all that it started, which would go on writing into the directory.
+    process.kill(-installer.pid, 'SIGKILL');
     await exited;
   }
   installer = undefined;
   server.closeAllConnections();
   server.close();
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 3 });
 });
 
 async function tool(name: string, script: string) {
@@ -92,6 +94,7 @@ async function start(mode: 'on_demand' | 'always', sum = createHash('sha256').up
       PATH: join(root, 'tools'),
     },
     stdio: 'ignore',
+    detached: true,
   });
 }
 const state = () => readFile(join(root, 'run/state'), 'utf8').catch(() => '');
@@ -101,6 +104,72 @@ const stateIs = (wanted: string) =>
   vi.waitFor(async () => {
     expect(await state()).toBe(`${wanted}\n`);
   }, 5_000);
+
+describe('agent-browser on the machine', () => {
+  /** Against a runtime that answers the same each time. */
+  async function command(answer: string, ...args: string[]) {
+    const heard: unknown[] = [];
+    const runtime = createSocketServer((client) => {
+      client.on('data', (line) => {
+        heard.push(JSON.parse(String(line)));
+        client.end(answer);
+      });
+    });
+    await mkdir(join(root, 'run/user'), { recursive: true });
+    runtime.listen(join(root, 'run/user/browser.sock'));
+    await once(runtime, 'listening');
+    await mkdir(join(root, 'desktop'), { recursive: true });
+    await writeFile(join(root, 'desktop/agent-browser'), '#!/bin/sh\nshift 4\necho "$#:$*:${TOKEN:-}"\n');
+    await chmod(join(root, 'desktop/agent-browser'), 0o755);
+    await symlink(process.execPath, join(root, 'desktop/node')).catch(() => undefined);
+    const script = AGENT_BROWSER_COMMAND.replaceAll('/run/yoke-desktop', join(root, 'run')).replaceAll(
+      '/opt/yoke/desktop',
+      join(root, 'desktop'),
+    );
+    const env = { PATH: process.env['PATH'], HOME: root, TOKEN: 'leak' };
+    const result = await run('/bin/sh', ['-c', script, 'agent-browser', ...args], { env }).then(
+      ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+      (error: unknown) => {
+        const { code, stdout, stderr } = error as { code: number; stdout: string; stderr: string };
+        return { code, stdout, stderr };
+      },
+    );
+    await new Promise((resolve) => runtime.close(resolve));
+    return { ...result, heard };
+  }
+
+  it('hands its commands on, without the variables of the turn', async () => {
+    const snapshot = await command('4455', 'snapshot', '-i');
+    expect(snapshot).toMatchObject({ code: 0, stdout: '2:snapshot -i:\n' });
+    expect(snapshot.heard).toEqual([{ kind: 'use', text: '' }]);
+    const url = 'https://example.test/?a=1&b=it\'s "2"';
+    const link = await command('4455', 'open-link', url);
+    expect(link).toMatchObject({ code: 0, stdout: `3:tab new ${url}:\n` });
+    expect(link.heard).toEqual([{ kind: 'open', text: url }]);
+  });
+
+  it('says what an agent can do about each other answer', async () => {
+    expect(await command('held', 'snapshot')).toMatchObject({
+      code: 75,
+      stderr: expect.stringMatching(/A person is using/) as string,
+    });
+    expect(await command('held', 'ask-person', 'Sign in')).toMatchObject({
+      code: 75,
+      stderr: expect.stringMatching(/not done yet/) as string,
+    });
+    const done = await command('done', 'ask-person', 'Sign', 'in');
+    expect(done).toMatchObject({ code: 0, heard: [{ kind: 'ask', text: 'Sign in' }] });
+    expect(await command('off', 'snapshot')).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/do not let agents/) as string,
+    });
+    expect(await command('', 'snapshot')).toMatchObject({
+      code: 69,
+      stderr: expect.stringMatching(/unavailable/) as string,
+    });
+    expect(await command('4455', 'ask-person')).toMatchObject({ code: 2, heard: [] });
+  });
+});
 
 describe('the command for the agent', () => {
   const own = () => readFile(join(root, 'commands/agent-browser'), 'utf8');
@@ -120,12 +189,14 @@ describe('the command for the agent', () => {
   it('is there where a desktop can be', async () => {
     await prepare('on_demand');
     expect(await own()).toContain('Session browser unavailable');
+    expect(await readlink(join(root, 'commands/xdg-open'))).toBe(join(root, 'run/user/open'));
   });
 
   it('leaves the one of an image alone where there can be no desktop', async () => {
     await rm(join(root, 'tools/apt-get'));
     await prepare('on_demand');
     expect(await readFile(join(root, 'run/state'), 'utf8')).toBe('failed unsupported_system\n');
+    await expect(readlink(join(root, 'commands/xdg-open'))).rejects.toThrow();
     expect(await own()).toBe('that of the image');
   });
 

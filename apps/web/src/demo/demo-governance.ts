@@ -493,6 +493,11 @@ const REGISTRY: Record<SettingKey, Described> = {
     'Whether copied text goes between a desktop and the computer of who uses it, both ways. Turned off, desktops that were opened with it end at once.',
     { ...access, scopes: TO_PROJECT },
   ),
+  'access.agentBrowser': described(
+    'Agents use the browser of the desktop',
+    'Whether agents may use the browser on the desktop of their machine, with every site that somebody signed in to there. People keep it. It counts from the next message on.',
+    { ...access, scopes: TO_PROJECT },
+  ),
   'access.desktopWatching': described(
     'Others may watch the desktop',
     'Whether everybody who can read a session may also watch the desktop of its machine, without using it. They see what is on it, also in a browser that is signed in somewhere.',

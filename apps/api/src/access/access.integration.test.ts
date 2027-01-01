@@ -214,11 +214,11 @@ describe('a terminal through the platform', () => {
     expect(viewer.text).not.toMatch(/YOKE_|TOKEN/);
 
     // Written while the shell is used already.
-    const grants = await until(async () => {
+    const connected = await until(async () => {
       const { body } = await member.get<AccessState>(accessPath(sessionId));
       return typeof body.grants[0]?.connectedAt === 'string' && body.grants;
     }, 'the connection to be recorded');
-    expect(grants).toMatchObject([{ id: grant.id, user: { email: 'member@example.test' } }]);
+    expect(connected).toMatchObject([{ id: grant.id, user: { email: 'member@example.test' } }]);
 
     viewer.type('exit\r');
     expect(await viewer.ended()).toBe('closed');

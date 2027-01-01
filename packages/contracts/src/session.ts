@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MachineBrowser } from './access.ts';
 import { ActivityId } from './activities.ts';
 import { Attachment, AttachmentIds } from './attachments.ts';
 import { ComputeKind, ConnectorIds, HarnessKind, Id, PageQuery, Timestamp, UserRef } from './common.ts';
@@ -77,6 +78,8 @@ export const MachineView = z.object({
   willLoseWork: z.boolean(),
   /** An `EndReason` when the platform gave the machine up. */
   failure: z.string().nullable(),
+  /** Missing: none that a person and the agent share, as far as is known. */
+  browser: MachineBrowser.optional(),
 });
 export type MachineView = z.infer<typeof MachineView>;
 

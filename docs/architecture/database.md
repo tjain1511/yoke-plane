@@ -129,6 +129,8 @@ erDiagram
 
 `session_vms.runtime_workspace` is the version of the questions that the runtime of a machine answers; null is none. Decision [0037](decisions/0037-workspace-viewers.md).
 
+`session_vms.browser` is what the machine last said about the browser of its desktop: who has it, what the agent asked for and which site a program opened. Null is none. Decision [0052](decisions/0052-taking-the-browser-of-a-session.md).
+
 ### Connectors (M3)
 
 | Table | Purpose | Key columns |

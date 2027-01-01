@@ -12,6 +12,8 @@ export const KEYSYMS = {
   Up: [0xff52, 'ArrowUp'],
   Right: [0xff53, 'ArrowRight'],
   Down: [0xff54, 'ArrowDown'],
+  T: [0x74, 'KeyT'],
+  W: [0x77, 'KeyW'],
 } as const satisfies Record<string, readonly [number, string]>;
 export type DesktopKey = keyof typeof KEYSYMS;
 export type Modifier = 'Ctrl' | 'Alt' | 'Shift';

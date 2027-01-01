@@ -135,23 +135,47 @@ while :; do
 done
 `;
 
-/** The runtime starts Firefox with a clean environment. Only the loopback port crosses this socket. */
+/** What opens a link for programs, where the image has nothing of that name. People and the agent have them. */
+const LINK_OPENERS = 'xdg-open sensible-browser x-www-browser www-browser';
+
+/**
+ * `agent-browser` on the machine: the CLI, attached to the Firefox that people see. The runtime starts that
+ * with a clean environment, and says when a person has it. Two commands are ours: `ask-person` asks for one,
+ * and `open-link` is for links of other programs, which wait for nobody (ADR 0052). 69 says that nothing was
+ * opened, so that people can get Firefox without it.
+ */
 export const AGENT_BROWSER_COMMAND = `#!/bin/sh
 set -eu
-port=$(/opt/yoke/desktop/node -e '
+kind=use text=
+case "\${1:-}" in
+  ask-person) kind=ask; shift; text="$*"
+    if [ -z "$text" ]; then echo 'Say what the person should do: agent-browser ask-person "Sign in to ..."' >&2; exit 2; fi ;;
+  open-link) kind=open; text="\${2:-}"
+    if [ -n "$text" ]; then set -- tab new "$text"; else set -- tab; fi ;;
+esac
+answer=$(/opt/yoke/desktop/node -e '
+  const [, kind, text] = process.argv;
   const socket = require("node:net").connect("/run/yoke-desktop/user/browser.sock");
   socket.setTimeout(720000, () => socket.destroy(new Error("timeout")));
   socket.on("error", () => process.exit(1));
+  // Enough to name the site of a link.
+  socket.write(JSON.stringify({ kind, text: text.slice(0, 4096) }) + "\\n");
   socket.pipe(process.stdout);
-') || port=
-case "$port" in
-  ""|*[!0-9]*) echo "Session browser unavailable. Check /run/yoke-desktop/log and retry." >&2; exit 1 ;;
+' "$kind" "$text") || answer=
+case "$answer" in
+  done) echo "The person is done. Take a new snapshot before you go on."; exit 0 ;;
+  held)
+    if [ "$kind" = ask ]; then echo "The person is not done yet. Run the same command again to go on waiting." >&2
+    else echo "A person is using the browser. Run the same command again later." >&2; fi
+    exit 75 ;;
+  off) echo "The settings of this organization do not let agents use the browser." >&2; exit 1 ;;
+  ""|*[!0-9]*) echo "Session browser unavailable. Check /run/yoke-desktop/log and retry." >&2; exit 69 ;;
 esac
 sockets=/run/yoke-desktop/user/controller
 mkdir -p "$sockets"
 # The daemon lives beyond a turn. Give it neither turn credentials nor a repository's configuration.
 exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 AGENT_BROWSER_SOCKET_DIR="$sockets" \\
-  /opt/yoke/desktop/agent-browser --config /opt/yoke/desktop/browser.json --cdp "$port" "$@"
+  /opt/yoke/desktop/agent-browser --config /opt/yoke/desktop/browser.json --cdp "$answer" "$@"
 `;
 
 /**
@@ -187,6 +211,10 @@ ${AGENT_BROWSER_COMMAND}COMMAND
   fi
   # Only now: it takes the place of one that the image has, which goes on working without a desktop.
   ln -sf /opt/yoke/desktop/command "$COMMANDS/agent-browser"
+  # The runtime writes the script that they are.
+  for name in ${LINK_OPENERS}; do
+    command -v "$name" >/dev/null || ln -sf "$DESKTOP_DIR/user/open" "$COMMANDS/$name"
+  done
   setsid env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \\
     sh /opt/yoke/desktop/install.sh "$DESKTOP_DIR" "$desktop" "$FIREFOX_VERSION" "$FIREFOX_URL" \\
     "$FIREFOX_SHA_X64" "$FIREFOX_SHA_ARM64" </dev/null >>"$DESKTOP_DIR/log" 2>&1 9>&- &

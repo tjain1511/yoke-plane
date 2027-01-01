@@ -16,6 +16,8 @@ export interface DesktopConnection {
   channel: DesktopChannel | null;
   /** The person moved or typed, on a desktop that they use or watch. */
   active: () => void;
+  /** Takes the browser from the agent, or gives it back. Only on a desktop that they use. */
+  hold: (held: boolean) => void;
   reconnect: () => void;
 }
 
@@ -117,6 +119,9 @@ export function useDesktopConnection(org: string, sessionId: string, viewOnly: b
       if (now - activeAt.current < ACTIVE_MS) return;
       activeAt.current = now;
       link.current?.active();
+    }, []),
+    hold: useCallback((held: boolean) => {
+      link.current?.hold(held);
     }, []),
     reconnect: useCallback(() => {
       tries.current = 0;

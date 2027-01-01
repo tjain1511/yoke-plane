@@ -26,6 +26,7 @@ import type {
   ImageMediaType,
   LimitHit,
   ListeningPort,
+  MachineBrowser,
   LiveLimitsOutcome,
   MachineNetworkState,
   MachineStatus,
@@ -291,6 +292,7 @@ export interface Database {
     listening_ports: ColumnType<ListeningPort[], string | undefined, string>;
     announced_ports: Generated<number[]>;
     work_directory: string | null;
+    browser: Json<MachineBrowser | null>;
   };
   access_grants: {
     id: string;

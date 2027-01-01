@@ -361,7 +361,11 @@ describe('a port', () => {
     await serve(firefox, 'firefox');
     await serve(controller, '/opt/yoke/desktop/agent-browser');
     await serve(app, 'app');
-    const desktop: Pick<Desktop, 'shellEnv' | 'offersBrowser' | 'browserPort' | 'close'> = {
+    const desktop: Partial<Desktop> = {
+      browserState: undefined,
+      onBrowserChange: () => undefined,
+      letAgentBrowse: () => undefined,
+      endAgentRequests: () => undefined,
       shellEnv: {},
       offersBrowser: true,
       browserPort: firefox,
