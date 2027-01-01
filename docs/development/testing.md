@@ -25,6 +25,9 @@ Tests run in containers, the same way locally and in automation. Nothing require
 - **Idempotency test:** every route that takes an idempotency key is called twice concurrently and must produce one effect.
 - **Cleanup test:** after any test that creates machines, the compute adapter's inventory for that test is empty.
 - Flaky tests are fixed or deleted, not retried.
+- A test waits for what it needs, never for a time. When the code under test measures time, the test controls that clock (`vi.useFakeTimers({ toFake: ['performance'] })`).
+- A component test file that opens pages imports them at its top. Pages load their code on demand, and on a busy machine that alone takes longer than a test may wait.
+- Test servers close through `teardownStep` (`packages/testing/src/teardown.ts`). A close that takes longer than 10 seconds prints the sockets and timers that are still open.
 - Test output uses a fixed, non-interactive reporter; some Compose providers attach a terminal.
 
 ## End-to-end tests
@@ -78,6 +81,7 @@ The first part of the demo pages also measures how the app moves on a phone whos
 - **Say which tier ran** when you report a change, and what was not run. An affected run does not verify the whole product.
 - **On your computer:** `scripts/check-affected.sh [base]` runs the affected static checks, tests and builds in containers, for work without a connection. For one check: `scripts/ci/run.sh <check> [arguments]`.
 - **The map:** an import shows which unit and integration tests a change reaches. What imports do not show is in `scripts/ci/map.json`: which pages, steps of the walk-through and scenarios belong to a path. A path of the web app, a service or `e2e/` without an entry runs all of its kind. Add an entry with a new feature; `pnpm test:plan` fails when a feature of the web app has none, or when an entry names something that is gone.
+- **Slow tests:** the summary of each check lists its five slowest tests that took a second or more, as `slow:`. Look there when a test starts to fail now and then.
 - **Results:** see below. Every job keeps its logs and pictures for 7 days as an artefact.
 - **No secrets.** These checks are the offline path and must stay so. Actions of others are pinned to a commit.
 
