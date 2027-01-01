@@ -293,6 +293,8 @@ async function chat(browser, admin, member) {
   await member.getByRole('menuitemradio', { name: /^Fake Deep/ }).waitFor();
   await look(member, 'm9-real-model-menu', '[role=menu]');
   await member.getByRole('menuitemradio', { name: /^Fake Deep/ }).click();
+  // While the first menu fades out, its items are still found.
+  await member.getByRole('menu').waitFor({ state: 'detached' });
   await button(member, /^Model: Fake Deep/).click();
   await member.getByRole('menuitem', { name: /^Effort/ }).click();
   await member.getByRole('menuitemradio', { name: /^Max/ }).click();
