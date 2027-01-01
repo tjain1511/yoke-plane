@@ -7,6 +7,7 @@ import { isRemote, reportServers, type UsedServer } from '../cli/machine-servers
 import { pluginServers, startServer, writePlugins, writeServers } from '../cli/plugins.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import { runCliTurn, type Login } from '../cli/run-turn.ts';
+import { asideNote, bringBack, setAside } from '../cli/set-aside.ts';
 import { cliVersion } from '../cli/version.ts';
 import { CONFIG_FILE, connectorConfig, forgetTools } from './connectors.ts';
 import { readAntigravityLimits } from './live-limits.ts';
@@ -16,7 +17,7 @@ import { ownServers, planned, planTurn } from './own-servers.ts';
 import { filesRead, permissions, reads } from './permissions.ts';
 import { HOOK_EVENTS, hookGroup, relayAntigravityHook, writeAntigravityAgents } from './plugins.ts';
 import { connectAntigravity } from './protocol.ts';
-import { bringBack, setAside } from './repository.ts';
+import { PROGRAM_FILES } from './repository.ts';
 import { startAntigravitySignIn } from './sign-in.ts';
 
 const KIND = 'antigravity';
@@ -48,7 +49,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
       const home = harnessHome(turn, KIND);
       await forgetTools(home);
       // A turn before this one may have had no end.
-      await bringBack(turn);
+      await bringBack(turn, KIND);
       const { used } = await planTurn(turn);
       await writePlugins(turn, KIND);
       await writeSkills(turn, SKILLS);
@@ -81,20 +82,20 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
         {
           ...{ kind: KIND, configFile: CONFIG_FILE, reads, skills: SKILLS },
           ...{ loginVariables: LOGIN_VARIABLES, relayHook: relayAntigravityHook, relaysCalls: true },
-          cleanUp: () => bringBack(turn),
+          cleanUp: () => bringBack(turn, KIND),
         },
         async ({ text }) => {
           const access = login(turn.secretEnv);
           const servers = await planned(turn);
           // The last thing before the CLI starts, which looks for them at once.
-          const aside = await setAside(turn);
+          const { paths } = await setAside(turn, PROGRAM_FILES);
           return {
             name: NAME,
             args: ['acp'],
             login: access,
             connect: (io) =>
               connectAntigravity(io, {
-                text: [...asideNote(aside), text].join('\n\n'),
+                text: [...asideNote(paths), text].join('\n\n'),
                 images: turn.images ?? [],
                 cwd: turn.workdir,
                 home: harnessHome(turn, KIND),
@@ -145,16 +146,3 @@ const serversOfRepository = (turn: TurnContext, used: readonly UsedServer[]): Re
       return [name, { command, args }];
     }),
   );
-
-/** The agent looks for files that the repository has, and should not write them anew. */
-const MOST_NAMED = 20;
-const asideNote = (paths: readonly string[]): string[] => {
-  if (paths.length === 0) return [];
-  const more = paths.length > MOST_NAMED ? [`and ${String(paths.length - MOST_NAMED)} more`] : [];
-  return [
-    `These files of the repository are set aside while you work, because they could start programs: ${[
-      ...paths.slice(0, MOST_NAMED).map((path) => JSON.stringify(path)),
-      ...more,
-    ].join(', ')}. They come back afterwards. Do not write them anew. Git still has those that are in it.`,
-  ];
-};
