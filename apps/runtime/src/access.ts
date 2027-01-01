@@ -25,6 +25,8 @@ export interface TunnelOptions {
   controlPlaneUrl: string;
   /** Where terminals open. */
   workdir: () => string;
+  /** Variables for the shells of people, next to those of the desktop. */
+  shellEnv?: Readonly<Record<string, string>>;
   /** Missing: this machine has none. */
   desktop?: Desktop | undefined;
   log: Logger;
@@ -186,16 +188,15 @@ export class AccessTunnels {
   ): Promise<Target> {
     const { kind, port } = request;
     const { workdir, desktop } = this.#options;
+    const extraEnv = { ...this.#options.shellEnv, ...desktop?.shellEnv };
     if (kind === 'terminal') {
-      const { output, input, resize, close } = await openTerminal(workdir(), undefined, {
-        extraEnv: desktop?.shellEnv,
-      });
+      const { output, input, resize, close } = await openTerminal(workdir(), undefined, { extraEnv });
       return { input, outputs: [{ stream: output }], resize, close };
     }
     if (kind === 'desktop') return openDesktop(desktop, request, onStep);
     if (kind === 'exec') {
       if (!start) throw new Error('nobody said what to run');
-      const { stdout, stderr, ...process } = await openProcess(start, workdir(), desktop?.shellEnv);
+      const { stdout, stderr, ...process } = await openProcess(start, workdir(), extraEnv);
       return {
         ...process,
         outputs: [

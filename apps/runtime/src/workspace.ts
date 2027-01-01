@@ -3,6 +3,9 @@ import {
   type ActivityOutput,
   BackgroundTask,
   type BackgroundAnswer,
+  type HarnessKind,
+  type MachineServersAnswer,
+  MachineServersTask,
   MAX_ARTIFACT_BYTES,
   type WorkspaceAnswer,
   type WorkspaceOutcome,
@@ -10,6 +13,7 @@ import {
   type WorkspaceQuery,
   type WorkspaceRequest,
 } from '@yoke/contracts';
+import type { HarnessAdapter } from '@yoke/harness-adapters';
 import type { Logger } from 'pino';
 import { type ArtifactChannel, ArtifactSender, OUTPUTS_DIRECTORY } from './artifacts.ts';
 import { GitError } from './git.ts';
@@ -27,6 +31,7 @@ export interface WorkspaceOptions {
   baseOf: (directory: string) => string | null | undefined;
   openArtifact: () => ArtifactChannel;
   processes: AgentProcesses;
+  getAdapter: (kind: HarnessKind) => HarnessAdapter;
   /** What an activity of the turn that runs has written. Undefined: nothing is known of it. */
   readOutput: (turnId: string, activityId: string, maxBytes: number) => ActivityOutput | undefined;
 }
@@ -80,6 +85,11 @@ export class Workspace {
         const answer = await this.#askAboutBackground(background.data);
         return { ok: true, answer: this.#options.redactor.value(answer) };
       }
+      const servers = MachineServersTask.safeParse(task);
+      if (servers.success) {
+        const answer = await this.#askAboutServers(servers.data);
+        return { ok: true, answer: this.#options.redactor.value(answer) };
+      }
       const answer = await this.#ask(task as WorkspaceQuery, signal);
       // The bytes of a file are masked already.
       if (answer.kind === 'file') return { ok: true, answer };
@@ -129,6 +139,19 @@ export class Workspace {
         return { kind: 'activity_output', ...output };
       }
     }
+  }
+
+  async #askAboutServers(task: MachineServersTask): Promise<MachineServersAnswer> {
+    const { getAdapter, workdir: stateDir, directory } = this.#options;
+    const own = getAdapter(task.harness).ownServers;
+    const place = { workdir: directory(), stateDir };
+    if (task.kind === 'servers') {
+      return { kind: 'servers', servers: (await own?.list(place, task.use)) ?? [] };
+    }
+    if (!(await own?.remove(place, task))) {
+      throw new WorkspaceError('not_found', 'this machine has no such MCP server any more');
+    }
+    return { kind: 'remove_server' };
   }
 
   async #keep(

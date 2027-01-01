@@ -59,6 +59,7 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir },
       ...{ skills, plugins },
+      ...(start.servers && { servers: start.servers }),
       ...(env && { env }),
       ...(toolPath && { toolPath }),
     };
