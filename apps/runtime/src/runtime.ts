@@ -526,7 +526,7 @@ export class Runtime {
         log.info('turn ended');
         turn.finished = true;
         this.#active = undefined;
-        this.#options.desktop?.endAgentRequests();
+        this.#options.desktop?.turnEnded();
         this.#sendHeartbeat();
         // The first turn clones the repository, after which people start in it.
         this.#report();
@@ -919,6 +919,7 @@ export class Runtime {
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
     this.#options.desktop?.letAgentBrowse(options.start.agentBrowser !== false);
+    this.#options.desktop?.turnStarted();
     const env = { ...this.#options.desktop?.shellEnv, ...options.env };
     const notes = [options.note, unavailableNote(options.start), this.#browserNote(options.start)];
     const note = notes.filter(Boolean).join('\n\n');

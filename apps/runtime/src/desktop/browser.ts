@@ -27,6 +27,9 @@ const START_MS = 60_000;
 /** For a browser that takes a link, and for one that writes what it has. */
 const HAND_OVER_MS = 20_000;
 const QUIT_MS = 5_000;
+/** Without a turn, the tool of the agent lets go of the browser this long after its last command (ADR 0049). */
+const IDLE_MS = 60_000;
+const IDLE_CHECKS = 12;
 
 /** What the installer left, as one line: `ready <kind> <program>`. Machines from before have `ready` alone. */
 interface Program {
@@ -56,12 +59,17 @@ export class SessionBrowser {
   #closed = false;
   #mayUse = true;
   #detaching: NodeJS.Timeout | undefined;
+  #turnRuns = false;
+  #resting: NodeJS.Timeout | undefined;
+  #usedAt = 0;
 
   readonly shared: SharedBrowser;
   readonly #waitMs: number;
   readonly #detach: () => void;
+  readonly #idle: { ms: number; isBusy: () => boolean };
 
-  constructor(waitMs = WAIT_MS, detach = detachController) {
+  constructor(waitMs = WAIT_MS, detach = detachController, idle = { ms: IDLE_MS, isBusy: hasCommand }) {
+    this.#idle = idle;
     this.shared = new SharedBrowser(waitMs);
     this.#waitMs = waitMs;
     this.#detach = () => {
@@ -87,6 +95,17 @@ export class SessionBrowser {
   set agentMayUse(may: boolean) {
     this.#mayUse = may;
     this.#withoutPort();
+  }
+
+  /** The agent may look at a page again after minutes, so within a turn its tool stays attached. */
+  turnStarted(): void {
+    this.#turnRuns = true;
+    clearInterval(this.#resting);
+  }
+
+  turnEnded(): void {
+    this.#turnRuns = false;
+    this.shared.forget();
   }
 
   async listen(directory: string, desktop: () => Promise<Record<string, string>>): Promise<void> {
@@ -144,7 +163,24 @@ export class SessionBrowser {
     const port = await this.#soon(ready(), this.#waitMs - (performance.now() - since));
     if (port === 'starting') return port;
     // Somebody can have taken it meanwhile.
-    return this.shared.drive() ? port : 'held';
+    if (!this.shared.drive()) return 'held';
+    this.#restLater();
+    return port;
+  }
+
+  /** Somebody typed this command in a terminal. No end of a turn follows that would detach the tool. */
+  #restLater(): void {
+    this.#usedAt = performance.now();
+    clearInterval(this.#resting);
+    if (this.#turnRuns) return;
+    const { ms, isBusy } = this.#idle;
+    this.#resting = setInterval(() => {
+      if (isBusy()) this.#usedAt = performance.now();
+      if (this.shared.state.driving && performance.now() - this.#usedAt < ms) return;
+      clearInterval(this.#resting);
+      this.shared.rest();
+    }, ms / IDLE_CHECKS);
+    this.#resting.unref();
   }
 
   /** An installation can take minutes. It goes on, and the next command finds more of it done. */
@@ -309,6 +345,7 @@ export class SessionBrowser {
   async close(): Promise<void> {
     this.#closed = true;
     clearInterval(this.#detaching);
+    clearInterval(this.#resting);
     this.#socket?.close();
     await this.#quit();
   }
@@ -407,19 +444,28 @@ const readCommand = (pid: number): string[] => {
   }
 };
 
-/** Ends the process through which the agent's commands reach the browser. The next command starts another. */
-function detachController(): void {
+/** The processes of the agent's tool: its commands, and the one through which they reach the browser. */
+function toolProcesses(): { pid: number; args: string[] }[] {
   let entries: string[] = [];
   try {
     entries = readdirSync('/proc');
   } catch {
     // Not Linux, so there is none.
   }
-  for (const entry of entries) {
-    if (!/^\d+$/.test(entry)) continue;
-    if (basename(readCommand(Number(entry))[0]?.split(' ')[0] ?? '') !== 'agent-browser') continue;
+  return entries
+    .filter((entry) => /^\d+$/.test(entry))
+    .map((entry) => ({ pid: Number(entry), args: readCommand(Number(entry)) }))
+    .filter(({ args }) => basename(args[0]?.split(' ')[0] ?? '') === 'agent-browser');
+}
+
+/** One that still runs, such as a wait for a page. Only commands are started with an address to attach to. */
+const hasCommand = (): boolean => toolProcesses().some(({ args }) => args.includes('--cdp'));
+
+/** Ends the process through which the agent's commands reach the browser. The next command starts another. */
+function detachController(): void {
+  for (const { pid } of toolProcesses()) {
     try {
-      process.kill(Number(entry), 'SIGKILL');
+      process.kill(pid, 'SIGKILL');
     } catch {
       // It has just ended, or belongs to somebody else.
     }

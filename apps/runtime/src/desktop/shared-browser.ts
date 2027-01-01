@@ -18,7 +18,7 @@ export class SharedBrowser {
   readonly #listeners = new Set<() => void>();
   /** The connections of people who took it. */
   readonly #holders = new Set<object>();
-  /** The agent used it since a person last had it, in this turn. */
+  /** Commands used it since a person last had it, in this turn or just now. */
   #driving = false;
   #asked: MachineBrowser['asked'] = null;
   #opened: MachineBrowser['opened'] = null;
@@ -98,6 +98,13 @@ export class SharedBrowser {
     if (this.#done !== text) return 'held';
     this.#done = undefined;
     return 'free';
+  }
+
+  /** No command came for a while. What was asked stays. */
+  rest(): void {
+    if (!this.#driving) return;
+    this.#driving = false;
+    this.#changed();
   }
 
   /** The turn is over, so nobody waits for an answer, and the agent is done with the browser. */

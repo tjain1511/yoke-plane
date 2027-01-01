@@ -184,6 +184,7 @@ async function main(): Promise<void> {
   const isChromium = !readFileSync(`${DIRECTORY}/browser`, 'utf8').includes('firefox');
 
   console.log('an agent begins a sign-in');
+  desktop.turnStarted();
   await did('open', `${SITE}/start`);
   await did('fill', '#name', 'half');
   const driven = await pageSays('/signin');
@@ -270,10 +271,31 @@ async function main(): Promise<void> {
     assert.equal(running.length, 1);
   }
 
+  console.log('a person types a command, and no turn runs');
+  desktop.turnEnded();
+  await did('tab');
+  if (isChromium) {
+    const typed = Date.now();
+    assert.equal(controller().length, 1);
+    assert.ok(!controller()[0]?.command.includes('--cdp'), 'what stays attached looks like a command');
+    // A command that runs longer than the limit is left alone.
+    const long = agent('wait', '70000');
+    await sleep(65_000);
+    assert.ok(controller().some(({ command }) => command.includes('--cdp')));
+    note(`a long command: ${JSON.stringify(await long)}`);
+    const driving = () => desktop.browserState?.driving;
+    assert.equal(driving(), true);
+    while (controller().length > 0 && Date.now() - typed < 180_000) await sleep(250);
+    assert.equal(controller().length, 0);
+    assert.equal(driving(), false);
+    note(`nothing is attached ${seconds(typed)} s after it was typed`);
+    await pageSays('/after-crash');
+  }
+
   console.log('the machine is paused and woken');
   await did('open', `${SITE}/start`);
   const before = (await pageSays('/signin')).cookie;
-  desktop.endAgentRequests();
+  desktop.turnEnded();
   const closing = Date.now();
   await desktop.close();
   note(`closed in ${String(Date.now() - closing)} ms`);
@@ -287,7 +309,7 @@ async function main(): Promise<void> {
     for (const cookie of before.split('; ')) assert.ok(after.includes(cookie), `lost ${cookie}`);
 
   console.log('a setting takes the browser from agents');
-  desktop.endAgentRequests();
+  desktop.turnEnded();
   desktop.letAgentBrowse(false);
   await eventually('a browser without a port', () => {
     const command = isChromium ? browserProcess()?.command : firefox()?.command;

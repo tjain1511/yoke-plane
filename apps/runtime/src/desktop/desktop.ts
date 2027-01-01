@@ -108,8 +108,11 @@ export class Desktop {
   letAgentBrowse(may: boolean): void {
     if (this.#browser) this.#browser.agentMayUse = may;
   }
-  endAgentRequests(): void {
-    this.#browser?.shared.forget();
+  turnStarted(): void {
+    this.#browser?.turnStarted();
+  }
+  turnEnded(): void {
+    this.#browser?.turnEnded();
   }
 
   /** How long the display takes to answer now. Null while there is none. */

@@ -12,7 +12,7 @@ import {
   type PluginRequestFrame,
   type SkillRequestFrame,
 } from '@yoke/testing/control-plane';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from './config.ts';
 import { runtimeUrl } from './connection.ts';
 import type { Desktop } from './desktop/desktop.ts';
@@ -94,16 +94,17 @@ describe('configuration', () => {
 
 describe('the shared browser', () => {
   const DISPLAYED = { DISPLAY: ':7', BROWSER: '/run/yoke-desktop/user/open' };
-  const desktop = (offersBrowser = true) => {
+  const desktop = (told: string[] = []) => {
     const fake: Partial<Desktop> = {
       shellEnv: DISPLAYED,
-      offersBrowser,
+      offersBrowser: true,
       browserPort: undefined,
       isOffered: true,
       browserState: undefined,
       onBrowserChange: () => undefined,
       letAgentBrowse: () => undefined,
-      endAgentRequests: () => undefined,
+      turnStarted: () => void told.push('started'),
+      turnEnded: () => void told.push('ended'),
       close: () => Promise.resolve(),
     };
     return fake as Desktop;
@@ -137,9 +138,10 @@ describe('the shared browser', () => {
 
   it('reaches the harness as plain variables, which are not masked like secrets', async () => {
     const seen: unknown[] = [];
+    const told: string[] = [];
     const plane = await startPlane();
     await startRuntime(plane, {
-      desktop: desktop(),
+      desktop: desktop(told),
       ...scripted(async function* ({ env, secretEnv }) {
         seen.push(env, secretEnv);
         yield await Promise.resolve({ type: 'turn.completed', ok: true, denied: [] });
@@ -148,6 +150,11 @@ describe('the shared browser', () => {
     plane.startTurn(T1, 'go', { secretEnv: { NAME: 'synthetic-value' } });
     await plane.turnEnd(T1);
     expect(seen).toEqual([expect.objectContaining(DISPLAYED), { NAME: 'synthetic-value' }]);
+    // The tool of the agent may stay attached between the two.
+    await vi.waitFor(() => {
+      expect(told).toHaveLength(2);
+    });
+    expect(told).toEqual(['started', 'ended']);
   });
 });
 
