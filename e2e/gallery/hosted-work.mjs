@@ -937,6 +937,8 @@ export async function steps(names, context) {
     'desktop-compact': screen.compact,
     'desktop-wake': screen.wake,
     'desktop-memory': screen.memory,
+    'desktop-form': screen.form,
+    'desktop-kept': screen.kept,
     'antigravity-models': agy.models,
     'antigravity-images': agy.images,
     'antigravity-approval': agy.approval,
