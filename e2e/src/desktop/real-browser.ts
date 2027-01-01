@@ -282,7 +282,8 @@ async function main(): Promise<void> {
   const after = (await pageSays('/woken')).cookie;
   note(`cookies before ${before}, after ${after}`);
   // The older one is not asked to close, and forgets what is a few seconds old.
-  if (isChromium) for (const cookie of before.split('; ')) assert.ok(after.includes(cookie), `lost ${cookie}`);
+  if (isChromium)
+    for (const cookie of before.split('; ')) assert.ok(after.includes(cookie), `lost ${cookie}`);
 
   console.log('a setting takes the browser from agents');
   desktop.endAgentRequests();
