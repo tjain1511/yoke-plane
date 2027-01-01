@@ -4,7 +4,7 @@
 // got, because nothing else can be read from a picture without guessing.
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { button, done, log, look, send } from './real-browser.mjs';
+import { button, content, done, log, look, send } from './real-browser.mjs';
 
 /** For the packages of the system and a browser, on a machine that has neither. */
 const INSTALL = 400_000;
@@ -183,6 +183,20 @@ export function desktop(context, tools) {
     });
   }
 
+  /** What the agent ran, and the beginning of what came back. */
+  async function noteTools(turnId) {
+    const { items } = await api('GET', `/sessions/${session()}/timeline?limit=200`);
+    for (const { event } of items.filter(({ event }) => event.turnId === turnId)) {
+      if (event.type === 'turn.failed') note(`failed: ${event.error}`);
+      if (event.type === 'tool.requested') {
+        note(`ran ${event.tool}: ${JSON.stringify(event.arguments ?? null).slice(0, 300)}`);
+      }
+      if (event.type === 'tool.completed') {
+        note(`  ok ${event.ok}: ${JSON.stringify(event.text ?? event.error ?? '').slice(0, 300)}`);
+      }
+    }
+  }
+
   /** One turn. The message does not say how the browser is used. */
   async function browser() {
     const machine = async () => (await api('GET', `/sessions/${session()}`)).machine;
@@ -192,7 +206,14 @@ export function desktop(context, tools) {
         'type a code into that page: ask me for it, wait until I am done, and answer with the heading and the word finished.';
       await start(() => page.keyboard.type(wish));
       const since = Date.now();
-      await eventually('the request of the agent', INSTALL, async () => (await machine()).browser?.asked);
+      const turnId = await lastTurn();
+      await eventually('the request of the agent', INSTALL, async () => {
+        if ((await machine()).browser?.asked) return true;
+        const { status } = await api('GET', `/sessions/${session()}/turns/${turnId}`);
+        if (/^(completed|failed|interrupted)$/.test(status)) await noteTools(turnId);
+        assert.doesNotMatch(status, /^(completed|failed|interrupted)$/, 'the turn ended without a request');
+        return false;
+      });
       note(`asked after ${seconds(since)} s: ${(await machine()).browser.asked.text}`);
       await log(page).getByText('The agent needs you in the browser').waitFor();
       await look(page, picture('browser-asked'));
@@ -202,7 +223,8 @@ export function desktop(context, tools) {
       await eventually('the person to have it', 15_000, async () => (await machine()).browser.held);
       await look(page, picture('browser-held'));
       await button(panel, 'Hand back').click();
-      const answer = await answered(await lastTurn(), 'request');
+      const answer = await answered(turnId, 'request');
+      await noteTools(turnId);
       note(`the agent: ${answer.slice(-300)}`);
       assert.match(answer, /Example Domain/i);
       assert.match(answer, /finished/i);
@@ -251,5 +273,96 @@ export function desktop(context, tools) {
     });
   }
 
-  return { open, cutoff, openPanel, browser };
+  /** After `desktop-browser`, in the same session (two turns). */
+  async function compact() {
+    await check('the harness still knows its own command, and the conversation after it', async () => {
+      await send(page, '/compact');
+      const turnId = await lastTurn();
+      const since = Date.now();
+      note(`/compact: ${JSON.stringify((await answered(turnId, '/compact')).slice(0, 300))}`);
+      note(`took ${seconds(since)} s`);
+      await noteTools(turnId);
+      await send(page, 'Without any tools: which heading did the page in the browser have?');
+      const answer = await answered(await lastTurn(), 'after /compact');
+      note(`the agent: ${answer.slice(0, 200)}`);
+      assert.match(answer, /Example Domain/i);
+    });
+  }
+
+  /** After another step, in the same session. Paused by hand, and woken by what somebody wants to open. */
+  async function wake() {
+    const paused = async () => {
+      await content(page)
+        .getByRole('button', { name: /^Status: / })
+        .click();
+      await page.getByRole('menuitem', { name: /^Pause now/ }).click();
+      await log(page)
+        .getByText(/^The machine is paused/)
+        .last()
+        .waitFor({ timeout: 120_000 });
+    };
+    const is = (name) => async () => {
+      const region = page.getByRole('region', { name });
+      const since = Date.now();
+      await button(page, name).click();
+      await region.getByText('Connected', { exact: true }).waitFor({ timeout: INSTALL });
+      note(`${name}: connected ${seconds(since)} s after the click`);
+      await look(page, picture(`woken-by-${name.toLowerCase()}`));
+      await button(region, `Close the ${name.toLowerCase()}`).click();
+      await region.waitFor({ state: 'detached' });
+    };
+    const { provider } = await api('GET', `/sessions/${session()}`);
+    if (provider.kind === 'railway') {
+      await check('a machine that cannot wake is not offered a pause', async () => {
+        await content(page)
+          .getByRole('button', { name: /^Status: / })
+          .click();
+        await page.getByRole('menu').waitFor();
+        assert.equal(await page.getByRole('menuitem', { name: /^Pause now/ }).count(), 0);
+        await page.keyboard.press('Escape');
+      });
+      return;
+    }
+    for (const name of ['Terminal', 'Desktop']) {
+      await check(`a click on ${name} wakes the paused machine`, async () => {
+        await paused();
+        await is(name)();
+      });
+    }
+  }
+
+  /** One turn with the browser, and what it takes meanwhile. Alone it begins a session. */
+  async function memory() {
+    await check('the memory of the harness and the browser at work', async () => {
+      if (!session()) {
+        await start(() => page.keyboard.type('Answer with the word ready only.'));
+        await answered(await lastTurn(), 'ready');
+      }
+      const sampler = `pss() { s=0; for p in /proc/[0-9]*; do tr '\\0' ' ' <$p/cmdline 2>/dev/null | grep -qE "$1" && s=$((s+$(awk '/^Pss:/ {print $2}' $p/smaps_rollup 2>/dev/null || echo 0)+0)); done; echo $((s/1024)); }
+while sleep 2; do echo "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo) $(pss 'desktop/firefox|^firefox') $(pss '^[^ ]*(harness/|claude|codex|agy)')"; done`;
+      const shell = await openTerminal();
+      await shell.enter(
+        `echo ${globalThis.btoa(sampler)} | base64 -d >/tmp/sampler; setsid sh /tmp/sampler >/tmp/samples 2>/dev/null & sleep 5; echo "sampling-$((40+2))"`,
+      );
+      await shell.printed.getByText('sampling-42').waitFor({ timeout: 60_000 });
+      await shell.close();
+      await send(
+        page,
+        'In the browser of this session open https://en.wikipedia.org/wiki/Main_Page, https://github.com/mozilla and ' +
+          'https://news.ycombinator.com, each in a tab of its own, and give one heading of each. Leave the tabs open.',
+      );
+      const turnId = await lastTurn();
+      note(`the agent: ${(await answered(turnId, 'three sites')).slice(0, 300)}`);
+      await noteTools(turnId);
+      const { printed, enter, close } = await openTerminal();
+      await enter(
+        `pkill -f /tmp/sampler; clear; echo "least available, Firefox, harness in MB: $(sort -n /tmp/samples | head -1)"; echo "most of the harness: $(sort -nk3 /tmp/samples | tail -1)"; echo "most of Firefox: $(sort -nk2 /tmp/samples | tail -1)"; grep -h oom_kill /proc/vmstat; echo "sampled-$((40+2))"`,
+      );
+      await printed.getByText('sampled-42').waitFor({ timeout: 30_000 });
+      note((await printed.innerText()).slice(-500));
+      await close();
+    });
+  }
+
+  return { open, cutoff, openPanel, browser, compact, wake, memory };
 }
