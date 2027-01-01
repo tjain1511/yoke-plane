@@ -146,7 +146,19 @@ describe('MCP servers on the machine of a session', () => {
     const { server, user } = await open([]);
     server
       .on('GET /api/v1/orgs/acme/connectors', () => Response.json(listConnectors([])))
-      .on(`GET ${path}/machine-sign-ins`, () => Response.json({ items: MACHINE_SIGN_INS }))
+      .on(`GET ${path}/machine-sign-ins`, () =>
+        Response.json({
+          items: [
+            ...MACHINE_SIGN_INS,
+            {
+              name: 'short',
+              url: 'https://short.example.test/mcp',
+              place: 'harness',
+              problem: 'not_renewable',
+            },
+          ],
+        }),
+      )
       .on(`POST ${path}/machine-sign-ins`, () =>
         Response.json({ connectorId: CONNECTOR_IDS.sketches, created: true }),
       );
@@ -155,10 +167,13 @@ describe('MCP servers on the machine of a session', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText('https://sketches.example.test/mcp')).toBeVisible();
     expect(dialog.getByText(/Check that the address is the one you signed in to/)).toBeVisible();
+    expect(dialog.getByText(/the server gave nothing to renew it with/)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: /sign-in to short/ })).toBeNull();
     expect(await axeViolations(await screen.findByRole('dialog'))).toEqual([]);
     await user.click(dialog.getByRole('button', { name: 'Use the sign-in to sketches in all my sessions' }));
     expect(await dialog.findByText(/sketches is now one of your connectors/)).toBeVisible();
-    expect(server.callsTo(`POST ${path}/machine-sign-ins`)[0]?.body).toEqual(MACHINE_SIGN_INS[0]);
+    const { problem: _none, ...wanted } = MACHINE_SIGN_INS[0] ?? { problem: null };
+    expect(server.callsTo(`POST ${path}/machine-sign-ins`)[0]?.body).toEqual(wanted);
   });
 });
 

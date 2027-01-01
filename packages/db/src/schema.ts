@@ -555,6 +555,7 @@ export interface Database {
     client_secret_id: string | null;
     client_auth_method: string | null;
     client_secret_expires_at: Date | null;
+    client_callback_port: number | null;
     updated_by: string;
     updated_at: Date;
   };

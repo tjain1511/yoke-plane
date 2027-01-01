@@ -26,6 +26,7 @@ const withStatus = (status: 'signed_out' | 'sign_in_again'): ConnectorDetail => 
   harnesses: [{ harness: 'claude-code', status, signedInAt: null }],
 });
 const ONE = `${API}/${signedIn.id}`;
+const CHECK = 'POST /api/v1/orgs/acme/connector-address-checks';
 const START = `POST ${ONE}/harness-sign-ins`;
 const FINISH = `${START}/${SIGN_IN_ID}`;
 const CANCEL = `DELETE ${ONE}/harness-sign-ins/${SIGN_IN_ID}`;
@@ -37,7 +38,7 @@ const started: ConnectorHarnessSignInStart = {
 
 function open(path: string, connector: ConnectorDetail = signedIn) {
   const server = answerSettings(new FakeServer(ME_HERE), { connectors: [connector] });
-  server.on(`GET ${ONE}`, () => Response.json(connector));
+  server.on(`GET ${ONE}`, () => Response.json(connector)).on(CHECK, () => Response.json({ kind: 'sign_in' }));
   return { server, ...renderApp(`${PAGES}${path}`, server) };
 }
 
@@ -109,7 +110,7 @@ describe('a connector that the harness connects to', () => {
   it('is signed out of after a question that says what stays', async () => {
     const { server, user, container } = open(`/${signedIn.id}`);
     expect(await screen.findByText(/calls do not pass the connector gateway/)).toBeVisible();
-    expect(screen.queryByRole('heading', { name: /OAuth client/ })).toBeNull();
+    expect(screen.getByRole('heading', { name: /OAuth client/ })).toBeVisible();
     expect(await axeViolations(container)).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     const question = within(await screen.findByRole('alertdialog'));
@@ -122,9 +123,76 @@ describe('a connector that the harness connects to', () => {
   });
 });
 
+describe('a server that registers nobody', () => {
+  const PUT = `PUT ${ONE}/oauth`;
+  const signedOut = withStatus('signed_out');
+  const entered: ConnectorDetail = {
+    ...signedOut,
+    oauth: {
+      ...{ status: 'signed_out', issuer: null, scopes: [] },
+      client: { clientId: 'own-application', source: 'entered', hasSecret: true, callbackPort: 28_431 },
+    },
+  };
+
+  it('is not offered to sign in to before somebody entered a client', async () => {
+    const { server, user } = open(`/${signedIn.id}`, signedOut);
+    server.on(CHECK, () => Response.json({ kind: 'own_application' }));
+    await user.click(await screen.findByRole('button', { name: 'Enter a client ID' }));
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/^http:\/\/localhost:2\d{4}\/callback$/)).toBeVisible();
+    expect(await axeViolations(document.body)).toEqual([]);
+    const port = dialog.getByRole('textbox', { name: 'Port' });
+    await user.clear(port);
+    await user.type(port, '80');
+    await user.type(dialog.getByRole('textbox', { name: 'Client ID' }), 'own-application');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(port).toHaveAccessibleDescription(/from 1024 to 65535/);
+    await user.clear(port);
+    await user.type(port, '28431');
+    expect(dialog.getByText('http://localhost:28431/callback')).toBeVisible();
+    await user.type(dialog.getByLabelText('Client secret'), 'synthetic-client-secret');
+    server.on(PUT, () => Response.json(entered)).on(START, () => Response.json(started));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(server.callsTo(PUT)[0]?.body).toEqual({
+      client: {
+        ...{ clientId: 'own-application', clientSecret: 'synthetic-client-secret', callbackPort: 28_431 },
+      },
+      scopes: [],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
+    expect(await screen.findByText(/needs exactly/)).toHaveTextContent('http://localhost:28431/callback');
+  });
+
+  it('tells whoever does not manage the connector who can', async () => {
+    const { server } = open(`/${signedIn.id}`, { ...signedOut, scope: 'organization', manageable: false });
+    server.on(CHECK, () => Response.json({ kind: 'own_application' }));
+    expect(await screen.findByText(/An administrator has to make an application/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Sign in|Enter a client/ })).toBeNull();
+  });
+
+  it('points to the connector with the same address that the person is signed in to', async () => {
+    const { server } = open(`/${signedIn.id}`, signedOut);
+    const other = { ...signedIn, id: CONNECTOR_IDS.design, displayName: 'Kept sketches' };
+    server.on(CONNECTORS, () => Response.json(listConnectors([signedOut, other])));
+    expect(await screen.findByText(/You are signed in to Kept sketches/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'that connector' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(CONNECTOR_IDS.design),
+    );
+  });
+
+  it('asks for the client while the connector is set up', async () => {
+    const { server } = open(`/new?connector=${signedIn.id}`, signedOut);
+    server.on(CHECK, () => Response.json({ kind: 'own_application' }));
+    expect(await screen.findByRole('textbox', { name: 'Client ID' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+  });
+});
+
 describe('adding one', () => {
   const proceed = () => screen.getByRole('button', { name: 'Continue' });
-  const CHECK = 'POST /api/v1/orgs/acme/connector-address-checks';
 
   it('asks who connects, after the address has been looked at', async () => {
     const { server, user, container } = open('/new', withStatus('signed_out'));

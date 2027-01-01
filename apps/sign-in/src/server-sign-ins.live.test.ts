@@ -20,7 +20,9 @@ it.each(['claude-code', 'codex'])('signs in with %s, and only where that is allo
   };
   try {
     const path = `/server-sign-ins/${randomUUID()}`;
-    expect(await ask(strict, 'PUT', path, wanted)).toMatchObject({ problem: 'refused' });
+    expect(await ask(strict, 'PUT', path, wanted)).toMatchObject({
+      ...{ problem: 'refused', message: expect.stringContaining('this installation') as string },
+    });
     expect(server.log).toEqual([]);
 
     const started = ServerSignInStarted.parse(await ask(open, 'PUT', path, wanted));

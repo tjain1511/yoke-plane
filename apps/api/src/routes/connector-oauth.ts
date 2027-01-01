@@ -25,6 +25,7 @@ import {
   lockConnector,
   markSignInRequired,
   putConnectorOAuth,
+  removeConnectorHarnessSignIns,
   revokeConnectorCredential,
   type TenantContext,
   type Trx,
@@ -77,6 +78,12 @@ function requireOAuth(connector: Connector): string {
   throw new ApiError('validation_failed', 'this connector is not signed in to with OAuth');
 }
 
+/** The same for one that the gateway connects to. */
+function requireGateway(connector: Connector): string {
+  if (connector.harnesses === null) return requireOAuth(connector);
+  throw new ApiError('validation_failed', 'the harness signs in to this connector, and not the platform');
+}
+
 /**
  * Signing in to connectors, by people in their browsers. Takes no `Idempotency-Key`: a start makes a
  * new address each time, and the record of the settings would hold a hash of the client secret.
@@ -91,6 +98,15 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
       const connector = await manageableConnector(call);
       requireOAuth(connector);
       const input = parse(PutConnectorOAuth, request.body);
+      const forHarness = connector.harnesses !== null;
+      if (input.client && (input.client.callbackPort !== undefined) !== forHarness) {
+        const why = forHarness
+          ? 'required for a connector of a harness'
+          : 'only for a connector of a harness';
+        throw new ApiError('validation_failed', `the callback port is ${why}`, {
+          details: { fields: [{ path: 'client.callbackPort', message: why }] },
+        });
+      }
       const before = await getConnectorOAuth(trx, call.ctx, connector.id);
       const client = await clientFrom(call, connector, before?.client ?? null, input.client);
       const kept = client?.clientId === before?.client?.clientId && client?.source === before?.client?.source;
@@ -99,6 +115,12 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
         signIns = await endAll(call, connector.id);
         if (before.client?.secretId) await secrets.revoke(trx, call.ctx, before.client.secretId);
       }
+      // What a harness keeps of a sign-in belongs to the client, also where it registered that one itself.
+      const ofHarness =
+        forHarness && !kept
+          ? await removeConnectorHarnessSignIns(trx, call.ctx, { connectorId: connector.id })
+          : [];
+      for (const secretId of ofHarness) await secrets.revoke(trx, call.ctx, secretId);
       await putConnectorOAuth(trx, call.ctx, {
         connectorId: connector.id,
         value: {
@@ -114,7 +136,7 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
         clientId: client?.clientId ?? null,
         source: client?.source ?? null,
         scopes: input.scopes,
-        signInsEnded: signIns.length,
+        signInsEnded: signIns.length + ofHarness.length,
       });
       return { ctx: call.ctx, ending: signIns, detail: await detailOf(call, connector.id) };
     });
@@ -142,8 +164,8 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
         });
       } else await secrets.rotate(trx, ctx, secretId, input.clientSecret);
     }
-    const { clientId } = input;
-    return { source: 'entered', clientId, secretId, authMethod: null, secretExpiresAt: null };
+    const { clientId, callbackPort = null } = input;
+    return { source: 'entered', clientId, secretId, authMethod: null, secretExpiresAt: null, callbackPort };
   }
 
   /** Ends every sign-in to a connector here, and returns them to end them at the server. */
@@ -163,7 +185,7 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
     const { url, stored } = await runInTenant(deps, request, reply, async (call) => {
       const { connector } = await credentialTarget(call);
       return {
-        url: requireOAuth(connector),
+        url: requireGateway(connector),
         stored: await getConnectorOAuth(call.trx, call.ctx, connector.id),
       };
     });
@@ -176,7 +198,7 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
       const { trx, ctx, now } = call;
       await stayMember(call);
       const { connector, holder } = await credentialTarget(call);
-      requireOAuth(connector);
+      requireGateway(connector);
       const clientId = await storeClient(call, connector, found, stored);
       const { server, resource, scopes } = found.resource;
       const expiresAt = new Date(now.getTime() + SIGN_IN_MS);
@@ -260,7 +282,8 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
               name: `${connector.name} client`,
               value: clientSecret,
             });
-      client = { source: 'registered', clientId, secretId, authMethod, secretExpiresAt };
+      const callbackPort = null;
+      client = { source: 'registered', clientId, secretId, authMethod, secretExpiresAt, callbackPort };
     } else if (client === null || (!registered && client.clientId !== asked?.client?.clientId)) {
       throw new ApiError('conflict', 'the settings of the connector changed meanwhile, please try again');
     }

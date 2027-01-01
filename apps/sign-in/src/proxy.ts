@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 export class OutboundProxy {
   readonly #server: Server;
   readonly #sockets = new Set<Socket>();
+  #hasRefused = false;
 
   private constructor(allowPrivate: boolean) {
     const lookup: { lookup?: LookupFunction } = allowPrivate ? {} : { lookup: publicLookup };
@@ -22,6 +23,7 @@ export class OutboundProxy {
     this.#server = createServer((request, response) => {
       const url = URL.parse(request.url ?? '');
       if (!allowPrivate || url?.protocol !== 'http:') {
+        this.#hasRefused = true;
         response.writeHead(403).end();
         return;
       }
@@ -40,6 +42,7 @@ export class OutboundProxy {
     this.#server.on('connect', (request, socket: Socket, head) => {
       const target = URL.parse(`https://${request.url ?? ''}`);
       const refuse = (status: string) => {
+        this.#hasRefused ||= status.startsWith('403');
         socket.end(`HTTP/1.1 ${status}\r\n\r\n`);
       };
       socket.on('error', () => undefined);
@@ -79,10 +82,16 @@ export class OutboundProxy {
     return proxy;
   }
 
+  /** Whether an address was asked for that is not allowed here. */
+  get hasRefused(): boolean {
+    return this.#hasRefused;
+  }
+
   get url(): string {
     return `http://127.0.0.1:${String((this.#server.address() as AddressInfo).port)}`;
   }
 
+  /** Safe to repeat. */
   async close(): Promise<void> {
     const closed = new Promise((resolve) => this.#server.close(resolve));
     for (const socket of this.#sockets) socket.destroy();

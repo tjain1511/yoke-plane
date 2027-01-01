@@ -1,4 +1,4 @@
-import type { RemoteServer, ServerTool, SignInPlace } from '@yoke/contracts';
+import type { MachineSignIn, RemoteServer, ServerOAuth, ServerTool } from '@yoke/contracts';
 import { SignInError, type SignInOptions } from './sign-in.ts';
 import type { VendorFetch } from './vendor-limits.ts';
 
@@ -9,7 +9,7 @@ import type { VendorFetch } from './vendor-limits.ts';
  */
 export interface ServerSignIns {
   /** In the sign-in service. Throws `SignInError`. */
-  start(server: RemoteServer, options: ServerSignInOptions): Promise<ServerSignIn>;
+  start(server: RemoteServer, options: ServerSignInOptions, oauth?: ServerOAuth): Promise<ServerSignIn>;
   /**
    * The same. Returns what the program keeps after it has renewed the access. Throws `SignInError`, with
    * `refused` when the server does not renew it any more. Never ask twice with the same credential.
@@ -17,12 +17,16 @@ export interface ServerSignIns {
   renew(server: RemoteServer, credential: string, options: ServerSignInOptions): Promise<string>;
   /** The same. What the program finds there. Null: without a sign-in. Throws `SignInError`. */
   tools(server: RemoteServer, credential: string | null, options: ServerSignInOptions): Promise<ServerTool[]>;
+  /** In the control plane. The path of the redirect address, where it is not `/callback`. */
+  callbackPath?(server: RemoteServer): string;
   /** In the control plane. When the access ends. Null: not known. */
   expiresAt(credential: string): Date | null;
   /** In the control plane. Without what renews the access, which no machine gets. */
   forMachine(credential: string): string;
   /** What of it must never be shown. Its other parts are names and addresses. */
   secrets(credential: string): string[];
+  /** As which client the program signed in, whoever registered it. Null: nobody can say. */
+  clientOf(credential: string): ServerOAuth['client'];
   /** In the control plane. For sign-ins that somebody made by hand on a machine. */
   onMachine: MachineSignInReader;
 }
@@ -30,6 +34,8 @@ export interface ServerSignIns {
 export interface ServerSignInOptions extends SignInOptions {
   /** Every connection that the vendor's program makes goes through this HTTP proxy. */
   proxy?: string | undefined;
+  /** Whether that proxy refused one of them. */
+  isBlocked?: (() => boolean) | undefined;
   /** For a harness that has no program and connects by itself. */
   fetch?: VendorFetch | undefined;
 }
@@ -57,11 +63,8 @@ export function checkAuthorizationUrl(server: RemoteServer, address: string): st
 }
 
 /** A sign-in on a machine. `key` is how the program tells its sign-ins apart. */
-export interface FoundSignIn {
+export interface FoundSignIn extends MachineSignIn {
   key: string;
-  name: string;
-  url: string;
-  place: SignInPlace;
 }
 
 /**
@@ -71,7 +74,7 @@ export interface FoundSignIn {
 export interface MachineSignInReader {
   /** Prints no credential. */
   list: string;
-  /** Only those that can be kept: an address, and nothing else that the server needs. */
+  /** Also those that cannot be kept, which say why. */
   parseList(output: string): FoundSignIn[];
   /** Prints the credential of this one and of no other. */
   take(signIn: FoundSignIn): string;

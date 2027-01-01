@@ -151,7 +151,7 @@ Newest first. Commits and runs are those of the time. Everything ran at Daytona 
 
 ### 2027-01-01 · MCP servers and connectors of Codex
 
-Codex 0.179.0 with a stand-in model and stand-in MCP servers, in a container (`codex-servers.live.test.ts`, and `server-sign-ins.live.test.ts` through the proxy of the sign-in service). A server added with `codex mcp add` in a terminal was used in the next turn, and a sign-in made there was renewed in a turn and given back. A server of `.codex/config.toml` was not started in any mode until it was enabled, and was offered again after it changed. A connector that Codex connects to followed allow, ask and deny in Plan, Ask and Auto; the file with credentials that Codex had in the turn held no refresh token, and a turn went on with a new access after the server had refused the old one. With the approval policy `never` Codex called MCP tools unasked, so the adapter does not use it with such a connector. These tests do not run in CI; those of reading the definitions and of lending sign-ins do. Not tried on the hosted installation, nor with a real model or a real server.
+Codex 0.179.0 with a stand-in model and stand-in MCP servers, in a container (`codex-servers.live.test.ts`, and `server-sign-ins.live.test.ts` through the proxy of the sign-in service). A server added with `codex mcp add` in a terminal was used in the next turn, and a sign-in made there was renewed in a turn and given back. A server of `.codex/config.toml` was not started in any mode until it was enabled, and was offered again after it changed. A connector that Codex connects to followed allow, ask and deny in Plan, Ask and Auto; the file with credentials that Codex had in the turn held no refresh token, and a turn went on with a new access after the server had refused the old one. With the approval policy `never` Codex called MCP tools unasked, so the adapter does not use it with such a connector. At a server that registers nobody it signed in and renewed with a client ID of one's own, with and without a secret. These tests do not run in CI; those of reading the definitions and of lending sign-ins do. Not tried on the hosted installation, nor with a real model or a real server.
 
 ### 2027-01-01 · What was promised, with real models
 
@@ -186,6 +186,10 @@ With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logi
 ### 2027-01-01 · Programs that a repository names for Antigravity
 
 With the real CLI 1.6.7 and a stand-in for the model, a cloned repository started MCP servers, hooks and plugins in Plan, Ask and Auto, without a question. This was so since the first version with Antigravity. Now none of them starts: 18 tests with the real CLI pass, and all 18 fail with the fix taken out. They do not run in CI; the tests of taking the files away and bringing them back do. [0034](../architecture/decisions/0034-antigravity-over-acp.md#amendment-of-2027-01-01-what-a-repository-names) has the ways, the fix and its limits.
+
+### 2027-01-01 · OAuth applications for connectors of the harness
+
+Claude Code 2.1.358 with a stand-in server that registers nobody: signed in with a public client and with one that has a secret, renewed twice, used in a turn, and kept from a machine together with its client. The machine never had the secret. The texts of failures are recorded ones of this version. Not tried at a real server that wants an application, Slack included, and not on the hosted installation.
 
 ### 2027-01-01 · Connectors that the harness connects to
 

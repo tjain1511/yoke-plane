@@ -219,7 +219,7 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
         ) : (
           <CredentialCard connector={connector} />
         )}
-        {auth === 'oauth' && !harnesses && manageable && <ClientCard connector={connector} />}
+        {auth === 'oauth' && manageable && <ClientCard connector={connector} />}
         <ToolsCard connector={connector} />
         {manageable && (
           <EndingActions

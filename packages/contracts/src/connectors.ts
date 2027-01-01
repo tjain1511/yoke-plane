@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ConnectorIds, HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { ConnectorSignInStatus } from './connector-sign-ins.ts';
-import { ConnectorHarnessView } from './harness-connectors.ts';
+import { CallbackPort, ConnectorHarnessView } from './harness-connectors.ts';
 import { PermissionMode } from './modes.ts';
 import { CredentialView } from './providers.ts';
 
@@ -264,6 +264,8 @@ export const ConnectorOAuthView = z.object({
       clientId: z.string(),
       source: z.enum(['entered', 'registered']),
       hasSecret: z.boolean(),
+      /** For a harness that connects: where its program waits for the browser. Null: at any free port. */
+      callbackPort: CallbackPort.nullable(),
     })
     .nullable(),
 });
@@ -280,6 +282,11 @@ export const PutConnectorOAuth = z.strictObject({
       clientId: z.string().trim().min(1).max(1_000),
       /** Leave it out for a public client, or to keep the stored one of the same client ID. */
       clientSecret: z.string().trim().min(1).max(4_000).optional(),
+      /**
+       * For a connector of a harness, and required there: the client is registered with the redirect address
+       * `http://localhost:<port>/callback`.
+       */
+      callbackPort: CallbackPort.optional(),
     })
     .nullable(),
   scopes: OAuthScopes.default([]),
