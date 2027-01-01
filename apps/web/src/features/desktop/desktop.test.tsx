@@ -377,7 +377,7 @@ describe('the browser that the agent shares', () => {
   it('is taken and handed back, and taken again after a break', async () => {
     const { user, first, socket } = await openDesktop(DRIVER, NOBODY);
     await user.click(screen.getByRole('button', { name: 'Take control' }));
-    expect(screen.getByText('You have control, the agent waits')).toBeInTheDocument();
+    expect(screen.getByText('You have control')).toBeInTheDocument();
     expect(first.of('hold')).toEqual([{ type: 'hold', held: true }]);
     first.drop();
     expect(await screen.findByRole('button', { name: 'Hand back' })).toBeDisabled();

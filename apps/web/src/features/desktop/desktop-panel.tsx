@@ -373,7 +373,7 @@ function Status({
     connecting: 'Connecting',
     preparing: 'Getting ready',
     connected: holding
-      ? 'You have control, the agent waits'
+      ? 'You have control'
       : viewOnly
         ? browser?.held
           ? 'Watching, a person has control'
