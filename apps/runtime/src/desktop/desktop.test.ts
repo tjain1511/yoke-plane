@@ -96,9 +96,25 @@ exec sleep 600
     await launch([url]);
     await expect(launch(['--help'])).rejects.toThrow();
     await until(
-      async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n3 tab new ${url}\n`,
+      async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n1 tab\n3 tab new ${url}\n`,
     );
     expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
+  });
+
+  it('opens Firefox for people when the controller of the agent is missing', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    const made = desktop({ installerDir: root });
+    await made.enableBrowser();
+    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$# $*" >>calls\n', { mode: 0o755 });
+    const launch = (args: string[]) =>
+      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
+    await launch([]);
+    await launch(['https://example.test/a']);
+    const calls = '0 \n1 https://example.test/a\n';
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === calls);
   });
 
   it('starts another browser while a program of the last one still holds its output', async () => {
@@ -131,6 +147,25 @@ rm ${root}/end
       expect(made.browserPort).toBeUndefined();
     }, 2_000);
     expect(await ask()).toBe('44552');
+  });
+
+  it('opens nothing but one web address', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    await desktop({ installerDir: root }).enableBrowser();
+    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nprintf "%s|" "$@" >>calls\n', { mode: 0o755 });
+    const launch = (...args: string[]) =>
+      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
+    for (const hostile of ['file:///etc/passwd', 'javascript:alert(1)', '--cdp=1', ' https://a.test', '']) {
+      await expect(launch(hostile)).rejects.toThrow();
+    }
+    await expect(launch('https://a.test', '--session')).rejects.toThrow();
+    // What a shell would make something of stays one argument.
+    const url = `https://a.test/$(touch ${root}/owned)\n; touch ${root}/owned?${'x'.repeat(20_000)}`;
+    await launch(url);
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `tab|tab|new|${url}|`);
+    await expect(stat(join(root, 'owned'))).rejects.toThrow();
   });
 
   it('opens sign-in URLs from desktop programs on the same display', async () => {
