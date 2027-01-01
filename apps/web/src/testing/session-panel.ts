@@ -4,7 +4,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 export const sessionPanel = () => screen.findByRole('complementary', { name: 'Session panel' });
 
 /** Goes to one of its tabs, and opens it for that. */
-export async function openTab(name: 'Overview' | 'Files' | 'Changes' | 'Access') {
+export async function openTab(name: 'Overview' | 'Files' | 'Changes' | 'Outputs' | 'Access') {
   if (!screen.queryByRole('tablist', { name: 'Session panel' })) {
     fireEvent.click(await screen.findByRole('button', { name: 'Session panel' }));
   }

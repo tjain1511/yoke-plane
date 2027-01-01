@@ -6,8 +6,11 @@ const ViewPreferences = z.object({
   wrap: z.boolean().catch(false),
   /** Also what git ignores. */
   ignored: z.boolean().catch(false),
-  /** Of the panel in rem, the same for all of its tabs. */
-  panelWidth: z.number().min(24).max(64).catch(32),
+  /**
+   * Of the panel in rem, the same for all of its tabs. All of their names fit at first. It had another name
+   * and 32 rem before, which was kept with every other choice, so the old one does not say what anybody chose.
+   */
+  panelRem: z.number().min(24).max(64).catch(36),
 });
 export type ViewPreferences = z.infer<typeof ViewPreferences>;
 export const PANEL_WIDTH = { smallest: 24, largest: 64 } as const;

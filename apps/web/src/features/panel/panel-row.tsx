@@ -1,9 +1,12 @@
 import { cn } from '@yoke/ui';
-import { ChevronRight, type LucideIcon, TriangleAlert } from 'lucide-react';
+import { ArrowRight, ChevronRight, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 
 /** The size of every line of the overview, whether it opens or not. */
 const LINE = 'flex min-h-9 min-w-0 items-center gap-2 text-left pointer-coarse:min-h-11';
+
+const PRESSABLE =
+  '-mx-2 w-[calc(100%+--spacing(4))] rounded-md px-2 transition-colors hover:bg-accent focus-visible:-outline-offset-2';
 
 /** How many, where the panel has more than one of something. */
 export const Count = ({ children }: { children: number }) => (
@@ -31,6 +34,31 @@ export function PanelRow({
   );
 }
 
+/** Something that has a tab of its own: how much is there, and the way to it. */
+export function LinkRow({
+  icon: Icon,
+  label,
+  summary,
+  onOpen,
+}: {
+  icon: LucideIcon;
+  label: string;
+  summary: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button type="button" className={cn(LINE, PRESSABLE)} onClick={onOpen}>
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="shrink-0">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-right text-muted-foreground">
+        {summary !== '' && <span className="sr-only">: </span>}
+        {summary}
+      </span>
+      <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
 /** What whoever shows a row decides about it. */
 export interface RowState {
   open: boolean;
@@ -38,7 +66,7 @@ export interface RowState {
 }
 
 /** As many as fit, the rest is cut off. */
-export const namesOf = (names: readonly string[]) => names.join(', ');
+export const namesOf = (names: readonly string[]) => (names.length === 0 ? 'None' : names.join(', '));
 
 interface ExpandableRowProps extends RowState {
   /** Without one, the arrow is in its place. */
@@ -79,10 +107,7 @@ export function ExpandableRow({
           type="button"
           aria-expanded={open}
           aria-controls={open ? contentId : undefined}
-          className={cn(
-            LINE,
-            '-mx-2 w-[calc(100%+--spacing(4))] rounded-md px-2 transition-colors hover:bg-accent focus-visible:-outline-offset-2',
-          )}
+          className={cn(LINE, PRESSABLE)}
           onClick={() => {
             onOpenChange(!open);
           }}
