@@ -115,7 +115,7 @@ export const fakeServerSignIns: ServerSignIns = {
       authorizationUrl: checkAuthorizationUrl(server, address.href),
       waitsMs: WAITS_MS,
       finish: async (returnAddress) => {
-        const answer = new URL(returnAddress).searchParams;
+        const answer = URL.parse(returnAddress)?.searchParams ?? new URLSearchParams({ code: returnAddress });
         const code = answer.get('code');
         if (code === null) throw new SignInError('refused', 'the server did not let you in');
         if (answer.get('state') !== state) {

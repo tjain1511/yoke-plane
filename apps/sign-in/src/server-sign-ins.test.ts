@@ -80,7 +80,7 @@ it('is only for the api, and refuses what it cannot do', async () => {
     expect((await ask(method, url, {}, 'other')).status).toBe(401);
     expect((await ask(method, url, {})).status).toBe(400);
   }
-  const other = { harness: 'antigravity', server: designs, credential: null };
+  const other = { harness: 'codex', server: designs, credential: null };
   expect(await ask('POST', '/server-tools', other)).toMatchObject({ body: { problem: 'unavailable' } });
   const { path } = await start();
   // No address at all, and one that is not of this sign-in.

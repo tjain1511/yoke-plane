@@ -159,8 +159,8 @@ const call = (name: string) => `/tool ${name} stamp {"text":"a"}`;
 describe('a connector that the harness connects to', () => {
   it('can only be added where the organization allows it', async () => {
     const list = () => ask<ConnectorList>(member, 'GET', '/connectors');
-    expect((await list()).offeredHarnesses).toEqual(['fake', 'claude-code']);
-    const other = { ...connector('personal'), harnesses: ['antigravity'] };
+    expect((await list()).offeredHarnesses).toEqual(['fake', 'claude-code', 'antigravity']);
+    const other = { ...connector('personal'), harnesses: ['codex'] };
     expect(await refusal(member, 'POST', '/connectors', other)).toEqual([422, 'connector_not_allowed']);
     const made = await create(member);
     await allow(false);

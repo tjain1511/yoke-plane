@@ -186,6 +186,40 @@ function HarnessSignInDialog({
   );
 }
 
+/** What a person brings back from the browser. */
+interface Returned {
+  label: string;
+  /** In place of what it is called in a sentence. */
+  noun: string;
+  /** Where it is. */
+  where: string;
+  hint: string;
+  isIt: (text: string) => boolean;
+  wrong: string;
+  /** What the person should know before it starts. */
+  before?: string;
+}
+const ADDRESS: Returned = {
+  label: 'Address of that page',
+  noun: 'address',
+  where:
+    'At the end your browser shows a page that cannot be opened. That is right: copy its whole address from the address bar.',
+  hint: 'It starts with http://localhost.',
+  isIt: (text) => text.includes('://'),
+  wrong: 'This is not it. It starts with http://localhost and has “code=” in it.',
+};
+const CODE: Returned = {
+  label: 'Code of that page',
+  noun: 'code',
+  where: 'At the end your browser shows a page of Antigravity with a code. Copy the code.',
+  hint: 'It is on the page at antigravity.google.',
+  isIt: () => true,
+  wrong: 'This is not it. Copy only the code that the page shows.',
+  before:
+    'Antigravity shows its terms of service (antigravity.google/terms) before it can do this, and Yoke Plane goes on for you. It does not agree to Google using your data to improve Antigravity. Start only if you accept the terms.',
+};
+const returnedOf = (harness: HarnessKind): Returned => (harness === 'antigravity' ? CODE : ADDRESS);
+
 const hostOf = (address: string) => URL.parse(address)?.host ?? 'the server';
 
 interface FormProps {
@@ -201,6 +235,7 @@ export function HarnessSignInForm({ connector, harness, leave, onDone }: FormPro
   const start = useStartConnectorHarnessSignIn(slug, connector.id);
   const [started, setStarted] = useState<ConnectorHarnessSignInStart>();
   const name = HARNESS_NAMES[harness];
+  const { noun, before } = returnedOf(harness);
   if (started) {
     return (
       <Finish
@@ -216,8 +251,9 @@ export function HarnessSignInForm({ connector, harness, leave, onDone }: FormPro
     <div className="grid grid-cols-1 gap-5">
       <p className="text-sm">
         {name} asks {hostOf(connector.url ?? '')} for a page to sign in on. You open it in your browser, and
-        bring back the address at which it ends.
+        bring back the {noun} that it ends with.
       </p>
+      {before !== undefined && <p className="text-sm">{before}</p>}
       {start.error !== null && <Failed error={start.error} harness={harness} />}
       <DialogFooter>
         {leave}
@@ -245,6 +281,7 @@ function Finish({
   const { slug } = useOrg();
   const finish = useFinishConnectorHarnessSignIn(slug, connector.id, started.id);
   const open = useEndOnLeave(started.id, useCancelConnectorHarnessSignIn(slug, connector.id));
+  const returned = returnedOf(harness);
   const [address, setAddress] = useState('');
   const [invalid, setInvalid] = useState<string>();
   if (finish.error !== null) {
@@ -260,12 +297,8 @@ function Finish({
   }
   const submit = () => {
     const input = FinishConnectorHarnessSignIn.safeParse({ returnAddress: address });
-    if (!input.success) {
-      setInvalid(
-        address.trim() === ''
-          ? 'Paste the address.'
-          : 'This is not it. It starts with http://localhost and has “code=” in it.',
-      );
+    if (!input.success || !returned.isIt(address)) {
+      setInvalid(address.trim() === '' ? `Paste the ${returned.noun}.` : returned.wrong);
       return;
     }
     setInvalid(undefined);
@@ -304,17 +337,14 @@ function Finish({
             </Button>
           </div>
         </li>
-        <li>
-          At the end your browser shows a page that cannot be opened. That is right: copy its whole address
-          from the address bar.
-        </li>
+        <li>{returned.where}</li>
         <li>Paste it here. It works once.</li>
       </ol>
       <Field
-        label="Address of that page"
+        label={returned.label}
         required
         error={invalid}
-        hint={`It starts with http://localhost. Until ${formatTime(started.expiresAt)}.`}
+        hint={`${returned.hint} Until ${formatTime(started.expiresAt)}.`}
       >
         <Input
           value={address}
@@ -340,7 +370,7 @@ function Finish({
 
 /** What to do about each problem, besides what the message says. */
 const ADVICE: Partial<Record<HarnessSignInProblem, (harness: string) => string>> = {
-  code_refused: () => 'An address works once, for a few minutes. Start again for a new one.',
+  code_refused: () => 'It works once, for a few minutes. Start again for a new one.',
   refused: (harness) => `The server said no to ${harness}, or to your account.`,
   expired: () => 'It waited for some minutes, and then ended.',
 };
