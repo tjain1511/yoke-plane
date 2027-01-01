@@ -10,7 +10,7 @@ The four tabs are one line across the top of the panel, each with its name besid
 
 | Tab | What is there | Its mark |
 | --- | --- | --- |
-| **Overview** | Background while there is something in it, Agent, Repositories, Pull requests when there are any, Artifacts, and Details, in this order. An artifact opens in place of the list, with a way back | A dot: a clone or a private network failed, or a connector needs a credential |
+| **Overview** | Background while there is something in it, Agent, Repositories, Pull requests when there are any, Artifacts, and Details, in this order. An artifact opens in place of the list, with a way back | A dot: a clone or a private network failed, a connector needs a credential, or a connection does not work |
 | **Files** | The tree and the viewers | None |
 | **Changes** | What there is to commit, push and open; the changed files. Under **Commits** the commits and how far each branch is pushed; without the machine, the branches and the commits not pushed as of the last turn | A dot: work that is only on the machine |
 | **Access** | Ports, and who has SSH access | How many ways into the machine are open |

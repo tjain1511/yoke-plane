@@ -2,6 +2,12 @@
 
 _Last updated: 2027-01-01._
 
+## Connections that fail no longer stop chats (M18-07, 2027-01-01)
+
+A turn starts without a connection that cannot be used, and says so once in the conversation, to the agent, in the panel and to administrators. **Sessions need this connection** on its page, or the setting `connections.whenUnavailable`, keeps the old behaviour. Default connections can be left out for one session, before the first message and later. Skills, plugins, connectors and git accounts degrade in the same way ([decision 0042](../architecture/decisions/0042-connections.md), [what people see](../product/connections.md)). One migration adds the columns and the table `session_unavailable`.
+
+Checked with the fake harness, the local provider and a stand-in for AWS IAM Identity Center: tests of the domain, the api, the worker, the runtime and the web app, and the scenario `connections.e2e.ts`. Not verified: a real Identity Center, whether the three real harnesses tell people what the note says, and a real machine whose optional private network is down. Known limits: AWS does not say when a login ends that renews itself, so nothing warns before that; and a source that does not answer delays each turn by up to ten seconds.
+
 ## Waking a machine without a message, and clearing a conversation (2027-01-01)
 
 A paused machine wakes from **Terminal**, **Desktop**, the status in the header, the panel, the conversation or the menu of a session. One that is gone is replaced after a question, and **Pause now** pauses early. **Clear conversation** (`/clear`) lets the agent start over on the same machine ([decision 0050](../architecture/decisions/0050-machines-without-messages.md)). Checked with the fake harness and the local provider: tests of the domain, the API, the worker and the web app, two end-to-end scenarios and a step of the browser walk-through. For Claude Code, Codex and Antigravity only what their adapters start after a clear is tested, not a real CLI. Not verified: any real provider. By their capabilities Daytona and AWS EC2 can wake, and Railway can only start a new machine. Not on the hosted installation.
