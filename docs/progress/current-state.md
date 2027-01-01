@@ -48,8 +48,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
 - A real phone, Safari and Firefox as the browser of a person, a screen reader.
-- Six corrections of 2027-01-02 that have tests and wait for a deployment ([evidence](#2027-01-02--six-findings-of-the-hosted-checks)).
-- Two corrections of 2027-01-01 that have tests and wait for a deployment: **Pause machine**, **Wake machine** and **Start machine** in the lists of sessions, and the words beside what a stop of Antigravity ended.
+- Corrections that have tests and were not seen on the hosted installation: what a **Stop all** and a stop of Antigravity say, `agent-browser` letting go between turns ([evidence](#2027-01-02--six-findings-of-the-hosted-checks)), and questions to a machine in the moment of waking, which wait for a deployment.
 
 What each task still lacks is in [tasks.md](tasks.md).
 
@@ -110,7 +109,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 - A one-time SSH name works from anywhere until its grant ends (8 hours by default, decision 0039). The SSH endpoint has no limit per address.
 - Pages of ports share the certificate limit of the default address of an installation. A domain of its own avoids that.
 - The browser of the desktop is Chromium or Chrome on new machines. Machines that have Firefox keep it until they are replaced, and that one still says that it is automated, so a site can refuse a sign-in. The same goes for a machine whose kernel does not allow Chromium's sandbox. At EC2 a pause shuts the machine down, and the browser is not asked first: a sign-in of its last 30 seconds can be lost.
-- The files and changes of a session that are asked for in the first moment after a machine woke can go over the connection from before the pause. Then that question ends after 20 seconds with an error and has to be asked again. Known from the code, not seen.
+- What ends a process, removes an MCP server or keeps an artifact in the first moment after a machine woke can go over the connection from before the pause. Then it ends after 20 seconds with an error and has to be done again. It is not repeated by itself, because it could happen twice. Known from the code, not seen.
 - A session that ends while its desktop is open asks for the machine once more, which is refused and only seen in the console. A letter typed right after the first click into a new window of the desktop can be lost.
 - A path in inline code, without a link, is not clickable in a message.
 - If the api stops between a revocation and its audit entry, the log has `access.revoked` without `access.ended` (decision 0018).
@@ -150,9 +149,22 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-02 · Lists, waking and the time limit, hosted
+
+On the hosted installation at `47babe4`, at Daytona with Claude Code and Haiku 5.5. The names are steps of `e2e/hosted-live.sh`.
+
+| Step | Result |
+| --- | --- |
+| `list-actions`: the menu of a row in **All sessions** and in the sidebar, two runs | Passes. Paused after 5 to 6 s, awake after 3 to 4 s, a new machine after 20 to 23 s and a question |
+| `wake-race`: **Terminal** and **Desktop** in the first moment in which the machine runs, four times each, two runs | Passes, 16 of 16. A terminal after 1.4 s, a desktop with its first picture after 1.7 to 2.2 s |
+| `desktop-wake`: a click that wakes the paused machine | Passes. A terminal after 4.5 s, a desktop after 4.9 s |
+| `time-limit`: a machine with a life of 7 minutes and a command in the background | Passes: "The machine reached its time limit. What the agent had left running ended with it." Nothing asks for the message again |
+
+One answer 422 in the console, in the second run of `wake-race`. The page had asked for the processes of the machine 0.2 s before its runtime connected anew. Such a question is now asked again over the new connection, as one for a terminal is. That has a test that failed before, and is not deployed.
+
 ### 2027-01-02 · Six findings of the hosted checks
 
-Corrected with a test that failed before, except where it says otherwise. None of it ran on the hosted installation yet.
+Corrected with a test that failed before, except where it says otherwise. The first two were then seen on the hosted installation, at Daytona with Claude Code; the others were not.
 
 | Finding | Cause | Now |
 | --- | --- | --- |
@@ -224,7 +236,7 @@ On the hosted installation at `08f6dc4`, with Haiku 5.5, `gpt-6-luna` and Gemini
 
 Also `machine-servers` passed again. In All sessions (`sessions-list`), pinning, renaming, archiving two at once and ending one passed.
 
-**Found and fixed, not deployed yet:** **Pause machine** in the lists said that the machine was pausing and asked nothing of the server; waking and starting there had the same fault. After a stop of Antigravity one of its commands was called "Stopped by the agent".
+**Found and fixed after this run:** **Pause machine** in the lists said that the machine was pausing and asked nothing of the server; waking and starting there had the same fault. After a stop of Antigravity one of its commands was called "Stopped by the agent".
 
 **Runs that did not count:** in three, Codex declined to start the background work; in two at the first use of the browser, one at Railway, it ended without asking for a person. The steps now ask again in the first case.
 

@@ -435,6 +435,138 @@ export function promises(context, tools) {
     });
   }
 
+  const machineOf = async (id) => (await api('GET', `/sessions/${id}`)).machine;
+  /** Looked at often, so that what comes next meets the machine in its first moments. */
+  async function becomes(id, status, after = 0) {
+    for (let since = Date.now(); Date.now() - since < TURN; await page.waitForTimeout(150)) {
+      const machine = await machineOf(id);
+      if (machine?.status === status && machine.generation > after) return;
+    }
+    throw new Error(`waited in vain for a machine that is ${status}`);
+  }
+  /** The same menu, where a person finds a session: among all of them, and in the sidebar. */
+  const places = (title) => {
+    const inList = (list) => list.getByRole('listitem').filter({ hasText: title });
+    const choose = async (row, item) => {
+      await row.hover();
+      await button(row, `More options for ${title}`).click();
+      await page.getByRole('menuitem', { name: item }).click();
+    };
+    return {
+      'All sessions': async (item) => {
+        await page.goto(at('/sessions'));
+        await choose(inList(page.getByRole('main').getByRole('list', { name: 'Sessions' })), item);
+      },
+      'the sidebar': async (item) => {
+        // From a page that says nothing of this session.
+        await page.goto(at('/settings'));
+        await choose(inList(page.getByRole('navigation', { name: 'Main' })).last(), item);
+      },
+    };
+  };
+
+  /** One turn, and one session: its machine is paused, woken and started from both lists. */
+  async function listActions() {
+    const title = `list actions ${tag}`;
+    const id = await begin('list actions', { firstMessage: 'Reply "ok" only.' });
+    await ended(await lastTurn(), 'of the session for the lists');
+    for (const [place, choose] of Object.entries(places(title))) {
+      await check(`a machine is paused and woken from ${place}`, async () => {
+        let since = Date.now();
+        await choose(/^Pause machine/);
+        await becomes(id, 'paused');
+        note(`paused after ${Date.now() - since} ms`);
+        since = Date.now();
+        await choose(/^Wake machine/);
+        await becomes(id, 'running');
+        note(`awake after ${Date.now() - since} ms`);
+        await look(page, picture(`woken-from-${place.replaceAll(' ', '-')}`));
+      });
+      await check(`a new machine is started from ${place}, after a question`, async () => {
+        const { generation } = await machineOf(id);
+        await context.end(id);
+        await api('PATCH', `/sessions/${id}`, { status: 'open' });
+        await choose(/^Start machine/);
+        const question = page.getByRole('alertdialog', { name: 'Start a new machine?' });
+        await look(page, picture(`start-from-${place.replaceAll(' ', '-')}`));
+        const since = Date.now();
+        await button(question, 'Start machine').click();
+        await becomes(id, 'running', generation);
+        note(`another machine after ${Date.now() - since} ms`);
+      });
+    }
+  }
+
+  /**
+   * After `list-actions`, in its session: opened in the first moment in which the machine counts as running.
+   * The connection of before the pause can still be there then, and it leads nowhere.
+   */
+  async function wakeRace() {
+    const id = session();
+    const choose = places(`list actions ${tag}`)['the sidebar'];
+    const opened = async (name) => {
+      const region = page.getByRole('region', { name });
+      const since = Date.now();
+      await button(page, name).click();
+      await region.getByText(/^(Connected|The agent uses the browser)$/).waitFor({ timeout: TURN });
+      if (name === 'Desktop') {
+        // Connected is not enough: the first picture takes the place of the words.
+        await region.locator('canvas').first().waitFor();
+        await region.getByText('Connecting to the desktop').waitFor({ state: 'detached', timeout: 30_000 });
+      }
+      const text = `${name}: there ${Date.now() - since} ms after the click`;
+      await button(region, `Close the ${name.toLowerCase()}`).click();
+      await region.waitFor({ state: 'detached' });
+      return text;
+    };
+    await check('both are there before the first pause', async () => {
+      await page.goto(at(`/sessions/${id}`));
+      for (const name of ['Terminal', 'Desktop']) note(await opened(name));
+    });
+    for (const round of [1, 2, 3, 4])
+      for (const name of ['Terminal', 'Desktop'])
+        await check(`${name} opens right after the machine woke, ${round}`, async () => {
+          await choose(/^Pause machine/);
+          await becomes(id, 'paused');
+          await page.goto(at(`/sessions/${id}`));
+          await log(page).waitFor();
+          await api('POST', `/sessions/${id}/machine/wake`, {});
+          await becomes(id, 'running');
+          note(await opened(name));
+          assert.equal(await page.getByText('could not be reached').count(), 0);
+        });
+  }
+
+  /** One turn that is answered, and a command that outlives it until the machine reaches its time limit. */
+  async function timeLimit() {
+    await check('the end of the machine does not ask for a message again that was answered', async () => {
+      await begin('time limit', {
+        maxLifetimeSeconds: 420,
+        firstMessage:
+          'Start the command "sleep 3000" with your Bash tool and run_in_background set to true. Do not wait ' +
+          'for it. Then reply "it runs" only.',
+      });
+      const turnId = await lastTurn();
+      await eventually('the answer, with the command still at work', TURN, async () => {
+        const states = (await events()).filter(
+          (event) => event.turnId === turnId && event.type === 'agent.state',
+        );
+        return states.at(-1)?.state === 'waiting';
+      });
+      await look(page, picture('time-limit-before'));
+      const ending = page.getByText(/What the agent had left running ended with it\./);
+      await ending.waitFor({ timeout: 900_000 });
+      note(`the page: ${await ending.innerText()}`);
+      assert.match(await ending.innerText(), /time limit/);
+      assert.equal(await page.getByText('This turn was stopped by the platform').count(), 0);
+      const end = (await events()).find((event) => event.type === 'turn.interrupted');
+      assert.equal(end?.backgroundOnly, true);
+      await look(page, picture('time-limit-after'));
+      await page.reload();
+      await ending.waitFor({ timeout: 30_000 });
+    });
+  }
+
   /** After a step whose session has a machine: it is destroyed, and the page starts another one. */
   async function another() {
     await check('after the end of a machine the page starts a new one', async () => {
@@ -472,5 +604,8 @@ export function promises(context, tools) {
     'panel-tour': panel,
     'sessions-list': sessions,
     'machine-again': another,
+    'list-actions': listActions,
+    'wake-race': wakeRace,
+    'time-limit': timeLimit,
   };
 }

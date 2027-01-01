@@ -70,22 +70,34 @@ export async function createWorkspaceRequest(
   return id;
 }
 
-/** What this machine was not asked yet, oldest first. Each is returned once. */
+/** These change something. All others only look. */
+const DEEDS: readonly WorkspaceTask['kind'][] = ['keep', 'remove_server', 'end_process'];
+
+/**
+ * What this machine was not asked yet, oldest first. Each is returned once. With `repeat`, for a new connection
+ * of the runtime, also what the one before may have lost, unless it could be done twice.
+ */
 export async function takeWorkspaceRequests(
   trx: Trx,
   { organizationId, machineId }: RuntimeBinding,
-  now: Date,
+  { now, repeat = false }: { now: Date; repeat?: boolean },
 ): Promise<WorkspaceAsk[]> {
-  const due = await trx
+  const open = trx
     .selectFrom('workspace_requests')
     .select('id')
     .where('organization_id', '=', organizationId)
     .where('session_vm_id', '=', machineId)
-    .where('sent_at', 'is', null)
+    .where('outcome', 'is', null)
     .where('expires_at', '>', now)
-    .forUpdate()
-    .skipLocked()
-    .execute();
+    .forUpdate();
+  // What the last connection takes at this moment is waited for, and then repeated.
+  const due = await (
+    repeat
+      ? open.where((eb) =>
+          eb.or([eb('sent_at', 'is', null), eb(sql<string>`task ->> 'kind'`, 'not in', DEEDS)]),
+        )
+      : open.where('sent_at', 'is', null).skipLocked()
+  ).execute();
   if (due.length === 0) return [];
   const ids = due.map(({ id }) => id);
   const rows = await trx
