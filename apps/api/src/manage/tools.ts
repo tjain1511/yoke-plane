@@ -116,8 +116,8 @@ export const MANAGE_TOOLS: readonly ManageTool[] = [
   }),
   tool({
     name: 'answer_approval',
-    description: 'Allows or denies a tool call that waits for an answer.',
-    input: AnswerApproval.extend({ ...inSession, approvalId: Id }),
+    description: 'Allows or denies a tool call that waits for an answer. The answer is for this call only.',
+    input: z.object({ decision: AnswerApproval.shape.decision, ...inSession, approvalId: Id }),
     request: ({ sessionId, approvalId, decision }) => ({
       method: 'POST',
       path: `${session(sessionId)}/approvals/${approvalId}`,

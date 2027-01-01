@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CreateConnector, PutConnectorCredential, PutConnectorToolRule, UpdateConnector } from './index.ts';
+import {
+  AnswerApproval,
+  CreateConnector,
+  PutConnectorCredential,
+  PutConnectorToolRule,
+  UpdateConnector,
+} from './index.ts';
 
 const http = {
   name: 'x',
@@ -63,4 +69,13 @@ it('locks only rules of the connector that are not allow', () => {
 
 it('refuses a credential that could add another header', () => {
   expect(PutConnectorCredential.safeParse({ credential: 'a\r\nX: b' }).success).toBe(false);
+});
+
+it('remembers only an answer that allows', () => {
+  const accepted = (input: object) => AnswerApproval.safeParse(input).success;
+  expect(accepted({ decision: 'allow' })).toBe(true);
+  expect(accepted({ decision: 'allow', remember: 'session' })).toBe(true);
+  expect(accepted({ decision: 'allow', remember: 'always' })).toBe(true);
+  expect(accepted({ decision: 'allow', remember: 'ever' })).toBe(false);
+  expect(accepted({ decision: 'deny', remember: 'session' })).toBe(false);
 });

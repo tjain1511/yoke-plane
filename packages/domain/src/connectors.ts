@@ -33,7 +33,7 @@ export function decideTool({ policy, readOnly, connectorRule, userRule }: ToolPo
       : { effect: policy.defaultEffect, decidedBy: 'default', locked: policy.locked };
   if (userRule === undefined) return base;
   const effect = base.locked ? stricter(base.effect, userRule) : userRule;
-  // A rule that repeats the default is still a decision, which the auto mode does not override.
+  // A rule that repeats the default is still the person's own, and stays when the default changes.
   const repeats = effect === base.effect && (base.locked || base.decidedBy !== 'default');
   return repeats ? base : { ...base, effect, decidedBy: 'user' };
 }
@@ -41,23 +41,23 @@ export function decideTool({ policy, readOnly, connectorRule, userRule }: ToolPo
 export interface ModeInput {
   mode: PermissionMode;
   readOnly: boolean;
-  /** Whether the setting `connector.defaultEffect` lets connectors run tools without asking. */
-  mayAllow: boolean;
+  /** The owner of the session allowed this tool for the rest of it. */
+  allowedForSession: boolean;
 }
 
 /**
- * What the permission mode of a turn makes of a decision. `auto` covers what nobody decided about: the
- * default of a connector that was added to the session. Rules for a tool, locks and what the organization
- * does not allow still ask. `plan` leaves only tools that the server marks as reading.
+ * What a decision comes to in a turn. A connector reaches outside the machine of the session, so its rule
+ * decides in every mode: `auto` is about the tools of the harness and never turns `ask` into `allow`. `plan`
+ * also refuses tools that the server does not mark as reading. An answer for the whole session replaces the
+ * question, except under a lock.
  */
 export function decideInMode(
   decision: ToolDecision,
-  { mode, readOnly, mayAllow }: ModeInput,
+  { mode, readOnly, allowedForSession }: ModeInput,
 ): { effect: ToolEffect; planned: boolean } {
-  const { effect, decidedBy, locked } = decision;
+  const { effect, locked } = decision;
   if (mode === 'plan' && !readOnly && effect !== 'deny') return { effect: 'deny', planned: true };
-  const undecided = effect === 'ask' && decidedBy === 'default' && !locked;
-  return { effect: mode === 'auto' && undecided && mayAllow ? 'allow' : effect, planned: false };
+  return { effect: effect === 'ask' && allowedForSession && !locked ? 'allow' : effect, planned: false };
 }
 
 /**

@@ -1,6 +1,6 @@
-import type { PermissionMode, SettingEntry, SettingKey, SettingScope } from '@yoke/contracts';
+import type { PermissionMode, SettingEntry, SettingKey, SettingScope, ToolEffect } from '@yoke/contracts';
 import { describe, expect, it } from 'vitest';
-import { decideInMode, decideTool } from './connectors.ts';
+import { decideInMode, decideTool, type ToolDecision } from './connectors.ts';
 import { builtinEffectIn, checkMode, modeForTurn, modePolicy, viewModes } from './modes.ts';
 import { resolveSettings } from './settings.ts';
 
@@ -103,45 +103,49 @@ describe('the mode of a turn', () => {
 });
 
 describe('connector tools in a mode', () => {
-  const decide = (
-    mode: PermissionMode,
-    rules: Partial<Parameters<typeof decideTool>[0]> = {},
-    mayAllow = true,
-  ) => {
-    const { readOnly = false } = rules;
-    const policy = { defaultEffect: 'ask', allowReadOnly: false, locked: false } as const;
-    const decision = decideTool({
-      policy,
-      connectorRule: undefined,
-      userRule: undefined,
-      readOnly,
-      ...rules,
-    });
-    return decideInMode(decision, { mode, readOnly, mayAllow });
-  };
-  const ask = { defaultEffect: 'ask', allowReadOnly: false } as const;
+  const EFFECTS: readonly ToolEffect[] = ['allow', 'ask', 'deny'];
+  const BOOLEANS = [false, true];
+  const DECIDED: readonly ToolDecision['decidedBy'][] = ['default', 'read_only', 'connector', 'user'];
 
-  it('auto covers only what nobody decided about', () => {
-    expect(decide('ask').effect).toBe('ask');
-    expect(decide('auto').effect).toBe('allow');
-    expect(decide('auto', { connectorRule: { effect: 'ask', locked: false } }).effect).toBe('ask');
-    expect(decide('auto', { userRule: 'ask' }).effect).toBe('ask');
-    expect(decide('auto', { policy: { ...ask, locked: true } }).effect).toBe('ask');
-    expect(decide('auto', { policy: { ...ask, defaultEffect: 'deny', locked: false } }).effect).toBe('deny');
-    // The organization does not let connectors run tools unasked.
-    expect(decide('auto', {}, false).effect).toBe('ask');
+  it.each(ALL)('%s: the rule of the connector decides, whoever made it', (mode) => {
+    for (const effect of EFFECTS)
+      for (const decidedBy of DECIDED)
+        for (const locked of BOOLEANS)
+          for (const readOnly of BOOLEANS)
+            for (const allowedForSession of BOOLEANS) {
+              const planned = mode === 'plan' && !readOnly && effect !== 'deny';
+              const answered = effect === 'ask' && allowedForSession && !locked;
+              const input = { mode, readOnly, allowedForSession };
+              expect(decideInMode({ effect, decidedBy, locked }, input), JSON.stringify(input)).toEqual({
+                effect: planned ? 'deny' : answered ? 'allow' : effect,
+                planned,
+              });
+            }
   });
 
-  it('plan leaves what only reads', () => {
-    expect(decide('plan')).toEqual({ effect: 'deny', planned: true });
-    expect(decide('plan', { connectorRule: { effect: 'allow', locked: false } })).toEqual({
-      effect: 'deny',
-      planned: true,
-    });
-    expect(decide('plan', { readOnly: true })).toEqual({ effect: 'ask', planned: false });
-    expect(decide('plan', { connectorRule: { effect: 'deny', locked: false } })).toEqual({
-      effect: 'deny',
-      planned: false,
-    });
+  it('auto never runs unasked what asks in ask', () => {
+    for (const defaultEffect of EFFECTS)
+      for (const allowReadOnly of BOOLEANS)
+        for (const readOnly of BOOLEANS)
+          for (const locked of BOOLEANS.filter((lock) => !lock || defaultEffect !== 'allow'))
+            for (const rule of [undefined, ...EFFECTS])
+              for (const userRule of [undefined, ...EFFECTS]) {
+                const connectorRule = rule && { effect: rule, locked: false };
+                const policy = { defaultEffect, allowReadOnly, locked };
+                const decision = decideTool({ policy, readOnly, connectorRule, userRule });
+                const inMode = (mode: PermissionMode) =>
+                  decideInMode(decision, { mode, readOnly, allowedForSession: false }).effect;
+                expect(inMode('auto')).toBe(decision.effect);
+                expect(inMode('ask')).toBe(decision.effect);
+                expect(inMode('plan')).toBe(readOnly ? decision.effect : 'deny');
+              }
+  });
+
+  it('lets reads through where the connector allows them, and asks about the rest', () => {
+    const policy = { defaultEffect: 'ask', allowReadOnly: true, locked: false } as const;
+    const auto = (readOnly: boolean) =>
+      decideInMode(decideTool({ policy, readOnly }), { mode: 'auto', readOnly, allowedForSession: false });
+    expect(auto(true).effect).toBe('allow');
+    expect(auto(false).effect).toBe('ask');
   });
 });

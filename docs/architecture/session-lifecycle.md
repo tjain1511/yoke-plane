@@ -253,7 +253,8 @@ sequenceDiagram
 
 An approval is a row: who asked (session, turn, call), what for (connector, tool, arguments), policy that triggered it, state (`pending | allowed | denied | expired`), who answered and when.
 
-- In the mode `auto` there are few: only for connector tools with a rule or a lock that asks. In `plan` there are few too, since most of what would ask is refused.
+- In the mode `auto` only tools of connectors ask, by their rules ([0022](decisions/0022-auto-by-default.md)). In `plan` there are few, since most of what would ask is refused.
+- For a tool of a connector, "allow" can count for the rest of the session (`session_tool_grants`) or become the person's rule for the tool. Other calls of that tool that wait in the session get the same answer.
 - Raised either by a harness adapter (a harness-native tool such as shell or file edit) or by the gateway (a connector tool under an `ask` policy).
 - The dashboard shows pending approvals from the event stream. Answering is an authorised API call; viewers cannot answer.
 - Unanswered approvals expire after `approvals.timeout` and count as denied. A turn waiting on one is not idle.
