@@ -127,7 +127,7 @@ YOKE_GITHUB_APP_CLIENT_SECRET=…
 ```
 
 - Local stack: in `.env` next to `compose.yaml`.
-- Hosted: in the `.env` of the installation ([hosted.md](../development/hosted.md)).
+- Hosted: in `/var/lib/yoke/hosted.env`, then `sudo yoke-hosted up -d api` ([hosted.md](../development/hosted.md#settings-of-the-installation)).
 - GitHub Enterprise Server: also `YOKE_GITHUB_URL=https://github.example.com`, and `YOKE_GITHUB_API_URL` if its API is not at `/api/v3` there. Machines must reach that address too. This was tested only against the fake host of the tests.
 
 ### GitLab
