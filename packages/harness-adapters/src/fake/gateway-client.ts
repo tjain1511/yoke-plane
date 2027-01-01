@@ -14,6 +14,31 @@ export const ToolResult = z.object({
   isError: z.boolean().default(false),
 });
 
+/** Whether a server answers at all, as a harness finds out when it starts. */
+export async function probeServer(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<'connected' | 'needs_sign_in' | 'failed'> {
+  const clientInfo = { name: 'yoke-fake-harness', version: '1.0.0' };
+  const params = { protocolVersion: PROTOCOL, capabilities: {}, clientInfo };
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    await response.body?.cancel();
+    return response.ok ? 'connected' : response.status === 401 ? 'needs_sign_in' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 /**
  * Calls one tool of the gateway as a real harness does: initialize, then `tools/call`, over
  * Streamable HTTP. Just enough MCP for tests; errors never name the address, which holds a token.
@@ -22,11 +47,13 @@ export async function callGatewayTool(
   url: string,
   { name, args }: { name: string; args: unknown },
   signal: AbortSignal,
+  headers: Record<string, string> = {},
 ): Promise<{ ok: boolean; text: string }> {
   const send = async (message: object, id?: number): Promise<Answer | undefined> => {
     const response = await fetch(url, {
       method: 'POST',
       headers: {
+        ...headers,
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
         'mcp-protocol-version': PROTOCOL,

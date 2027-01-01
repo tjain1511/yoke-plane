@@ -213,6 +213,7 @@ export class Runtime {
       baseOf: (directory) => this.#repositories.baseOf(directory),
       openArtifact: () => this.#openArtifact(),
       processes: new AgentProcesses(options.workdir),
+      getAdapter: options.getAdapter,
       readOutput: (turnId, activityId, maxBytes) =>
         this.#active?.turnId === turnId ? this.#active.control.readOutput(activityId, maxBytes) : undefined,
     });
@@ -222,6 +223,7 @@ export class Runtime {
     this.#tunnels = new AccessTunnels({
       controlPlaneUrl: options.controlPlaneUrl,
       workdir: () => this.#repositories.directory,
+      shellEnv: this.#harnessEnv(),
       desktop: options.desktop,
       log: options.log,
       onFailed: (grantId) => {
@@ -889,6 +891,13 @@ export class Runtime {
       part: (part) => ask({ type: 'artifact.part', requestId, ...part }),
       close: () => this.#artifactAsking.delete(requestId),
     };
+  }
+
+  /** A vendor's program that a person starts uses the configuration of the turns (ADR 0053). */
+  #harnessEnv(): Record<string, string> {
+    const { harnesses, getAdapter, workdir } = this.#options;
+    const variables = harnesses.map((kind) => getAdapter(kind).ownServers?.shellEnv({ workdir }));
+    return Object.assign({}, ...variables) as Record<string, string>;
   }
 
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */

@@ -21,6 +21,7 @@ export * from './invitations.ts';
 export * from './harness-accounts.ts';
 export * from './harness-sign-ins.ts';
 export * from './jobs.ts';
+export * from './machine-servers.ts';
 export * from './machines.ts';
 export * from './measurements.ts';
 export * from './members.ts';

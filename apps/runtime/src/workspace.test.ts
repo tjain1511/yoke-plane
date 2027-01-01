@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   type BackgroundTask,
+  type MachineServersTask,
   FILE_CHUNK_BYTES,
   MAX_DIRECTORY_PAGE,
   type WorkspaceAnswerOf,
@@ -12,6 +13,7 @@ import {
   type WorkspaceQueryInput,
   WorkspaceRequest,
 } from '@yoke/contracts';
+import { getHarnessAdapter } from '@yoke/harness-adapters';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactChannel } from './artifacts.ts';
 import { createLogger } from './logger.ts';
@@ -85,6 +87,7 @@ beforeEach(async () => {
     directory: () => join(workdir, 'web'),
     baseOf: () => undefined,
     processes: new AgentProcesses(workdir),
+    getAdapter: getHarnessAdapter,
     readOutput: (turnId, activityId) =>
       turnId === TURN && activityId === 'c' ? { text: `token ${SECRET}`, bytes: 90 } : undefined,
   });
@@ -138,6 +141,41 @@ describe('background work', () => {
     });
     expect(await background({ kind: 'end_process', processId: '1-1' })).toMatchObject({
       ...{ ok: false, problem: 'not_found' },
+    });
+  });
+});
+
+describe('the MCP servers of the harness', () => {
+  const servers = (task: MachineServersTask) => workspace.answer({ task, maxSeconds: 10 });
+  const use = { taken: ['designs'], repository: [] };
+
+  it('lists those that were added and those that the repository names, and removes one', async () => {
+    const stdio = { command: 'node', args: ['server.mjs', SECRET] };
+    await put('web/.git/HEAD');
+    await put('web/.mcp.json', JSON.stringify({ mcpServers: { theirs: stdio } }));
+    const mine = { mine: stdio, designs: stdio };
+    await put('.yoke/harness/fake/servers.json', JSON.stringify({ mcpServers: mine }));
+    const answer = await servers({ kind: 'servers', harness: 'fake', use });
+    expect(answer).toMatchObject({
+      ok: true,
+      answer: {
+        servers: [
+          { name: 'mine', origin: 'user', state: 'new', target: 'node' },
+          { name: 'designs', origin: 'user', state: 'shadowed' },
+          { name: 'theirs', origin: 'repository', state: 'offered', target: 'node server.mjs [redacted]' },
+        ],
+      },
+    });
+    expect(WorkspaceOutcome.parse(answer)).toEqual(answer);
+    const remove = { kind: 'remove_server', harness: 'fake', name: 'mine', origin: 'user' } as const;
+    expect(await servers(remove)).toEqual({ ok: true, answer: { kind: 'remove_server' } });
+    expect(await servers(remove)).toMatchObject({ ok: false, problem: 'not_found' });
+  });
+
+  it('has none of a harness that uses none', async () => {
+    expect(await servers({ kind: 'servers', harness: 'antigravity', use })).toEqual({
+      ok: true,
+      answer: { kind: 'servers', servers: [] },
     });
   });
 });

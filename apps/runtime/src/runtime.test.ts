@@ -164,7 +164,7 @@ describe('turns', () => {
       images: true,
       activities: true,
       messages: true,
-      workspace: 2,
+      workspace: 3,
       skills: true,
       plugins: true,
       repositories: true,

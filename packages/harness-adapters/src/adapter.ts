@@ -3,12 +3,15 @@ import type {
   BackgroundSupport,
   HarnessAuthMode,
   HarnessEvent,
+  MachineServer,
   ModelCatalogue,
   ModelChoice,
   PermissionMode,
   PlanLimits,
   PluginPackage,
   PluginSupport,
+  RemoveMachineServer,
+  ServerUse,
   SkillPackage,
   TurnStart,
 } from '@yoke/contracts';
@@ -67,6 +70,24 @@ export interface TurnContext
   skills?: readonly SkillPackage[];
   /** The same for plugins. Hooks and servers that are not allowed are not in here. */
   plugins?: readonly PluginPackage[];
+  /** The servers of the harness's own configuration that the turn also uses. Missing: none of them. */
+  servers?: ServerUse;
+}
+
+/** Where a harness works, and where its own files are. */
+export type HarnessPlace = Pick<TurnContext, 'workdir' | 'stateDir'>;
+
+/** The MCP servers that a harness has in its own configuration on the machine. See ADR 0053. */
+export interface OwnServers {
+  /**
+   * Variables that make the vendor's program use the configuration of the turns, for the shells of people.
+   * HOME is theirs and stays.
+   */
+  shellEnv(place: HarnessPlace): Record<string, string>;
+  /** All there are, as the next turn finds them and the last one saw them. Starts and calls none. */
+  list(place: HarnessPlace, use: ServerUse): Promise<MachineServer[]>;
+  /** With its sign-in. False: there is none with this name. */
+  remove(place: HarnessPlace, server: RemoveMachineServer): Promise<boolean>;
 }
 
 export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'restore'> {
@@ -101,6 +122,8 @@ export interface HarnessAdapter {
    * browser of their own. Runs in the sign-in service, never in the runtime. Throws `SignInError`.
    */
   startSignIn?(options: SignInOptions): Promise<HarnessSignIn>;
+  /** Absent: it uses no servers of its own configuration. */
+  ownServers?: OwnServers;
   /** Writes harness configuration for this turn. Must not write `secretEnv` values to disk. */
   prepare(ctx: TurnContext): Promise<void>;
   /**

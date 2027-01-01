@@ -1111,7 +1111,11 @@ describe('a turn in a repository', () => {
 
 describe('isolation', () => {
   it.each([
-    { ...claude, transcript: 'claude-code-plain', passed: ['CLAUDE_CODE_OAUTH_TOKEN', 'MCP_TOOL_TIMEOUT'] },
+    {
+      ...claude,
+      transcript: 'claude-code-plain',
+      passed: ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'MCP_TOOL_TIMEOUT'],
+    },
     { ...codex, transcript: 'codex-plain', passed: [] },
     {
       ...agy,

@@ -25,7 +25,7 @@ export type Call =
   | { background: string }
   | { marker: string }
   /** The tool of the server of the synthetic plugin. */
-  | { stamp: string };
+  | { stamp: string; server?: string };
 
 /** Answers with the planned calls, one for each request. */
 function script(toPart: (call: Call) => StubPart) {
@@ -54,7 +54,7 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
                 args: { command: call.background, description: 'test', run_in_background: true },
               }
             : 'stamp' in call
-              ? { tool: 'mcp__plugin_demo_srv__stamp', args: { text: call.stamp } }
+              ? { tool: `mcp__${call.server ?? 'plugin_demo_srv'}__stamp`, args: { text: call.stamp } }
               : { tool: 'mcp__yoke__echo_marker', args: { marker: call.marker } },
     );
     const model = new ModelStub('anthropic', next);

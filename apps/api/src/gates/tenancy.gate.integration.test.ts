@@ -303,6 +303,12 @@ const CASES: Record<string, Case> = {
   ],
   'GET /sessions/:sessionId/processes': plain,
   'POST /sessions/:sessionId/processes/:processId/stop': () => [{ params: { processId: '1-1' } }],
+  'GET /sessions/:sessionId/machine-servers': plain,
+  'POST /sessions/:sessionId/machine-servers/remove': () => [{ body: { name: 'probe', origin: 'user' } }],
+  'PUT /sessions/:sessionId/repository-servers': () => [
+    { body: { digests: ['0'.repeat(64)], enabled: true } },
+    { body: { digests: ['0'.repeat(64)], enabled: false } },
+  ],
   'GET /sessions/:sessionId/access': plain,
   'POST /sessions/:sessionId/access': () => [
     { body: { kind: 'terminal' } },

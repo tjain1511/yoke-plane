@@ -19,7 +19,7 @@ The product works end to end: a person signs in, starts a session with Claude Co
 | Machines | Pause, wake, expiry, moving to another provider, going on with the retained messages | [session-lifecycle.md](../architecture/session-lifecycle.md) |
 | Ways to a machine | Terminals, pages of ports, SSH, SFTP, VS Code, a desktop with a browser shared with the agent | [setup.md](../development/setup.md#terminals-and-ports) |
 | Repositories | GitHub and GitLab, up to ten in a session, a branch of its own, commit, push, pull request, `gh` and `glab` for the agent | [git.md](../product/git.md) |
-| What agents can use | Connectors with rules for each tool, skills, plugins, connections to AWS, Vault and private networks | [setup.md](../development/setup.md#connectors), [skills.md](../product/skills.md), [plugins.md](../product/plugins.md), [connections.md](../product/connections.md) |
+| What agents can use | Connectors with rules for each tool, MCP servers added on the machine, skills, plugins, connections to AWS, Vault and private networks | [setup.md](../development/setup.md#connectors), [machine-servers.md](../product/machine-servers.md), [skills.md](../product/skills.md), [plugins.md](../product/plugins.md), [connections.md](../product/connections.md) |
 | Accounts and cost | Personal and shared harness accounts, pools, limits of plans, tokens and cost, budgets | [harness-accounts.md](../product/harness-accounts.md), [api.md](../product/api.md) |
 | Governance | Roles, settings in five scopes with locks, preview and rollback, quotas, audit log | [security.md](../architecture/security.md) |
 | Automation | API tokens, webhooks, events, an MCP endpoint for sessions | [api.md](../product/api.md) |
@@ -42,6 +42,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - A push, a pull request and everything of GitLab; a GitHub App. Reading at GitHub with a fine-grained token works.
 - API keys of harness vendors, and with them cost against an invoice, budgets and pools of accounts.
 - A sign-in of a connector (OAuth) at a real provider. Discovery and registration met two real servers.
+- MCP servers that somebody added on the machine: seen with the real Claude Code and a stand-in model only.
 - AWS roles and the Identity Center. Vault and private networks ran for real.
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
@@ -79,6 +80,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 ### Connectors, plugins, skills and connections
 
 - Plugins: a hook is not a security control, because a call goes on when the hook breaks or takes too long. Hooks and servers can read what the agent can read, also the login that Codex keeps in a file during a turn. A plugin cannot be renamed or change its scope, and older versions cannot be restored. The model that a subagent names is not used. An older runtime runs turns without plugins.
+- MCP servers added on the machine: with Claude Code only. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
 - Skills: a skill cannot be renamed or change its scope. An import is only refreshed by hand. Skills that a repository has itself are found by the CLIs and not shown in the app. Sessions that webhooks start have those that are on by default.
 - OAuth: servers without RFC 9728 metadata or PKCE S256 are refused, and one that registers only clients it knows needs a client ID by hand. A lost answer to a token refresh means signing in again.
 - Connections: a Vault token that was entered is not renewed. AWS does not say when a login ends that renews itself, so nothing warns before. A source that does not answer delays each turn by up to ten seconds. Whatever runs in the machine during a turn can read the values.
@@ -135,12 +137,17 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Changes of platform settings are in the platform's settings history, not in `audit_log`, which needs an organization. Refused attempts are only logged.
 - `audit_log.organization_id` is required, so events with no organization (a failed sign-in) cannot be recorded yet.
 - The rollout gates ran with the local provider and the scripted harness only. No Prometheus has read `/metrics`, and the alert thresholds are untested suggestions.
+- In one CI run of 2027-01-01 the gateway's integration tests all passed and then did not shut down within 30 seconds. Six runs of the same file did not repeat it, and the cause is not known.
 - The forwarding of `/hooks/` and `/mcp/` is checked with the production nginx configuration on the plain nginx image (`web-nginx` in the e2e stack), not with the built web image.
 - The repository has no licence file.
 
 ## Evidence log
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
+
+### 2027-01-01 · MCP servers added on the machine
+
+Claude Code 2.1.358 with a stand-in model, in a container (`machine-servers.live.test.ts`): a server added with `claude mcp add` was used in the next turn after the question, without the login of the harness in its environment. A sign-in with OAuth on a pseudo-terminal was used by the next turn, and removing the server took its tokens away. The server of a repository was not started until it was enabled, and was offered again after it changed. A connector with the same name won.
 
 ### 2027-01-01 · The shared browser at the three providers
 

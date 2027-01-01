@@ -50,6 +50,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Work in a repository | `POST …/sessions/:id/repositories`, `DELETE …/repositories/:repositoryId?files=keep|delete`; `GET …/sessions/:id/repository`; `POST …/repository/operations` → 202, `GET …/repository/operations/:operationId`; `POST …/repository/pull-request`, `POST …/repository/pull-request/refresh` | M10, M13 |
 | Files and outputs | `POST …/sessions/:id/workspace/query`, `GET …/workspace/file?path=…`, `GET …/sessions/:id/outputs`, `GET\|DELETE …/artifacts/:artifactId`; see [below](#look-at-files-commits-and-outputs) | M14 |
 | Background work | `GET …/sessions/:id/processes`, `POST …/processes/:processId/stop`, `GET …/turns/:turnId/activities/:activityId/output?bytes=…` | M11 |
+| MCP servers on the machine | `GET …/sessions/:id/machine-servers`; `PUT …/repository-servers` `{ digests, enabled }` and `POST …/machine-servers/remove` `{ name, origin }` (owner) | M3 |
 | Settings | `GET|PUT /orgs/:org/settings`, `POST …/settings/preview`, `GET …/settings/history`, `POST …/settings/rollback`, `POST …/settings/rollback/preview`; the same below `/api/v1/platform/settings` | M5 |
 | Usage | `GET /orgs/:org/usage`, `GET /orgs/:org/sessions/:id/usage`, `GET /orgs/:org/harness-accounts/limits?owner=me|all`, `POST /orgs/:org/harness-accounts/:id/limits/refresh` | M5, M9 |
 | Audit | `GET /orgs/:org/audit` | M1 (read), grows per milestone |

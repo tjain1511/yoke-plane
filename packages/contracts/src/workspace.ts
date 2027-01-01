@@ -3,6 +3,7 @@ import { Attachment } from './attachments.ts';
 import { BackgroundAnswer, BackgroundTask } from './background.ts';
 import { Id, Timestamp } from './common.ts';
 import { GitCommit } from './git.ts';
+import { MachineServersAnswer, MachineServersTask } from './machine-servers.ts';
 import { PreviewNetwork } from './preview-network.ts';
 
 /**
@@ -11,7 +12,7 @@ import { PreviewNetwork } from './preview-network.ts';
  */
 
 /** What a runtime says in its hello when it answers `workspace.request`. A later one can do more. */
-export const WORKSPACE_VERSION = 2;
+export const WORKSPACE_VERSION = 3;
 
 /** The most of a file that travels in one answer, and in one part of an artifact. */
 export const FILE_CHUNK_BYTES = 512 * 1024;
@@ -321,6 +322,7 @@ export const WorkspaceTask = z.union([
     turnId: Id,
   }),
   BackgroundTask,
+  MachineServersTask,
 ]);
 export type WorkspaceTask = z.infer<typeof WorkspaceTask>;
 
@@ -331,6 +333,7 @@ export const WorkspaceOutcome = z.discriminatedUnion('ok', [
       WorkspaceAnswer,
       z.object({ kind: z.literal('keep'), artifact: Artifact }),
       BackgroundAnswer,
+      MachineServersAnswer,
     ]),
   }),
   Refused,

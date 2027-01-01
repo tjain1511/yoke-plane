@@ -1,4 +1,11 @@
-import type { AccessKind, ListeningPort, MachineBrowser, MachineStatus, MachineView } from '@yoke/contracts';
+import type {
+  AccessKind,
+  ListeningPort,
+  MachineBrowser,
+  MachineServer,
+  MachineStatus,
+  MachineView,
+} from '@yoke/contracts';
 import { err, idleDeadline, lifetimeDeadline, ok, type Result } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
@@ -38,6 +45,8 @@ export interface Machine {
   directory: string | null;
   /** What a person and the agent share on its desktop, as of its last report. */
   browser: MachineBrowser | null;
+  /** MCP servers of its harness's own configuration, as the last turn found them. Null: none said so. */
+  servers: MachineServer[] | null;
   createdAt: Date;
   destroyedAt: Date | null;
   /** When its session gave it up for one at another provider. It no longer stands in the way of that. */
@@ -82,6 +91,7 @@ const toMachine = (row: Row): Machine => ({
   announcedPorts: row.announced_ports,
   directory: row.work_directory,
   browser: row.browser,
+  servers: row.mcp_servers,
   createdAt: row.created_at,
   destroyedAt: row.destroyed_at,
   supersededAt: row.superseded_at,
@@ -266,6 +276,7 @@ export async function updateMachine(
     announcedPorts?: number[];
     directory?: string;
     browser?: MachineBrowser;
+    servers?: MachineServer[];
     /** Only for a machine in `destroying`. */
     supersededAt?: Date;
   },
@@ -285,6 +296,7 @@ export async function updateMachine(
       announced_ports: patch.announcedPorts,
       work_directory: patch.directory,
       browser: patch.browser && toJson(patch.browser),
+      mcp_servers: patch.servers && JSON.stringify(patch.servers),
       superseded_at: patch.supersededAt,
     })
     .where('organization_id', '=', tenant.organizationId)

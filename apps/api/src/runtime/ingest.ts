@@ -40,6 +40,7 @@ import {
 import { warnOfBudgets } from '../cost-budgets.ts';
 import { recordPackages } from '../availability.ts';
 import { recordRepository, settleRepositories } from '../git-repositories.ts';
+import { recordMachineServers } from '../machine-servers.ts';
 import { turnDuration } from '../metrics.ts';
 import { moveTurn } from '../turns.ts';
 import { markRuntimeConnected } from './machine-status.ts';
@@ -282,6 +283,8 @@ async function store(
       // No news, but something has to take its place.
       return last ?? { v: 1, type: 'session.updated', session: await requireSession(trx, binding) };
     }
+    case 'servers':
+      return recordMachineServers(trx, binding, { turnId, servers: translation.servers });
     case 'answer': {
       const message = await appendMessage(trx, binding, {
         sessionId,

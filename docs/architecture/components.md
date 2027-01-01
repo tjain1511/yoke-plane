@@ -642,6 +642,31 @@ sequenceDiagram
 - Settings that switch off hooks or servers are flags of the turn. The runtime takes those parts out before an adapter sees the plugin.
 - A runtime says `plugins: true` in its `hello`. An older one gets turns without them.
 
+## MCP servers on the machine
+
+[0053](decisions/0053-mcp-servers-of-the-harness.md) says why a turn also uses servers of the harness's own configuration.
+
+```mermaid
+sequenceDiagram
+    actor P as Person in a terminal
+    participant F as Configuration of the harness
+    participant A as Adapter
+    participant C as Harness CLI
+    participant API as api
+    P->>F: claude mcp add, claude mcp login
+    API->>A: turn.start with servers (platform names, enabled digests)
+    A->>F: reads user, local and repository scope
+    A->>A: platform first, repository only if enabled
+    A->>C: one file with what is left, strict
+    C-->>A: state of each server
+    A-->>API: servers.reported, when something changed
+    API-->>API: servers.changed in the conversation
+```
+
+- `cli/machine-servers.ts` decides what is used, `claude-code/own-servers.ts` knows the files and commands of the CLI. An adapter without `ownServers` has none of this.
+- The runtime gives `shellEnv` of the adapter to terminals, SSH and editors. What was decided and last reported is in `yoke-servers.json` in the home of the harness.
+- The panel asks the machine through `workspace.request` (`servers`, `remove_server`), from version 3 of it on. Without an answer it shows the last report.
+
 ## Connector gateway
 
 One MCP endpoint per session: `https://gateway/mcp/v1/sessions/<sessionId>?token=<per-turn token>` ([ADR 0015](decisions/0015-gateway-token-and-stdio-placement.md)). The harness is configured with that URL and nothing else.

@@ -3,7 +3,8 @@ import type { AgentChoice, PermissionMode } from '@yoke/contracts';
 import type { HarnessAdapter, TurnContext, TurnInput } from '../adapter.ts';
 import { harnessHome, writeHomeFiles } from '../cli/home.ts';
 import { filesShown, onlyReads } from '../cli/reading.ts';
-import { nativeEvents, pluginServers, writePlugins, writeServers } from '../cli/plugins.ts';
+import { isRemote, reportServers, type ServerPlan } from '../cli/machine-servers.ts';
+import { nativeEvents, pluginServers, startServer, writePlugins, writeServers } from '../cli/plugins.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
@@ -14,6 +15,7 @@ import { runCliTurn } from '../cli/run-turn.ts';
 import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
 import { cliVersion } from '../cli/version.ts';
 import { CLAUDE_CODE_MODELS } from './models.ts';
+import { adoptOldConfig, configEnv, ownServers, planned, planTurn, withoutVariables } from './own-servers.ts';
 import { HOOK_EVENTS, NATIVE_PLUGINS, writeNativePlugins } from './plugins.ts';
 import { connectClaudeCode, contentOf, QUESTIONS } from './protocol.ts';
 
@@ -28,10 +30,14 @@ const GOVERNED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'WebFet
 const HELPER_TOOLS = ['Task', 'TaskStop', 'Skill', 'ToolSearch', QUESTIONS];
 
 /** Leaves every decision to the platform, whatever the settings of a repository say. */
-const askAboutAll = (turn: TurnContext) => ({
+const askAboutAll = (turn: TurnContext, own: readonly string[]) => ({
   // `ask` beats every `allow`.
   permissions: {
-    ask: [...GOVERNED_TOOLS, 'mcp__yoke', ...pluginServers(turn, KIND).map(({ key }) => `mcp__${key}`)],
+    ask: [
+      ...GOVERNED_TOOLS,
+      'mcp__yoke',
+      ...[...pluginServers(turn, KIND).map(({ key }) => key), ...own].map((server) => `mcp__${server}`),
+    ],
   },
   // Hooks run commands without asking.
   disableAllHooks: true,
@@ -40,28 +46,32 @@ const askAboutAll = (turn: TurnContext) => ({
 });
 
 /** For a mode in which the platform decides about everything. */
-const asking = (turn: TurnContext, permissionMode: PermissionMode): { mode: string; settings: JsonObject } =>
+const asking = (
+  turn: TurnContext,
+  permissionMode: PermissionMode,
+  own: readonly string[],
+): { mode: string; settings: JsonObject } =>
   permissionMode === 'plan'
     ? // Without it a model would decide what is safe while planning.
-      { mode: 'plan', settings: { ...askAboutAll(turn), useAutoModeDuringPlan: false } }
-    : { mode: 'manual', settings: askAboutAll(turn) };
+      { mode: 'plan', settings: { ...askAboutAll(turn, own), useAutoModeDuringPlan: false } }
+    : { mode: 'manual', settings: askAboutAll(turn, own) };
 
 /** How a turn is told what it may do. Nothing asks in `bypassPermissions`, except where a repository says so. */
-function permissionArgs(turn: TurnInput): string[] {
+function permissionArgs(turn: TurnInput, own: readonly string[]): string[] {
   // Claude Code refuses to start in this mode as root. It then asks, and the rules allow.
   const { mode, settings } =
     runsUnattended(turn) && process.getuid?.() !== 0
       ? { mode: 'bypassPermissions', settings: {} }
-      : asking(turn, turn.permissionMode);
+      : asking(turn, turn.permissionMode, own);
   return ['--permission-mode', mode, '--settings', JSON.stringify(settings)];
 }
 
 /** What tells a process that runs to go on with another choice. The next step is the first to have it. */
 const change =
-  (turn: TurnContext) =>
+  (turn: TurnContext, own: readonly string[]) =>
   ({ model, reasoningEffort, permissionMode }: AgentChoice): JsonObject[] => {
     // Never back to `bypassPermissions`: where nothing is held back, the rules answer with the same.
-    const { mode, settings } = asking(turn, permissionMode);
+    const { mode, settings } = asking(turn, permissionMode, own);
     return [
       { subtype: 'set_model', model: model ?? 'default' },
       { subtype: 'apply_flag_settings', settings: { ...settings, effortLevel: reasoningEffort } },
@@ -99,30 +109,40 @@ const SKILLS: SkillFormat = {
   ofPlugin: (plugin) => `${NATIVE_PLUGINS}/${plugin}/skills`,
   instructions: plainText,
   named: ({ tool, args }) => (tool === 'Skill' ? textOf(args, 'skill').replace(/^\//, '') : undefined),
-  reads: ({ tool, args }) =>
-    tool === 'Read'
-      ? [textOf(args, 'file_path')]
-      : tool === 'Bash'
-        ? filesShown(textOf(args, 'command'))
-        : undefined,
+  reads: ({ server, tool, args }) =>
+    // An MCP server may call its tools the same.
+    server !== KIND
+      ? undefined
+      : tool === 'Read'
+        ? [textOf(args, 'file_path')]
+        : tool === 'Bash'
+          ? filesShown(textOf(args, 'command'))
+          : undefined,
 };
 
 /** Built-in tools that change nothing in the project. */
 const reads =
   (turn: TurnContext) =>
   (call: ToolCall): boolean => {
+    if (call.server !== KIND) return false;
     if (['Read', 'WebFetch', 'WebSearch', ...HELPER_TOOLS].includes(call.tool)) return true;
     return call.tool === 'Bash' ? onlyReads(textOf(call.args, 'command')) : savesPlan(turn)(call);
   };
 
-const mcpConfig = (turn: TurnContext): string => {
+const mcpConfig = (turn: TurnContext, { used }: Pick<ServerPlan, 'used'>): string => {
   const { gatewayUrl } = turn;
   const servers = pluginServers(turn, KIND).map(
     ({ key, ...start }) => [key, { type: 'stdio', ...start }] as const,
   );
+  const own = used.map(({ name, definition }) => {
+    if (isRemote(definition)) return [name, withoutVariables(definition, LOGIN_VARIABLES)] as const;
+    const { command, args: words } = startServer(turn, KIND, name);
+    return [name, { type: 'stdio', command, args: words }] as const;
+  });
   return JSON.stringify({
     mcpServers: {
-      ...Object.fromEntries(servers),
+      ...Object.fromEntries<unknown>(own),
+      ...Object.fromEntries<unknown>(servers),
       ...(gatewayUrl !== null && { yoke: { type: 'http', url: gatewayUrl } }),
     },
   });
@@ -147,9 +167,16 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
       await writePlugins(turn, KIND);
       await writeNativePlugins(turn, KIND);
       await writeSkills(turn, SKILLS);
-      await writeServers(turn, { kind: KIND, login: LOGIN_VARIABLES });
-      await writeHomeFiles(harnessHome(turn, KIND), [{ path: MCP_CONFIG, content: mcpConfig(turn) }]);
+      const home = harnessHome(turn, KIND);
+      await adoptOldConfig(home);
+      const plan = await planTurn(turn);
+      const others = plan.used.flatMap(({ name, definition }) =>
+        isRemote(definition) ? [] : [{ name, ...definition }],
+      );
+      await writeServers(turn, { kind: KIND, login: LOGIN_VARIABLES, others });
+      await writeHomeFiles(home, [{ path: MCP_CONFIG, content: mcpConfig(turn, plan) }]);
     },
+    ownServers: ownServers(options),
     run: (turn, control) =>
       runCliTurn(
         turn,
@@ -162,17 +189,30 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
         async ({ text, hooks }) => {
           if (!LOGIN_VARIABLES.some((name) => turn.secretEnv[name])) missingLogin(NAME, LOGIN_VARIABLES);
           const content = await contentOf(turn.images, text);
+          const servers = await planned(turn);
+          const own = servers.filter(({ state }) => state === 'new').map(({ name }) => name);
           return {
             name: NAME,
-            args: args(turn),
+            args: args(turn, own),
             login: fileLogin(
-              { ...turn.secretEnv, MCP_TOOL_TIMEOUT: String(CONNECTOR_CALL_LIMIT_SECONDS * 1000) },
+              {
+                ...turn.secretEnv,
+                ...configEnv(turn),
+                MCP_TOOL_TIMEOUT: String(CONNECTOR_CALL_LIMIT_SECONDS * 1000),
+              },
               {},
             ),
             connect: (io) =>
               connectClaudeCode(io, content, {
                 ...{ hooks, events: nativeEvents(turn), permissionMode: turn.permissionMode },
-                ...{ savesPlan: savesPlan(turn), change: change(turn) },
+                ...{ savesPlan: savesPlan(turn), change: change(turn, own) },
+                servers,
+                report: async (now) => {
+                  if (!turn.servers) return;
+                  await reportServers(harnessHome(turn, KIND), now, (all) => {
+                    io.output.servers(all);
+                  });
+                },
               }),
           };
         },
@@ -180,13 +220,13 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
   };
 }
 
-const args = (turn: TurnInput): string[] => {
+const args = (turn: TurnInput, own: readonly string[]): string[] => {
   const { harnessSessionId, model, reasoningEffort } = turn;
   return [
     '-p',
     ...['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
     '--include-partial-messages',
-    ...['--permission-prompt-tool', 'stdio', ...permissionArgs(turn)],
+    ...['--permission-prompt-tool', 'stdio', ...permissionArgs(turn, own)],
     // Leaves out tools that act on the user's cloud account or need a process that outlives the turn.
     ...['--tools', [...GOVERNED_TOOLS, ...HELPER_TOOLS].join(',')],
     ...['--mcp-config', join(harnessHome(turn, KIND), MCP_CONFIG), '--strict-mcp-config'],

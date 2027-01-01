@@ -4,6 +4,7 @@ import {
   type Attachment,
   foldEvents,
   type MachineView,
+  type MachineServer,
   type Message,
   type PullRequest,
   SessionEvent,
@@ -274,6 +275,11 @@ const budgetWarning: Event = {
   resetsAt: '2031-01-01T00:00:00.000Z',
 };
 
+const offeredServer: MachineServer = {
+  ...{ name: 'docs', origin: 'repository', transport: 'stdio', target: 'npx docs', digest: 'a'.repeat(64) },
+  ...{ state: 'offered', problem: null, tools: null },
+};
+
 it('has a rule for every event type of the contract', () => {
   const seen = new Set<string>();
   const examples: Event[] = [
@@ -314,6 +320,7 @@ it('has a rule for every event type of the contract', () => {
     moved,
     cleared,
     unavailable,
+    { v: 1, type: 'servers.changed', turnId: TURN, servers: [], news: [] },
     repositoryStatus('cloning'),
     ...WORK,
     ...ANOTHER,
@@ -787,6 +794,7 @@ describe('live and after a reload', () => {
     moved,
     cleared,
     unavailable,
+    { v: 1, type: 'servers.changed', turnId: TURN, servers: [offeredServer], news: ['docs'] },
     user(6, 'Once more', uuid(3)),
     status({ status: 'requested', generation: 2 }),
     status({ status: 'running', generation: 2 }),

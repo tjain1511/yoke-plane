@@ -96,8 +96,7 @@ child.on('exit', (code) => process.exit(code ?? 1));
 `;
 
 export function pluginServers(turn: TurnContext, kind: string): StartedServer[] {
-  const serve = join(harnessHome(turn, kind), RUN, 'serve.mjs');
-  return serversOf(turn).map(({ key }) => ({ key, command: process.execPath, args: [serve, key] }));
+  return serversOf(turn).map(({ key }) => startServer(turn, kind, key));
 }
 
 const serversOf = ({
@@ -113,20 +112,34 @@ const serversOf = ({
   ).values(),
 ];
 
-/** `login`: the variables that the CLI has its login in. */
+/** Started in the same way: the same variables, and not the login. */
+export const startServer = (turn: Place, kind: string, key: string): StartedServer => ({
+  ...{ key, command: process.execPath, args: [join(harnessHome(turn, kind), RUN, 'serve.mjs'), key] },
+});
+
+/** `login`: the variables that the CLI has its login in. `others`: servers that are of no plugin. */
 export async function writeServers(
   turn: TurnContext,
-  { kind, login }: { kind: string; login: readonly string[] },
+  {
+    kind,
+    login,
+    others = [],
+  }: { kind: string; login: readonly string[]; others?: readonly Omit<PluginServer, 'needs'>[] },
 ): Promise<void> {
   const servers = serversOf(turn);
-  if (servers.length === 0) return;
+  if (servers.length === 0 && others.length === 0) return;
   const directory = join(harnessHome(turn, kind), RUN);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const all = servers.map(({ key, plugin, server: { command, args, env } }) => [
     key,
     { command, args, env, login, variables: pluginVariables(turn, kind, plugin) },
   ]);
-  await writeFile(join(directory, 'servers.json'), JSON.stringify(Object.fromEntries(all)), { mode: 0o600 });
+  const own = others.map(({ name, command, args, env }) => [
+    name,
+    { command, args, env, login, variables: {} },
+  ]);
+  const content = JSON.stringify(Object.fromEntries([...all, ...own]));
+  await writeFile(join(directory, 'servers.json'), content, { mode: 0o600 });
   await writeFile(join(directory, 'serve.mjs'), SERVE, { mode: 0o600 });
 }
 

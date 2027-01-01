@@ -3,6 +3,8 @@ import {
   type BackgroundAnswer,
   type BackgroundTask,
   FILE_CHUNK_BYTES,
+  type MachineServersAnswer,
+  type MachineServersTask,
   type Session,
   type SessionOutputs,
   type WorkspaceAnswer,
@@ -104,10 +106,13 @@ interface AskOptions {
   check?: ((settings: ResolvedSettings) => void) | undefined;
 }
 /** Everything that a machine can be asked for a person. */
-type Question = WorkspaceQuery | BackgroundTask;
-type AnswerOf<Kind extends Question['kind']> = Extract<WorkspaceAnswer | BackgroundAnswer, { kind: Kind }>;
+type Question = WorkspaceQuery | BackgroundTask | MachineServersTask;
+type AnswerOf<Kind extends Question['kind']> = Extract<
+  WorkspaceAnswer | BackgroundAnswer | MachineServersAnswer,
+  { kind: Kind }
+>;
 
-interface Asked {
+export interface Asked {
   id: string;
   ctx: Caller;
   sessionId: string;
@@ -136,13 +141,18 @@ export async function askInTenant(
 }
 
 /** Asks about what runs in the background. The caller has checked who may do that. */
-export async function askAboutBackground(
+export const askAboutBackground = (call: Action, session: Session, task: BackgroundTask): Promise<Asked> =>
+  askOnMachine(call, session, task, BACKGROUND_SINCE);
+
+/** `since`: the first version of a runtime's answers that has this one. */
+export async function askOnMachine(
   call: Action,
   session: Session,
-  task: BackgroundTask,
+  task: Question,
+  since: number,
 ): Promise<Asked> {
   const machine = await getCurrentMachine(call.trx, call.ctx, session.id);
-  const reason = whyNoAnswer(machine, BACKGROUND_SINCE);
+  const reason = whyNoAnswer(machine, since);
   if (reason !== null || !machine) throw noAnswer(reason ?? 'no_machine');
   return leaveQuestion(call, session, machine, task);
 }

@@ -48,6 +48,7 @@ import { refuseForCost } from '../cost-budgets.ts';
 import { loginForTurn } from '../harness-accounts.ts';
 import type { GitHostConfig } from '../git-hosts.ts';
 import { turnRepositories } from '../git-repositories.ts';
+import { serversForTurn } from '../machine-servers.ts';
 import { pluginsForTurn } from '../plugins.ts';
 import { skillsForTurn } from '../skills.ts';
 import { loadSettings, type SettingsConfig, withLoginSettings } from '../settings.ts';
@@ -331,6 +332,7 @@ async function buildTurnStart(
   const plugged = context.takesPlugins
     ? await pluginsForTurn(trx, binding, settings, { sessionId, turnId: turn.id })
     : undefined;
+  const servers = await serversForTurn(trx, binding, settings, session);
   const choice = choiceForAgent(config, session, turn);
   const found = together(
     joined,
@@ -365,6 +367,7 @@ async function buildTurnStart(
     }),
     ...(packed && { skills: packed.skills }),
     ...(plugged && { plugins: plugged.plugins }),
+    ...(servers && { servers }),
     unavailable: turn.status === 'queued' ? found.missing : await knownMissing(trx, binding),
     ...(found.unknown.some(({ kind }) => kind === 'skill' || kind === 'plugin') && { reportPackages: true }),
     agentBrowser: settings['access.agentBrowser'].value,
