@@ -16,7 +16,7 @@ import {
   type Turn,
   withTenant,
 } from '@yoke/db';
-import type { EndReason } from '@yoke/contracts';
+import { EndReason } from '@yoke/contracts';
 import {
   type ClockAction,
   dueAction,
@@ -135,7 +135,10 @@ export type TurnEnding =
   /** Also cancels the ones still queued. */
   { how: 'interrupt'; error: EndReason } | { how: 'fail'; error: string };
 
-/** Ends turns that can no longer run. */
+/**
+ * Ends turns that can no longer run. One whose agent is done, and which was only open for what it left running,
+ * did not fail: nobody has to send its message again.
+ */
 export async function endTurns(
   trx: Trx,
   deps: ControllerDeps,
@@ -144,9 +147,12 @@ export async function endTurns(
   { how, error }: TurnEnding,
 ): Promise<void> {
   const now = deps.clock.now();
+  const reason = EndReason.safeParse(error).data;
   for (const turn of turns) {
+    const backgroundOnly = turn.waitingSince !== null && reason !== undefined;
+    const fails = how === 'fail' && !backgroundOnly;
     const interrupt: TurnEvent = turn.status === 'queued' ? 'cancelled' : 'interrupted';
-    const next = nextTurnStatus(turn.status, how === 'fail' ? 'failed' : interrupt);
+    const next = nextTurnStatus(turn.status, fails ? 'failed' : interrupt);
     if (!next.ok) throw new Error(next.error);
     const changed = await setTurnStatus(trx, tenant, {
       turnId: turn.id,
@@ -157,17 +163,21 @@ export async function endTurns(
     });
     // Its runtime finished it a moment ago.
     if (!changed.ok) continue;
-    if (how === 'fail') turnsGivenUp.inc();
+    if (fails) turnsGivenUp.inc();
     const { id: turnId, sessionId } = turn;
     await endTurnActivities(trx, tenant, { sessionId, turnId, over: { by: 'platform' }, now });
     // Its harness cannot say any more what it used. One that was never sent used nothing.
     const cost = isTurnActive(turn.status) && (await recordTurnCost(trx, tenant, { turn, now }));
     await appendEvent(trx, tenant, {
       sessionId: turn.sessionId,
-      event:
-        how === 'fail'
-          ? { v: 1, type: 'turn.failed', turnId: turn.id, error, ...(cost && { cost }) }
-          : { v: 1, type: 'turn.interrupted', turnId: turn.id, reason: error, ...(cost && { cost }) },
+      event: fails
+        ? { v: 1, type: 'turn.failed', turnId, error, ...(cost && { cost }) }
+        : {
+            ...{ v: 1, type: 'turn.interrupted', turnId },
+            ...(reason && { reason }),
+            ...(backgroundOnly && { backgroundOnly }),
+            ...(cost && { cost }),
+          },
     });
   }
 }

@@ -997,6 +997,15 @@ describe('turns', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('do not ask for a message again that was answered before the machine ended', async () => {
+    const { stream } = await openChat({ activeTurn: { id: TURN, status: 'running' } });
+    const ended = { v: 1, type: 'turn.interrupted', turnId: TURN, reason: 'machine_expired' } as const;
+    stream.send({ ...ended, backgroundOnly: true });
+    const text = 'The machine reached its time limit. What the agent had left running ended with it.';
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Send the message again/)).toBeNull();
+  });
+
   it('that failed can be retried with the last message', async () => {
     const { server, stream, user, container } = await openChat({
       messages: [message(1, 'user', 'Run the tests')],
