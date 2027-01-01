@@ -180,6 +180,15 @@ export function useStartAwsSignIn(org: string, sourceId: string) {
   });
 }
 
+/** The same for a connection that is only known when somebody asks for it. */
+export function useSignInToAwsAgain(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (sourceId: string) => api.startAwsSignIn(org, sourceId),
+    onSuccess: useStoreSource(org),
+  });
+}
+
 export function useEndAwsSignIn(org: string, sourceId: string) {
   const { api } = useServices();
   return useMutation({

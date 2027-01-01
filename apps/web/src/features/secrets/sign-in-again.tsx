@@ -10,47 +10,66 @@ import {
   LoadingLine,
   toast,
 } from '@yoke/ui';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useEffectEvent, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
-import { useSecretSource, useStartAwsSignIn } from '../../api/secrets-queries.ts';
+import { useSecretSource, useSignInToAwsAgain } from '../../api/secrets-queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { Code } from './aws-sign-in.tsx';
 
-interface SignInAgainProps extends Omit<ButtonProps, 'onClick'> {
+interface Connection {
   sourceId: string;
-  /** Of the connection. */
   name: string;
 }
 
-/** Signs in to AWS again for a connection, without leaving the page. */
-export function SignInAgain({ sourceId, name, ...props }: SignInAgainProps) {
+const SignInContext = createContext<((connection: Connection) => void) | null>(null);
+
+/**
+ * Has the dialog for all pages. What offers a sign-in goes away as soon as one is under way, so it cannot have
+ * the dialog itself.
+ */
+export function SignInProvider({ children }: { children: ReactNode }) {
   const { slug } = useOrg();
-  const [open, setOpen] = useState(false);
-  const start = useStartAwsSignIn(slug, sourceId);
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const start = useSignInToAwsAgain(slug);
   return (
-    <>
-      <Button
-        size="sm"
-        {...props}
-        onClick={() => {
-          setOpen(true);
-          start.mutate();
-        }}
-      >
-        Sign in again
-      </Button>
-      {open && (
+    <SignInContext
+      value={(chosen) => {
+        setConnection(chosen);
+        start.mutate(chosen.sourceId);
+      }}
+    >
+      {children}
+      {connection && (
         <SignInDialog
-          sourceId={sourceId}
-          name={name}
+          {...connection}
           start={start}
           onClose={() => {
-            setOpen(false);
+            setConnection(null);
           }}
         />
       )}
-    </>
+    </SignInContext>
+  );
+}
+
+/** Signs in to AWS again for a connection, without leaving the page. */
+export function SignInAgain({
+  sourceId,
+  name,
+  ...props
+}: Connection & Omit<ButtonProps, 'onClick' | 'name'>) {
+  const signIn = useContext(SignInContext);
+  return (
+    <Button
+      size="sm"
+      {...props}
+      onClick={() => {
+        signIn?.({ sourceId, name });
+      }}
+    >
+      Sign in again
+    </Button>
   );
 }
 
@@ -59,8 +78,8 @@ function SignInDialog({
   name,
   start,
   onClose,
-}: Pick<SignInAgainProps, 'sourceId' | 'name'> & {
-  start: ReturnType<typeof useStartAwsSignIn>;
+}: Connection & {
+  start: ReturnType<typeof useSignInToAwsAgain>;
   onClose: () => void;
 }) {
   const { slug } = useOrg();
@@ -68,7 +87,6 @@ function SignInDialog({
   // What was known before it began says nothing about this sign-in.
   const signIn = start.isSuccess ? source?.signIn : undefined;
   const done = signIn?.status === 'signed_in';
-  // What offered the sign-in goes away with its reason, and this dialog with it.
   const finish = useEffectEvent(() => {
     toast({
       variant: 'success',
@@ -102,7 +120,7 @@ function SignInDialog({
                 <Button
                   size="sm"
                   onClick={() => {
-                    start.mutate();
+                    start.mutate(sourceId);
                   }}
                 >
                   Try again

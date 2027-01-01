@@ -424,6 +424,32 @@ describe('a sign-in to AWS', () => {
     expect(await screen.findByText('Your AWS sign-in for Sandbox account expires soon.')).toBeVisible();
   });
 
+  it('is done again from the banner, which may go away meanwhile', async () => {
+    let stored: SecretSourceView = { ...portal, bindings: 1, signIn: { ...signIn, status: 'ended' } };
+    const { server, user } = open('', { sources: [stored] });
+    server
+      .on(`GET ${SOURCES}`, () => page([stored]))
+      .on(`GET ${SOURCES}/${portal.id}`, () => Response.json(stored))
+      .on(`POST ${SIGN_IN}`, () => {
+        stored = { ...pending, bindings: 1 };
+        return Response.json(stored, { status: 201 });
+      })
+      .on(`POST ${SIGN_IN}/check`, () => Response.json(stored));
+    const banner = await screen.findByRole('region', { name: 'Sign-in to AWS' });
+    await user.click(within(banner).getByRole('button', { name: 'Sign in again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in to AWS again' });
+    expect(await within(dialog).findByText('ABCD-EFGH')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(banner).not.toBeInTheDocument();
+    });
+    expect(dialog).toBeInTheDocument();
+    stored = { ...portal, bindings: 1 };
+    expect(
+      await screen.findByText('You are signed in to AWS', undefined, { timeout: 4_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('of somebody else is not to choose from, and an ended one says so', async () => {
     const other = {
       id: '01900000-0000-7000-8000-000000000999',

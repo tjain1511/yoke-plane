@@ -17,9 +17,11 @@ function endingSignIn(
   userId: string,
   now: number,
 ): SecretSourceView | undefined {
-  return sources.find(({ status, bindings, signIn }) => {
+  return sources.find(({ status, bindings, signIn, failure }) => {
     if (status === 'disabled' || bindings === 0 || signIn?.user?.id !== userId) return false;
     if (signIn.status === 'ended') return true;
+    // Begun again and not finished.
+    if (signIn.status === 'pending') return failure?.code === 'sign_in_required';
     return (
       signIn.status === 'signed_in' && signIn.endsAt !== null && Date.parse(signIn.endsAt) - now < SOON_MS
     );
@@ -43,7 +45,7 @@ export function SignInBanner({ inChat }: { inChat: boolean }) {
   const [dismissed, setDismissed] = useState(readDismissed);
   const source = endingSignIn(sources.data?.items ?? [], me.user.id, now);
   if (!source?.signIn) return null;
-  const end = signInEnd(source.signIn, now);
+  const end = source.signIn.status === 'pending' ? { ended: true } : signInEnd(source.signIn, now);
   // Put away before it ended, it comes back once.
   const key = [source.id, source.signIn.signedInAt, end?.ended].join(' ');
   if (!end || dismissed === key) return null;
