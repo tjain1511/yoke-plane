@@ -2,6 +2,12 @@
 
 _Last updated: 2027-01-01._
 
+## Connectors ask in Auto mode too (2027-01-01)
+
+**Release note.** A connector whose tools are set to **Ask** now asks in the permission mode Auto as well. Until now Auto ran such tools without a question when only the default of the connector said "Ask", which the page did not make clear. You will see questions in Auto sessions, also in open ones. To be asked less: answer with **Allow this tool for this session** or **Always allow this tool**, or open **Settings → Connectors**, choose the connector, and set a tool or **Default for tools** to **Allow**, or turn on **Allow read-only tools**. Sessions from webhooks and the API have nobody to answer: set the tools that they use to **Allow**. No stored rule was changed.
+
+The decision is in the amendment of [0022](../architecture/decisions/0022-auto-by-default.md). One new migration: remembered answers (`session_tool_grants`, and a column of `approvals`). The rule for a tool of a personal connector was saved correctly before. What could be lost was a second choice while the first was being saved: the page dropped it without a word. Now both are sent, one after the other. Tested with the fake harness and the marker connector. Not verified: a real harness, a real connector, and the hosted installation.
+
 ## The shared browser at the three providers (2027-01-01)
 
 Measured on the hosted installation, on new amd64 machines, by hand from a terminal tab, because no turn could start there: a connection that counts for every session had lost its sign-in at AWS. All of it worked at Daytona, Railway and EC2: a first `agent-browser open` that installs everything, `ask-person` with taking and handing back, `xdg-open`, `sensible-browser`, `$BROWSER` and `python3 -m webbrowser`, a login that waits for its callback on a port of the machine, and a second start of Firefox. All machines were destroyed.
