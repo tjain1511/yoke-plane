@@ -78,7 +78,7 @@ export function registerBackgroundRoutes(app: FastifyInstance, deps: WorkspaceDe
 /**
  * Says which of them a harness told about. The machine knows nothing of that, only what runs. Of several
  * with the same command, those belong together that began closest to each other: a command can also be moved
- * to the background long after it began.
+ * to the background long after it began. What else the harness has to do with now is not in the background.
  */
 export function knownProcesses(
   processes: readonly MachineProcess[],
@@ -103,8 +103,11 @@ export function knownProcesses(
     known.set(process, activity);
     taken.add(activity);
   }
-  return processes.map((process) => {
-    const activity = known.get(process);
+  return processes.flatMap((found) => {
+    const { attached = false, ...process } = found;
+    const activity = known.get(found);
+    // A step that an agent waits for, or a helper of the harness: both end by themselves.
+    if (!activity && attached) return [];
     return { ...process, activity: activity ? { turnId: activity.turnId, id: activity.id } : null };
   });
 }

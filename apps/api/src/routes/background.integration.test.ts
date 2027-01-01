@@ -111,8 +111,14 @@ it('tells which process is which activity, also with the same command twice', ()
     startedAt: new Date(Date.UTC(2027, 0, 1, 12, 0, second)).toISOString(),
     ...change,
   });
+  const attached = { attached: true };
   const known = knownProcesses(
-    [process('1-1', 'pnpm dev', 1), process('2-2', 'pnpm dev', 30), process('3-3', 'pnpm test', 31)],
+    [
+      process('1-1', 'pnpm dev', 1),
+      { ...process('2-2', 'pnpm dev', 30), ...attached },
+      process('3-3', 'pnpm test', 31),
+      { ...process('4-4', 'a step of a subagent', 32), ...attached },
+    ],
     [
       activity('a', 'Serve it', 31, { detail: 'pnpm dev' }),
       activity('b', 'pnpm test', 31, { status: 'completed' }),

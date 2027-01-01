@@ -53,6 +53,19 @@ describe.runIf(process.platform === 'linux')('what a harness left running', () =
     expect(Math.abs(Date.parse(found?.startedAt ?? '') - Date.now())).toBeLessThan(20_000);
   });
 
+  it('says whether it hangs on a harness that runs', async () => {
+    const workdir = place();
+    const harness = start('sh -c "sleep 62; true"; true', workdir);
+    start('sleep 63; true', workdir);
+    const processes = new AgentProcesses(workdir, 0, (pid) => pid === harness.pid);
+    await expect.poll(() => processes.list()).toHaveLength(2);
+    const found = (await processes.list()).map(({ command, attached }) => [command, attached]);
+    expect(found.sort()).toEqual([
+      ['sh -c "sleep 62; true"; true', true],
+      ['sleep 63; true', false],
+    ]);
+  });
+
   it('is not listed while it can still be a step of the agent', async () => {
     const workdir = place();
     start('sleep 60; true', workdir);
