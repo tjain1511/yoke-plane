@@ -213,9 +213,12 @@ describe('a terminal through the platform', () => {
     await until(() => viewer.text.includes('done'), 'the environment');
     expect(viewer.text).not.toMatch(/YOKE_|TOKEN/);
 
-    const listed = await member.get<AccessState>(accessPath(sessionId));
-    expect(listed.body.grants).toMatchObject([{ id: grant.id, user: { email: 'member@example.test' } }]);
-    expect(listed.body.grants[0]?.connectedAt).not.toBeNull();
+    // Written while the shell is used already.
+    const grants = await until(async () => {
+      const { body } = await member.get<AccessState>(accessPath(sessionId));
+      return typeof body.grants[0]?.connectedAt === 'string' && body.grants;
+    }, 'the connection to be recorded');
+    expect(grants).toMatchObject([{ id: grant.id, user: { email: 'member@example.test' } }]);
 
     viewer.type('exit\r');
     expect(await viewer.ended()).toBe('closed');
