@@ -20,6 +20,8 @@ export function background(context, tools) {
     '`sleep 400; echo alpha`, waits for it and reports the word. Then run ' +
     `${isCodex ? 'this yourself' : 'this as a background command of your own'}, exactly as it is: \`${COMMAND}\`` +
     `${isCodex ? `, ${open}` : ''}. Do not wait for either of them: reply "started" at once.`;
+  /** The line above the message. */
+  const strip = page.getByRole('button', { name: /^\d+ (subagent|background task|process)/ });
   const overview = async () =>
     (await openTab(page, 'Overview')).getByRole('list', { name: 'Background work' });
   const processes = async () => (await api('GET', `/sessions/${session()}/processes`)).items;
@@ -104,6 +106,20 @@ export function background(context, tools) {
     });
   }
 
+  /** Work of the main agent itself, which takes long enough to do something meanwhile. */
+  const keepBusy = async (word) => {
+    await send(
+      page,
+      `Run exactly \`sleep 50; echo ${word}\` with your command tool, in the foreground, and wait for it. ` +
+        'Leave everything else as it is. Then reply with what it printed only.',
+    );
+    await eventually('the agent at work', START, async () =>
+      (await events()).some(({ type, arguments: args }) => {
+        return type === 'tool.requested' && JSON.stringify(args).includes(`echo ${word}`);
+      }),
+    );
+  };
+
   /** A harness that cannot stop its main agent alone says so first. */
   async function stopEverything() {
     await check('an agent is written to, and Stop ends everything after it said so', async () => {
@@ -126,12 +142,20 @@ export function background(context, tools) {
       );
       await look(page, picture('background-write-to-agent'));
       assert.ok(await running(turnId, 'background_command'));
+      // An agent that has nothing to do has no Stop.
+      await button(panel(), 'Back to the overview').click();
+      await keepBusy('nap');
       await button(page, 'Stop').click();
       const question = page.getByRole('alertdialog');
       note(`asked: ${JSON.stringify(await question.innerText())}`);
       await button(question, 'Stop everything').click();
-      await ended(turnId, 'after Stop');
+      await eventually('the turn to be stopped', START, async () => {
+        const { status } = await api('GET', `/sessions/${session()}/turns/${turnId}`);
+        return status === 'interrupted';
+      });
       for (const one of await activities(turnId)) note(`end: ${tell(one)}`);
+      assert.ok((await activities(turnId)).every(({ status }) => status !== 'running'));
+      await strip.waitFor({ state: 'detached', timeout: START });
       await eventually('no process', START, async () => (await processes()).length === 0);
       await look(page, picture('background-stopped-everything'));
     });
@@ -178,22 +202,7 @@ export function background(context, tools) {
       assert.ok(now.every(Boolean), `${when}: something ended`);
       assert.equal((await api('GET', `/sessions/${session()}/turns/${turnId}`)).status, 'running');
     };
-    const strip = page.getByRole('button', { name: /^\d+ (subagent|background task|process)/ });
     const rest = () => page.getByText(/^(Answered|Stopped)\. Still running/).waitFor({ timeout: 2 * START });
-    /** Work of the main agent itself, which takes long enough to do something meanwhile. */
-    const keepBusy = async (word) => {
-      await send(
-        page,
-        `Run exactly \`sleep 50; echo ${word}\` with your command tool, in the foreground, and wait for it. ` +
-          'Leave everything else as it is. Then reply with what it printed only.',
-      );
-      await eventually('the agent at work', START, async () =>
-        (await events()).some(({ type, arguments: args }) => {
-          return type === 'tool.requested' && JSON.stringify(args).includes(`echo ${word}`);
-        }),
-      );
-    };
-
     await check('three messages are answered while a subagent and a command go on', async () => {
       await start(async () => {
         await withoutConnections();

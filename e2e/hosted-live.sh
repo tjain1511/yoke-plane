@@ -54,7 +54,7 @@
 #                       left behind, in the panel and stopped there. `background-messages` (nine turns),
 #                       alone: what a person does beside both of them: messages, “Send now”, Stop, a question
 #                       of the agent, bringing one into the conversation and “Stop all”.
-#                       `background-stop` (one turn), alone, for Antigravity: writing to the subagent, and Stop
+#                       `background-stop` (two turns), alone, for Antigravity: writing to the subagent, and Stop
 #                       that ends everything
 #                       `claude-tools` (one turn), alone: which tools Claude Code offers in a session
 #                       With a git account of the person that is connected already: `repo-connect` (no
