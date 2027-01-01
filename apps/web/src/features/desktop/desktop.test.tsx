@@ -181,6 +181,13 @@ describe('the desktop', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it('says to who may sign in there, and only to them, that the agent shares it', async () => {
+    const { user } = await openDesktop();
+    expect(screen.getByText(/^The agent shares this desktop and its browser/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Only watch' }));
+    expect(screen.queryByText(/^The agent shares this desktop/)).not.toBeInTheDocument();
+  });
+
   it('keeps every byte over a break, with the same picture', async () => {
     const { first, socket } = await openDesktop();
     rfb().channel.send(new TextEncoder().encode('one'));

@@ -149,7 +149,11 @@ export function workspaceSteps(context, tools) {
       assert.ok((await events()).some(({ type }) => type === 'artifact.saved'));
 
       await open('view=outputs');
-      await panel().getByRole('list', { name: 'Artifacts' }).waitFor();
+      for (const name of [DIRECTORY, SECOND_DIRECTORY]) {
+        await panel()
+          .getByRole('heading', { name: new RegExp(`^Branches.*${name}`) })
+          .waitFor();
+      }
       await look(page, picture('workspace-outputs'));
       await end(session());
       await page.reload();

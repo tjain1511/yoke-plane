@@ -48,5 +48,16 @@ export function toOAuthError(error: unknown, server = 'the sign-in server'): OAu
   throw error;
 }
 
+/**
+ * Whether the server did not believe the client's credentials, which it checks before it looks at the code or
+ * the token (RFC 6749, 4.1.3 and 5.2). `unauthorized_client` is another thing: it knows the client by then.
+ */
+export const isInvalidClient = (error: unknown): boolean =>
+  (error instanceof oauth.ResponseBodyError && error.error === 'invalid_client') ||
+  error instanceof oauth.WWWAuthenticateChallengeError;
+
+export const isInvalidGrant = (error: unknown): boolean =>
+  error instanceof oauth.ResponseBodyError && error.error === 'invalid_grant';
+
 const clientRefused = (server: string) =>
   new OAuthError('client_refused', `${server} does not accept the client ID or secret`);

@@ -14,6 +14,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from './config.ts';
 import { runtimeUrl } from './connection.ts';
+import type { Desktop } from './desktop/desktop.ts';
 import { createLogger } from './logger.ts';
 import { Redactor } from './redactor.ts';
 import { Runtime, type RuntimeOptions } from './runtime.ts';
@@ -82,6 +83,60 @@ describe('configuration', () => {
       'wss://plane.test/base/runtime/v1/connect',
     );
     expect(runtimeUrl('http://api:8080', 'connect')).toBe('ws://api:8080/runtime/v1/connect');
+  });
+});
+
+describe('the shared browser', () => {
+  const DISPLAYED = { DISPLAY: ':7', BROWSER: '/run/yoke-desktop/user/open' };
+  const desktop = (offersBrowser = true) => {
+    const fake: Pick<Desktop, 'shellEnv' | 'offersBrowser' | 'browserPort' | 'isOffered' | 'close'> = {
+      shellEnv: DISPLAYED,
+      offersBrowser,
+      browserPort: undefined,
+      isOffered: true,
+      close: () => Promise.resolve(),
+    };
+    return fake as Desktop;
+  };
+
+  it('is announced once in each session of the harness, and never in front of a command', async () => {
+    const notes: (string | undefined)[] = [];
+    const plane = await startPlane();
+    await startRuntime(plane, {
+      desktop: desktop(),
+      ...scripted(async function* ({ note }) {
+        notes.push(note);
+        yield await Promise.resolve({ type: 'turn.completed', ok: true, denied: [] });
+      }),
+    });
+    const turns = [
+      ['/compact', 'h1'],
+      ['go', 'h1'],
+      ['go on', 'h1'],
+      ['another session', null],
+    ] as const;
+    for (const [index, [input, harnessSessionId]] of turns.entries()) {
+      const id = `0193f3a0-0000-7000-8000-00000000001${String(index)}`;
+      plane.startTurn(id, input, { harnessSessionId });
+      await plane.turnEnd(id);
+    }
+    const told = expect.stringMatching(/^\[Environment of this session.*agent-browser.*\]$/) as string;
+    expect(notes).toEqual([undefined, told, undefined, told]);
+  });
+
+  it('reaches the harness as plain variables, which are not masked like secrets', async () => {
+    const seen: unknown[] = [];
+    const plane = await startPlane();
+    await startRuntime(plane, {
+      desktop: desktop(),
+      ...scripted(async function* ({ env, secretEnv }) {
+        seen.push(env, secretEnv);
+        yield await Promise.resolve({ type: 'turn.completed', ok: true, denied: [] });
+      }),
+    });
+    plane.startTurn(T1, 'go', { secretEnv: { NAME: 'synthetic-value' } });
+    await plane.turnEnd(T1);
+    expect(seen).toEqual([expect.objectContaining(DISPLAYED), { NAME: 'synthetic-value' }]);
   });
 });
 
