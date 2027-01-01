@@ -107,7 +107,11 @@ export class PredictionLayer {
     };
     const texts = new Map(prediction.cells.map(({ column, text }) => [column, text]));
     const spans = prediction.cells.map(({ column, text }) =>
-      place(column, text, 'bg-background text-muted-foreground'),
+      place(
+        column,
+        text,
+        `bg-background ${prediction.tentative ? 'text-muted-foreground' : 'text-foreground'}`,
+      ),
     );
     // Covers the cursor of the emulator, which is still where the shell last said.
     if (view.line === prediction.line && !texts.has(view.column)) {

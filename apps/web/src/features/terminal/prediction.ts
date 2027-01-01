@@ -35,6 +35,8 @@ export interface Prediction {
   cells: { column: number; text: string }[];
   /** Where the cursor will be. */
   column: number;
+  /** The answer takes long enough to see that these are ahead of it, so they look different. */
+  tentative: boolean;
 }
 
 type Edit = { kind: 'char'; char: string; at: number } | { kind: 'erase' | 'left' | 'right'; at: number };
@@ -55,7 +57,9 @@ interface Row {
 }
 
 /** Below the first, an echo feels immediate. Two numbers, so that it does not go on and off. */
-const NOTICEABLE_MS = { on: 35, off: 25 };
+const NOTICEABLE_MS = { on: 20, off: 12 };
+/** Nearer than this, a predicted key that changes its look with the answer only flickers. */
+const TENTATIVE_MS = 100;
 /** An answer cannot be there earlier than this part of the fastest one. */
 const EARLIEST = 0.6;
 /** The answer may arrive in pieces. That long a screen may look wrong. */
@@ -71,6 +75,10 @@ const PLAIN_CHARACTER = /^[\x20-\x7e\u00a1-\u00ac\u00ae-\u02ff\u0370-\u0373\u038
 const REPLY = /^(?:\x1b\[[?>]?[\d;]*[Rcny]|\x1b\[[IO]|\x1b[\]P][^]*)$/;
 /** Lines that may ask for a password one time and echo the other time, so each has to show it anew. */
 const MAY_BE_QUESTION = /[:?]\s*$|^\s*>?\s*$/;
+
+/** How prompts of shells end. They hold the directory, so after `cd` the rest is another one. */
+const PROMPT_END = /(?:[$#%❯➜»]|>>>)\s*$/;
+const endOf = (prompt: string): string | undefined => PROMPT_END.exec(prompt)?.[0];
 
 const LEFT = ['\x1b[D', '\x1bOD'];
 const RIGHT = ['\x1b[C', '\x1bOC'];
@@ -230,7 +238,12 @@ export class Predictor {
     const cells = row.cells.flatMap((text, column) =>
       text === (shown[column] ?? ' ') ? [] : [{ column, text }],
     );
-    return { line: row.line, cells, column: row.column };
+    return {
+      line: row.line,
+      cells,
+      column: row.column,
+      tentative: (this.#roundTrip ?? 0) >= TENTATIVE_MS,
+    };
   }
 
   /** Those before the first barrier: only they have a place. */
@@ -380,7 +393,13 @@ export class Predictor {
     this.#base = view;
     if (!this.#inside) this.#lineStart = promptEnd;
     else if (this.#lineStart === undefined || view.column < this.#lineStart) return;
-    this.#trusted = this.#prompts.includes(view.cells.slice(0, this.#lineStart).join(''));
+    this.#trusted = this.#isKnown(view.cells.slice(0, this.#lineStart).join(''));
+  }
+
+  /** It echoed before, or one that ends in the same way did. */
+  #isKnown(prompt: string): boolean {
+    const end = endOf(prompt);
+    return this.#prompts.some((known) => known === prompt || (end !== undefined && endOf(known) === end));
   }
 
   /** The shell did something else. What is still on its way has no place any more. */
@@ -389,7 +408,10 @@ export class Predictor {
     const enter = this.#queue.some((entry) => entry.kind === 'barrier' && entry.enter);
     const { line, column, cells } = this.#base ?? { line: -1, column: 0, cells: [] };
     const prompt = cells.slice(0, this.#lineStart).join('');
-    this.#prompts = this.#prompts.filter((known) => known !== prompt);
+    const end = endOf(prompt);
+    this.#prompts = this.#prompts.filter(
+      (known) => known !== prompt && (end === undefined || endOf(known) !== end),
+    );
     this.#queue.length = 0;
     this.#queue.push({
       kind: 'barrier',
