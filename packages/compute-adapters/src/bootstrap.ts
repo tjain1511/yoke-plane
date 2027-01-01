@@ -254,6 +254,10 @@ if ! command -v git >/dev/null; then
   report git "$since"
 fi
 
+# Otherwise a picture of the desktop after a quiet moment takes several round trips, because TCP starts slowly
+# again. Some machines do not let even root change it.
+echo 0 2>/dev/null >/proc/sys/net/ipv4/tcp_slow_start_after_idle || true
+
 since=$(now)
 id yoke >/dev/null 2>&1 || useradd --create-home --shell /bin/sh yoke
 home=$(getent passwd yoke | cut -d: -f6)
