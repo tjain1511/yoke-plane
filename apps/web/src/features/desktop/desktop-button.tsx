@@ -2,6 +2,7 @@ import type { Session } from '@yoke/contracts';
 import { Button } from '@yoke/ui';
 import { Monitor } from 'lucide-react';
 import { useId } from 'react';
+import { useMachinePower } from '../machine/machine-power.ts';
 import { DESKTOP_REFUSALS } from './desktop-texts.ts';
 import { useDesktopOffer } from './use-desktop-offer.ts';
 
@@ -16,10 +17,14 @@ interface DesktopButtonProps {
 export function DesktopButton({ org, session, open, onOpenChange }: DesktopButtonProps) {
   const reasonId = useId();
   const offer = useDesktopOffer(org, session);
+  const power = useMachinePower();
   if (!offer) return null;
   const reason = offer.refusal && DESKTOP_REFUSALS[offer.refusal];
   if (!offer.available && reason === null && !open) return null;
-  const disabled = !offer.available && !open;
+  // Who may turn the machine on does so with this button, and waits in the panel.
+  const isOff = power !== null && power.need !== null && power.need !== 'nothing';
+  const waits = offer.refusal === 'machine_not_running' && isOff;
+  const disabled = !offer.available && !waits && !open;
   return (
     <>
       <Button

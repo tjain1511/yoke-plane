@@ -17,6 +17,8 @@ import { usePanel } from '../panel/use-panel.ts';
 import { useFreshWorkspace } from '../../api/workspace-queries.ts';
 import { MachineContext, type SshTarget } from '../connect/machine-context.ts';
 import { SshDialog } from '../connect/ssh-dialog.tsx';
+import { MachinePowerContext, useOwnMachinePower } from '../machine/machine-power.ts';
+import { StartMachineDialog } from '../machine/start-machine-dialog.tsx';
 import { usePages } from '../ports/use-pages.ts';
 import { useTerminals } from '../terminal/kept-terminals.ts';
 import { TerminalPanel } from '../terminal/terminal-panel.tsx';
@@ -126,6 +128,14 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
   const isBusy = activeTurn(shown) !== null;
   const state = shown.session && stateOf(shown, session.status);
 
+  const power = useOwnMachinePower(slug, session, (changed) => {
+    dispatch({ type: 'session', session: changed });
+  });
+  /** With a click on what needs the machine, it is on its way. */
+  const turnOn = () => {
+    if (access === 'write') power.turnOn();
+  };
+
   const { machine } = session;
   useFreshWorkspace(
     slug,
@@ -146,6 +156,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
     terminals.show(false);
     // It is beside the conversation, which a panel on the whole page would hide.
     toConversation();
+    turnOn();
   };
   const openDesktop =
     desktopOffer?.available === true && !desktopOpen
@@ -160,136 +171,143 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
       : null;
 
   return (
-    <MachineContext value={mayReach ? { ports, connect: setSshTarget, openDesktop } : null}>
-      <StopActivityContext value={stopActivity}>
-        <WorkspaceLinks org={slug} sessionId={session.id} go={go}>
-          <SessionHeader
-            org={slug}
-            session={session}
-            state={state}
-            turnFailure={lastFailure(shown)}
-            access={access}
-            terminalOpen={terminalOpen}
-            onTerminalOpenChange={(open) => {
-              terminals.show(open);
-              // There is room for one of them.
-              if (open) setDesktopOpen(false);
-            }}
-            desktopOpen={desktopOpen}
-            onDesktopOpenChange={showDesktop}
-            panelToggle={
-              <PanelToggle {...{ org: slug, session, panel, panelId }} ref={panelToggle} timeline={shown} />
-            }
-            onChanged={(changed) => {
-              dispatch({ type: 'session', session: changed });
-            }}
-          />
-          <div className="flex min-h-0 flex-1">
-            <div className={cn('relative flex min-w-0 flex-1 flex-col', wide && 'lg:hidden')}>
-              {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
-              <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
-                <LoseWorkWarning session={session} />
-                {shown.session === null ? (
-                  connection === 'closed' ? (
-                    <div className="flex flex-1 items-center justify-center p-gutter">
-                      <ErrorState
-                        headingAs="h2"
-                        title="The conversation could not be loaded"
-                        message="The live connection was refused."
-                        onRetry={reconnect}
-                      />
-                    </div>
+    <MachinePowerContext value={access === 'write' ? power : null}>
+      <MachineContext value={mayReach ? { ports, connect: setSshTarget, openDesktop } : null}>
+        <StopActivityContext value={stopActivity}>
+          <WorkspaceLinks org={slug} sessionId={session.id} go={go}>
+            <SessionHeader
+              org={slug}
+              session={session}
+              state={state}
+              turnFailure={lastFailure(shown)}
+              access={access}
+              terminalOpen={terminalOpen}
+              onTerminalOpenChange={(open) => {
+                terminals.show(open);
+                // There is room for one of them.
+                if (!open) return;
+                setDesktopOpen(false);
+                turnOn();
+              }}
+              desktopOpen={desktopOpen}
+              onDesktopOpenChange={showDesktop}
+              panelToggle={
+                <PanelToggle {...{ org: slug, session, panel, panelId }} ref={panelToggle} timeline={shown} />
+              }
+              onChanged={(changed) => {
+                dispatch({ type: 'session', session: changed });
+              }}
+            />
+            <div className="flex min-h-0 flex-1">
+              <div className={cn('relative flex min-w-0 flex-1 flex-col', wide && 'lg:hidden')}>
+                {/* On a phone the terminal or the desktop covers it, so nothing in it may be reached. It keeps its place. */}
+                <div className={cn('contents', (terminalOpen || desktopOpen) && 'max-md:invisible')}>
+                  <LoseWorkWarning session={session} />
+                  {shown.session === null ? (
+                    connection === 'closed' ? (
+                      <div className="flex flex-1 items-center justify-center p-gutter">
+                        <ErrorState
+                          headingAs="h2"
+                          title="The conversation could not be loaded"
+                          message="The live connection was refused."
+                          onRetry={reconnect}
+                        />
+                      </div>
+                    ) : (
+                      <ConversationSkeleton label="Loading the conversation" />
+                    )
                   ) : (
-                    <ConversationSkeleton label="Loading the conversation" />
-                  )
-                ) : (
-                  <ChatThread
+                    <ChatThread
+                      org={slug}
+                      session={session}
+                      access={access}
+                      timeline={shown}
+                      starting={starting}
+                      dispatch={dispatch}
+                      connection={connection}
+                      onReconnect={reconnect}
+                      addImages={addImages}
+                    />
+                  )}
+                </div>
+                {terminalOpen && (
+                  <TerminalPanel
                     org={slug}
                     session={session}
-                    access={access}
-                    timeline={shown}
-                    starting={starting}
-                    dispatch={dispatch}
-                    connection={connection}
-                    onReconnect={reconnect}
-                    addImages={addImages}
+                    terminals={terminals}
+                    start={terminalStart}
+                    onStarted={() => {
+                      setTerminalStart(null);
+                    }}
+                  />
+                )}
+                {desktopOpen && (
+                  <DesktopPanel
+                    org={slug}
+                    session={session}
+                    onClose={() => {
+                      setDesktopOpen(false);
+                    }}
+                    onWindow={() => {
+                      const path = `/o/${slug}/sessions/${session.id}/desktop`;
+                      // A browser that blocks it leaves the desktop where it is.
+                      if (window.open(path, `desktop-${session.id}`, 'popup,width=1320,height=880')) {
+                        setDesktopOpen(false);
+                      }
+                    }}
+                    onPicture={
+                      access === 'write' && session.status !== 'archived'
+                        ? (picture) => addImages.current?.([picture])
+                        : null
+                    }
                   />
                 )}
               </div>
-              {terminalOpen && (
-                <TerminalPanel
-                  org={slug}
-                  session={session}
-                  terminals={terminals}
-                  start={terminalStart}
-                  onStarted={() => {
-                    setTerminalStart(null);
-                  }}
-                />
-              )}
-              {desktopOpen && (
-                <DesktopPanel
-                  org={slug}
-                  session={session}
-                  onClose={() => {
-                    setDesktopOpen(false);
-                  }}
-                  onWindow={() => {
-                    const path = `/o/${slug}/sessions/${session.id}/desktop`;
-                    // A browser that blocks it leaves the desktop where it is.
-                    if (window.open(path, `desktop-${session.id}`, 'popup,width=1320,height=880')) {
-                      setDesktopOpen(false);
-                    }
-                  }}
-                  onPicture={
-                    access === 'write' && session.status !== 'archived'
-                      ? (picture) => addImages.current?.([picture])
-                      : null
-                  }
-                />
-              )}
+              <SessionPanel
+                {...{ org: slug, session, access, isBusy, panel }}
+                id={panelId}
+                timeline={shown}
+                toggle={panelToggle}
+                mention={
+                  canWrite
+                    ? (path) => {
+                        toConversation();
+                        addToDraft(session.id, mentionOf(path));
+                        // Once the conversation is there to be focused.
+                        requestAnimationFrame(focusComposer);
+                      }
+                    : null
+                }
+                openTerminal={
+                  terminal?.available
+                    ? (directory) => {
+                        toConversation();
+                        const text = changeDirectory(directory);
+                        setTerminalStart(text === null ? null : { text });
+                        setDesktopOpen(false);
+                        terminals.show(true);
+                      }
+                    : null
+                }
+              />
             </div>
-            <SessionPanel
-              {...{ org: slug, session, access, isBusy, panel }}
-              id={panelId}
-              timeline={shown}
-              toggle={panelToggle}
-              mention={
-                canWrite
-                  ? (path) => {
-                      toConversation();
-                      addToDraft(session.id, mentionOf(path));
-                      // Once the conversation is there to be focused.
-                      requestAnimationFrame(focusComposer);
-                    }
-                  : null
-              }
-              openTerminal={
-                terminal?.available
-                  ? (directory) => {
-                      toConversation();
-                      const text = changeDirectory(directory);
-                      setTerminalStart(text === null ? null : { text });
-                      setDesktopOpen(false);
-                      terminals.show(true);
-                    }
-                  : null
-              }
-            />
-          </div>
-          {sshTarget && (
-            <SshDialog
-              org={slug}
-              sessionId={session.id}
-              target={sshTarget}
-              onClose={() => {
-                setSshTarget(null);
-              }}
-            />
-          )}
-        </WorkspaceLinks>
-      </StopActivityContext>
-    </MachineContext>
+            {sshTarget && (
+              <SshDialog
+                org={slug}
+                sessionId={session.id}
+                target={sshTarget}
+                onClose={() => {
+                  setSshTarget(null);
+                }}
+              />
+            )}
+          </WorkspaceLinks>
+        </StopActivityContext>
+      </MachineContext>
+      {power.confirming && access === 'write' && (
+        <StartMachineDialog onStart={power.confirm} onClose={power.cancel} />
+      )}
+    </MachinePowerContext>
   );
 }
 

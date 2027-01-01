@@ -256,8 +256,11 @@ describe('the button', () => {
   it('opens a terminal that waits for the machine', async () => {
     const paused: Session = { ...session, machine: { ...machine(now), status: 'paused' } };
     const app = await openSession({ refusal: 'machine_not_running', session: paused });
+    app.server.on(`POST ${path}/machine/wake`, () => Response.json(paused, { status: 202 }));
     await app.user.click(await screen.findByRole('button', { name: 'Terminal' }));
-    expect(await screen.findByText(/^The machine is not running\. Send a message/)).toBeInTheDocument();
+    // The same click wakes it.
+    expect(app.server.callsTo(`POST ${path}/machine/wake`)[0]?.body).toEqual({ startNew: false });
+    expect(await screen.findByText(/^The machine is waking up\. The terminal opens/)).toBeInTheDocument();
     const status = (state: 'resuming' | 'running') =>
       app.streams
         .at(-1)

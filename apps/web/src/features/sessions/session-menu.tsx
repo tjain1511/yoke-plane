@@ -20,19 +20,22 @@ import {
   ArrowRightLeft,
   CheckCheck,
   CircleStop,
+  Eraser,
   Ellipsis,
   ExternalLink,
   Link2,
   type LucideIcon,
+  Pause,
   Pencil,
   Pin,
   PinOff,
+  Play,
   Power,
 } from 'lucide-react';
 import { Fragment, type ReactElement } from 'react';
 import { sessionAccess } from '../../lib/access.ts';
 import { useOrg } from '../shell/org-context.ts';
-import { type ActionSession, actionsOf, moveObstacle, type SessionAction } from './session-actions.ts';
+import { type ActionSession, actionsOf, obstacleOf, type SessionAction } from './session-actions.ts';
 
 const LOOKS: Record<SessionAction, readonly [string, LucideIcon]> = {
   open: ['Open', ArrowRight],
@@ -43,6 +46,10 @@ const LOOKS: Record<SessionAction, readonly [string, LucideIcon]> = {
   mark_read: ['Mark as read', CheckCheck],
   rename: ['Rename…', Pencil],
   stop: ['Stop the agent', CircleStop],
+  wake: ['Wake machine', Play],
+  start_machine: ['Start machine', Play],
+  pause: ['Pause machine', Pause],
+  clear: ['Clear conversation…', Eraser],
   move: ['Move to another provider…', ArrowRightLeft],
   archive: ['Archive…', Archive],
   reopen: ['Reopen', ArchiveRestore],
@@ -88,7 +95,7 @@ function SessionMenuItems<T extends ActionSession>({
             </Item>
           );
         }
-        const obstacle = action === 'move' ? moveObstacle(session) : null;
+        const obstacle = obstacleOf(action, session);
         return (
           <Item
             key={action}

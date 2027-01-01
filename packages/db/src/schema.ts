@@ -257,6 +257,7 @@ export interface Database {
     model: string | null;
     reasoning_effort: ReasoningEffort | null;
     permission_mode: PermissionMode | null;
+    cleared_through_seq: number | null;
   };
   session_pins: {
     organization_id: string;

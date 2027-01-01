@@ -82,7 +82,7 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `sessions` | The durable conversation | `organization_id`, `project_id`, `owner_user_id`, `harness`, `title`, `status`, `model`, `reasoning_effort`, `permission_mode` (null: the default), `config_version`, `last_activity_at`, `next_message_seq` |
+| `sessions` | The durable conversation | `organization_id`, `project_id`, `owner_user_id`, `harness`, `title`, `status`, `model`, `reasoning_effort`, `permission_mode` (null: the default), `cleared_through_seq` (the last message that the agent no longer knows), `config_version`, `last_activity_at`, `next_message_seq` |
 | `session_vms` | One row per machine generation | `session_id`, `generation`, `profile_version_id`, `machine_key` unique, `provider_ref jsonb`, `status`, `created_at`, `lifetime_deadline_at`, `idle_deadline_at`, `working`, `last_heartbeat_at`, `harness_session_ref`, `destroyed_at`, `failure`, `superseded_at` (when its session moved to another provider) |
 | `session_pins` | What a person keeps at the top of their list | `user_id`, `session_id`, `pinned_at`; key `(organization_id, user_id, session_id)` |
 | `session_views` | When a person last had a session open | `user_id`, `session_id`, `seen_at`; same key |

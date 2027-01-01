@@ -34,7 +34,7 @@ import {
   withMachine,
 } from './transitions.ts';
 
-type Step =
+export type Step =
   | { do: 'nothing' }
   | { do: 'wait'; machine: Machine }
   | { do: 'provision'; machine: Machine }
@@ -50,16 +50,26 @@ export async function dispatchTurn(
   payload: JobPayload<'turn.dispatch'>,
 ): Promise<JobOutcome> {
   const step = await withTenant(deps.db, tenant, (trx) => decide(trx, deps, tenant, payload));
+  return take(deps, tenant, step, payload);
+}
+
+/** Does with the provider what was decided in a transaction before. */
+export async function take(
+  deps: ControllerDeps,
+  tenant: TenantScope,
+  step: Step,
+  cause: BootCause,
+): Promise<JobOutcome> {
   switch (step.do) {
     case 'nothing':
       return DONE;
     case 'wait':
       return waitFor(deps, step.machine);
     case 'provision':
-      await provision(deps, tenant, step.machine.id, payload);
+      await provision(deps, tenant, step.machine.id, cause);
       return DONE;
     case 'resume':
-      return resume(deps, tenant, step.machine, payload);
+      return resume(deps, tenant, step.machine, cause);
   }
 }
 
@@ -117,7 +127,7 @@ async function decide(
 }
 
 /** Only asked before a machine starts or wakes up. Those that run keep their own clocks. */
-async function isBudgetUsedUp(trx: Trx, deps: ControllerDeps, tenant: TenantScope): Promise<boolean> {
+export async function isBudgetUsedUp(trx: Trx, deps: ControllerDeps, tenant: TenantScope): Promise<boolean> {
   const settings = resolveSettings(await listSettingLayers(trx, tenant));
   const budget = settings['budget.monthlyMachineHours'].value;
   if (budget === null) return false;
@@ -127,7 +137,7 @@ async function isBudgetUsedUp(trx: Trx, deps: ControllerDeps, tenant: TenantScop
 }
 
 /** The api refuses new messages by now. These were sent before, or their machine was lost. */
-async function refuseForBudget(
+export async function refuseForBudget(
   trx: Trx,
   deps: ControllerDeps,
   tenant: TenantScope,
@@ -151,7 +161,7 @@ async function refuseForBudget(
 }
 
 /** Writes the intent before the provider hears of it. */
-async function requestMachine(
+export async function requestMachine(
   trx: Trx,
   deps: ControllerDeps,
   tenant: TenantScope,

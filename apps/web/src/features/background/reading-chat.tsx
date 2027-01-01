@@ -25,7 +25,7 @@ export function ReadingChat({
     () => ({
       ...{ session, access, connectors, connectorIds },
       ...{ models: undefined, modes: undefined, shownTurn: nothing, canSend: false, retryableTurnId: null },
-      ...{ resend: nothing, discard: nothing, repeatLastMessage: nothing },
+      ...{ resend: nothing, discard: nothing, repeatLastMessage: nothing, latestMachine: null },
       imageUrl: (id) => imageUrl(org, session.id, id),
       answerApproval: async (approvalId, decision) => {
         await api.answerApproval(org, session.id, approvalId, { decision });

@@ -1,47 +1,17 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import {
-  AccessGrant,
-  AccessOpened,
-  AccessServerFrame,
-  AccessState,
-  AuditEntry,
-  page,
-  SshOpened,
-} from '@yoke/contracts';
+import { AccessGrant, AccessOpened, AccessState, AuditEntry, page, SshOpened } from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 import { PROMPT, until } from '../support/settings.ts';
+import { watchTerminal } from '../support/terminal.ts';
 
 let admin: Browser;
 let member: Browser;
 beforeAll(async () => {
   [admin, member] = await Promise.all([Browser.signIn('admin'), Browser.signIn('member')]);
 });
-
-/** One end of a terminal, as the web app has it. */
-function watch(opened: AccessOpened, connection: { at?: string; origin?: string }) {
-  const seen = { text: '', frames: [] as AccessServerFrame[], status: 0, closed: false };
-  const socket = member.openSocket(`${opened.streamPath}?ticket=${opened.ticket}`, connection);
-  socket.on('message', (data: Buffer, isBinary) => {
-    if (isBinary) seen.text += data.toString();
-    else seen.frames.push(AccessServerFrame.parse(JSON.parse(data.toString())));
-  });
-  socket.on('unexpected-response', (_request, response) => {
-    seen.status = response.statusCode ?? 0;
-  });
-  socket.on('error', () => undefined);
-  socket.on('close', () => {
-    seen.closed = true;
-  });
-  return {
-    seen,
-    type: (text: string) => {
-      socket.send(Buffer.from(text), { binary: true });
-    },
-  };
-}
 
 describe.each([
   ['the development server', 'http://127.0.0.1:5173'],
@@ -54,12 +24,12 @@ describe.each([
     const open = () => member.post(access, AccessOpened, { kind: 'terminal' });
 
     // Another site has the cookies, but not the origin.
-    const foreign = watch(await open(), { at, origin: 'http://evil.example' });
+    const foreign = watchTerminal(member, await open(), { at, origin: 'http://evil.example' });
     expect(await until('the refusal', PROMPT, () => foreign.seen.status || undefined)).toBe(403);
     expect(await admin.refusal(access, post({ kind: 'terminal' }))).toBe('403 forbidden');
 
     const opened = await open();
-    const { seen, type } = watch(opened, { at });
+    const { seen, type } = watchTerminal(member, opened, { at });
     await until('the shell', PROMPT, () => seen.frames.some(({ type }) => type === 'ready'));
     type('echo "said-$((40 + 2))"\r');
     await until('the echo', PROMPT, () => seen.text.includes('said-42'));

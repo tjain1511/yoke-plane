@@ -17,7 +17,7 @@ import {
 export async function pauseMachine(
   deps: ControllerDeps,
   tenant: TenantScope,
-  { machineId }: JobPayload<'vm.pause'>,
+  { machineId, reason }: JobPayload<'vm.pause'>,
 ): Promise<JobOutcome> {
   const known = await withTenant(deps.db, tenant, (trx) => getMachine(trx, tenant, machineId));
   if (!known) return DONE;
@@ -53,7 +53,7 @@ export async function pauseMachine(
   await withMachine(deps, tenant, machineId, async (trx, machine) => {
     if (machine.status !== 'pausing') return;
     await applyMachineEvent(trx, deps, tenant, machine, 'paused');
-    await auditMachine(trx, deps, tenant, machine, 'machine.paused', { reason: 'idle' });
+    await auditMachine(trx, deps, tenant, machine, 'machine.paused', { reason });
     await redispatchQueued(trx, deps, tenant, machine.sessionId);
   });
   return DONE;

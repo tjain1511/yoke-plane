@@ -34,6 +34,7 @@ export const STATUS: Record<ErrorCode, number> = {
   connector_sign_in_failed: 422,
   harness_sign_in_failed: 422,
   machine_not_running: 409,
+  machine_gone: 409,
   not_supported_by_machine: 422,
   model_not_available: 422,
   mode_not_available: 422,

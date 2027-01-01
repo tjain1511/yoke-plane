@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-01._
 
+## Waking a machine without a message, and clearing a conversation (2027-01-01)
+
+A paused machine wakes from **Terminal**, **Desktop**, the status in the header, the panel, the conversation or the menu of a session. One that is gone is replaced after a question, and **Pause now** pauses early. **Clear conversation** (`/clear`) lets the agent start over on the same machine ([decision 0050](../architecture/decisions/0050-machines-without-messages.md)). Checked with the fake harness and the local provider: tests of the domain, the API, the worker and the web app, two end-to-end scenarios and a step of the browser walk-through. For Claude Code, Codex and Antigravity only what their adapters start after a clear is tested, not a real CLI. Not verified: any real provider. By their capabilities Daytona and AWS EC2 can wake, and Railway can only start a new machine. Not on the hosted installation.
+
 ## Background work, first part (2027-01-01)
 
 The Overview of the session panel begins with **Background** while something runs: subagents and commands with what they do, and processes that an earlier turn left. Each agent and command has a view of its own. A command shows its output from the machine, up to 1 MiB, until its turn ends. See [decision 0051](../architecture/decisions/0051-background-work.md), which also has what each harness can do, found out with the real CLIs and a stand-in model. No migration. Not verified: real sessions with a real account, Safari, Firefox and a real phone. Not built yet: messages to the main agent while background work runs, and taking over a subagent.

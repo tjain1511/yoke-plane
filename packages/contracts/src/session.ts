@@ -108,7 +108,13 @@ export const SessionDefaults = EffectiveSessionSettings.extend({
 export type SessionDefaults = z.infer<typeof SessionDefaults>;
 
 /** The provider profile a session's machines come from. */
-export const SessionProvider = z.object({ id: Id, kind: ComputeKind, name: z.string() });
+export const SessionProvider = z.object({
+  id: Id,
+  kind: ComputeKind,
+  name: z.string(),
+  /** Its machines can be paused with their files. Missing when nobody knows, and in older events. */
+  canPause: z.boolean().optional(),
+});
 export type SessionProvider = z.infer<typeof SessionProvider>;
 
 export const Session = z.object({
@@ -240,6 +246,18 @@ export type UpdateSession = z.infer<typeof UpdateSession>;
  */
 export const MoveSession = z.object({ providerProfileId: Id });
 export type MoveSession = z.infer<typeof MoveSession>;
+
+/**
+ * Makes the machine of a session run without a message. One that is paused wakes up with its files. Where
+ * there is none to wake, the request is refused with `machine_gone`, unless `startNew` says that an empty
+ * one is fine. `startNew` never replaces a machine that can still be woken.
+ */
+export const WakeMachine = z.object({ startNew: z.boolean().default(false) });
+export type WakeMachine = z.infer<typeof WakeMachine>;
+
+/** What came of clearing a conversation. Not `cleared`: nothing was said since it began or was last cleared. */
+export const ConversationCleared = z.object({ cleared: z.boolean() });
+export type ConversationCleared = z.infer<typeof ConversationCleared>;
 
 /** `owner=all` needs the `session.read_all` permission. */
 export const SessionListQuery = PageQuery.extend({

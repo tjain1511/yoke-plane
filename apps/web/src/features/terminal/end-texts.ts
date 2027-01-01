@@ -30,12 +30,12 @@ export const END_TEXTS: Record<AccessEndReason, EndText> = {
   },
   machine_paused: {
     title: 'The machine was paused',
-    explanation: 'Send a message to wake it. A new terminal opens then.',
+    explanation: 'A new terminal opens when it is awake again.',
     untilMachineRuns: true,
   },
   machine_stopped: {
     title: 'The machine was shut down',
-    explanation: 'The next message starts a new one, and a new terminal opens on it.',
+    explanation: 'Its files are gone. A new terminal opens when there is another one.',
     untilMachineRuns: true,
   },
   signed_out: { title: 'You were signed out', explanation: 'Sign in again to open a terminal.' },

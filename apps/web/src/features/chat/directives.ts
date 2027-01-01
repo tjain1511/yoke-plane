@@ -25,6 +25,13 @@ export function matchingDirectives(text: string): readonly Directive[] {
   return DIRECTIVES.filter(({ command }) => command.startsWith(line));
 }
 
+/** Of the product itself, with every harness. The agent never sees it. */
+export const CLEAR: Directive = {
+  command: '/clear',
+  usage: '/clear',
+  description: 'The agent forgets the conversation. Files and messages stay',
+};
+
 interface WithCommands {
   name: string;
   status: 'active' | 'disabled';

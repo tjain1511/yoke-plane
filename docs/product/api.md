@@ -62,6 +62,15 @@ curl -sS "$API/sessions/$SESSION/move" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
   -d '{"providerProfileId": "<profile ID>"}'
 
+# Wake a paused machine without a message, for its terminal or files. If nothing is left to wake, the
+# answer is 409 machine_gone: with "startNew": true it starts an empty one.
+curl -sS "$API/sessions/$SESSION/machine/wake" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" -d '{"startNew": false}'
+
+# Let the agent forget the conversation. Messages and files stay.
+curl -sS -X POST "$API/sessions/$SESSION/clear" -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: $(uuidgen)"
+
 # Stream events. After a lost connection, send the last ID as Last-Event-ID.
 curl -sSN "$API/sessions/$SESSION/events" -H "Authorization: Bearer $TOKEN" -H 'Last-Event-ID: 0'
 

@@ -1,6 +1,7 @@
 import type { ControlFrame, Message, ToolRule } from '@yoke/contracts';
 import {
   type Db,
+  getClearedThrough,
   getMachine,
   getSession,
   getTurnInput,
@@ -311,8 +312,14 @@ async function buildTurnStart(
   const replacesMachine = generations.length > 0 && !generations.includes(binding.generation);
   // Messages still waiting for their own turn, this one included, are not history yet.
   const waiting = new Set(unfinished.map(({ id }) => id));
+  // What was said before a person cleared the conversation is not to be remembered.
   const history = replacesMachine
-    ? (await listMessages(trx, binding, { sessionId })).filter((m) => !m.turnId || !waiting.has(m.turnId))
+    ? (
+        await listMessages(trx, binding, {
+          sessionId,
+          afterSeq: await getClearedThrough(trx, binding, sessionId),
+        })
+      ).filter((m) => !m.turnId || !waiting.has(m.turnId))
     : [];
 
   const keeps = context.hasWorkspace && settings['workspace.artifactsEnabled'].value;

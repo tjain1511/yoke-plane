@@ -181,6 +181,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     model: 'text?',
     reasoning_effort: 'text?',
     permission_mode: 'text?',
+    cleared_through_seq: 'int8?',
   },
   session_activities: {
     organization_id: 'uuid',

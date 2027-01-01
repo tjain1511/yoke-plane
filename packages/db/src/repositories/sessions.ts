@@ -377,6 +377,52 @@ export async function setSessionProfile(
   return (await toSessions(trx, tenant, rows))[0];
 }
 
+/** The last message that the agent does not know any more, because a person cleared the conversation. 0: none. */
+export async function getClearedThrough(trx: Trx, tenant: TenantScope, sessionId: string): Promise<number> {
+  const row = await trx
+    .selectFrom('sessions')
+    .select('cleared_through_seq as seq')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', sessionId)
+    .executeTakeFirst();
+  return row?.seq ?? 0;
+}
+
+/**
+ * Lets the agent forget every message until now: its harness starts a new conversation with the next turn,
+ * and no later machine is told of them. Returns the `seq` of the last of them, or null when nothing was said
+ * since the last time. Hold the session's lock.
+ */
+export async function clearConversation(
+  trx: Trx,
+  tenant: TenantScope,
+  sessionId: string,
+): Promise<number | null> {
+  const { latest } = await trx
+    .selectFrom('messages')
+    .select((eb) => eb.fn.max('seq').as('latest'))
+    .where('organization_id', '=', tenant.organizationId)
+    .where('session_id', '=', sessionId)
+    .executeTakeFirstOrThrow();
+  // Null without messages, although the type says number.
+  const seq = (latest as number | null) ?? 0;
+  if (seq <= (await getClearedThrough(trx, tenant, sessionId))) return null;
+  await trx
+    .updateTable('sessions')
+    .set({ cleared_through_seq: seq })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', sessionId)
+    .execute();
+  await trx
+    .updateTable('session_vms')
+    .set({ harness_session_ref: null })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('session_id', '=', sessionId)
+    .where('status', 'not in', ['destroyed', 'failed'])
+    .execute();
+  return seq;
+}
+
 /**
  * Records activity that `countsAsActivity`: moves the session's last activity and, with it, the idle
  * deadline of its live machine. Never moves either backwards.

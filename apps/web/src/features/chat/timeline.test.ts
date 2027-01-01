@@ -180,6 +180,7 @@ const modeChanged: StoredSessionEvent = {
   ...{ v: 1, type: 'session.mode_changed', permissionMode: 'plan', previous: null, reason: 'user' },
 };
 
+const cleared: StoredSessionEvent = { v: 1, type: 'session.cleared', throughSeq: 2 };
 const moved: StoredSessionEvent = {
   ...{ v: 1, type: 'session.moved' },
   from: { id: uuid(60), kind: 'daytona', name: 'team-eu' },
@@ -297,6 +298,7 @@ it('has a rule for every event type of the contract', () => {
     modelChanged,
     modeChanged,
     moved,
+    cleared,
     repositoryStatus('cloning'),
     ...WORK,
     ...ANOTHER,
@@ -764,6 +766,7 @@ describe('live and after a reload', () => {
     status({ status: 'destroying', failure: 'machine_lost' }),
     status({ status: 'destroyed', failure: 'machine_lost' }),
     moved,
+    cleared,
     user(5, 'Once more', uuid(3)),
     status({ status: 'requested', generation: 2 }),
     status({ status: 'running', generation: 2 }),

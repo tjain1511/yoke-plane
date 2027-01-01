@@ -196,6 +196,8 @@ export type Notice =
   | ({ type: 'model_changed'; reason: 'user' | 'not_allowed' } & ModelChoice)
   | { type: 'mode_changed'; reason: 'user' | 'not_allowed'; permissionMode: PermissionMode | null }
   | { type: 'moved'; from: SessionProvider; to: SessionProvider }
+  /** The agent does not know what is above. */
+  | { type: 'cleared' }
   | {
       type: 'budget';
       scope: BudgetScope;
@@ -516,6 +518,8 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
       const { from, to } = event;
       return addNotice(timeline, `moved:${String(seq)}`, { type: 'moved', from, to });
     }
+    case 'session.cleared':
+      return addNotice(timeline, `cleared:${String(seq)}`, { type: 'cleared' });
     case 'budget.warning': {
       const { scope, level, percent, resetsAt } = event;
       const notice = { type: 'budget', scope, level, percent, resetsAt } as const;
@@ -1184,3 +1188,7 @@ function findPart(
 
 const isStreamOf = (part: AssistantPart, item: AssistantItem, turnId: string | null) =>
   part.type === 'text' && part.streaming && item.turnId === turnId;
+
+/** Where the agent's memory begins, in the items. -1: it knows all of them. */
+export const lastCleared = ({ items }: Pick<Timeline, 'items'>): number =>
+  items.findLastIndex((item) => item.kind === 'notice' && item.notice.type === 'cleared');
