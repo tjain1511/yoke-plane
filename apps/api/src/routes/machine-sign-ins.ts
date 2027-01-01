@@ -3,8 +3,10 @@ import {
   type HarnessKind,
   KeepMachineSignIn,
   type KeptMachineSignIn,
+  type MachineSignIn,
   type MachineSignIns,
   NAMES_OF_HARNESSES,
+  type ServerOAuth,
   type Session,
 } from '@yoke/contracts';
 import {
@@ -16,16 +18,22 @@ import {
   type TenantContext,
 } from '@yoke/db';
 import type { ResolvedSettings } from '@yoke/domain';
-import type { FoundSignIn, MachineSignInReader } from '@yoke/harness-adapters';
+import type { FoundSignIn, MachineSignInReader, ServerSignIns } from '@yoke/harness-adapters';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { endCommands, openForCommands, runCommand } from '../access/command.ts';
 import type { AccessHub } from '../access/hub.ts';
 import { signedIn } from '../auth/authenticate.ts';
+import { addressKindOf } from '../connector-address.ts';
 import { grantConnectors, personalConnectorRefused } from '../connectors.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { serverSignInsOf } from '../harness-access.ts';
 import { type HarnessConnector, isForHarness } from '../harness-connectors.ts';
-import { refreshHarnessTools, requireOffered, storeHarnessSignIn } from '../harness-sign-in-store.ts';
+import {
+  keepClient,
+  refreshHarnessTools,
+  requireOffered,
+  storeHarnessSignIn,
+} from '../harness-sign-in-store.ts';
 import { ApiError, notFound } from '../http/errors.ts';
 import { runInTenant, sessionIdOf, stayMember, type TenantCall, writableSession } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
@@ -33,6 +41,11 @@ import { loadSettings } from '../settings.ts';
 import { audit } from './connectors.ts';
 
 type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets'>;
+
+const NOT_KEPT: Record<NonNullable<MachineSignIn['problem']>, string> = {
+  not_renewable: 'the server gave nothing to renew this sign-in with, so it would end soon',
+  needs_more: 'the server gets more than an address on the machine, which a connector cannot send',
+};
 
 interface Opened {
   ctx: TenantContext;
@@ -83,7 +96,9 @@ export function registerMachineSignInRoutes(app: FastifyInstance, deps: Deps, hu
   app.get('/sessions/:sessionId/machine-sign-ins', (request, reply): Promise<MachineSignIns> => {
     signedIn(request);
     return onMachine(request, reply, async ({ reader }, run) => ({
-      items: reader.parseList(await run(reader.list)).map(({ name, url, place }) => ({ name, url, place })),
+      items: reader
+        .parseList(await run(reader.list))
+        .map(({ name, url, place, problem }) => ({ name, url, place, problem })),
     }));
   });
 
@@ -95,13 +110,16 @@ export function registerMachineSignInRoutes(app: FastifyInstance, deps: Deps, hu
         name === wanted.name && url === wanted.url && place === wanted.place;
       const signIn = reader.parseList(await run(reader.list)).find(isWanted);
       if (!signIn) throw notFound('sign-in');
+      if (signIn.problem) throw new ApiError('validation_failed', NOT_KEPT[signIn.problem]);
       const output = await run(reader.take(signIn));
+      const client = await registeredClient(serverSignInsOf(harness), signIn, output);
       return runInTenant(deps, request, reply, async (call) => {
         await stayMember(call);
         const { session, settings } = await asked(call);
         const { connector, created } = await connectorFor(call, settings, harness, signIn, session.id);
         const credential = reader.parseTaken(output, signIn, connector.name);
         if (credential === undefined) throw notFound('sign-in');
+        if (client) await keepClient(deps, call, connector, client);
         await storeHarnessSignIn(deps, call, { connector, harness, credential, via: 'machine' });
         const given = await listSessionConnectors(call.trx, call.ctx, session.id);
         if (!given.some(({ id, name }) => id === connector.id || name === connector.name)) {
@@ -116,6 +134,29 @@ export function registerMachineSignInRoutes(app: FastifyInstance, deps: Deps, hu
     });
     return { connectorId: kept.connector.id, created: kept.created };
   });
+
+  /**
+   * The client that somebody registered at the server by hand, if this sign-in belongs to one. Nothing is
+   * created before this: without its client the sign-in would end at its first renewal.
+   */
+  async function registeredClient(
+    signIns: ServerSignIns,
+    signIn: FoundSignIn,
+    output: string,
+  ): Promise<ServerOAuth['client']> {
+    const credential = signIns.onMachine.parseTaken(output, signIn, signIn.name);
+    if (credential === undefined) throw notFound('sign-in');
+    const allowPrivate = config.YOKE_ALLOW_PRIVATE_CONNECTORS;
+    // A connector with such an address is refused later, with its own reason.
+    if (!allowPrivate && !signIn.url.startsWith('https:')) return null;
+    if ((await addressKindOf(signIn.url, allowPrivate)) !== 'own_application') return null;
+    const client = signIns.clientOf(credential);
+    if (client) return client;
+    throw new ApiError(
+      'validation_failed',
+      'the machine does not say which client ID this sign-in belongs to, so it could not be renewed here; add a connector with a client ID of your own instead',
+    );
+  }
 
   /** One for the same address that the person can use, or a new one of their own. Locked. */
   async function connectorFor(

@@ -1,7 +1,6 @@
 import {
   CheckConnectorAddress,
   type ConnectorAddressCheck,
-  type ConnectorAddressKind,
   type ConnectorDetail,
   type ConnectorHarnessSignInStart,
   FinishConnectorHarnessSignIn,
@@ -16,14 +15,15 @@ import {
   type TenantContext,
   withTenant,
 } from '@yoke/db';
-import { answersAnybody, discover, OAuthError, oauthOptions } from '@yoke/oauth';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { signedIn } from '../auth/authenticate.ts';
+import { addressKindOf } from '../connector-address.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { type HarnessConnector, isForHarness } from '../harness-connectors.ts';
 import {
   endHarnessSignIn,
+  harnessOAuth,
   refreshHarnessTools,
   requireOffered,
   storeHarnessSignIn,
@@ -39,7 +39,6 @@ type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets' | 'newId
 
 /** The vendor's program gives up before that. This only bounds it. */
 const LONGEST_MS = 15 * 60_000;
-const CHECK_MS = 10_000;
 const SignInParams = z.object({ signInId: Id });
 const HarnessParams = z.object({ harness: HarnessKind });
 
@@ -58,7 +57,7 @@ export function registerConnectorHarnessSignInRoutes(app: FastifyInstance, deps:
       signedIn(request);
       const { harness } = parse(StartConnectorHarnessSignIn, request.body);
       const id = newId();
-      const { ctx, server, replaced } = await runInTenant(deps, request, reply, async (call) => {
+      const { ctx, server, oauth, replaced } = await runInTenant(deps, request, reply, async (call) => {
         const { trx, now } = call;
         await stayMember(call);
         const { id: connectorId, name, url } = await signInTarget(call, harness);
@@ -66,11 +65,12 @@ export function registerConnectorHarnessSignInRoutes(app: FastifyInstance, deps:
         const start = { id, connectorId, harness, expiresAt };
         const others = await createConnectorHarnessSignInStart(trx, call.ctx, start);
         await audit(call, 'start_harness_sign_in', connectorId, { harness });
-        return { ctx: call.ctx, server: { name, url }, replaced: others };
+        const introduced = await harnessOAuth(deps, call, connectorId);
+        return { ctx: call.ctx, server: { name, url }, oauth: introduced, replaced: others };
       });
       await Promise.all(replaced.map((other) => service.cancelServer(other)));
       try {
-        return { id, ...(await service.startServer(id, harness, server)) };
+        return { id, ...(await service.startServer(id, harness, server, oauth)) };
       } catch (error) {
         await forget(ctx, id);
         throw error;
@@ -152,7 +152,7 @@ export function registerConnectorHarnessSignInRoutes(app: FastifyInstance, deps:
     if (!allowPrivate && new URL(url).protocol !== 'https:') {
       throw new ApiError('connector_not_allowed', 'the address of a connector has to start with https://');
     }
-    return { kind: await kindOf(url, allowPrivate) };
+    return { kind: await addressKindOf(url, allowPrivate) };
   });
 
   /** The caller's connector for a harness, locked, if they may sign in to it now. */
@@ -178,18 +178,5 @@ export function registerConnectorHarnessSignInRoutes(app: FastifyInstance, deps:
   async function forget(ctx: TenantContext, signInId: string): Promise<void> {
     await service.cancelServer(signInId);
     await withTenant(deps.db, ctx, (trx) => endConnectorHarnessSignInStart(trx, ctx, signInId));
-  }
-}
-
-/** As the address tells anybody who asks. Registers nothing there. */
-async function kindOf(url: string, allowPrivate: boolean): Promise<ConnectorAddressKind> {
-  const options = oauthOptions({ allowPrivate, deadlineMs: CHECK_MS });
-  try {
-    if (await answersAnybody(url, options)) return 'open';
-    const { server } = await discover(url, options);
-    return server.registrationEndpoint === null ? 'own_application' : 'sign_in';
-  } catch (error) {
-    if (!(error instanceof OAuthError)) throw error;
-    return error.failure === 'unreachable' ? 'unreachable' : 'unknown';
   }
 }

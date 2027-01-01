@@ -182,6 +182,10 @@ With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logi
 
 With the real CLI 1.6.7 and a stand-in for the model, a cloned repository started MCP servers, hooks and plugins in Plan, Ask and Auto, without a question. This was so since the first version with Antigravity. Now none of them starts: 18 tests with the real CLI pass, and all 18 fail with the fix taken out. They do not run in CI; the tests of taking the files away and bringing them back do. [0034](../architecture/decisions/0034-antigravity-over-acp.md#amendment-of-2027-01-01-what-a-repository-names) has the ways, the fix and its limits.
 
+### 2027-01-01 · OAuth applications for connectors of the harness
+
+Claude Code 2.1.358 with a stand-in server that registers nobody: signed in with a public client and with one that has a secret, renewed twice, used in a turn, and kept from a machine together with its client. The machine never had the secret. The texts of failures are recorded ones of this version. Not tried at a real server that wants an application, Slack included, and not on the hosted installation.
+
 ### 2027-01-01 · Connectors that the harness connects to
 
 Claude Code 2.1.358 with a stand-in model and a stand-in MCP server that rotates refresh tokens and ends a sign-in when an old one comes back. The sign-in ran on a pseudo-terminal in the image of the sign-in service, and was renewed there by the program itself. A turn got the access without the refresh token, asked before a tool ran, and went on with a new access after the server had refused the old one. Offline, with the scripted harness: three sessions whose access ended at the same moment led to one renewal.

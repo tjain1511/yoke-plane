@@ -5,8 +5,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { HarnessEvent, type PermissionMode, type RemoteServer, type TurnConnector } from '@yoke/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import {
+  HarnessEvent,
+  type PermissionMode,
+  type RemoteServer,
+  type ServerOAuth,
+  type TurnConnector,
+} from '@yoke/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { RenewConnector } from './cli/connectors.ts';
 import { createTurnControl, type ServerSignIns } from './index.ts';
 import { type Call, type Stand, STANDS } from './testing/cli-stands.ts';
@@ -219,4 +225,81 @@ it('takes what somebody signed in to on a machine, and leaves it there', async (
   expect(onMachine.parseList(await sh(onMachine.list, stateDir))).toMatchObject([{ place: 'harness' }]);
   const { after } = await turn([{ stamp: 'a', server: 'renamed' }], [renamed]);
   expect(JSON.parse(after)).toEqual(JSON.parse(file));
+});
+
+describe('a server that registers nobody', () => {
+  const PORT = 28_431;
+  const redirectAddress = `http://localhost:${String(PORT)}/callback`;
+  const SECRET = 'synthetic-client-secret-0123456789';
+  const withClient = (clientSecret: string | null, clientId = 'own-application'): ServerOAuth => ({
+    ...{ client: { clientId, clientSecret, callbackPort: PORT }, scopes: [] },
+  });
+  const attempt = async (oauth?: ServerOAuth) => {
+    const started = await signIns.start(designs, { home: await directory() }, oauth);
+    try {
+      return await started.finish(await server.agree(started.authorizationUrl));
+    } finally {
+      await started.end();
+    }
+  };
+
+  it.each([null, SECRET])('takes an application of one’s own, with the client secret %s', async (secret) => {
+    server.application = { clientId: 'own-application', clientSecret: secret, redirectAddress };
+    await expect(attempt()).rejects.toMatchObject({ problem: 'client_required' });
+    const credential = await attempt(withClient(secret));
+    expect(signIns.clientOf(credential)).toEqual(withClient(secret).client);
+    // Twice: what is renewed has to have all that the next renewal needs.
+    const renewed = await renew(await renew(credential));
+    expect(signIns.clientOf(renewed)).toEqual(withClient(secret).client);
+    expect(signIns.forMachine(renewed)).not.toContain(SECRET);
+    if (secret) expect(signIns.secrets(renewed)).toContain(secret);
+    expect(await signIns.tools(designs, renewed, { home: await directory() })).toHaveLength(1);
+
+    const { turn } = await machine();
+    const { events, during } = await turn([{ stamp: 'a', server: 'designs' }], [connector(renewed)]);
+    expect(ofType(events, 'tool.completed')).toMatchObject([{ ok: true }]);
+    expect(during).not.toContain(SECRET);
+    expect(server.log).toEqual(['token', 'refresh', 'refresh', 'call']);
+  });
+
+  it('says what was wrong with the client, or that its port is taken', async () => {
+    server.application = { clientId: 'own-application', clientSecret: SECRET, redirectAddress };
+    await expect(attempt(withClient(null))).rejects.toMatchObject({ problem: 'client_required' });
+    const first = await signIns.start(designs, { home: await directory() }, withClient(SECRET));
+    try {
+      await expect(attempt(withClient(SECRET))).rejects.toMatchObject({
+        ...{ problem: 'unavailable', message: expect.stringContaining('callback port') as string },
+      });
+    } finally {
+      await first.end();
+    }
+    expect(await attempt(withClient(SECRET))).toContain('refresh-');
+  });
+
+  it('can be kept from a machine where somebody signed in to it with their own client', async () => {
+    server.application = { clientId: 'own-application', clientSecret: SECRET, redirectAddress };
+    const { stateDir, workdir, credentials } = await machine();
+    const { key, entry } = JSON.parse(await attempt(withClient(SECRET))) as { key: string; entry: object };
+    await mkdir(join(stateDir, '.yoke/harness/claude-code/.claude'), { recursive: true });
+    const mcpOAuth = {
+      [key]: entry,
+      'short|0': { serverName: 'short', serverUrl: 'https://x.example.test/mcp', accessToken: 'a' },
+    };
+    await writeFile(credentials, JSON.stringify({ mcpOAuth }));
+    const sh = async (script: string) =>
+      (
+        await promisify(execFile)('sh', ['-c', script], {
+          ...{ cwd: workdir, env: { PATH: process.env['PATH'], HOME: stateDir } },
+        })
+      ).stdout;
+    const listed = await sh(signIns.onMachine.list);
+    expect(listed).not.toContain(SECRET);
+    const [found, other] = signIns.onMachine.parseList(listed);
+    expect(found).toMatchObject({ name: 'designs', problem: null });
+    expect(other).toMatchObject({ name: 'short', problem: 'needs_more' });
+    if (!found) return;
+    const kept = signIns.onMachine.parseTaken(await sh(signIns.onMachine.take(found)), found, 'designs');
+    expect(signIns.clientOf(kept ?? '')).toEqual(withClient(SECRET).client);
+    expect(await renew(kept ?? '')).toContain('refresh-');
+  });
 });

@@ -8,6 +8,11 @@ import { ConnectorSignInStatus } from './connector-sign-ins.ts';
  * program in the sign-in service, and all their sessions with the harness use it.
  */
 
+/** A port on the machine of whoever signs in. Nothing has to listen there: the address is copied. */
+export const CallbackPort = z.number().int().min(1_024).max(65_535);
+/** What a client has to be registered with at the server, for the program of a harness. */
+export const harnessRedirectAddress = (port: number): string => `http://localhost:${String(port)}/callback`;
+
 /** How the caller is signed in for the sessions of one harness. Never holds a token. */
 export const ConnectorHarnessView = z.object({
   harness: HarnessKind,
@@ -78,6 +83,11 @@ export const MachineSignIn = z.object({
   name: z.string().max(100),
   url: z.string().max(2_000),
   place: SignInPlace,
+  /**
+   * Why it cannot be kept. `not_renewable`: it ends soon, and nothing renews it. `needs_more`: the server
+   * gets more than an address there, for example a header. Null: it can be.
+   */
+  problem: z.enum(['not_renewable', 'needs_more']).nullable(),
 });
 export type MachineSignIn = z.infer<typeof MachineSignIn>;
 
@@ -85,7 +95,7 @@ export const MachineSignIns = z.object({ items: z.array(MachineSignIn).max(100) 
 export type MachineSignIns = z.infer<typeof MachineSignIns>;
 
 /** Keeps one of them for all sessions of its person with the same harness. */
-export const KeepMachineSignIn = z.strictObject(MachineSignIn.shape);
+export const KeepMachineSignIn = z.strictObject(MachineSignIn.omit({ problem: true }).shape);
 export type KeepMachineSignIn = z.infer<typeof KeepMachineSignIn>;
 export const KeptMachineSignIn = z.object({
   connectorId: Id,
@@ -172,8 +182,29 @@ export const ServerTool = z.object({
 });
 export type ServerTool = z.infer<typeof ServerTool>;
 
+/**
+ * How the program introduces itself to a server that it does not know yet. Without a client it registers
+ * itself. Holds a secret. Only to start with: what it keeps of a sign-in has the client in it.
+ */
+export const ServerOAuth = z.strictObject({
+  client: z
+    .strictObject({
+      clientId: z.string().min(1).max(1_000),
+      clientSecret: z.string().min(1).max(4_000).nullable(),
+      callbackPort: CallbackPort.nullable(),
+    })
+    .nullable(),
+  /** Empty: those that the server names. */
+  scopes: z.array(z.string()).max(100),
+});
+export type ServerOAuth = z.infer<typeof ServerOAuth>;
+
 /** Answered with `ServerSignInStarted`. */
-export const ServerSignInStart = z.strictObject({ harness: HarnessKind, server: RemoteServer });
+export const ServerSignInStart = z.strictObject({
+  harness: HarnessKind,
+  server: RemoteServer,
+  oauth: ServerOAuth.optional(),
+});
 export const ServerSignInStarted = ConnectorHarnessSignInStart.omit({ id: true });
 export type ServerSignInStarted = z.infer<typeof ServerSignInStarted>;
 export const ServerSignInFinish = FinishConnectorHarnessSignIn;
