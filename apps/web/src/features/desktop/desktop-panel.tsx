@@ -301,7 +301,8 @@ function OpenDesktop({
       </div>
       {!viewOnly && (
         <p className="shrink-0 border-b border-border px-gutter py-1 text-xs text-muted-foreground max-md:px-3">
-          The agent shares this desktop and its browser, with every account that you sign in to here.
+          The agent shares this desktop and its browser, with every account that you sign in to here. Some
+          websites may still refuse the agent, or ask for a person, after you have signed in.
         </p>
       )}
       {browser?.asked && mayDrive && (
@@ -440,8 +441,12 @@ function Status({
       : viewOnly
         ? browser?.held
           ? 'Watching, a person has control'
-          : 'Watching'
-        : 'Connected',
+          : browser?.driving
+            ? 'Watching, the agent uses the browser'
+            : 'Watching'
+        : browser?.driving
+          ? 'The agent uses the browser'
+          : 'Connected',
     reconnecting: 'Reconnecting…',
     ended: 'Ended',
   }[state.status];

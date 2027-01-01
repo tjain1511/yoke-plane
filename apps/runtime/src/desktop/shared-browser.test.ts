@@ -63,6 +63,21 @@ describe('the browser that the agent and people share', () => {
     expect(shared.state.asked).toBeNull();
   });
 
+  it('says that the agent uses it, until a person takes it or the turn ends', () => {
+    const shared = new SharedBrowser(20);
+    let changes = 0;
+    shared.onChange(() => (changes += 1));
+    expect([shared.drive(), shared.drive()]).toEqual([true, true]);
+    expect([shared.state.driving, changes]).toEqual([true, 1]);
+    shared.take(PERSON);
+    expect([shared.drive(), shared.state.driving]).toEqual([false, false]);
+    shared.handBack(PERSON);
+    expect(shared.state.driving).toBe(false);
+    shared.drive();
+    shared.forget();
+    expect(shared.state.driving).toBe(false);
+  });
+
   it('keeps the host of a link only, because the rest can be a secret', () => {
     const shared = new SharedBrowser();
     shared.opened('https://example.test/login?code=secret');

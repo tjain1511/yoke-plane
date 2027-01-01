@@ -6,16 +6,36 @@ const escape = (text: string): string =>
 const TERMINAL =
   "xterm -xrm 'XTerm*selectToClipboard: true' -fa 'DejaVu Sans Mono' -fs 11 -bg '#16181d' -fg '#e6e8ec' -geometry 100x28";
 
+/** Ubuntu's `chromium-browser` comes last: it is often only a hint to install something else. */
+const PROGRAMS = 'chromium google-chrome-stable google-chrome firefox chromium-browser';
+
 /**
- * The tray and OAuth links attach to the same Firefox as the agent. Without the controller, which may not
- * have been installed, people still get Firefox, and only the agent cannot use it.
+ * The tray and OAuth links go to the one browser of the machine, which the agent uses too. Without the
+ * controller, which may not have been installed, people still get a browser, and only the agent has none.
  */
 export const MANAGED_BROWSER_SCRIPT = `#!/bin/sh
+program() {
+  # What the installer chose, where it did.
+  chosen=$(sed -n 's/^ready [a-z]* //p' /run/yoke-desktop/browser 2>/dev/null)
+  if [ -n "$chosen" ]; then echo "$chosen"; return 0; fi
+  for name in ${PROGRAMS}; do
+    if command -v "$name" >/dev/null 2>&1; then echo "$name"; return 0; fi
+  done
+  return 1
+}
+# With the profile of the session, so that there is still only one.
+start() {
+  name=$(program) || return 1
+  case "$name" in
+    *firefox) exec "$name" "$@" ;;
+    *) exec "$name" --user-data-dir="$HOME/.config/session-browser" --no-first-run "$@" ;;
+  esac
+}
 if [ "$#" -eq 0 ]; then
-  command -v firefox >/dev/null 2>&1 ||
+  program >/dev/null ||
     ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "The browser is being installed. It opens when it is ready."; sleep 6' &
   agent-browser open-link >/dev/null 2>&1 && exit 0
-  if command -v firefox >/dev/null 2>&1; then exec firefox; fi
+  start
   exec ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "Could not start the session browser. Try again."; sleep 6'
 fi
 [ "$#" -eq 1 ] || exit 1
@@ -24,7 +44,7 @@ case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
 {
   agent-browser open-link "$1"
   # Nothing was opened: the controller is not there.
-  case $? in 69|127) firefox "$1" ;; esac
+  case $? in 69|127) start "$1" ;; esac
 } </dev/null >/dev/null 2>&1 &
 echo 'Opening the page in the browser of this session. Look at Desktop.' >&2
 `;
@@ -35,7 +55,7 @@ if [ "$#" -gt 0 ]; then
   case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
   [ "$#" -eq 1 ] || exit 1
 fi
-for name in firefox chromium chromium-browser google-chrome; do
+for name in ${PROGRAMS}; do
   command -v "$name" >/dev/null 2>&1 || continue
   if [ "$#" -eq 0 ]; then exec "$name"; fi
   # Let the caller listen for its callback while the browser stays open.

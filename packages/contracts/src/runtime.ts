@@ -322,6 +322,8 @@ export const ControlFrame = z.discriminatedUnion('type', [
      * received the welcome tries again with what it has.
      */
     resumeToken: z.string().min(20),
+    /** As in `turn.start`, for a browser that a person opens before the first turn. */
+    agentBrowser: z.boolean().optional(),
   }),
   /** Sent instead of `welcome`, then the socket closes. The runtime must not retry. */
   z.object({
