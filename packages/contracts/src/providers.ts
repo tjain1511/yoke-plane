@@ -73,6 +73,21 @@ export const ProviderProfileList = z.object({
 });
 export type ProviderProfileList = z.infer<typeof ProviderProfileList>;
 
+/** A region that a new profile can have. Others can be typed in. */
+export const ProviderRegion = z.object({
+  kind: ComputeKind,
+  region: z.string(),
+  /** Where it is, for a person. */
+  place: z.string(),
+  /** A round trip from the platform in milliseconds, or an estimate. Null when it could not be measured. */
+  distanceMs: z.number().nonnegative().nullable(),
+});
+export type ProviderRegion = z.infer<typeof ProviderRegion>;
+
+/** The nearest first. */
+export const ProviderRegionList = z.object({ items: z.array(ProviderRegion), nextCursor: z.null() });
+export type ProviderRegionList = z.infer<typeof ProviderRegionList>;
+
 /** One immutable version of a profile's configuration. */
 export const ProviderProfileVersionView = z.object({
   version: z.number().int().positive(),

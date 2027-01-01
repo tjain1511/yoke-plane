@@ -16,6 +16,7 @@ import {
   harnessAccounts,
   harnesses,
   listProfiles,
+  PROVIDER_REGIONS,
   providerDetails,
 } from '../demo/demo-settings.ts';
 import { harnessModels } from '../demo/demo-models.ts';
@@ -26,6 +27,7 @@ const ORG = '/api/v1/orgs/acme';
 export const HARNESSES = `GET ${ORG}/harnesses`;
 export const MODELS = `GET ${ORG}/harness-models`;
 export const PROFILES = `GET ${ORG}/provider-profiles`;
+const REGIONS = `GET ${ORG}/provider-regions`;
 export const CONNECTORS = `GET ${ORG}/connectors`;
 export const SKILLS = `GET ${ORG}/skills`;
 export const PLUGINS = `GET ${ORG}/plugins`;
@@ -58,6 +60,7 @@ export function answerSettings(
     .on(HARNESSES, () => page(installed))
     .on(MODELS, () => page(harnessModels()))
     .on(PROFILES, () => Response.json(listProfiles(profiles)))
+    .on(REGIONS, () => page(PROVIDER_REGIONS))
     .on(ACCOUNTS, () => page(accounts))
     .on(CONNECTORS, () => Response.json(listConnectors(connectors)))
     .on(SKILLS, () => Response.json(listSkills(skills)))

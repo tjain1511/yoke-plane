@@ -8,6 +8,7 @@ import {
 import {
   Alert,
   Button,
+  cn,
   Field,
   FormSection,
   Input,
@@ -20,10 +21,14 @@ import {
   SelectValue,
   Switch,
 } from '@yoke/ui';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Controller, type UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
-import { useAddProviderProfileVersion, useCreateProviderProfile } from '../../api/queries.ts';
+import {
+  useAddProviderProfileVersion,
+  useCreateProviderProfile,
+  useProviderRegions,
+} from '../../api/queries.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { PROVIDER_NAMES } from '../providers/providers.ts';
 import { useOrg } from '../shell/org-context.ts';
@@ -40,6 +45,7 @@ import {
   toValues,
 } from './provider-form-values.ts';
 import { ProviderNotes } from './provider-notes.tsx';
+import { nearestRegion, regionAdvice } from './region-advice.ts';
 
 /** "API key" stays as it is inside a sentence, "Access key" does not. */
 const lowerFirst = (text: string) =>
@@ -235,6 +241,8 @@ function ProviderForm<Input extends object>({
                     <Choices choices={choices} value={field.value} onChange={field.onChange} />
                   )}
                 />
+              ) : name === 'region' ? (
+                <RegionInput form={form} kind={kind} suggests={!isVersion} />
               ) : (
                 <Input
                   {...form.register(`settings.${name}`)}
@@ -270,6 +278,53 @@ function ProviderForm<Input extends object>({
         </Button>
       </SaveBar>
     </form>
+  );
+}
+
+/** Any region can be typed in. A new profile starts with the nearest one. */
+function RegionInput({
+  form,
+  kind,
+  suggests,
+}: {
+  form: UseFormReturn<ProviderFormValues>;
+  kind: ComputeKind;
+  suggests: boolean;
+}) {
+  const id = useId();
+  const { slug } = useOrg();
+  const regions = useProviderRegions(slug).data?.items;
+  const nearest = suggests ? nearestRegion(regions, kind)?.region : undefined;
+  const { setValue, getFieldState } = form;
+  useEffect(() => {
+    // Somebody may have been faster.
+    if (nearest !== undefined && !getFieldState('settings.region').isDirty) {
+      setValue('settings.region', nearest);
+    }
+  }, [nearest, setValue, getFieldState]);
+  const region = useWatch({ control: form.control, name: 'settings.region' });
+  const advice = regionAdvice(regions, kind, region);
+  return (
+    <div className="grid grid-cols-1 gap-2">
+      <Input {...form.register('settings.region')} autoComplete="off" list={id} />
+      <datalist id={id}>
+        {regions
+          ?.filter((item) => item.kind === kind)
+          .map(({ region: name, place, distanceMs }) => (
+            <option key={name} value={name}>
+              {distanceMs === null ? place : `${place}, about ${String(Math.round(distanceMs))} ms away`}
+            </option>
+          ))}
+      </datalist>
+      {advice && (
+        <p
+          role="status"
+          className={cn('text-xs', advice.isWarning ? 'text-warning' : 'text-muted-foreground')}
+        >
+          {advice.text}
+        </p>
+      )}
+    </div>
   );
 }
 

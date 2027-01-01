@@ -659,6 +659,13 @@ export const OPERATIONS: readonly Operation[] = [
   },
   {
     method: 'get',
+    path: `${ORG}/provider-regions`,
+    summary: 'List regions of the providers, the nearest to the platform first',
+    scope: 'project.read',
+    answer: { listOf: c.ProviderRegion },
+  },
+  {
+    method: 'get',
     path: `${ORG}/audit`,
     summary: 'Read the audit log, newest first',
     scope: 'audit.read',

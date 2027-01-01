@@ -5,6 +5,7 @@ import type { VendorFetch } from '@yoke/harness-adapters';
 import type { SecretStore } from '@yoke/secrets';
 import type { FastifyServerOptions } from 'fastify';
 import type { ApiConfig } from './config.ts';
+import type { ProviderRegions } from './provider-regions.ts';
 
 /** Intervals of the live connections. Tests shorten them. */
 export interface Timings {
@@ -71,6 +72,7 @@ export interface ApiDependencies {
   plugins: SkillStore;
   /** Only to check provider profiles; machines belong to the worker. Throws for an unknown kind. */
   computeAdapterFor: (kind: string) => ComputeAdapter;
+  providerRegions: ProviderRegions;
   /** Reaches the vendors of harnesses, to ask for the limits of a plan. Public addresses only. */
   vendorFetch: VendorFetch;
   /** Makes request IDs. */
