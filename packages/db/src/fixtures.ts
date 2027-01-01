@@ -2,6 +2,7 @@ import { type RawBuilder, sql } from 'kysely';
 import type { Db } from './client.ts';
 import {
   addConnectorCredential,
+  allowToolForSession,
   appendAudit,
   appendEvent,
   beginIdempotent,
@@ -329,6 +330,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     const rule = { connectorId, userId: null, tool: 't', effect: 'deny', locked: true, now } as const;
     await putConnectorToolRule(trx, tenant, rule);
     await setSessionConnectors(trx, tenant, { sessionId, connectors: [connector.value], now });
+    await allowToolForSession(trx, tenant, { sessionId, connectorId, tool: 't', now });
     await createConnectorRefresh(trx, tenant, { connectorId, expiresAt });
     await putConnectorOAuth(trx, tenant, {
       connectorId,

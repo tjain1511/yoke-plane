@@ -142,7 +142,8 @@ const LINK_OPENERS = 'xdg-open sensible-browser x-www-browser www-browser';
  * `agent-browser` on the machine: the CLI, attached to the Firefox that people see. The runtime starts that
  * with a clean environment, and says when a person has it. Two commands are ours: `ask-person` asks for one,
  * and `open-link` is for links of other programs, which wait for nobody (ADR 0052). 69 says that nothing was
- * opened, so that people can get Firefox without it.
+ * opened, so that people can get Firefox without it. Who waits hears why: some agents look at a command
+ * before it ends, and take one that says nothing for a broken one.
  */
 export const AGENT_BROWSER_COMMAND = `#!/bin/sh
 set -eu
@@ -158,6 +159,11 @@ answer=$(/opt/yoke/desktop/node -e '
   const socket = require("node:net").connect("/run/yoke-desktop/user/browser.sock");
   socket.setTimeout(720000, () => socket.destroy(new Error("timeout")));
   socket.on("error", () => process.exit(1));
+  const waiting = {
+    use: "Waiting for the browser. It may still be installing, which takes some minutes the first time, or a person may be using it.",
+    ask: "Waiting for the person.",
+  }[kind];
+  if (waiting) setTimeout(() => console.error(waiting + " This command is not stuck: let it run."), 2000).unref();
   // Enough to name the site of a link.
   socket.write(JSON.stringify({ kind, text: text.slice(0, 4096) }) + "\\n");
   socket.pipe(process.stdout);

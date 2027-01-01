@@ -9,8 +9,8 @@ import {
   getMembershipRole,
   getSession,
   getTurn,
+  isToolAllowedForSession,
   listSessionConnectors,
-  listSettingLayers,
   type StoredTool,
   type TenantScope,
   type Trx,
@@ -24,7 +24,6 @@ import {
   decideTool,
   exposedToolName,
   isTurnActive,
-  resolveSettings,
   type ToolDecision,
 } from '@yoke/domain';
 import type { Gateway } from './dependencies.ts';
@@ -167,14 +166,6 @@ export async function findCredential(
   return { code: 'sign_in_required', reason };
 }
 
-/** Whether the organization lets connectors run tools without a rule and without asking at all. */
-async function mayRunUnasked(trx: Trx, caller: Caller): Promise<boolean> {
-  if (caller.mode !== 'auto') return false;
-  const setting = resolveSettings(await listSettingLayers(trx, caller, {}))['connector.defaultEffect'];
-  if (setting.lockedBy && setting.value !== 'allow') return false;
-  return !Array.isArray(setting.cap) || setting.cap.includes('allow');
-}
-
 export type CallDecision =
   | {
       kind: 'refuse';
@@ -189,6 +180,8 @@ export type CallDecision =
       tool: string;
       /** Null when the connector needs none. */
       credential: CredentialRef | null;
+      /** An answer may count for more than this call: nobody locked the tool. */
+      rememberable: boolean;
     }
   /** Nobody asked the connector for its tools yet, so nothing can be decided about this one. */
   | { kind: 'discover'; connector: Connector; tool: string };
@@ -236,10 +229,13 @@ export async function decideCall(
   );
   if (!found) return refuse(asked, 'unknown_tool', 'the connector has no such tool');
   const { tool, decision } = found;
+  const { sessionId } = caller;
   const { effect, planned } = decideInMode(decision, {
     mode: caller.mode,
     readOnly: isReadOnly(tool),
-    mayAllow: await mayRunUnasked(trx, caller),
+    allowedForSession: await isToolAllowedForSession(trx, caller, {
+      ...{ sessionId, connectorId: connector.id, tool: tool.name },
+    }),
   });
   if (planned) {
     const reason = 'the session is in plan mode, and the connector does not say that this tool only reads';
@@ -254,5 +250,5 @@ export async function decideCall(
       'the policy does not allow this tool',
     );
   }
-  return { kind: effect, connector, tool: tool.name, credential };
+  return { kind: effect, connector, tool: tool.name, credential, rememberable: !decision.locked };
 }

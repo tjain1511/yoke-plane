@@ -110,7 +110,9 @@ const SKILL_TIMEOUT_MS = 15_000;
 /** The same for every harness: a command that is on the PATH of its shell. */
 const BROWSER_NOTE = `[${[
   'Environment of this session, not written by the person: Use agent-browser for browser tasks.',
-  'It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.',
+  'It controls the Firefox visible in Desktop, including signed-in tabs. agent-browser snapshot reads the page, with -i only',
+  'what can be clicked or filled in. agent-browser tab new <url> opens a tab, agent-browser tab t2 goes to the tab t2.',
+  'The first command installs the browser, which can take some minutes: let it run, and run it again when it says so.',
   'Never type passwords or codes, and do not try to solve a captcha: run agent-browser ask-person "what you need",',
   'and the person does it in Desktop. When a command says that a person has the browser, run it again later.',
 ].join(' ')}]`;

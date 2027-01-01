@@ -638,7 +638,7 @@ sequenceDiagram
 One MCP endpoint per session: `https://gateway/mcp/v1/sessions/<sessionId>?token=<per-turn token>` ([ADR 0015](decisions/0015-gateway-token-and-stdio-placement.md)). The harness is configured with that URL and nothing else.
 
 - **Catalogue.** `tools/list` returns the union of tools from every connector the session's user may use in the active organization, namespaced `connector__tool` so duplicate names stay distinct.
-- **Per call:** resolve token to session, load policy, decide `allow | deny | ask`. The permission mode of the turn comes on top: `auto` allows what would ask only by the connector's general default, `plan` refuses what is not marked as reading. `ask` creates an approval row and waits (bounded) for the user's answer. Then resolve the user's upstream credential through the secret store, forward, audit.
+- **Per call:** resolve token to session, load policy, decide `allow | deny | ask`. The rule counts in every permission mode; `plan` also refuses what is not marked as reading. A tool that the owner allowed for the session runs, unless it is locked ([0022](decisions/0022-auto-by-default.md)). `ask` creates an approval row and waits (bounded) for the user's answer. Then resolve the user's upstream credential through the secret store, forward, audit.
 - **Stdio connectors** run inside the VM, started by the runtime through the clean-environment launcher, and are exposed to the harness directly. Their definitions and policy still come from the control plane.
 - **OAuth connectors** ([ADR 0016](decisions/0016-oauth-for-connectors.md)): the api signs people in, the gateway sends the access token and renews it.
 - **Revocation** takes effect on the next call because every call re-reads grants.

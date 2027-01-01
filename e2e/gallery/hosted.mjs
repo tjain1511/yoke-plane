@@ -199,7 +199,7 @@ const steps = {
       await button(page, 'Permission mode: Auto').waitFor();
       const { id, provider, machine } = await read();
       done(`session ${id} on ${provider.name} (${provider.kind}), its machine is ${machine.status}`);
-      assert.equal(await page.getByRole('button', { name: 'Allow' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Allow', exact: true }).count(), 0);
       await look(page, 'hosted-new-chat-answer');
       done(`the conversation: ${await shown(page)}`);
       await page.goto(`${WEB_URL}/o/${ORGANIZATION}/settings/usage`);

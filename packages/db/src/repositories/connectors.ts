@@ -220,6 +220,7 @@ export async function updateConnector(
     ...(patch.disabledAt !== undefined && { disabled_at: patch.disabledAt }),
   };
   if (Object.keys(change).length === 0) return;
+  if (patch.policy) await deleteToolGrants(trx, tenant, { connectorId });
   await trx
     .updateTable('connectors')
     .set(change)
@@ -440,7 +441,10 @@ export async function getConnectorToolRules(
   };
 }
 
-/** `userId` null sets the connector's own rule. `effect` null removes the rule. */
+/**
+ * `userId` null sets the connector's own rule. `effect` null removes the rule. Whom the rule is for is asked
+ * again about tools that they allowed for a session.
+ */
 export async function putConnectorToolRule(
   trx: Trx,
   ctx: TenantContext,
@@ -453,6 +457,7 @@ export async function putConnectorToolRule(
     now: Date;
   },
 ): Promise<void> {
+  await deleteToolGrants(trx, ctx, rule);
   if (rule.effect === null) {
     await trx
       .deleteFrom('connector_tool_rules')
@@ -484,4 +489,64 @@ export async function putConnectorToolRule(
       .execute();
   }
   await notifyConnectorChange(trx, ctx);
+}
+
+// ---------------------------------------------------------------- Tools allowed for one session
+
+export interface SessionTool {
+  sessionId: string;
+  connectorId: string;
+  /** The server's name for it. */
+  tool: string;
+}
+
+/** The acting user allows a tool for the rest of a session. */
+export async function allowToolForSession(
+  trx: Trx,
+  ctx: TenantContext,
+  { sessionId, connectorId, tool, now }: SessionTool & { now: Date },
+): Promise<void> {
+  await trx
+    .insertInto('session_tool_grants')
+    .values({
+      organization_id: ctx.organizationId,
+      session_id: sessionId,
+      connector_id: connectorId,
+      tool,
+      granted_by: ctx.userId,
+      granted_at: now,
+    })
+    .onConflict((conflict) => conflict.doNothing())
+    .execute();
+}
+
+export async function isToolAllowedForSession(
+  trx: Trx,
+  tenant: TenantScope,
+  { sessionId, connectorId, tool }: SessionTool,
+): Promise<boolean> {
+  const row = await trx
+    .selectFrom('session_tool_grants')
+    .select('tool')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('session_id', '=', sessionId)
+    .where('connector_id', '=', connectorId)
+    .where('tool', '=', tool)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** Without `tool` for every tool of the connector, and without `userId` for everybody. */
+async function deleteToolGrants(
+  trx: Trx,
+  tenant: TenantScope,
+  { connectorId, tool, userId = null }: { connectorId: string; tool?: string; userId?: string | null },
+): Promise<void> {
+  await trx
+    .deleteFrom('session_tool_grants')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('connector_id', '=', connectorId)
+    .$if(tool !== undefined, (qb) => qb.where('tool', '=', tool ?? ''))
+    .$if(userId !== null, (qb) => qb.where('granted_by', '=', userId ?? ''))
+    .execute();
 }

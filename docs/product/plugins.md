@@ -22,7 +22,7 @@ Choose plugins beside the message box of a new chat, or later in the panel of th
 - **Commands**: type `/` and choose one. `/name:command` followed by your words works the same in every harness. The skills of a plugin are in the list too.
 - **Skills**: the agent opens them when a task needs them.
 - **Hooks** run at their moments, for example when a conversation starts. The chat shows each run that said something, with its output.
-- **MCP servers**: their tools appear like those of a connector, and your rules and approvals apply.
+- **MCP servers**: they run on the machine, and the permission mode decides about their tools like about the agent's own commands. In Auto nobody is asked. There are no rules for single tools.
 
 If a server needs a variable, the page names it. Give it to the session with a [connection](../architecture/decisions/0042-connections.md).
 
@@ -32,7 +32,7 @@ It cannot allow anything, change the permission mode, or change your settings or
 
 ## MCP servers with an address
 
-Some plugins name a server on the internet instead of a program. The page of the plugin lists it with **Add connector**. The steps are those of every [connector](../architecture/decisions/0012-connector-gateway.md), with the address filled in: choose how to sign in, give it a name, add your credential. It asks before every call until you change that.
+Some plugins name a server on the internet instead of a program. The page of the plugin lists it with **Add connector**. The steps are those of every [connector](../architecture/decisions/0012-connector-gateway.md), with the address filled in: choose how to sign in, give it a name, add your credential. Its rules decide in every permission mode: by default it asks before every call, in Auto too, until you change that.
 
 - Sessions have this connector while they have the plugin. You cannot choose it by itself.
 - A session started with an API token that has `plugin.use` but lacks `connector.use` has plugins without their connectors. The panel of the session says so; take the plugin out and choose it again to have them. Without `plugin.use` it has no plugins.

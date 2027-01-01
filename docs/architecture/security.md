@@ -101,7 +101,8 @@ People connect their own account of a git host, and their sessions work in one r
 - **In reach of such a command:** everything on the machine, the network that the machine has, and the credentials of the turn: the login of the harness, and the secrets that are bound to the session. They were in reach before too, but a person had to allow the command. A page or a repository that misleads the agent can now use them without that.
 - **Not in reach:** other sessions and tenants, credentials of connectors (the gateway keeps them), and the control plane, apart from this session's two channels.
 - **What to do about it:** bind only secrets that a session needs, with few rights and a short life. Lock `session.permissionMode` to `ask`, or remove `auto` from its limit, where a person has to look. `tools.builtinEffect` `ask` or `deny` does the same for the harness's tools alone.
-- **Connector tools** act outside the machine. In `auto` they run unasked only if nobody decided about them. A rule for the tool, a lock, or a locked or limited `connector.defaultEffect` asks in every mode.
+- **Connector tools** act outside the machine, so the rules of the connector decide in every mode, and `auto` changes nothing about them. Whoever is asked can allow a tool for the session or for good, except where an administrator locked it.
+- **Programs on the machine are not connectors.** The servers that a plugin starts there, and `agent-browser`, which is a command in the shell, follow the permission mode and `tools.builtinEffect`: in `auto` nobody is asked, whatever they reach on the internet.
 - **`plan`** is enforced by the adapters and the gateway, not by the model. It still reads, so it can send what it read to the model and, where the web tools are allowed, to a website.
 - **`ask` does not trust the repository.** Its hooks for Claude Code are off, and Codex ignores its `.codex` folder, because both could run commands unasked. In `auto` both count.
 

@@ -35,7 +35,7 @@ export function PluginContentsView({ contents, harnesses, script, remote }: Plug
       {servers.length > 0 && (
         <Group
           title="MCP servers"
-          hint="They are started on the machine with each turn. The rules for tools apply to what they offer."
+          hint="They run on the machine, like the commands of the agent, and the permission mode decides about their tools: in Auto nobody is asked. They are no connectors, so there are no rules for single tools."
         >
           {servers.map((server) => (
             <li key={server.name}>

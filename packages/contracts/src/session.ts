@@ -334,9 +334,26 @@ export const Approval = z.object({
   status: ApprovalStatus,
   expiresAt: Timestamp,
   answeredAt: Timestamp.nullable(),
+  /** The answer may be remembered, see `AnswerApproval`. Missing: for this call only. */
+  rememberable: z.boolean().optional(),
 });
 export type Approval = z.infer<typeof Approval>;
-export const AnswerApproval = z.object({ decision: z.enum(['allow', 'deny']) });
+/**
+ * How long "allow" counts for the tool of a connector. `session`: until the session ends or the rule of the
+ * tool changes. `always`: it becomes the person's own rule for the tool, in every session.
+ */
+export const RememberAnswer = z.enum(['session', 'always']);
+export type RememberAnswer = z.infer<typeof RememberAnswer>;
+export const AnswerApproval = z
+  .object({
+    decision: z.enum(['allow', 'deny']),
+    /** Only with `allow`, for an approval that is `rememberable`. When left out: this call only. */
+    remember: RememberAnswer.optional(),
+  })
+  .refine(({ decision, remember }) => remember === undefined || decision === 'allow', {
+    path: ['remember'],
+    error: 'only an `allow` can be remembered',
+  });
 export type AnswerApproval = z.infer<typeof AnswerApproval>;
 
 export const AuditEntry = z.object({

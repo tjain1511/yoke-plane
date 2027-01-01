@@ -458,6 +458,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     expires_at: 'timestamptz',
     created_at: 'timestamptz',
     delivered_at: 'timestamptz?',
+    remember_connector_id: 'uuid?',
   },
   runtime_tokens: {
     id: 'uuid',
@@ -774,6 +775,14 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     locked: 'bool',
     updated_by: 'uuid',
     updated_at: 'timestamptz',
+  },
+  session_tool_grants: {
+    organization_id: 'uuid',
+    session_id: 'uuid',
+    connector_id: 'uuid',
+    tool: 'text',
+    granted_by: 'uuid',
+    granted_at: 'timestamptz',
   },
   session_connectors: {
     organization_id: 'uuid',

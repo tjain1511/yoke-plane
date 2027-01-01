@@ -1,5 +1,6 @@
 import type { Session } from '@yoke/contracts';
 import { type ReactNode, useMemo } from 'react';
+import { useAnswerApproval } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useServices } from '../../services.tsx';
 import { ChatContext, type ChatContextValue } from '../chat/chat-context.ts';
@@ -19,7 +20,8 @@ export function ReadingChat({
   access: SessionAccess;
   children: ReactNode;
 }) {
-  const { api, imageUrl } = useServices();
+  const { imageUrl } = useServices();
+  const answerApproval = useAnswerApproval(org, session.id);
   const { names: connectors, ids: connectorIds } = useConnectorNames(org, session.id);
   const value = useMemo<ChatContextValue>(
     () => ({
@@ -27,11 +29,9 @@ export function ReadingChat({
       ...{ models: undefined, modes: undefined, shownTurn: nothing, canSend: false, retryableTurnId: null },
       ...{ resend: nothing, discard: nothing, repeatLastMessage: nothing, latestMachine: null },
       imageUrl: (id) => imageUrl(org, session.id, id),
-      answerApproval: async (approvalId, decision) => {
-        await api.answerApproval(org, session.id, approvalId, { decision });
-      },
+      answerApproval,
     }),
-    [api, imageUrl, org, session, access, connectors, connectorIds],
+    [answerApproval, imageUrl, org, session, access, connectors, connectorIds],
   );
   return <ChatContext value={value}>{children}</ChatContext>;
 }

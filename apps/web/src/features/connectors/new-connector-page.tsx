@@ -34,7 +34,7 @@ import { useOrg } from '../shell/org-context.ts';
 import { canSetCredential, CredentialFields } from './connector-credential.tsx';
 import { SignInStep } from './connector-sign-in.tsx';
 import { credentialTitle, toolCount } from './connector-status.tsx';
-import { RefreshTools } from './connector-tools.tsx';
+import { DEFAULT_HINTS, RefreshTools } from './connector-tools.tsx';
 import {
   check,
   EMPTY,
@@ -62,7 +62,7 @@ export function NewConnectorPage() {
     <div className="max-w-3xl">
       <PageHeader
         title="Add a connector"
-        description="An MCP server whose tools agents can call. They ask before every call until you change that."
+        description="An MCP server whose tools agents can call. By default they ask before every call, in the mode Auto too."
       />
       {connector ? (
         <SavedSteps connectorId={connector} />
@@ -569,7 +569,8 @@ function LastSteps({ connector }: { connector: ConnectorDetail }) {
     <Step steps={steps} index={steps.length} title={`${displayName} is ready`}>
       <Panel>
         <Alert variant="success" title={`It offers ${toolCount(tools.length)}`}>
-          Agents ask before every call. Change that for each tool on the page of the connector.
+          {DEFAULT_HINTS[connector.policy.defaultEffect]} Change that for each tool on the page of the
+          connector.
         </Alert>
         {tools.length > 0 && (
           <ul aria-label="Tools" className="flex flex-wrap gap-2">

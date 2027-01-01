@@ -319,7 +319,9 @@ async function chooseAll(profile) {
   const accounts = page.getByRole('menuitem', { name: /^Account/ });
   if ((await accounts.count()) > 0) {
     await accounts.click();
-    await page.getByRole('menuitemradio', { name: HOSTED_ACCOUNT }).click();
+    // One name can be the beginning of another.
+    const named = page.getByRole('menuitemradio').filter({ hasText: HOSTED_ACCOUNT });
+    await named.filter({ has: page.getByText(HOSTED_ACCOUNT, { exact: true }) }).click();
     await button(page, /^Agent:/).click();
   }
   const model = page.getByRole('menuitemradio', { name: new RegExp(`^${harness.model}`) });

@@ -11,6 +11,8 @@ export interface ApprovalRecord {
   sessionId: string;
   harnessApprovalId: string | null;
   answeredBy: string | null;
+  /** The connector whose tool an answer may be remembered for. */
+  rememberConnectorId: string | null;
   requestedAt: Date;
 }
 
@@ -27,10 +29,12 @@ const toRecord = (row: Selectable<Database['approvals']>): ApprovalRecord => ({
     status: row.status,
     expiresAt: row.expires_at.toISOString(),
     answeredAt: isoOrNull(row.answered_at),
+    ...(row.remember_connector_id !== null && { rememberable: true }),
   },
   sessionId: row.session_id,
   harnessApprovalId: row.harness_approval_id,
   answeredBy: row.answered_by,
+  rememberConnectorId: row.remember_connector_id,
   requestedAt: row.created_at,
 });
 
@@ -45,6 +49,8 @@ export interface NewApproval {
   tool: string;
   arguments: unknown;
   expiresAt: Date;
+  /** Set when the answer may be remembered for the tool of this connector. */
+  rememberConnectorId?: string | undefined;
 }
 
 /** Asks once per call: a repeat returns the approval that exists, whatever its status. */
@@ -69,6 +75,7 @@ export async function createApproval(
       arguments: toJson(input.arguments),
       status: 'pending',
       expires_at: input.expiresAt,
+      remember_connector_id: input.rememberConnectorId ?? null,
     })
     .onConflict((conflict) => conflict.columns(['turn_id', 'source', 'call_id']).doNothing())
     .returningAll()
