@@ -514,7 +514,7 @@ export class AccessRelay {
       : now - this.#movedAt > idleTimeoutMs;
     if (this.#connected && isIdle) this.end('idle');
     // Access that cannot be checked any more, for example because the database is away, is not kept.
-    else if (now - this.#verifiedAt > timings.accessCheckMs * 5) this.end('platform_unavailable');
+    else if (now - this.#verifiedAt > timings.accessUnverifiedMs) this.end('platform_unavailable');
     else this.recheck();
   }
 
