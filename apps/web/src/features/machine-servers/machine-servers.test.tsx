@@ -9,7 +9,7 @@ import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { openTab, sessionPanel } from '../../testing/session-panel.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
-import { signInCommand } from './texts.ts';
+import { signInSteps } from './texts.ts';
 
 const now = Date.now();
 const example = sessions(now).find(({ id }) => id === SESSION_IDS.approval);
@@ -178,6 +178,6 @@ describe('MCP servers on the machine of a session', () => {
 });
 
 it('names the command for a sign-in where the program has one', () => {
-  expect(signInCommand('codex', 'designs')).toBe('codex mcp login designs --no-browser');
-  expect(signInCommand('antigravity', 'designs')).toBeUndefined();
+  expect(signInSteps('codex', 'designs')).toEqual({ command: 'codex mcp login designs --no-browser' });
+  expect(signInSteps('fake', 'designs')).toBeUndefined();
 });

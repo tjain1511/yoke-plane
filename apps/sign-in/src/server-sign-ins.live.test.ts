@@ -7,7 +7,8 @@ import { buildServer } from './server.ts';
 
 const TOKEN = 'synthetic-sign-in-token';
 
-it.each(['claude-code', 'codex'])('signs in with %s, and only where that is allowed', async (harness) => {
+const HARNESSES = ['claude-code', 'codex', 'antigravity'] as const;
+it.each(HARNESSES)('signs in to a server with %s, and only where that is allowed', async (harness) => {
   const server = new OAuthMcpServer();
   const wanted = { harness, server: { name: 'designs', url: await server.start() } };
   const logs: string[] = [];

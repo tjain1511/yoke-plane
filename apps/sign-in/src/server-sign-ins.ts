@@ -1,3 +1,4 @@
+import { checkPublicUrl } from '@yoke/config';
 import { createOutboundFetch } from '@yoke/config/outbound';
 import type {
   HarnessKind,
@@ -50,6 +51,7 @@ export class ServerPrograms {
     home: string,
     oauth?: ServerOAuth,
   ): Promise<Waiting<string, string>> {
+    this.#checkAddress(server);
     const signIns = this.#of(harness);
     const { options, close } = await this.#prepare(harness, home);
     const started = await signIns.start(server, options, oauth).catch(async (error: unknown) => {
@@ -67,11 +69,13 @@ export class ServerPrograms {
     };
   }
 
-  renew({ harness, server, credential }: ServerRenewal): Promise<string> {
+  async renew({ harness, server, credential }: ServerRenewal): Promise<string> {
+    this.#checkAddress(server);
     return this.#run(harness, (signIns, options) => signIns.renew(server, credential, options));
   }
 
-  tools({ harness, server, credential }: ServerToolsRequest): Promise<ServerTool[]> {
+  async tools({ harness, server, credential }: ServerToolsRequest): Promise<ServerTool[]> {
+    this.#checkAddress(server);
     return this.#run(harness, (signIns, options) => signIns.tools(server, credential, options));
   }
 
@@ -98,6 +102,19 @@ export class ServerPrograms {
       }
     } finally {
       this.#running -= 1;
+    }
+  }
+
+  /** The proxy looks at it too, but not every program asks a proxy about addresses of its own machine. */
+  #checkAddress({ url }: RemoteServer): void {
+    if (this.#options.allowPrivate) return;
+    const refused = new SignInError('refused', 'this installation does not allow connections to the address');
+    const address = new URL(url);
+    if (address.hostname === 'localhost') throw refused;
+    try {
+      checkPublicUrl(address);
+    } catch {
+      throw refused;
     }
   }
 

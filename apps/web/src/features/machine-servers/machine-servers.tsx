@@ -6,7 +6,7 @@ import { errorMessage } from '../../api/api-error.ts';
 import { usePutRepositoryServers, useRemoveMachineServer } from '../../api/machine-servers-queries.ts';
 import { AskBefore } from '../chat/activity-controls.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { hasProblem, signInCommand, stateText } from './texts.ts';
+import { hasProblem, signInSteps, stateText } from './texts.ts';
 
 const failed = (title: string) => (error: Error) => {
   toast({ variant: 'destructive', title, description: errorMessage(error) });
@@ -87,7 +87,7 @@ function Line({
   children: ReactNode;
 }) {
   const { name, target, state } = server;
-  const command = state === 'needs_sign_in' ? signInCommand(harness, name) : undefined;
+  const steps = state === 'needs_sign_in' ? signInSteps(harness, name) : undefined;
   return (
     <li className="flex min-w-0 items-start gap-2">
       <div className="grid min-w-0 flex-1 gap-0.5">
@@ -99,9 +99,10 @@ function Line({
         )}
         <span className={cn('text-xs wrap-anywhere', !hasProblem(server) && 'text-muted-foreground')}>
           {stateText(server)}
-          {command && (
+          {steps && (
             <>
-              . In a terminal on the machine: <code className="font-mono">{command}</code>
+              . In a terminal on the machine: <code className="font-mono">{steps.command}</code>
+              {steps.then}
             </>
           )}
         </span>

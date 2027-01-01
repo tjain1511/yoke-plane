@@ -1,6 +1,6 @@
 # 0053 · MCP servers of the harness itself
 
-**Status** Accepted, 2027-01-01, with Claude Code, and [Codex](#codex) on the same day. Extends [0015](0015-gateway-token-and-stdio-placement.md), [0016](0016-oauth-for-connectors.md), [0022](0022-auto-by-default.md), [0032](0032-harness-sign-in.md) and [0047](0047-plugins.md).
+**Status** Accepted, 2027-01-01, with Claude Code, and [Codex](#codex) on the same day. [Amended](#amendment-of-2027-01-01-antigravity) then with Antigravity. Extends [0015](0015-gateway-token-and-stdio-placement.md), [0016](0016-oauth-for-connectors.md), [0022](0022-auto-by-default.md), [0032](0032-harness-sign-in.md) and [0047](0047-plugins.md).
 
 Until now a chat turn knew the MCP servers of the platform only: connectors through the gateway, and those of plugins. What a person added to the harness in a terminal of the same machine was never used, for two reasons: the adapter gives Claude Code a file of its own with `--strict-mcp-config`, and a terminal had another home than a turn, so a sign-in there went to files that no turn reads.
 
@@ -105,6 +105,37 @@ What this does not do:
 - A login to Codex that somebody made by hand in a terminal of an older runtime is not in the new folder. Turns never used it.
 - `codex mcp add --url` starts a sign-in at once and waits for a browser on the machine. It can be stopped: the server is added already.
 
-## Not yet
+## Amendment of 2027-01-01: Antigravity
 
-Antigravity, for the sign-ins and for connectors that it connects to.
+Tried with the real CLI (1.6.6, the supported version, and 1.6.7), a stand-in for the model and a stand-in MCP server that rotates refresh tokens. `antigravity-servers.live.test.ts` has all of it. The rules above hold; this is what differs.
+
+| | Claude Code | Antigravity |
+| --- | --- | --- |
+| Servers of a person in the chat | yes | yes |
+| One home for turns and terminals | yes, `CLAUDE_CONFIG_DIR` | servers and their sign-ins only |
+| Sign-in to a server | `claude mcp login`, the address is pasted | the screen `/mcp`, a code is pasted |
+| Connectors of the harness | yes | yes |
+| An OAuth application of one's own | yes, with a port | yes, with the page of the vendor as its redirect address |
+| A new access while a turn runs | yes | **no**, only before the CLI starts |
+| Rules for tools in every mode | yes | yes, also for tools that a server gives to the agent directly |
+| Tools that only read are known | yes | **no**, the CLI does not tell. All count as writing |
+| A Google account of the machine as the sign-in of a server (`authProviderType`) | | **no**, refused with the reason |
+
+1. **The servers stay in the HOME of the person, and turns read them there.** The CLI has no documented variable for its folder, `.gemini` in HOME. A turn puts the platform's login, hooks and permissions into that folder and takes them out again, so sharing all of it would sign people out of their own program and run the platform's hooks in their terminals. So the adapter reads `~/.gemini/config/mcp_config.json` and writes what the turn uses into the turn's own file, as for Claude Code. Settings, skills and the login of the two stay apart.
+2. **There is one file with sign-ins to servers.** In the home of a turn it is a link to the one of the person. The CLI follows it and locks the file behind it: a turn and a terminal that started together with an access that had ended renewed it once.
+3. **Nothing is read from a HOME inside of the session's repository.** Otherwise a repository could bring servers that count as the person's.
+4. **The vendor's program signs in, on its screen.** There is no command for it: the documentation names `/mcp`, the server, `Authenticate`, and a code to paste. The sign-in service does that on a pseudo-terminal, with the home of this one server. Before the first use the program shows its terms of service with a box that lets Google use what people type. The service goes on and leaves the box empty; the dialog says so before it starts. The page of Antigravity at the end shows a code, so the person pastes that and not an address. A new version of the CLI can change these screens. Then the sign-in fails with "did not get to the sign-in in time", and nothing else does.
+5. **The access is given as a header** in the configuration of the turn, which is deleted after it. The CLI takes it once: when the file changed while a prompt ran, calls went on with the old access and ended with `Unauthorized`. So the adapter asks the server before it starts the CLI, and gets another access if this one is refused. When it ends later, the connector is reported as missing, with the reason, until the next message.
+6. **Tools that the agent calls directly are held too.** A server can mark a tool with `antigravity/alwaysLoad`. Then its name is `mcp_<server>_<tool>` and not an argument of `call_mcp_tool`. The adapter finds the server in it. If two servers fit, or none, the call is refused. Before this amendment such a tool was taken for one of the CLI's own, so the rules for its server did not apply.
+7. **An application of one's own** is registered with the redirect address `https://antigravity.google/oauth-callback`. The CLI always uses it and has no setting for another, so there is no port, and several people can sign in at once. It gets `oauth.clientId` and `oauth.clientSecret` of the server, and keeps both in the sign-in, from which it renews. It has no setting for scopes either: `scopes` and `scope` changed nothing in the address. The sign-in service adds them to the address that the person opens. Where a server registers nobody, the CLI says only `Unauthorized`, and after a code that was not taken it does not say why. So the words for these two failures name both causes.
+8. **Renewal** opens a conversation without a message in the sign-in service, for which the program renews what is over. No model is asked.
+
+### What this does not protect from, beside the above
+
+- The CLI does not use a proxy for addresses of its own machine. The sign-in service refuses such an address of a server before it starts the program. What the metadata of a public server names could still lead there, where only services that want a token listen.
+- To keep a sign-in from a machine, the CLI has to have the server with its address, or with a client of one's own. Servers with headers are listed with the reason why they cannot be kept.
+
+### Not chosen
+
+- **Linking the whole `.gemini` folder**, for the reason in 1.
+- **The file with sign-ins for connectors.** It is the person's. The CLI would renew with it in time, if it were told an address on the machine to renew at, which worked in a trial. That means to answer as the server's authorization server. It is the way to get a new access during a turn, if that is needed.

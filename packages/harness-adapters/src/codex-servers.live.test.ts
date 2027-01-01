@@ -486,7 +486,7 @@ describe('connectors that Codex connects to', () => {
     });
     const register = (clientSecret: string | null) => {
       const path = signIns.callbackPath?.(designs);
-      const redirectAddress = harnessRedirectAddress(PORT, path);
+      const redirectAddress = harnessRedirectAddress('codex', PORT, path);
       server.application = { clientId: 'own-application', clientSecret, redirectAddress };
     };
     const attempt = async (oauth?: ServerOAuth) => {
@@ -533,7 +533,7 @@ describe('connectors that Codex connects to', () => {
       register(SECRET);
       const { place, workdir, login } = await machine();
       const config = [
-        `mcp_oauth_callback_url = "${harnessRedirectAddress(PORT)}"\nmcp_oauth_callback_port = ${String(PORT)}`,
+        `mcp_oauth_callback_url = "${harnessRedirectAddress('codex', PORT)}"\nmcp_oauth_callback_port = ${String(PORT)}`,
         `[mcp_servers.closed]\nurl = "${designs.url}"`,
         `[mcp_servers.closed.oauth]\nclient_id = "own-application"\nclient_secret = "${SECRET}"`,
         '[mcp_servers.other]\ncommand = "other"\nenv = { TOKEN = "not-for-anybody" }',

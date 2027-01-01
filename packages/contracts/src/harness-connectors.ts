@@ -10,9 +10,12 @@ import { ConnectorSignInStatus } from './connector-sign-ins.ts';
 
 /** A port on the machine of whoever signs in. Nothing has to listen there: the address is copied. */
 export const CallbackPort = z.number().int().min(1_024).max(65_535);
+const ANTIGRAVITY_PAGE = 'https://antigravity.google/oauth-callback';
+/** Antigravity does not: it always uses a page of its vendor, which shows a code. */
+export const waitsAtPort = (harness: HarnessKind): boolean => harness !== 'antigravity';
 /** What a client has to be registered with at the server, for the program of a harness. */
-export const harnessRedirectAddress = (port: number, path = '/callback'): string =>
-  `http://localhost:${String(port)}${path}`;
+export const harnessRedirectAddress = (harness: HarnessKind, port: number, path = '/callback'): string =>
+  waitsAtPort(harness) ? `http://localhost:${String(port)}${path}` : ANTIGRAVITY_PAGE;
 
 /** How the caller is signed in for the sessions of one harness. Never holds a token. */
 export const ConnectorHarnessView = z.object({
@@ -20,8 +23,11 @@ export const ConnectorHarnessView = z.object({
   /** `sign_in_again`: the sign-in ended at the server and could not be renewed. */
   status: ConnectorSignInStatus,
   signedInAt: Timestamp.nullable(),
-  /** The path of the redirect address that this program has for the server, for a client of one's own. */
-  callbackPath: z.string().regex(/^\/[\w/-]+$/),
+  /** The path in the redirect address of its program, where that is not `/callback`. */
+  callbackPath: z
+    .string()
+    .regex(/^\/[\w/-]+$/)
+    .optional(),
 });
 export type ConnectorHarnessView = z.infer<typeof ConnectorHarnessView>;
 
@@ -30,29 +36,36 @@ export type StartConnectorHarnessSignIn = z.infer<typeof StartConnectorHarnessSi
 
 export const ConnectorHarnessSignInStart = z.object({
   id: Id,
-  /** A page of the connector's server. It sends the browser to an address that does not open. */
+  /** A page of the connector's server. What the browser shows in the end is the answer. */
   authorizationUrl: z.url({ protocol: /^https?$/ }),
   expiresAt: Timestamp,
 });
 export type ConnectorHarnessSignInStart = z.infer<typeof ConnectorHarnessSignInStart>;
 
-/** What the browser shows as its address in the end. Holds a one-time code. */
+const RETURN_PAGES = ['http://localhost', 'http://127.0.0.1'];
+function isReturnAddress(text: string): boolean {
+  const url = URL.parse(text);
+  // The page of Antigravity shows the code by itself, without an address.
+  if (!url) return !text.includes('://');
+  const isPage =
+    RETURN_PAGES.includes(`${url.protocol}//${url.hostname}`) ||
+    `${url.origin}${url.pathname}` === ANTIGRAVITY_PAGE;
+  return isPage && (url.searchParams.has('code') || url.searchParams.has('error'));
+}
+
+/**
+ * What the browser shows in the end: for most harnesses an address at which nothing opens, for Antigravity a
+ * page with a code. Holds a one-time code.
+ */
 const ReturnAddress = z
   .string()
   .trim()
+  .min(1)
   .max(4_000)
-  .regex(/^[\x21-\x7e]+$/, 'must be one address, without spaces')
-  .refine(
-    (text) => {
-      const url = URL.parse(text);
-      return (
-        url?.protocol === 'http:' &&
-        ['localhost', '127.0.0.1'].includes(url.hostname) &&
-        (url.searchParams.has('code') || url.searchParams.has('error'))
-      );
-    },
-    { error: 'must be the address that starts with http://localhost and has a code in it' },
-  );
+  .regex(/^[\x21-\x7e]+$/, 'must be one address or code, without spaces')
+  .refine(isReturnAddress, {
+    error: 'must be the address that starts with http://localhost and has a code in it, or the code',
+  });
 export const FinishConnectorHarnessSignIn = z.strictObject({ returnAddress: ReturnAddress });
 export type FinishConnectorHarnessSignIn = z.infer<typeof FinishConnectorHarnessSignIn>;
 

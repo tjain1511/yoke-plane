@@ -4,17 +4,18 @@ import { errorMessage } from '../../api/api-error.ts';
 import { useMachineServers, usePutRepositoryServers } from '../../api/machine-servers-queries.ts';
 import { useChat } from '../chat/chat-context.ts';
 import { useOrg } from '../shell/org-context.ts';
-import { signInCommand } from './texts.ts';
+import { signInSteps } from './texts.ts';
 
 /** How a sign-in on the machine is done, for as long as the line can be read. */
 export function SignInHint({ servers }: { servers: readonly MachineServer[] }) {
   const { session } = useChat();
   const [first] = servers.filter(({ state }) => state === 'needs_sign_in');
-  const command = first && signInCommand(session.harness, first.name);
-  return command ? (
+  const steps = first && signInSteps(session.harness, first.name);
+  return steps ? (
     <>
       {' '}
-      In a terminal on the machine: <code className="font-mono">{command}</code>
+      In a terminal on the machine: <code className="font-mono">{steps.command}</code>
+      {steps.then}
     </>
   ) : null;
 }

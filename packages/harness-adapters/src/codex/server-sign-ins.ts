@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { finishFailure } from '../claude-code/sign-in-failure.ts';
 import { cleanEnv } from '../clean-env.ts';
 import { writeHomeFiles } from '../cli/home.ts';
+import { killGroup } from '../cli/kill-group.ts';
 import { type JsonObject, readJsonLines } from '../cli/json-lines.ts';
 import { readObject } from '../cli/machine-servers.ts';
 import {
@@ -58,7 +59,10 @@ async function furnish(
   const config = {
     ...{ mcp_oauth_credentials_store: 'file', check_for_update_on_startup: false },
     // Of a server itself, Codex takes the port but not always the address. Its own would be 127.0.0.1.
-    ...(port && { mcp_oauth_callback_port: port, mcp_oauth_callback_url: harnessRedirectAddress(port) }),
+    ...(port && {
+      mcp_oauth_callback_port: port,
+      mcp_oauth_callback_url: harnessRedirectAddress('codex', port),
+    }),
     features: { apps: false, plugins: false, remote_plugin: false },
     mcp_servers: {
       [name]: { url, ...(scopes.length > 0 && { scopes }), ...(introduction && { oauth: introduction }) },
@@ -77,20 +81,6 @@ const environment = ({ home, baseEnv = process.env, proxy }: ServerSignInOptions
     CODEX_HOME: join(home, '.codex'),
     ...(proxy !== undefined && { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: '' }),
   });
-
-/** Its process group, so that whatever it started ends with it. */
-async function kill(child: ChildProcess): Promise<void> {
-  const { pid } = child;
-  if (pid === undefined) return;
-  const over = child.exitCode !== null || child.signalCode !== null;
-  const closed = over ? undefined : new Promise((resolve) => child.once('close', resolve));
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-  }
-  await closed;
-}
 
 export const codexServerSignIns: ServerSignIns = {
   start: async (server, options, oauth) => {
@@ -257,7 +247,7 @@ class ServerLogin implements ServerSignIn {
   }
 
   end(): Promise<void> {
-    return kill(this.#child);
+    return killGroup(this.#child);
   }
 }
 
@@ -292,7 +282,7 @@ async function statusOf(server: RemoteServer, options: ServerSignInOptions): Pro
       resolve();
     });
   });
-  const timer = setTimeout(() => void kill(child), stepTimeoutMs);
+  const timer = setTimeout(() => void killGroup(child), stepTimeoutMs);
   try {
     const clientInfo = { name: 'yoke-plane', title: 'Yoke Plane', version: '0.0.0' };
     send({ id: 1, method: 'initialize', params: { clientInfo, capabilities: { experimentalApi: true } } });
@@ -310,6 +300,6 @@ async function statusOf(server: RemoteServer, options: ServerSignInOptions): Pro
     child.stdin.end();
     await Promise.race([closed, sleep(EXIT_WITHIN_MS, undefined, { ref: false })]);
     clearTimeout(timer);
-    await kill(child);
+    await killGroup(child);
   }
 }

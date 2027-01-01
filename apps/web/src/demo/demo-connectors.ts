@@ -269,7 +269,6 @@ export function connectorDetails(now: number): ConnectorDetail[] {
             harness: 'claude-code',
             status: 'signed_in',
             signedInAt: at(-2 * DAY),
-            callbackPath: '/callback',
           },
         ],
       },
@@ -297,7 +296,7 @@ export function connectorDetails(now: number): ConnectorDetail[] {
 
 const signedOutOf = (harness: HarnessKind) => ({
   ...{ harness, status: 'signed_out' as const, signedInAt: null },
-  callbackPath: harness === 'codex' ? '/callback/eN395JHVbs57' : '/callback',
+  ...(harness === 'codex' && { callbackPath: '/callback/eN395JHVbs57' }),
 });
 
 export const listConnectors = (details: ConnectorDetail[]) => ({

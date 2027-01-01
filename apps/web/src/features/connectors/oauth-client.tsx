@@ -1,8 +1,10 @@
 import {
   CallbackPort,
   type ConnectorDetail,
+  type ConnectorHarnessView,
   harnessRedirectAddress,
   PutConnectorOAuth,
+  waitsAtPort,
 } from '@yoke/contracts';
 import {
   Alert,
@@ -31,7 +33,7 @@ import { type ReactNode, useState } from 'react';
 import { errorMessage, invalidFields } from '../../api/api-error.ts';
 import { usePutConnectorOAuth } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
-import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
+
 import { useOrg } from '../shell/org-context.ts';
 
 type Source = 'automatic' | 'entered';
@@ -50,17 +52,10 @@ const fieldOf = (path: string): ClientField | undefined => FIELDS[path.replace(/
 /** Where the server sends browsers back to. The API uses the public address, which is this one. */
 export const redirectAddress = () => `${location.origin}/oauth/connectors/callback`;
 
-/** What to register at the server for a connector of harnesses. Each program may have a path of its own. */
-function harnessAddresses(
-  { harnesses }: ConnectorDetail,
-  port: number,
-): { title: string; address: string }[] {
-  const views = harnesses ?? [];
-  const isOne = new Set(views.map(({ callbackPath }) => callbackPath)).size < 2;
-  return (isOne ? views.slice(0, 1) : views).map(({ harness, callbackPath }) => ({
-    title: isOne ? 'Redirect address' : `Redirect address for ${HARNESS_NAMES[harness]}`,
-    address: harnessRedirectAddress(port, callbackPath),
-  }));
+/** One for each way in which the programs of these harnesses come back. Without a port only the fixed ones. */
+function harnessAddresses(harnesses: readonly ConnectorHarnessView[], port: number | null): string[] {
+  const known = harnesses.filter(({ harness }) => port !== null || !waitsAtPort(harness));
+  return [...new Set(known.map((one) => harnessRedirectAddress(one.harness, port ?? 0, one.callbackPath)))];
 }
 
 /**
@@ -88,14 +83,15 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   const [source, setSource] = useState<Source>(mustEnter || entered ? 'entered' : 'automatic');
   const [clientId, setClientId] = useState(entered?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const forHarness = connector.harnesses !== null;
+  const harnesses = connector.harnesses ?? [];
+  const hasPort = harnesses.some(({ harness }) => waitsAtPort(harness));
   const [port, setPort] = useState(() => String(entered?.callbackPort ?? anyPort()));
   const isPort = CallbackPort.safeParse(Number(port)).success;
+  const addresses = connector.harnesses
+    ? harnessAddresses(harnesses, isPort ? Number(port) : 0)
+    : [redirectAddress()];
   const [scopes, setScopes] = useState((connector.oauth?.scopes ?? []).join(' '));
   const [problems, setProblems] = useState<Problems>({});
-  const addresses = forHarness
-    ? harnessAddresses(connector, isPort ? Number(port) : 0)
-    : [{ title: 'Redirect address', address: redirectAddress() }];
   const keepsSecret = entered?.hasSecret === true && clientId.trim() === entered.clientId;
 
   const show = (issues: { path: string; message: string }[]) => {
@@ -114,7 +110,7 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
           : {
               clientId,
               ...(clientSecret.trim() !== '' && { clientSecret: clientSecret.trim() }),
-              ...(forHarness && { callbackPort: Number(port) }),
+              ...(hasPort && { callbackPort: Number(port) }),
             },
       scopes: scopes.split(/\s+/).filter((scope) => scope !== ''),
     });
@@ -122,7 +118,7 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
       setProblems({ clientId: 'Enter the client ID.' });
       return;
     }
-    if (source === 'entered' && forHarness && !isPort) {
+    if (source === 'entered' && hasPort && !isPort) {
       setProblems({ callbackPort: 'Enter a number from 1024 to 65535.' });
       return;
     }
@@ -180,17 +176,18 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
                 Make a client at the server with exactly{' '}
                 {addresses.length > 1 ? 'these redirect addresses' : 'this redirect address'}:
               </p>
-              {addresses.map(({ title, address }) => (
-                <CodeBlock key={title} title={title} code={address} wrap />
+              {addresses.map((address) => (
+                <CodeBlock key={address} title="Redirect address" code={address} wrap />
               ))}
-              {forHarness && (
+              {hasPort && (
                 <p className="text-sm text-muted-foreground">
-                  Nothing opens there, and that is right: you copy the address at the end. Some servers take
-                  an address without https only from an application that uses PKCE, which you turn on there.
+                  Nothing opens at the port, and that is right: you copy the address at the end. Some servers
+                  take an address without https only from an application that uses PKCE, which you turn on
+                  there.
                 </p>
               )}
             </div>
-            {forHarness && (
+            {hasPort && (
               <Field
                 label="Port"
                 required
@@ -267,10 +264,10 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   );
 }
 
-function clientFacts(connector: ConnectorDetail): Fact[] {
-  const { oauth } = connector;
+function clientFacts({ oauth, harnesses }: ConnectorDetail): Fact[] {
   const client = oauth?.client ?? null;
   const scopes = oauth?.scopes ?? [];
+  const addresses = harnessAddresses(client && harnesses ? harnesses : [], client?.callbackPort ?? null);
   return [
     {
       name: 'Client',
@@ -285,11 +282,13 @@ function clientFacts(connector: ConnectorDetail): Fact[] {
         ),
     },
     ...(client ? [{ name: 'Client secret', value: client.hasSecret ? 'Stored' : 'None' }] : []),
-    ...(client && client.callbackPort !== null
-      ? harnessAddresses(connector, client.callbackPort).map(({ title, address }) => ({
-          name: title,
-          value: <code className="font-mono text-xs wrap-anywhere">{address}</code>,
-        }))
+    ...(addresses.length > 0
+      ? [
+          {
+            name: addresses.length > 1 ? 'Redirect addresses' : 'Redirect address',
+            value: <code className="font-mono text-xs wrap-anywhere">{addresses.join(' ')}</code>,
+          },
+        ]
       : []),
     {
       name: 'Asks for',

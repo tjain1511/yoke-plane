@@ -61,12 +61,12 @@ export async function harnessViews(
   const views: ConnectorHarnessView[] = [];
   for (const harness of harnesses) {
     const signIn = await getConnectorHarnessSignIn(trx, tenant, { connectorId, userId, harness });
+    const callbackPath = getHarnessAdapter(harness).serverSignIns?.callbackPath?.({ name, url: url ?? '' });
     views.push({
       harness,
       status: !signIn ? 'signed_out' : signIn.endedAt ? 'sign_in_again' : 'signed_in',
       signedInAt: signIn?.signedInAt.toISOString() ?? null,
-      callbackPath:
-        getHarnessAdapter(harness).serverSignIns?.callbackPath?.({ name, url: url ?? '' }) ?? '/callback',
+      ...(callbackPath !== undefined && { callbackPath }),
     });
   }
   return views;

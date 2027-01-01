@@ -1,11 +1,13 @@
-import type {
-  ConnectorAddressKind,
-  ConnectorAuth,
-  ConnectorCredentialMode,
-  ConnectorDetail,
-  ConnectorScope,
-  ConnectorTransport,
-  HarnessKind,
+import {
+  type ConnectorAddressKind,
+  type ConnectorAuth,
+  type ConnectorCredentialMode,
+  type ConnectorDetail,
+  type ConnectorScope,
+  type ConnectorTransport,
+  type HarnessKind,
+  harnessRedirectAddress,
+  waitsAtPort,
 } from '@yoke/contracts';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
@@ -385,9 +387,11 @@ function ConnectionFields({
               url={url}
               offersHarness={offeredHarnesses.length > 0}
               redirect={
-                values.harnesses.length > 0
-                  ? 'an address at http://localhost, which that step shows'
-                  : redirectAddress()
+                values.harnesses.length === 0
+                  ? redirectAddress()
+                  : values.harnesses.some(waitsAtPort)
+                    ? 'an address at http://localhost, which that step shows'
+                    : harnessRedirectAddress('antigravity', 0)
               }
               onChange={onChange}
             />

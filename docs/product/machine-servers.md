@@ -1,6 +1,6 @@
 # MCP servers on the machine
 
-You can add MCP servers to the agent's own program, the way its vendor documents it, and use them in the chat. This works with Claude Code and Codex. Servers that a repository names can be used with Antigravity too.
+You can add MCP servers to the agent's own program, the way its vendor documents it, and use them in the chat. This works with Claude Code, Codex and Antigravity.
 
 Open **Terminal** in a session and type, for example:
 
@@ -12,13 +12,22 @@ claude mcp login docs
 With Codex:
 
 ```
-codex mcp add docs -- npx -y docs-server
+codex mcp add docs --url https://mcp.example.test/mcp
 codex mcp login docs --no-browser
 ```
 
-For a server with an address, `codex mcp add docs --url https://mcp.example.test/mcp` starts a sign-in by itself and waits for a browser on the machine. Stop it with Ctrl+C and use `codex mcp login` as above. Of what you set for Codex in a terminal, the chat uses only the servers and their sign-ins.
+The first command may start a sign-in by itself and wait for a browser on the machine. Stop it with Ctrl+C: the server is added already. Of what you set for Codex in a terminal, the chat uses only the servers and their sign-ins.
 
 For the sign-in, open the address that the command prints, and paste the address where your browser ends up back into the terminal. The next message in the chat can use the server.
+
+With Antigravity, the commands are its own:
+
+```
+agy mcp add docs https://mcp.example.test/mcp
+agy
+```
+
+In `agy`, type `/mcp`, choose the server and **Authenticate**. Open the address in your browser and paste the code that the page shows. In a terminal `agy` is a program of your own: it asks you for a Google account the first time, and its settings are not those of the chat. Only the MCP servers and your sign-ins to them are shared.
 
 - **Where you see them:** in the panel of the session, under **Connectors**, as **Added on this machine**: connected, needs a sign-in, or what went wrong. **Remove** takes one out, with its sign-in.
 - **Who is asked:** the permission mode decides about their tools, as about the agent's commands. In Auto nobody is asked. There are no rules for single tools.

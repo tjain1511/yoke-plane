@@ -160,8 +160,8 @@ const call = (name: string) => `/tool ${name} stamp {"text":"a"}`;
 describe('a connector that the harness connects to', () => {
   it('can only be added where the organization allows it', async () => {
     const list = () => ask<ConnectorList>(member, 'GET', '/connectors');
-    expect((await list()).offeredHarnesses).toEqual(['fake', 'claude-code', 'codex']);
-    const other = { ...connector('personal'), harnesses: ['antigravity'] };
+    expect((await list()).offeredHarnesses).toEqual(['fake', 'claude-code', 'codex', 'antigravity']);
+    const other = { ...connector('personal'), harnesses: ['codex'] };
     expect(await refusal(member, 'POST', '/connectors', other)).toEqual([422, 'connector_not_allowed']);
     const made = await create(member);
     await allow(false);
@@ -347,6 +347,11 @@ describe('a server that registers nobody', () => {
     const { callbackPort: _port, ...portless } = client;
     const invalid = { client: portless, scopes: [] };
     expect(await refusal(admin, 'PUT', `${path}/oauth`, invalid)).toEqual([400, 'validation_failed']);
+    // Its program waits at no port.
+    const ofAntigravity = { ...connector('personal'), harnesses: ['antigravity'] };
+    const { id } = await ask<ConnectorDetail>(member, 'POST', '/connectors', ofAntigravity);
+    const own = await ask<ConnectorDetail>(member, 'PUT', `/connectors/${id}/oauth`, invalid);
+    expect(own.oauth?.client).toMatchObject({ clientId: client.clientId, callbackPort: null });
     const saved = await ask<ConnectorDetail>(admin, 'PUT', `${path}/oauth`, put);
     const view = { clientId: client.clientId, source: 'entered', hasSecret: true, callbackPort };
     expect(saved.oauth?.client).toEqual(view);
