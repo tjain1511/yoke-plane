@@ -15,6 +15,7 @@ import {
   TokensUpdated,
 } from './limits.ts';
 import { trustHooks } from './plugins.ts';
+import { ServerStates, type ServersOfTurn } from './server-states.ts';
 
 const SERVER = 'codex';
 /** How much of a command's output is held, for whoever wants to see more than its end. */
@@ -135,6 +136,7 @@ export interface CodexTurn {
   choice: AgentChoice;
   /** Signed in with a plan, which has limits. A key has none that Codex could read. */
   subscribed: boolean;
+  servers: ServersOfTurn;
 }
 
 /** JSON-RPC with `codex app-server`: one connection per turn. */
@@ -193,10 +195,10 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     output.limits(limits.add(rateLimits, ...Object.values(rateLimitsByLimitId ?? {})));
   };
 
-  const request = (method: string, params: JsonObject, id: RequestId = ++nextId): Promise<unknown> =>
+  const request = (method: string, params?: JsonObject, id: RequestId = ++nextId): Promise<unknown> =>
     new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
-      io.send({ jsonrpc: '2.0', id, method, params });
+      io.send({ jsonrpc: '2.0', id, method, ...(params && { params }) });
     });
 
   /** A thread goes on with its last model, so going back to the default means naming it. */
@@ -205,6 +207,16 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     const list = ModelList.safeParse(answer);
     return list.data?.data.find(({ isDefault }) => isDefault)?.model ?? null;
   };
+
+  const states = new ServerStates(turn.servers, {
+    request: (method, params) => request(method, params),
+    background: (work) => {
+      io.background(work);
+    },
+    missing: (missing) => {
+      output.connectors(missing);
+    },
+  });
 
   const inputOf = (words: string, files: readonly string[] = []): JsonObject[] => [
     ...(words === '' && files.length > 0 ? [] : [{ type: 'text', text: words, text_elements: [] }]),
@@ -241,9 +253,13 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     }
     return { ...approvalsOf(choice), ...usesOf(choice, { chosen, named: chosen ?? mainModel }) };
   };
-  /** `untrusted` asks before every command and change. The session's own machine is the sandbox. */
+  /**
+   * `untrusted` asks before every command and change. The session's own machine is the sandbox. `never` also runs
+   * the tools of MCP servers, whatever becomes of their rules, so there is none of it with a connector.
+   */
   const approvalsOf = (choice: AgentChoice) => ({
-    approvalPolicy: runsUnattended(choice) ? 'never' : 'untrusted',
+    approvalPolicy:
+      runsUnattended(choice) && turn.servers.connectors.connectors.length === 0 ? 'never' : 'untrusted',
   });
 
   io.background(async () => {
@@ -269,6 +285,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     const thread = ThreadResult.parse(opened);
     mainThread = thread.thread.id;
     output.session(mainThread);
+    states.opened(mainThread);
     if (thread.model !== undefined) reportModel(thread.model);
     planning = thread.collaborationMode?.mode === 'plan';
     const started = await request('turn/start', {
@@ -470,7 +487,9 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     if (!completed) return;
     const index = unasked.findIndex(({ callId }) => callId === item.id);
     if (index >= 0) unasked.splice(index, 1);
-    output.toolCompleted(item.id, toolResult(item));
+    const result = toolResult(item);
+    output.toolCompleted(item.id, result);
+    if (item.type === 'mcpToolCall' && !result.ok) states.toolFailed(item.server);
   };
 
   const onNotification = (method: string, params: unknown) => {
@@ -551,8 +570,14 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         }
         pausing = false;
         // It does not go on by itself when a subagent or a command ends.
-        if (status === 'completed') activities.answered({ ok: true });
-        else {
+        if (status === 'completed') {
+          const answered = () => {
+            activities.answered({ ok: true });
+          };
+          const told = states.settle();
+          if (told) io.background(() => told.then(answered));
+          else answered();
+        } else {
           activities.failed({
             ok: false,
             error: error?.message ?? `Codex ended the turn as ${status}`,
@@ -607,6 +632,9 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         }
         taken();
       });
+    },
+    close: () => {
+      states.close();
     },
     // What runs in the background, Codex leaves alone by itself.
     pause: () => {

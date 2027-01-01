@@ -89,7 +89,7 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
                   tool: 'exec',
                   script:
                     'stamp' in call
-                      ? `text(await tools.mcp__plugin_demo_srv__stamp(${JSON.stringify({ text: call.stamp })}))`
+                      ? `text(await tools.mcp__${(call.server ?? 'plugin_demo_srv').replaceAll('-', '_')}__stamp(${JSON.stringify({ text: call.stamp })}))`
                       : `text(await tools.mcp__yoke__echo_marker(${JSON.stringify({ marker: call.marker })}))`,
                 },
     );
