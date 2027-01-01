@@ -203,7 +203,7 @@ it.each(['background_command', 'subagent'] as const)(
         '+ background_command',
         'stop',
         '- cancelled/stopped',
-        stopped === 'subagent' ? '- cancelled/stopped' : '- completed/finished',
+        '- cancelled/stopped',
         'turn.completed',
       ]);
     } finally {
