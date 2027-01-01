@@ -1,7 +1,7 @@
 import {
   CallbackPort,
   type ConnectorDetail,
-  type HarnessKind,
+  type ConnectorHarnessView,
   harnessRedirectAddress,
   PutConnectorOAuth,
   waitsAtPort,
@@ -53,9 +53,9 @@ const fieldOf = (path: string): ClientField | undefined => FIELDS[path.replace(/
 export const redirectAddress = () => `${location.origin}/oauth/connectors/callback`;
 
 /** One for each way in which the programs of these harnesses come back. Without a port only the fixed ones. */
-function harnessAddresses(harnesses: readonly HarnessKind[], port: number | null): string[] {
-  const known = harnesses.filter((harness) => port !== null || !waitsAtPort(harness));
-  return [...new Set(known.map((harness) => harnessRedirectAddress(harness, port ?? 0)))];
+function harnessAddresses(harnesses: readonly ConnectorHarnessView[], port: number | null): string[] {
+  const known = harnesses.filter(({ harness }) => port !== null || !waitsAtPort(harness));
+  return [...new Set(known.map((one) => harnessRedirectAddress(one.harness, port ?? 0, one.callbackPath)))];
 }
 
 /**
@@ -83,8 +83,8 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   const [source, setSource] = useState<Source>(mustEnter || entered ? 'entered' : 'automatic');
   const [clientId, setClientId] = useState(entered?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const harnesses = connector.harnesses?.map(({ harness }) => harness) ?? [];
-  const hasPort = harnesses.some(waitsAtPort);
+  const harnesses = connector.harnesses ?? [];
+  const hasPort = harnesses.some(({ harness }) => waitsAtPort(harness));
   const [port, setPort] = useState(() => String(entered?.callbackPort ?? anyPort()));
   const isPort = CallbackPort.safeParse(Number(port)).success;
   const addresses = connector.harnesses
@@ -267,10 +267,7 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
 function clientFacts({ oauth, harnesses }: ConnectorDetail): Fact[] {
   const client = oauth?.client ?? null;
   const scopes = oauth?.scopes ?? [];
-  const addresses = harnessAddresses(
-    client && harnesses ? harnesses.map(({ harness }) => harness) : [],
-    client?.callbackPort ?? null,
-  );
+  const addresses = harnessAddresses(client && harnesses ? harnesses : [], client?.callbackPort ?? null);
   return [
     {
       name: 'Client',

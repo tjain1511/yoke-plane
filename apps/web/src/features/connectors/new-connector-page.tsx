@@ -390,7 +390,7 @@ function ConnectionFields({
                 values.harnesses.length === 0
                   ? redirectAddress()
                   : values.harnesses.some(waitsAtPort)
-                    ? 'http://localhost:<port>/callback, with a port that you choose in that step'
+                    ? 'an address at http://localhost, which that step shows'
                     : harnessRedirectAddress('antigravity', 0)
               }
               onChange={onChange}

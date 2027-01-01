@@ -29,6 +29,6 @@ Instructions, rules, skills, agents and commands of the repository keep working,
 - The limits of 0034 for files that are away hold here as well: an editor and a terminal do not show them during a turn, the checkout is sparse, and `git add` of them wants `--sparse`.
 - What a person starts by hand in a terminal reads the files as the vendor meant it, after its own question whether the folder is trusted.
 - Commands that the agent runs, tests and build scripts for example, are programs of the repository. The permission mode decides about them.
-- Servers of `.codex/config.toml` are not offered yet, as those of the other harnesses are. In Auto they worked before, and do not now.
+- Servers of `.codex/config.toml` are [offered](0053-mcp-servers-of-the-harness.md#codex), as those of the other harnesses are. The platform reads the file itself, and Codex still does not trust it.
 
 _Not chosen:_ **overriding the dangerous keys** with flags: an address and a helper can be overridden, but a variable cannot be removed, and a new key would be open. **`--setting-sources user`**, which the vendor recommends: tried, and the CLI then also skips instructions, skills and agents of the repository.

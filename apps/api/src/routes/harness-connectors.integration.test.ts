@@ -27,6 +27,19 @@ import { bootMachine, notifyMachine, startRuntime } from '../testing/runtime.ts'
 // The whole way: the api, the real sign-in service, real runtimes with the fake harness, and a server that
 // renews a sign-in once with the same token and ends it at the second time.
 
+/** Every harness can do it now. One that could not must still be refused. */
+const unable = vi.hoisted(() => new Set<string>());
+vi.mock('@yoke/harness-adapters', async (load) => {
+  const original = await load<typeof import('@yoke/harness-adapters')>();
+  return {
+    ...original,
+    getHarnessAdapter: (kind: string) => {
+      const adapter = original.getHarnessAdapter(kind);
+      return unable.has(kind) ? { ...adapter, serverSignIns: undefined } : adapter;
+    },
+  };
+});
+
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const ORG = '/api/v1/orgs/acme';
@@ -160,9 +173,12 @@ const call = (name: string) => `/tool ${name} stamp {"text":"a"}`;
 describe('a connector that the harness connects to', () => {
   it('can only be added where the organization allows it', async () => {
     const list = () => ask<ConnectorList>(member, 'GET', '/connectors');
+    expect((await list()).offeredHarnesses).toEqual(['fake', 'claude-code', 'codex', 'antigravity']);
+    unable.add('codex');
     expect((await list()).offeredHarnesses).toEqual(['fake', 'claude-code', 'antigravity']);
     const other = { ...connector('personal'), harnesses: ['codex'] };
     expect(await refusal(member, 'POST', '/connectors', other)).toEqual([422, 'connector_not_allowed']);
+    unable.clear();
     const made = await create(member);
     await allow(false);
     expect((await list()).offeredHarnesses).toEqual([]);
@@ -352,6 +368,11 @@ describe('a server that registers nobody', () => {
     const { id } = await ask<ConnectorDetail>(member, 'POST', '/connectors', ofAntigravity);
     const own = await ask<ConnectorDetail>(member, 'PUT', `/connectors/${id}/oauth`, invalid);
     expect(own.oauth?.client).toMatchObject({ clientId: client.clientId, callbackPort: null });
+    const ofCodex = { ...connector('personal'), harnesses: ['codex'] };
+    const { harnesses } = await ask<ConnectorDetail>(member, 'POST', '/connectors', ofCodex);
+    expect(harnesses).toMatchObject([
+      { callbackPath: expect.stringMatching(/^\/callback\/[\w-]{12}$/) as string },
+    ]);
     const saved = await ask<ConnectorDetail>(admin, 'PUT', `${path}/oauth`, put);
     const view = { clientId: client.clientId, source: 'entered', hasSecret: true, callbackPort };
     expect(saved.oauth?.client).toEqual(view);

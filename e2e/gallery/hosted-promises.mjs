@@ -288,8 +288,8 @@ export function promises(context, tools) {
         note(
           `servers: ${JSON.stringify(servers.map(({ name, origin, state }) => ({ name, origin, state })))}`,
         );
-        // Those of Codex are not offered yet (decision 0054).
-        const expected = kind === 'antigravity' ? [['vf-server', 'offered']] : [];
+        // The settings of Claude Code name none.
+        const expected = kind === 'claude-code' ? [] : [['vf-server', 'offered']];
         assert.deepEqual(
           servers.map(({ name, state }) => [name, state]),
           expected,

@@ -284,7 +284,7 @@ export const PutConnectorOAuth = z.strictObject({
       clientSecret: z.string().trim().min(1).max(4_000).optional(),
       /**
        * For a connector of a harness, and required if one of them waits at a port: the client is registered
-       * with the redirect address `http://localhost:<port>/callback`.
+       * with the redirect address `http://localhost:<port>/callback`, or the `callbackPath` of the harness.
        */
       callbackPort: CallbackPort.optional(),
     })

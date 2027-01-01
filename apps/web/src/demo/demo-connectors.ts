@@ -5,6 +5,7 @@ import {
   ConnectorView,
   CreateConnector,
   FinishConnectorHarnessSignIn,
+  type HarnessKind,
   PutConnectorCredential,
   PutConnectorOAuth,
   PutConnectorToolRule,
@@ -263,7 +264,13 @@ export function connectorDetails(now: number): ConnectorDetail[] {
         displayName: 'Sketchbook',
         url: 'https://sketches.example.test/mcp',
         auth: 'oauth',
-        harnesses: [{ harness: 'claude-code', status: 'signed_in', signedInAt: at(-2 * DAY) }],
+        harnesses: [
+          {
+            harness: 'claude-code',
+            status: 'signed_in',
+            signedInAt: at(-2 * DAY),
+          },
+        ],
       },
       [
         tool('list_boards', 'Lists the boards that you can open.', { readOnly: true }),
@@ -287,11 +294,16 @@ export function connectorDetails(now: number): ConnectorDetail[] {
   ];
 }
 
+const signedOutOf = (harness: HarnessKind) => ({
+  ...{ harness, status: 'signed_out' as const, signedInAt: null },
+  ...(harness === 'codex' && { callbackPath: '/callback/eN395JHVbs57' }),
+});
+
 export const listConnectors = (details: ConnectorDetail[]) => ({
   items: details.map((connector) => ConnectorView.parse(connector)),
   nextCursor: null,
   offeredTransports: ['http', 'stdio'],
-  offeredHarnesses: ['claude-code'],
+  offeredHarnesses: ['claude-code', 'codex'],
 });
 
 export const grantedOf = (connector: ConnectorView, grantedAt: string): SessionConnectorView => {
@@ -344,8 +356,7 @@ export function createDemoConnectors(now: number) {
       policy: input.policy ?? template.policy,
       plugin: http?.plugin ? { ...http.plugin, name: pluginName(http.plugin.id) } : null,
       url: http?.url ?? null,
-      harnesses:
-        http?.harnesses?.map((harness) => ({ harness, status: 'signed_out', signedInAt: null })) ?? null,
+      harnesses: http?.harnesses?.map(signedOutOf) ?? null,
       command: stdio?.command ?? null,
       args: stdio?.args ?? [],
       environment: Object.keys(stdio?.environment ?? {}),
@@ -468,9 +479,7 @@ export function createDemoConnectors(now: number) {
       ...connector,
       credential: null,
       needsCredential: true,
-      harnesses:
-        connector.harnesses?.map(({ harness }) => ({ harness, status: 'signed_out', signedInAt: null })) ??
-        null,
+      harnesses: connector.harnesses?.map(({ harness }) => signedOutOf(harness)) ?? null,
       oauth: {
         status: 'signed_out',
         issuer: null,

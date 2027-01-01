@@ -200,6 +200,16 @@ describe('a server that registers nobody', () => {
     });
   });
 
+  it('shows the redirect address of each program, where they differ', async () => {
+    const codex = { harness: 'codex', status: 'signed_out', signedInAt: null } as const;
+    const harnesses = [...(entered.harnesses ?? []), { ...codex, callbackPath: '/callback/eN395JHVbs57' }];
+    open(`/${signedIn.id}`, { ...entered, harnesses });
+    expect(await screen.findByText('Redirect addresses')).toBeVisible();
+    expect(
+      screen.getByText('http://localhost:28431/callback http://localhost:28431/callback/eN395JHVbs57'),
+    ).toBeVisible();
+  });
+
   it('tells whoever does not manage the connector who can', async () => {
     const { server } = open(`/${signedIn.id}`, { ...signedOut, scope: 'organization', manageable: false });
     server.on(CHECK, () => Response.json({ kind: 'own_application' }));
@@ -243,6 +253,8 @@ describe('adding one', () => {
     expect(await screen.findByText(/let the harness connect instead/)).toBeVisible();
     expect(server.callsTo(CHECK)[0]?.body).toEqual({ url: 'https://sketches.example.test/mcp' });
     await user.click(screen.getByRole('radio', { name: 'The harness' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Codex' }));
+    expect(screen.getByRole('checkbox', { name: 'Claude Code' })).toBeDisabled();
     expect(await axeViolations(container)).toEqual([]);
     await user.click(proceed());
     expect(await screen.findByRole('radio', { name: 'OAuth' })).toBeChecked();

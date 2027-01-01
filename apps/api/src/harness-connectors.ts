@@ -54,17 +54,19 @@ export const offeredHarnesses = (
 export async function harnessViews(
   trx: Trx,
   tenant: TenantScope,
-  { id: connectorId, harnesses }: Pick<Connector, 'id' | 'harnesses'>,
+  { id: connectorId, harnesses, name, url }: Pick<Connector, 'id' | 'harnesses' | 'name' | 'url'>,
   userId: string,
 ): Promise<ConnectorHarnessView[] | null> {
   if (harnesses === null) return null;
   const views: ConnectorHarnessView[] = [];
   for (const harness of harnesses) {
     const signIn = await getConnectorHarnessSignIn(trx, tenant, { connectorId, userId, harness });
+    const callbackPath = getHarnessAdapter(harness).serverSignIns?.callbackPath?.({ name, url: url ?? '' });
     views.push({
       harness,
       status: !signIn ? 'signed_out' : signIn.endedAt ? 'sign_in_again' : 'signed_in',
       signedInAt: signIn?.signedInAt.toISOString() ?? null,
+      ...(callbackPath !== undefined && { callbackPath }),
     });
   }
   return views;

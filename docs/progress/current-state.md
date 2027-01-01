@@ -42,7 +42,8 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - A push, a pull request and everything of GitLab; a GitHub App. Reading at GitHub with a fine-grained token works.
 - API keys of harness vendors, and with them cost against an invoice, budgets and pools of accounts.
 - A sign-in of a connector (OAuth) at a real provider. Discovery and registration met two real servers.
-- A connector that the harness connects to: seen with the real Claude Code and Antigravity, and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
+- A connector that the harness connects to: seen with the real Claude Code, Codex and Antigravity, and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
+- MCP servers that somebody added to Codex on the machine, and those of a repository for Codex: tried with the real CLI, and a stand-in server and model, not on the installation.
 - AWS roles and the Identity Center. Vault and private networks ran for real.
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
@@ -83,7 +84,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 ### Connectors, plugins, skills and connections
 
 - Plugins: a hook is not a security control, because a call goes on when the hook breaks or takes too long. Hooks and servers can read what the agent can read, also the login that Codex keeps in a file during a turn. A plugin cannot be renamed or change its scope, and older versions cannot be restored. The model that a subagent names is not used. An older runtime runs turns without plugins.
-- MCP servers added on the machine: with Claude Code and Antigravity. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
+- MCP servers added on the machine: with Claude Code, Codex and Antigravity. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
 - Skills: a skill cannot be renamed or change its scope. An import is only refreshed by hand. Skills that a repository has itself are found by the CLIs and not shown in the app. Sessions that webhooks start have those that are on by default.
 - OAuth: servers without RFC 9728 metadata or PKCE S256 are refused, and one that registers only clients it knows needs a client ID by hand. A lost answer to a token refresh means signing in again.
 - Connections: a Vault token that was entered is not renewed. AWS does not say when a login ends that renews itself, so nothing warns before. A source that does not answer delays each turn by up to ten seconds. Whatever runs in the machine during a turn can read the values.
@@ -162,6 +163,10 @@ Measured on the hosted installation before the change, with machines made for it
 | A full screen of text, 80 to 200 ms away | 223 KiB | 169 KiB |
 
 **Not verified:** the change on the hosted installation, which needs a deployment; the setting of TCP on real machines; pictures of a busy desktop over the real way.
+
+### 2027-01-01 · MCP servers and connectors of Codex
+
+Codex 0.179.0 with a stand-in model and stand-in MCP servers, in a container (`codex-servers.live.test.ts`, and `server-sign-ins.live.test.ts` through the proxy of the sign-in service). A server added with `codex mcp add` in a terminal was used in the next turn, and a sign-in made there was renewed in a turn and given back. A server of `.codex/config.toml` was not started in any mode until it was enabled, and was offered again after it changed. A connector that Codex connects to followed allow, ask and deny in Plan, Ask and Auto; the file with credentials that Codex had in the turn held no refresh token, and a turn went on with a new access after the server had refused the old one. With the approval policy `never` Codex called MCP tools unasked, so the adapter does not use it with such a connector. At a server that registers nobody it signed in and renewed with a client ID of one's own, with and without a secret. These tests do not run in CI; those of reading the definitions and of lending sign-ins do. Not tried on the hosted installation, nor with a real model or a real server.
 
 ### 2027-01-01 · MCP servers and connectors of Antigravity
 

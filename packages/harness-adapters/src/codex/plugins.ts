@@ -5,7 +5,6 @@ import { relayCommand } from '../cli/hook-relay.ts';
 import { hookOutput, type PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { nativeEvents, pluginServers, writeAgents } from '../cli/plugins.ts';
-import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
 
 const KIND = 'codex';
 
@@ -23,21 +22,21 @@ const RELAY_SECONDS = 3_700;
 export const codexEvents = (turn: Pick<TurnContext, 'plugins'>): PluginHookEvent[] =>
   nativeEvents(turn).filter(isKnown);
 
-/** The part of the configuration about plugins, in TOML. Strings are written as JSON, which is the same there. */
-export function pluginConfig(turn: TurnContext, home: string): string[] {
-  const hooks = codexEvents(turn).flatMap((event) => [
+/** The hooks of plugins, in TOML. Strings are written as JSON, which is the same there. */
+export const hooksConfig = (turn: TurnContext, home: string): string[] =>
+  codexEvents(turn).flatMap((event) => [
     ...[`[[hooks.${event}]]`, `[[hooks.${event}.hooks]]`, 'type = "command"'],
     `command = ${JSON.stringify(relayCommand(home, event))}`,
     `timeout = ${String(RELAY_SECONDS)}`,
   ]);
+
+/** The MCP servers of plugins, by name, as they are in the configuration. */
+export function pluginServerConfig(turn: TurnContext): Record<string, object> {
   // Codex gives a server only a few variables of its own, unless it is told their names.
   const names = [...new Set([...Object.keys(turn.env ?? {}), ...Object.keys(turn.secretEnv)])];
-  const servers = pluginServers(turn, KIND).flatMap(({ key, command, args }) => [
-    ...[`[mcp_servers.${key}]`, `command = ${JSON.stringify(command)}`, `args = ${JSON.stringify(args)}`],
-    ...[`env_vars = ${JSON.stringify(names)}`, 'default_tools_approval_mode = "prompt"'],
-    `tool_timeout_sec = ${String(CONNECTOR_CALL_LIMIT_SECONDS)}`,
-  ]);
-  return [...hooks, ...servers];
+  return Object.fromEntries(
+    pluginServers(turn, KIND).map(({ key, command, args }) => [key, { command, args, env_vars: names }]),
+  );
 }
 
 export const writeCodexAgents = (turn: TurnContext): Promise<void> =>

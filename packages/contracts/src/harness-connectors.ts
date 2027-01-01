@@ -14,8 +14,8 @@ const ANTIGRAVITY_PAGE = 'https://antigravity.google/oauth-callback';
 /** Antigravity does not: it always uses a page of its vendor, which shows a code. */
 export const waitsAtPort = (harness: HarnessKind): boolean => harness !== 'antigravity';
 /** What a client has to be registered with at the server, for the program of a harness. */
-export const harnessRedirectAddress = (harness: HarnessKind, port: number): string =>
-  waitsAtPort(harness) ? `http://localhost:${String(port)}/callback` : ANTIGRAVITY_PAGE;
+export const harnessRedirectAddress = (harness: HarnessKind, port: number, path = '/callback'): string =>
+  waitsAtPort(harness) ? `http://localhost:${String(port)}${path}` : ANTIGRAVITY_PAGE;
 
 /** How the caller is signed in for the sessions of one harness. Never holds a token. */
 export const ConnectorHarnessView = z.object({
@@ -23,6 +23,11 @@ export const ConnectorHarnessView = z.object({
   /** `sign_in_again`: the sign-in ended at the server and could not be renewed. */
   status: ConnectorSignInStatus,
   signedInAt: Timestamp.nullable(),
+  /** The path in the redirect address of its program, where that is not `/callback`. */
+  callbackPath: z
+    .string()
+    .regex(/^\/[\w/-]+$/)
+    .optional(),
 });
 export type ConnectorHarnessView = z.infer<typeof ConnectorHarnessView>;
 
