@@ -1,6 +1,6 @@
 # 0047 · Plugins are copied, shown, agreed to, and run by the platform's own hook runner
 
-**Status:** accepted · 2026-12-31 · asked for by the owner · supersedes the part "Plugins" of [0041](0041-skills.md) · builds on [0003](0003-mcp-gateway.md), [0005](0005-in-vm-runtime-dials-out.md)
+**Status:** accepted · 2026-12-31 · asked for by the owner · supersedes the part "Plugins" of [0041](0041-skills.md) · builds on [0012](0012-connector-gateway.md), [0005](0005-in-vm-runtime-dials-out.md)
 
 **Context.** Importing a repository such as `obra/superpowers` or `langfuse/skills` brought its skills and nothing else. The owner wants such a repository to work completely: skills, commands, subagents, hooks and the MCP servers it bundles. 0041 declined hooks and server definitions, because both run something that nobody was asked about. That risk is real. So this decision takes them, and says who agrees to what, where it runs, and what it cannot do.
 

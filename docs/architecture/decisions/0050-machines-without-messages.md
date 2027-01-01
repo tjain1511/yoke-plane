@@ -1,6 +1,6 @@
 # 0050 · Machines without messages, and conversations that start over
 
-**Status** Accepted, 2027-01-01. Extends [0006](0006-controller-owns-clocks.md).
+**Status:** accepted · 2027-01-01 · extends [0006](0006-controller-owns-clocks.md)
 
 People want the terminal and the desktop of a paused session without asking the agent for anything, and an agent that forgets a conversation without losing its machine.
 

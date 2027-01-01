@@ -1,6 +1,6 @@
 # 0049 · One visible browser for people and agents
 
-**Status** Accepted, 2027-01-01. Extends [0040](0040-desktop-of-a-machine.md).
+**Status:** accepted · 2027-01-01 · extends [0040](0040-desktop-of-a-machine.md) · extended by [0052](0052-taking-the-browser-of-a-session.md)
 
 The session owner wants to follow browser work in Desktop and take over a sign-in without moving cookies or switching browsers. A separately launched headless browser would have its own tabs and profile.
 

@@ -1,6 +1,6 @@
 # 0052 · A person takes the browser of a session and hands it back
 
-**Status** Accepted, 2027-01-01. Extends [0049](0049-shared-session-browser.md) and [0040](0040-desktop-of-a-machine.md).
+**Status:** accepted · 2027-01-01 · extends [0049](0049-shared-session-browser.md) and [0040](0040-desktop-of-a-machine.md)
 
 An agent and a person share one Firefox. Two things were missing: the agent could not say that it needs somebody for a sign-in, and a person who typed there raced the agent's next command.
 

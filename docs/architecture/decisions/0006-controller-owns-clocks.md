@@ -1,6 +1,6 @@
 # 0006 · The controller owns idle and lifetime clocks
 
-**Status:** accepted · 2026-12-29
+**Status:** accepted · 2026-12-29 · extended by [0050](0050-machines-without-messages.md)
 
 **Context.** The product rules: idle pause after 15 minutes without user input or agent work; destruction 7 days after creation regardless of activity or resume; a passive connection does not count as activity. Measured on the providers: Daytona pauses a sandbox whose agent is working, keeps one awake for a passive SSH session and moves the deadline on resume; Railway sleeps a working sandbox and has no lifetime setting; EC2 has no timers.
 
