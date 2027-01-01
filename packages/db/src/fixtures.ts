@@ -3,6 +3,7 @@ import type { Db } from './client.ts';
 import {
   addConnectorCredential,
   allowToolForSession,
+  enableRepositoryServers,
   appendAudit,
   appendEvent,
   beginIdempotent,
@@ -333,6 +334,10 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     await putConnectorToolRule(trx, tenant, rule);
     await setSessionConnectors(trx, tenant, { sessionId, connectors: [connector.value], now });
     await allowToolForSession(trx, tenant, { sessionId, connectorId, tool: 't', now });
+    await enableRepositoryServers(trx, tenant, {
+      ...{ sessionId, now },
+      servers: [{ digest: '0'.repeat(64), name: 'synthetic' }],
+    });
     await createConnectorRefresh(trx, tenant, { connectorId, expiresAt });
     await putConnectorOAuth(trx, tenant, {
       connectorId,

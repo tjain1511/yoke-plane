@@ -29,6 +29,7 @@ import type {
   LimitHit,
   ListeningPort,
   MachineBrowser,
+  MachineServer,
   LiveLimitsOutcome,
   MachineNetworkState,
   MachineStatus,
@@ -298,6 +299,7 @@ export interface Database {
     announced_ports: Generated<number[]>;
     work_directory: string | null;
     browser: Json<MachineBrowser | null>;
+    mcp_servers: Json<MachineServer[] | null>;
   };
   access_grants: {
     id: string;
@@ -793,6 +795,14 @@ export interface Database {
     tool: string;
     granted_by: string;
     granted_at: Date;
+  };
+  session_repository_servers: {
+    organization_id: string;
+    session_id: string;
+    digest: string;
+    name: string;
+    enabled_by: string;
+    enabled_at: Date;
   };
   session_connectors: {
     organization_id: string;

@@ -233,6 +233,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     announced_ports: '_int4',
     work_directory: 'text?',
     browser: 'jsonb?',
+    mcp_servers: 'jsonb?',
   },
   access_grants: {
     id: 'uuid',
@@ -803,6 +804,14 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     tool: 'text',
     granted_by: 'uuid',
     granted_at: 'timestamptz',
+  },
+  session_repository_servers: {
+    organization_id: 'uuid',
+    session_id: 'uuid',
+    digest: 'text',
+    name: 'text',
+    enabled_by: 'uuid',
+    enabled_at: 'timestamptz',
   },
   session_connectors: {
     organization_id: 'uuid',
