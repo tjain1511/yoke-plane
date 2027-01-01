@@ -39,6 +39,7 @@ import { fetchPlugins, fetchSkills, type SkillAnswer, SkillFetchError } from './
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import { PortWatch } from './listening-ports.ts';
 import { commandFor, repositoryNamed, runPullRequestCommand } from './pull-request-command.ts';
+import { AgentProcesses, WORKDIR_VARIABLE } from './processes.ts';
 import type { Redactor } from './redactor.ts';
 import { CloneFailedError, SessionRepositories, untilAborted } from './repository.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
@@ -182,6 +183,9 @@ export class Runtime {
       directory: () => this.#repositories.directory,
       baseOf: (directory) => this.#repositories.baseOf(directory),
       openArtifact: () => this.#openArtifact(),
+      processes: new AgentProcesses(options.workdir),
+      readOutput: (turnId, activityId, maxBytes) =>
+        this.#active?.turnId === turnId ? this.#active.control.readOutput(activityId, maxBytes) : undefined,
     });
     this.#commands = new AgentCommands(join(options.workdir, '.yoke', 'git'), (call) =>
       this.#runCommand(call),
@@ -393,11 +397,14 @@ export class Runtime {
     this.#lastTurnId = turnId;
     redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
     log.info('turn started');
-    const env = { [OUTPUTS_VARIABLE]: join(workdir, OUTPUTS_DIRECTORY) };
+    const env = {
+      [WORKDIR_VARIABLE]: workdir,
+      ...(start.workspace?.maxArtifactBytes && { [OUTPUTS_VARIABLE]: join(workdir, OUTPUTS_DIRECTORY) }),
+    };
     void this.#runWithSkills({
       start,
       workdir,
-      ...(start.workspace?.maxArtifactBytes && { env }),
+      env,
       control,
       getAdapter,
       interruptGraceMs: interruptGraceMs ?? 10_000,

@@ -88,6 +88,7 @@ Subagents and commands in the background are activities ([0031](../../docs/archi
 | Subagent | `system/task_started` to `task_notification`; its messages have `agent_id` | `subAgentActivity`, then the events of its own thread | its own record: messages, calls, tokens and result. What it asks comes over the protocol |
 | Background command | `task_started` with `is_backgrounded` | a command that still runs when its agent goes on or ends its turn | the record says that a command goes on |
 | Output | the end of the file named in `backgroundOutputPath` | `outputDelta` | the end of its log |
+| What an agent is and uses | `subagent_type`; the model of its messages; tokens of `task_progress` | the model of `subAgentActivity`; tokens of its thread | role, model and tokens of its record |
 | Second answer | by itself, for each task of the main agent that ended without being stopped | none | by itself, when a subagent or a command ends |
 | Stop one | `stop_task` | `thread/backgroundTerminals/terminate`; for a subagent `turn/interrupt` of its thread, and its commands with it | a command: its process group, on Linux. A subagent: cannot |
 

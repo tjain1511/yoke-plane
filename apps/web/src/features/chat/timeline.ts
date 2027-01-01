@@ -56,6 +56,8 @@ export interface Timeline {
   items: readonly TimelineItem[];
   /** Everything that ran next to the agent, as far as this page knows, in the order it became known. */
   activities: readonly Activity[];
+  /** The key of the one that did something last. Null: none did, as far as this page knows. */
+  newestActivity: string | null;
   /** In the order they became known. */
   turns: readonly Turn[];
   /** The event that last changed what is known about the limits of the plan. 0: none did. */
@@ -255,6 +257,7 @@ export const EMPTY_TIMELINE: Timeline = {
   machine: null,
   items: [],
   activities: [],
+  newestActivity: null,
   turns: [],
   limitsSeq: 0,
   repositorySeq: 0,
@@ -404,6 +407,12 @@ function applyEvent(timeline: Timeline, event: SessionEvent, seq: number): Timel
 
 /** The effect of one stored event. The only way anything the server did gets on screen. */
 function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number): Timeline {
+  const next = applyEffect(timeline, event, seq);
+  if (!('activityId' in event) || event.activityId === undefined) return next;
+  return { ...next, newestActivity: activityKey({ turnId: event.turnId, id: event.activityId }) };
+}
+
+function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number): Timeline {
   switch (event.type) {
     case 'message.created': {
       const next = withMessage(timeline, event.message, seq);
@@ -453,6 +462,19 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
     case 'activity.output': {
       const part = findActivity(timeline, event.turnId, event.activityId);
       return part ? replacePart(timeline, part, { ...part, output: event.tail }) : timeline;
+    }
+    case 'activity.progress': {
+      const { turnId, activityId, at, tokens, model } = event;
+      const known = timeline.activities.find(
+        ({ id, ...other }) => id === activityId && other.turnId === turnId,
+      );
+      if (!known) return timeline;
+      return withActivity(timeline, {
+        ...known,
+        ...(tokens !== undefined && { tokens }),
+        ...(model !== undefined && { model }),
+        lastActivityAt: at,
+      });
     }
     case 'agent.state':
       return patchTurn(timeline, event.turnId, { waiting: event.state === 'waiting' });
@@ -823,7 +845,11 @@ function withApproval(timeline: Timeline, approval: Approval): Timeline {
 
 // ---------------------------------------------------------------- Activities
 
-const findActivity = (timeline: Timeline, turnId: string | null, id: string): ActivityPart | undefined => {
+export const findActivity = (
+  timeline: Timeline,
+  turnId: string | null,
+  id: string,
+): ActivityPart | undefined => {
   const found = findPart(
     timeline,
     (part, item) => part.type === 'activity' && item.turnId === turnId && part.activity.id === id,

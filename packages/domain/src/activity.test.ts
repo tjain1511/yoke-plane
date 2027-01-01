@@ -28,8 +28,30 @@ describe('what a harness reports', () => {
       value: {
         ...running,
         ...{ status: 'completed', ending: 'finished', result: 'Read 3 files', endedAt: at(9).toISOString() },
+        lastActivityAt: at(9).toISOString(),
       },
     });
+  });
+
+  it('knows how far it is, and keeps what a report leaves out', () => {
+    const report = (current: Activity, change: object) =>
+      nextActivity(
+        current,
+        { type: 'activity.progress', activityId: 'a1', ...change },
+        { turnId, now: at(4) },
+      );
+    const first = report(begin({ ...start, model: 'small' }), { tokens: 120 });
+    expect(first).toMatchObject({
+      value: { tokens: 120, model: 'small', status: 'running', lastActivityAt: at(4).toISOString() },
+    });
+    if (!first.ok || !first.value) throw new Error('no progress');
+    expect(report(first.value, { model: 'large' })).toMatchObject({ value: { tokens: 120, model: 'large' } });
+    // A stop that is on its way stays on its way.
+    expect(report({ ...first.value, stopping: true }, { tokens: 130 })).toMatchObject({
+      value: { stopping: true },
+    });
+    const over = endActivity(first.value, { by: 'harness', outcome: 'completed' }, at(5));
+    expect(report(over, { tokens: 999 })).toEqual({ ok: true, value: null });
   });
 
   it('changes nothing when it is repeated', () => {

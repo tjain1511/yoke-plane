@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { formatDateTime, shortId } from '../../lib/format.ts';
+import { BackgroundSection } from '../background/background-section.tsx';
 import { cloneOf, type Timeline } from '../chat/timeline.ts';
 import { repositoriesOf } from '../git/repositories.ts';
 import { AddRepository, RepositoryList, useGitReach } from '../git/repository-list.tsx';
@@ -51,6 +52,7 @@ export function Overview({ org, session, access, timeline, isBusy, onOpenArtifac
   const shared = { org, session, access };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <BackgroundSection {...{ org, session, timeline }} canStop={access === 'write'} />
       <PanelSection title="Agent">
         <div className="grid grid-cols-1">
           <Harness org={org} session={session} />

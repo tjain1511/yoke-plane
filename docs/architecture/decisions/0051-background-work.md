@@ -1,0 +1,47 @@
+# 0051 · Background work is shown, read and controlled from outside of its agent
+
+**Status:** accepted · 2027-01-01 · asked for by the owner · builds on [0031](0031-activities-next-to-the-agent.md), [0034](0034-antigravity-over-acp.md), [0037](0037-workspace-viewers.md) · corrects 0034 in one point
+
+**Context.** People want to see every subagent and every command that runs, read what it writes, stop it, talk to the main agent meanwhile, and go on themselves where a subagent is. [0031](0031-activities-next-to-the-agent.md) has the chat lines for it, with the last 4000 characters of an output, and ends commands when the next message comes.
+
+**What the harnesses offer.** Found out on 2027-01-01 with the unmodified CLIs in containers without network, with stand-ins that play the model. No real model and no account were involved.
+
+| | Claude Code 2.1.358 | Codex 0.179.0 | Antigravity 1.6.6 |
+| --- | --- | --- | --- |
+| Which agent, what it used | `subagent_type`; tokens in `task_progress`; the model in its messages | model of the subagent; tokens of its thread | role, model and tokens in the CLI's own records |
+| Stop one agent | `stop_task`; the main agent goes on by itself | `turn/interrupt` on its thread | `session/resume` with the ID of its conversation, then `session/cancel`. The main agent hears of it when it is next spoken to |
+| Stop one command | `stop_task` | `thread/backgroundTerminals/terminate` | its process group |
+| Type into a command | no | no; only the model has a tool for it | no |
+| Read an output | the file that the call names | deltas as they come; nothing to ask for later | its log file |
+| Interrupt the main agent alone | yes, if the client says at the start that it can stop single tasks, or asks to spare them | yes, always | no: everything ends |
+| Message while only background work runs | read at once | `turn/start`, read at once | `session/prompt`, read at once |
+| Message while the main agent works | after the running tool call; with priority `now` at once, and what it waited for goes to the background | `turn/steer`, at once, and the command it waited for goes to the background | a second `session/prompt`, read after the running tool call |
+| Talk to a subagent | refused | refused for the subagent itself; a fork of its thread can be talked to, without the main agent knowing | yes, once its conversation is resumed; when it is idle the main agent is told and goes on |
+
+What a client can send to Claude Code is described by its vendor through the SDK and not as a format, the app server of Codex is labelled experimental, and the records of Antigravity are not documented. Each is tied to the supported version of the CLI, and its tests run that version.
+
+**Decision.**
+
+- **One process for each turn stays.** All that a person needs while background work runs is possible inside of the turn that the work keeps open ([0031](0031-activities-next-to-the-agent.md)): all three CLIs take another message in the same process. A process for each session was weighed again:
+
+  | | One for each turn, open as long as its work | One for each session |
+  | --- | --- | --- |
+  | Message during background work | joins the open turn | the same |
+  | Secrets | end with the turn | stay in the environment of a process that nothing runs in, and cannot be taken back or exchanged without a restart |
+  | Skills, plugins, connectors, model | written and read at the start of a turn | every change needs a restart, or a different way in each CLI |
+  | Idle clock | a turn that is open is the reason to stay awake | needs a second rule for work outside of a turn |
+  | Pause and crash | resumes with the next turn, the only way there is | needs the same way, and one more for a process that is gone |
+  | Gain | | the start of the CLI, some seconds for a message |
+
+  What would change this is a harness that loses its background work with a new message. None does.
+- **Secrets that a command was started with** stay in that command as long as it runs, and with that no longer than its turn. What gets away from its harness, such as a server that made itself a daemon, keeps them in its environment. That is why it is now shown and can be ended.
+- **More facts, all optional.** An activity has the kind of its agent, its model, its tokens and its directory where the harness says so. `activity.progress` changes them, at most every five seconds, and folding keeps the newest. A page that does not know it goes on without.
+- **The whole output is asked for, not sent.** The stream keeps its window of 4000 characters. A page that shows an output asks the machine for its end, up to 1 MiB, over the way of questions that [0037](0037-workspace-viewers.md) made. The runtime reads somewhat more than it returns, so that a secret at the cut is whole when it is looked for. Once the turn is over, the last window is what remains.
+- **The machine says for itself what runs.** Every harness gets a variable in its environment, and what it starts inherits it. The runtime lists the process groups with it, without the harness, with their age, processor time, memory and ports. The api marks those that an activity stands for, by their command and the time of their start. A process is named by its number and its start, so that a number that was given again ends nothing else. Ending one is for the owner of the session and is in the audit log.
+- **Looking does not keep a machine awake.** An open page asks for processes and outputs again and again, so neither counts as use of the session.
+- **Who may read.** Whoever may read the session: a command and its output are in the conversation already. Files stay with the owner.
+- **No field to type into a command.** No harness lets a client do it. The page offers a terminal in the directory of the command instead.
+
+**Alternatives.** *Stream all output as events*: a noisy build would fill the journal, and every page would carry it. *Find leftovers by their parent*: a process that outlives its shell has the init process as its parent. *A list of processes from a shell of the harness*: differs for each, and says nothing about what it forgot.
+
+**Consequences.** The version of the questions to a machine is 2; an older machine says that it is too old for these and answers the others as before. A program that clears its environment is not in the list. The list exists on Linux, which every machine runs.

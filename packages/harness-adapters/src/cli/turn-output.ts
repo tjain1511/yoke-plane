@@ -1,5 +1,6 @@
 import {
   ACTIVITY_OUTPUT_CHARS,
+  type ActivityProgress,
   type ActivityStart,
   activityText,
   type HarnessEvent,
@@ -245,6 +246,15 @@ export class TurnOutput {
     if (tail === '' || this.#outputs.get(activityId) === tail) return;
     this.#outputs.set(activityId, tail);
     this.#queue.push({ type: 'activity.output', activityId, tail });
+  }
+
+  activityProgress(activityId: string, progress: ActivityProgress): void {
+    this.#emit({ type: 'activity.progress', activityId, ...progress });
+  }
+
+  /** The end of an output, without secrets. Give it more than is wanted, or one at the cut stays in part. */
+  safeTail(text: string, chars: number): string {
+    return this.#secrets.text(text).slice(-chars);
   }
 
   activityEnded(activityId: string, { result, ...end }: ActivityEnd): void {

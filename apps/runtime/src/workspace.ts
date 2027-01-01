@@ -1,5 +1,8 @@
 import { isAbsolute, join } from 'node:path';
 import {
+  type ActivityOutput,
+  BackgroundTask,
+  type BackgroundAnswer,
   MAX_ARTIFACT_BYTES,
   type WorkspaceAnswer,
   type WorkspaceOutcome,
@@ -10,6 +13,7 @@ import {
 import type { Logger } from 'pino';
 import { type ArtifactChannel, ArtifactSender, OUTPUTS_DIRECTORY } from './artifacts.ts';
 import { GitError } from './git.ts';
+import type { AgentProcesses } from './processes.ts';
 import type { Redactor } from './redactor.ts';
 import { WorkspaceError, WorkspaceFiles } from './workspace-files.ts';
 import { WorkspaceHistory } from './workspace-history.ts';
@@ -22,6 +26,9 @@ export interface WorkspaceOptions {
   directory: () => string;
   baseOf: (directory: string) => string | null | undefined;
   openArtifact: () => ArtifactChannel;
+  processes: AgentProcesses;
+  /** What an activity of the turn that runs has written. Undefined: nothing is known of it. */
+  readOutput: (turnId: string, activityId: string, maxBytes: number) => ActivityOutput | undefined;
 }
 
 /** At once. Git starts processes, and the machine is there for the agent. */
@@ -68,7 +75,12 @@ export class Workspace {
       if (task.kind === 'keep') {
         return { ok: true, answer: { kind: 'keep', artifact: await this.#keep(task, signal) } };
       }
-      const answer = await this.#ask(task, signal);
+      const background = BackgroundTask.safeParse(task);
+      if (background.success) {
+        const answer = await this.#askAboutBackground(background.data);
+        return { ok: true, answer: this.#options.redactor.value(answer) };
+      }
+      const answer = await this.#ask(task as WorkspaceQuery, signal);
       // The bytes of a file are masked already.
       if (answer.kind === 'file') return { ok: true, answer };
       return { ok: true, answer: this.#options.redactor.value(answer) };
@@ -98,6 +110,24 @@ export class Workspace {
         return this.#history.compare(query, signal);
       case 'diff':
         return this.#history.diff(query, signal);
+    }
+  }
+
+  async #askAboutBackground(task: BackgroundTask): Promise<BackgroundAnswer> {
+    const { processes, readOutput } = this.#options;
+    switch (task.kind) {
+      case 'processes':
+        return { kind: 'processes', processes: await processes.list() };
+      case 'end_process':
+        if (!(await processes.end(task.processId))) {
+          throw new WorkspaceError('not_found', 'this process has already ended');
+        }
+        return { kind: 'end_process' };
+      case 'activity_output': {
+        const output = readOutput(task.turnId, task.activityId, task.maxBytes);
+        if (!output) throw new WorkspaceError('not_found', 'the machine has no output of this any more');
+        return { kind: 'activity_output', ...output };
+      }
     }
   }
 

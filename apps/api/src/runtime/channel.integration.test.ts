@@ -559,6 +559,22 @@ describe('what runs next to the main agent', () => {
     expect((await messagesOf(sessionId)).at(-1)?.body).toBe('Find callers is done: Found 3');
   });
 
+  it('tells how far an agent is, and does not lose a stop over it', async () => {
+    const { sessionId } = await running();
+    const { source } = await watch(sessionId);
+    const facts = { role: 'Explore', model: 'small', tokens: 40 };
+    const line = JSON.stringify({ title: 'Look', ...facts, do: ['one', { wait: 1 }, 'two'] });
+    const turnId = await send(sessionId, `/agent ${line}`);
+    await turnStatus(turnId, 'completed');
+    await source.waitFor('turn.completed');
+    const progress = source.received.flatMap(({ event }) =>
+      event.type === 'activity.progress' ? [event] : [],
+    );
+    expect(progress[0]).toMatchObject({ activityId: 'agent-1', model: 'small' });
+    const after = (await watch(sessionId)).snapshot;
+    expect(after.activities[0]).toMatchObject({ ...facts, tokens: 120, status: 'completed' });
+  });
+
   it('stops one, and says who did', async () => {
     const { sessionId } = await running();
     const turnId = await send(sessionId, [command('pnpm dev', 600), command('pnpm test', 1)].join('\n'));

@@ -2,6 +2,7 @@ import type { Activity, ActivityEnding, ActivityHarnessEvent } from '@yoke/contr
 import { err, ok, type Result } from './result.ts';
 
 type Started = Extract<ActivityHarnessEvent, { type: 'activity.started' }>;
+type Progress = Extract<ActivityHarnessEvent, { type: 'activity.progress' }>;
 type Ended = Extract<ActivityHarnessEvent, { type: 'activity.ended' }>;
 
 export interface ActivityMoment {
@@ -15,7 +16,7 @@ export interface ActivityMoment {
  */
 export function nextActivity(
   current: Activity | undefined,
-  event: Started | Ended,
+  event: Started | Progress | Ended,
   { turnId, now }: ActivityMoment,
 ): Result<Activity | null> {
   if (event.type === 'activity.started') {
@@ -31,14 +32,24 @@ export function nextActivity(
       stopping: false,
       startedAt: now.toISOString(),
       endedAt: null,
+      tokens: null,
+      lastActivityAt: now.toISOString(),
     });
   }
-  if (!current) return err(`activity "${event.activityId}" ended, but it never started`);
+  if (!current) return err(`activity "${event.activityId}" is not known, because it never started`);
   if (current.status !== 'running') return ok(null);
+  const lastActivityAt = now.toISOString();
+  if (event.type === 'activity.progress') {
+    const { tokens = current.tokens, model = current.model } = event;
+    return ok({ ...current, tokens, model, lastActivityAt });
+  }
   const { status, exitCode, result } = event;
   const stopped = current.stopping ? 'stopped_by_user' : 'stopped_by_agent';
   const ending = event.ending === 'stopped' ? stopped : event.ending;
-  return ok({ ...current, status, exitCode, result, ending, stopping: false, endedAt: now.toISOString() });
+  return ok({
+    ...{ ...current, status, exitCode, result, ending, stopping: false },
+    ...{ endedAt: lastActivityAt, lastActivityAt },
+  });
 }
 
 /** Why everything that still runs in a turn is over once the turn is. */

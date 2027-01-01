@@ -89,7 +89,7 @@ function ownersOf(inodes: ReadonlySet<string>): Map<string, Owner> {
   return owners;
 }
 
-function listeners(): Socket[] {
+export function listeners(): Socket[] {
   return ['tcp', 'tcp6'].flatMap((table) => parseListening(read(`/proc/net/${table}`)));
 }
 

@@ -27,6 +27,8 @@ const answerForSidebar = (route: string): Handler | undefined => {
   if (/^PUT .*\/seen$/.test(route)) return () => new Response(null, { status: 204 });
   // The details of a session name its account.
   if (/^GET .*\/harnesses$/.test(route)) return () => page([]);
+  // So does the overview for what runs on its machine.
+  if (/^GET .*\/processes$/.test(route)) return () => page([]);
   return undefined;
 };
 

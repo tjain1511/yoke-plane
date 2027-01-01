@@ -19,6 +19,7 @@ import {
   recordTurnCost,
   type RuntimeBinding,
   saveActivity,
+  saveActivityProgress,
   setReportedModel,
   setTurnWaiting,
   touchSession,
@@ -231,6 +232,15 @@ async function store(
       // refusing it would make the runtime send it again for ever.
       if (!activity)
         return { v: 1, type: 'agent.state', turnId, state: waitingSince ? 'waiting' : 'working' };
+      if (event.type === 'activity.progress' && next.ok && next.value) {
+        await saveActivityProgress(trx, binding, activity);
+        const { type, activityId, tokens, model } = event;
+        return {
+          ...{ v: 1, type, turnId, activityId, at: now.toISOString() },
+          ...(tokens !== undefined && { tokens }),
+          ...(model !== undefined && { model }),
+        };
+      }
       if (next.ok && next.value) await saveActivity(trx, binding, { sessionId, activity, now });
       // Every harness event is one stored event, so a repeat is stored too. It says the same again.
       return { v: 1, type: 'activity.updated', turnId, activity };

@@ -4,6 +4,7 @@ import { chmod, link, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  type BackgroundTask,
   FILE_CHUNK_BYTES,
   MAX_DIRECTORY_PAGE,
   type WorkspaceAnswerOf,
@@ -14,6 +15,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactChannel } from './artifacts.ts';
 import { createLogger } from './logger.ts';
+import { AgentProcesses } from './processes.ts';
 import { Redactor } from './redactor.ts';
 import { Workspace } from './workspace.ts';
 
@@ -82,6 +84,9 @@ beforeEach(async () => {
     log: createLogger('silent', redactor),
     directory: () => join(workdir, 'web'),
     baseOf: () => undefined,
+    processes: new AgentProcesses(workdir),
+    readOutput: (turnId, activityId) =>
+      turnId === TURN && activityId === 'c' ? { text: `token ${SECRET}`, bytes: 90 } : undefined,
   });
 });
 afterEach(() => rm(around, { recursive: true, force: true }));
@@ -114,6 +119,29 @@ async function get<Kind extends WorkspaceQueryInput['kind']>(
   if (!outcome.ok) throw new Error(`${outcome.problem}: ${outcome.error}`);
   return outcome.answer as WorkspaceAnswerOf<Kind>;
 }
+describe('background work', () => {
+  const background = (task: BackgroundTask) => workspace.answer({ task, maxSeconds: 10 });
+
+  it('gives an output without secrets, and says when there is none', async () => {
+    const ask = { kind: 'activity_output', turnId: TURN, maxBytes: 100 } as const;
+    expect(await background({ ...ask, activityId: 'c' })).toEqual({
+      ok: true,
+      answer: { kind: 'activity_output', text: 'token [redacted]', bytes: 90 },
+    });
+    expect(await background({ ...ask, activityId: 'd' })).toMatchObject({ ok: false, problem: 'not_found' });
+  });
+
+  it('lists nothing of others, and cannot end what is not there', async () => {
+    expect(await background({ kind: 'processes' })).toEqual({
+      ok: true,
+      answer: { kind: 'processes', processes: [] },
+    });
+    expect(await background({ kind: 'end_process', processId: '1-1' })).toMatchObject({
+      ...{ ok: false, problem: 'not_found' },
+    });
+  });
+});
+
 const problem = async (query: WorkspaceQueryInput) => {
   const outcome = await ask(query);
   return outcome.ok ? 'none' : outcome.problem;

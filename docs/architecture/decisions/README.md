@@ -53,4 +53,5 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0048](0048-previews-and-vendor-artifacts.md) | Previews of files run apart from the product; the product hosts no artifacts and has no public links |
 | [0049](0049-shared-session-browser.md) | One visible Firefox shared by the agent and Desktop |
 | [0050](0050-machines-without-messages.md) | People wake, start and pause a machine without a message; clearing starts a new conversation of the harness and deletes nothing |
+| [0051](0051-background-work.md) | Background work: read and ended from outside of its agent; a process for each turn stays |
 | [0052](0052-taking-the-browser-of-a-session.md) | A person takes the browser of a session, hands it back, and is asked for by the agent |

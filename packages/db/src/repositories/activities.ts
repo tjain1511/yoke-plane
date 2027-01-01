@@ -53,6 +53,17 @@ export async function saveActivity(
     .execute();
 }
 
+/** How far it is. Neither its place among the others nor a stop that is on its way changes with that. */
+export async function saveActivityProgress(trx: Trx, tenant: TenantScope, activity: Activity): Promise<void> {
+  await trx
+    .updateTable('session_activities')
+    .set({ activity: toJson(activity) })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('turn_id', '=', activity.turnId)
+    .where('id', '=', activity.id)
+    .execute();
+}
+
 /** Everything that runs and what ended last, the newest change first. */
 export async function listActivities(trx: Trx, tenant: TenantScope, sessionId: string): Promise<Activity[]> {
   const activities = () =>

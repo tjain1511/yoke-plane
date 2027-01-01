@@ -1,7 +1,11 @@
 import {
+  BACKGROUND_SINCE,
+  type BackgroundAnswer,
+  type BackgroundTask,
   FILE_CHUNK_BYTES,
   type Session,
   type SessionOutputs,
+  type WorkspaceAnswer,
   type WorkspaceAnswerOf,
   type WorkspaceProblem,
   type WorkspaceQuery,
@@ -58,9 +62,14 @@ type Unavailable = NonNullable<SessionOutputs['files']['reason']>;
 
 function whyUnavailable(settings: ResolvedSettings, machine: Machine | undefined): Unavailable | null {
   if (!settings['workspace.filesEnabled'].value) return 'turned_off';
+  return whyNoAnswer(machine, 1);
+}
+
+/** `since`: the first version of the questions that has this one. */
+function whyNoAnswer(machine: Machine | undefined, since: number): Exclude<Unavailable, 'turned_off'> | null {
   switch (machine?.status) {
     case 'running':
-      return machine.workspace === null ? 'machine_too_old' : null;
+      return (machine.workspace ?? 0) < since ? 'machine_too_old' : null;
     case 'pausing':
     case 'paused':
       return 'machine_paused';
@@ -80,23 +89,30 @@ function refuse(settings: ResolvedSettings, reason: Unavailable): ApiError {
       const key = 'workspace.filesEnabled';
       return refusedBy('not_allowed_by_policy', 'looking at files is turned off', key, settings[key]);
     }
-    case 'machine_too_old':
-      return failed('too_old', 'the machine of this session is too old for this; a new one can do it');
     default:
-      return new ApiError('machine_not_running', 'the machine is not running; the next message starts it');
+      return noAnswer(reason);
   }
 }
+
+const noAnswer = (reason: Exclude<Unavailable, 'turned_off'>): ApiError =>
+  reason === 'machine_too_old'
+    ? failed('too_old', 'the machine of this session is too old for this; a new one can do it')
+    : new ApiError('machine_not_running', 'the machine is not running; the next message starts it');
 
 interface AskOptions {
   /** Looks at the settings, before the machine is asked. */
   check?: ((settings: ResolvedSettings) => void) | undefined;
 }
+/** Everything that a machine can be asked for a person. */
+type Question = WorkspaceQuery | BackgroundTask;
+type AnswerOf<Kind extends Question['kind']> = Extract<WorkspaceAnswer | BackgroundAnswer, { kind: Kind }>;
+
 interface Asked {
   id: string;
   ctx: Caller;
   sessionId: string;
 }
-type QueryOf<Kind extends WorkspaceQuery['kind']> = Extract<WorkspaceQuery, { kind: Kind }>;
+type QueryOf<Kind extends Question['kind']> = Extract<Question, { kind: Kind }>;
 
 /** Leaves a question of the caller for the machine of their session. It is sent when this is committed. */
 export async function askInTenant(
@@ -114,25 +130,46 @@ export async function askInTenant(
   const reason = whyUnavailable(settings, machine);
   if (reason !== null || !machine) throw refuse(settings, reason ?? 'no_machine');
   check?.(settings);
+  // Somebody looks at the machine, so it must not be paused under them.
+  await touchSession(trx, ctx, session.id, now);
+  return leaveQuestion(call, session, machine, query);
+}
+
+/** Asks about what runs in the background. The caller has checked who may do that. */
+export async function askAboutBackground(
+  call: Action,
+  session: Session,
+  task: BackgroundTask,
+): Promise<Asked> {
+  const machine = await getCurrentMachine(call.trx, call.ctx, session.id);
+  const reason = whyNoAnswer(machine, BACKGROUND_SINCE);
+  if (reason !== null || !machine) throw noAnswer(reason ?? 'no_machine');
+  return leaveQuestion(call, session, machine, task);
+}
+
+async function leaveQuestion(
+  { trx, ctx, now }: Action,
+  session: Session,
+  machine: Machine,
+  task: Question,
+): Promise<Asked> {
   if ((await countOpenWorkspaceRequests(trx, ctx, { sessionId: session.id, now })) >= MAX_OPEN) {
     throw failed('busy', 'the machine still works on earlier questions; try again in a moment');
   }
-  // Somebody looks at the machine, so it must not be paused under them.
-  await touchSession(trx, ctx, session.id, now);
   const id = await createWorkspaceRequest(trx, ctx, {
-    ...{ sessionId: session.id, machineId: machine.id, task: query, now },
+    ...{ sessionId: session.id, machineId: machine.id, task, now },
     expiresAt: new Date(now.getTime() + ANSWER_SECONDS * 1_000 + MARGIN_MS),
   });
   return { id, ctx, sessionId: session.id };
 }
 
 /** The answer to it. No transaction may be open while it waits. */
-export async function waitForAnswer<Kind extends WorkspaceQuery['kind']>(
+export async function waitForAnswer<Kind extends Question['kind']>(
   { db, clock, answers }: WorkspaceDeps,
   { id, ctx, sessionId }: Asked,
   query: QueryOf<Kind>,
   signal: AbortSignal,
-): Promise<WorkspaceAnswerOf<Kind>> {
+): Promise<AnswerOf<Kind>> {
   const outcome = await answers.wait(db, ctx, id, { limitMs: ANSWER_SECONDS * 1_000 + MARGIN_MS, signal });
   if (!outcome) throw failed('timed_out', 'the machine did not answer in time');
   if (!outcome.ok) throw failed(outcome.problem, outcome.error);
@@ -147,7 +184,7 @@ export async function waitForAnswer<Kind extends WorkspaceQuery['kind']>(
       }),
     );
   }
-  return answer as WorkspaceAnswerOf<Kind>;
+  return answer as AnswerOf<Kind>;
 }
 
 /**
@@ -161,9 +198,20 @@ export async function askWorkspace<Kind extends WorkspaceQuery['kind']>(
   query: QueryOf<Kind>,
   options: AskOptions = {},
 ): Promise<{ answer: WorkspaceAnswerOf<Kind>; ctx: Caller }> {
-  const asked = await runInTenant(deps, request, reply, (call) =>
+  return askMachine(deps, request, reply, query, (call) =>
     askInTenant(deps, call, sessionIdOf(request), query, options),
   );
+}
+
+/** `ask` leaves the question, in a transaction that ends before the wait for the answer begins. */
+export async function askMachine<Kind extends Question['kind']>(
+  deps: WorkspaceDeps,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  query: QueryOf<Kind>,
+  ask: (call: TenantCall) => Promise<Asked>,
+): Promise<{ answer: AnswerOf<Kind>; ctx: Caller }> {
+  const asked = await runInTenant(deps, request, reply, ask);
   const gone = new AbortController();
   const stop = () => {
     gone.abort();
