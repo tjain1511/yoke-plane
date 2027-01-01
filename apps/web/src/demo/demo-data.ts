@@ -370,6 +370,7 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
         status: 'pending',
         expiresAt: timestamps(now)(9 * MINUTE),
         answeredAt: null,
+        rememberable: true,
       },
     },
   ],

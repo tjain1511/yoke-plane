@@ -452,6 +452,31 @@ describe('approvals', () => {
     });
   });
 
+  it.each([
+    ['Allow this tool for this session', 'session'],
+    ['Always allow this tool', 'always'],
+  ])('%s is offered for tools of connectors', async (name, remember) => {
+    const { server, stream, user, container } = await openChat({
+      activeTurn: { id: TURN, status: 'running' },
+    });
+    server.on(APPROVE, () => Response.json({ ...approval, status: 'allowed' }));
+    stream.send({ ...required, approval: { ...approval, rememberable: true } });
+    const card = screen.getByRole('group', { name: /Allow create_issue on GitHub/ });
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(within(card).getByRole('button', { name }));
+    expect(within(card).getByRole('button', { name: 'Allow' })).toBeDisabled();
+    await waitFor(() => {
+      expect(server.callsTo(APPROVE).map(({ body }) => body)).toEqual([{ decision: 'allow', remember }]);
+    });
+  });
+
+  it('are for one call where the answer cannot be remembered', async () => {
+    const { stream } = await openChat({ activeTurn: { id: TURN, status: 'running' } });
+    stream.send(required);
+    const card = screen.getByRole('group', { name: /Allow create_issue on GitHub/ });
+    expect(within(card).getAllByRole('button', { name: /llow|Deny/ })).toHaveLength(2);
+  });
+
   it('do not take the focus from someone who is writing', async () => {
     const { stream, user, input } = await openChat();
     await user.type(input, 'I was just');

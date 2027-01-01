@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { Approval } from '@yoke/contracts';
+import type { AnswerApproval, Approval } from '@yoke/contracts';
 import {
   Button,
   CodeBlock,
@@ -142,6 +142,13 @@ export function ApprovalCard({ approval, asker }: ApprovalCardProps) {
   );
 }
 
+const ANSWERS = {
+  allow: { decision: 'allow' },
+  session: { decision: 'allow', remember: 'session' },
+  always: { decision: 'allow', remember: 'always' },
+  deny: { decision: 'deny' },
+} as const satisfies Record<string, AnswerApproval>;
+
 /** A question from the agent. Tool names and arguments are its text, so they are shown as data. */
 function PendingApproval({ approval, asker }: { approval: Approval; asker: string | undefined }) {
   const { access, answerApproval, connectors } = useChat();
@@ -149,7 +156,7 @@ function PendingApproval({ approval, asker }: { approval: Approval; asker: strin
   const harness = toolOwner(approval.connector);
   const { connector, tool } = toolLabel(approval, connectors);
   const card = useRef<HTMLDivElement>(null);
-  const [answer, setAnswer] = useState<'allow' | 'deny' | null>(null);
+  const [answer, setAnswer] = useState<keyof typeof ANSWERS | null>(null);
   const canAnswer = access === 'write';
 
   useEffect(() => {
@@ -164,10 +171,10 @@ function PendingApproval({ approval, asker }: { approval: Approval; asker: strin
     };
   }, []);
 
-  const send = (decision: 'allow' | 'deny') => {
+  const send = (choice: keyof typeof ANSWERS) => {
     if (answer !== null) return;
-    setAnswer(decision);
-    answerApproval(approval.id, decision).catch((error: unknown) => {
+    setAnswer(choice);
+    answerApproval(approval.id, ANSWERS[choice]).catch((error: unknown) => {
       setAnswer(null);
       toast({
         variant: 'destructive',
@@ -222,7 +229,7 @@ function PendingApproval({ approval, asker }: { approval: Approval; asker: strin
           <Button
             size="sm"
             loading={answer === 'allow'}
-            disabled={answer === 'deny'}
+            disabled={answer !== null && answer !== 'allow'}
             onClick={() => {
               send('allow');
             }}
@@ -230,11 +237,26 @@ function PendingApproval({ approval, asker }: { approval: Approval; asker: strin
             {answer !== 'allow' && <Check aria-hidden />}
             Allow
           </Button>
+          {approval.rememberable &&
+            (['session', 'always'] as const).map((choice) => (
+              <Button
+                key={choice}
+                size="sm"
+                variant="outline"
+                loading={answer === choice}
+                disabled={answer !== null && answer !== choice}
+                onClick={() => {
+                  send(choice);
+                }}
+              >
+                {choice === 'session' ? 'Allow this tool for this session' : 'Always allow this tool'}
+              </Button>
+            ))}
           <Button
             size="sm"
             variant="outline"
             loading={answer === 'deny'}
-            disabled={answer === 'allow'}
+            disabled={answer !== null && answer !== 'deny'}
             onClick={() => {
               send('deny');
             }}
