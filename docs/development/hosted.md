@@ -62,7 +62,7 @@ They are in `/var/lib/yoke/hosted.env` (mode 600), beside the generated secrets,
 | `YOKE_TLS` | `acme` | `internal` for tests without the internet |
 | `YOKE_ACME_CA` | Let's Encrypt | `https://acme-staging-v02.api.letsencrypt.org/directory` for rehearsals. Nobody trusts its certificates, so the wait at the end fails and session machines do not connect |
 
-**Only in the file.** `install.sh` does not pass these on. Add lines to `/var/lib/yoke/hosted.env`, then start the named services again, as in `sudo yoke-hosted up -d idp`:
+**Set in the file.** Of these, `install.sh` passes on only `YOKE_MEMBER_EMAILS`, `YOKE_GOOGLE_CLIENT_ID` and `YOKE_GOOGLE_DOMAINS` when they are given on its command line; a secret is never given there. Add lines to `/var/lib/yoke/hosted.env`, then start the named services again, as in `sudo yoke-hosted up -d idp`:
 
 | Variable | Default | Services | |
 | --- | --- | --- | --- |
