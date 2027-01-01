@@ -77,12 +77,18 @@ function Overlay({ of: Element }: { of: typeof RadixDialog.Overlay }) {
 /** Needs a DialogTitle, and a DialogDescription or `aria-describedby={undefined}`. */
 export const DialogContent = forwardRef<
   ComponentRef<typeof RadixDialog.Content>,
-  ComponentPropsWithoutRef<typeof RadixDialog.Content>
->(function DialogContent({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) {
+  ComponentPropsWithoutRef<typeof RadixDialog.Content> & {
+    /** Something in full screen hides the rest of the page, so its dialogs have to be inside of it. */
+    container?: HTMLElement | null | undefined;
+  }
+>(function DialogContent(
+  { className, children, onOpenAutoFocus, onCloseAutoFocus, container, ...props },
+  ref,
+) {
   const focus = useFocusBack(onOpenAutoFocus, onCloseAutoFocus);
   const element = useComposedRefs(ref, useAfterimage(), useSheetDrag({ phone: 'bottom', wide: null }));
   return (
-    <RadixDialog.Portal>
+    <RadixDialog.Portal container={container}>
       <Overlay of={RadixDialog.Overlay} />
       <RadixDialog.Content
         ref={element}
