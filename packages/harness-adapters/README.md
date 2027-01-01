@@ -42,7 +42,7 @@ After an upgrade of a CLI, read its list again and change `models.ts`, its `test
 | `plan` | `--permission-mode plan` and the same `ask` rules; the adapter answers | `approvalPolicy: untrusted` and the collaboration mode `plan`; the adapter answers | changes are denied, commands ask, and the adapter answers |
 
 - **In `plan`** the adapter allows what only reads (`src/cli/reading.ts` for commands) and refuses the rest. Claude Code may write its own plan file, and the call is then shown as `Save plan` instead of `Write`, because it changes nothing in the project. The gateway decides about connector tools.
-- **Outside `auto`** a repository cannot allow itself anything: hooks of Claude Code are off, those of Antigravity (`.agents/hooks.json`) are turned off by name, and Codex treats the project as untrusted. Codex would then skip its `AGENTS.md` too, so that file is copied to `~/.codex/AGENTS.md`.
+- **In no mode** a repository configures the harness ([0054](../../docs/architecture/decisions/0054-settings-of-a-repository.md)). The settings files of Claude Code and the files of Antigravity that name programs are away during a turn (`src/cli/set-aside.ts`), and Codex treats the project as untrusted. Codex would then skip every `AGENTS.md` too, so they are copied to `~/.codex/AGENTS.md`. Before you raise a version, run `repository-settings.live.test.ts` and `antigravity-repository.live.test.ts`, which need the real CLIs.
 - **Codex** always runs with the sandbox `danger-full-access`; its read-only sandbox does not start in the containers. Its plan mode stays on in a resumed thread, so the adapter turns it off.
 - `--permission-prompt-tool stdio` is always given, for whatever still asks.
 

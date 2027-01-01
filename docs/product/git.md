@@ -49,6 +49,8 @@ By default git in a session signs in to the repositories that were chosen for it
 
 The agent and the terminal start in the repository, with several in the first: `~/work/<name>`, or `<name>-2` when something else has that name on the machine. That holds for every harness, after a pause, and after a move to another provider.
 
+**What the agent takes from a repository:** its instructions (`CLAUDE.md`, `AGENTS.md`) and skills. **What it does not:** settings that the repository has for the agent's own program, because they could send your login elsewhere or run commands. With Claude Code that is `.claude/settings.json` and `.claude/settings.local.json`: rules there that deny or ask still count, hooks, variables and rules that allow do not. The two files are away while the agent works, and back afterwards; git shows no change. With Codex nothing in `.codex` counts.
+
 You can ask the agent to commit, push and open the pull request. `git push` signs in by itself. For the pull request there is a command under the name that agents know, `gh pr create` (`glab mr create` at GitLab), although neither program is installed and nothing is signed in on the machine. The pull request is opened with your account, and is the same one that you see in the panel. The command also shows how it stands. It cannot merge, comment, or set labels and reviewers.
 
 ### From a change to a pull request

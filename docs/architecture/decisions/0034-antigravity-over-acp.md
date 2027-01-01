@@ -60,4 +60,6 @@ After the turn all of it is undone, also the settings of git. If the machine sto
 - The names of files and folders are those of this version. A later version can have more: check `antigravity-repository.live.test.ts`, which needs the real CLI and does not run in CI, before raising it.
 - Where the vendor's program is started by hand in a terminal, it asks by itself whether the folder is trusted.
 
+The mechanism is shared with Claude Code since [0054](0054-settings-of-a-repository.md).
+
 _Not chosen:_ another directory for the conversation, outside of the repository (no instructions, no skills, wrong paths); taking the rights from the file (git shows it, and a machine that runs as root ignores it); the administrator's file in `/etc`, whose format for servers is not documented and which needs root.

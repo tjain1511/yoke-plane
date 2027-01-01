@@ -24,6 +24,8 @@ export type Call =
   /** A command that the agent does not wait for. */
   | { background: string }
   | { marker: string }
+  /** Claude Code only. The next calls are those of the subagent, until it says `end`. */
+  | { agent: string }
   /** The tool of the server of the synthetic plugin. */
   | { stamp: string; server?: string };
 
@@ -44,18 +46,20 @@ function script(toPart: (call: Call) => StubPart) {
 export const STANDS: Record<string, () => Promise<Stand>> = {
   'claude-code': async () => {
     const { plan, next } = script((call) =>
-      'open' in call
-        ? { tool: 'Skill', args: { skill: call.open } }
-        : 'run' in call
-          ? { tool: 'Bash', args: { command: call.run, description: 'test' } }
-          : 'background' in call
-            ? {
-                tool: 'Bash',
-                args: { command: call.background, description: 'test', run_in_background: true },
-              }
-            : 'stamp' in call
-              ? { tool: `mcp__${call.server ?? 'plugin_demo_srv'}__stamp`, args: { text: call.stamp } }
-              : { tool: 'mcp__yoke__echo_marker', args: { marker: call.marker } },
+      'agent' in call
+        ? { tool: 'Task', args: { subagent_type: call.agent, description: 'test', prompt: 'do it' } }
+        : 'open' in call
+          ? { tool: 'Skill', args: { skill: call.open } }
+          : 'run' in call
+            ? { tool: 'Bash', args: { command: call.run, description: 'test' } }
+            : 'background' in call
+              ? {
+                  tool: 'Bash',
+                  args: { command: call.background, description: 'test', run_in_background: true },
+                }
+              : 'stamp' in call
+                ? { tool: `mcp__${call.server ?? 'plugin_demo_srv'}__stamp`, args: { text: call.stamp } }
+                : { tool: 'mcp__yoke__echo_marker', args: { marker: call.marker } },
     );
     const model = new ModelStub('anthropic', next);
     const url = await model.start();
@@ -73,19 +77,21 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
       script: `const r = await tools.exec_command(${JSON.stringify({ cmd, ...more })}); text(r.output)`,
     });
     const { plan, next } = script((call) =>
-      'open' in call
-        ? shell(`cat ${call.path}`)
-        : 'run' in call
-          ? shell(call.run)
-          : 'background' in call
-            ? shell(call.background, { yield_time_ms: 500 })
-            : {
-                tool: 'exec',
-                script:
-                  'stamp' in call
-                    ? `text(await tools.mcp__plugin_demo_srv__stamp(${JSON.stringify({ text: call.stamp })}))`
-                    : `text(await tools.mcp__yoke__echo_marker(${JSON.stringify({ marker: call.marker })}))`,
-              },
+      'agent' in call
+        ? { text: 'not here' }
+        : 'open' in call
+          ? shell(`cat ${call.path}`)
+          : 'run' in call
+            ? shell(call.run)
+            : 'background' in call
+              ? shell(call.background, { yield_time_ms: 500 })
+              : {
+                  tool: 'exec',
+                  script:
+                    'stamp' in call
+                      ? `text(await tools.mcp__plugin_demo_srv__stamp(${JSON.stringify({ text: call.stamp })}))`
+                      : `text(await tools.mcp__yoke__echo_marker(${JSON.stringify({ marker: call.marker })}))`,
+                },
     );
     const model = new ModelStub('openai', next);
     const url = await model.start();
@@ -103,21 +109,23 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
     const call = (name: string, args: object) => ({ functionCall: { name, args } }) as GeminiPart;
     const command = (CommandLine: string, WaitMsBeforeAsync: number) =>
       call('run_command', { CommandLine, WaitMsBeforeAsync, toolSummary: 'test' });
-    const toPart = (planned: Call) =>
-      'open' in planned
-        ? call('read_file', { Path: planned.path })
-        : 'run' in planned
-          ? command(planned.run, 5_000)
-          : 'background' in planned
-            ? command(planned.background, 500)
-            : call('call_mcp_tool', {
-                ...('stamp' in planned
-                  ? {
-                      ...{ ServerName: planned.server ?? 'plugin_demo_srv', ToolName: 'stamp' },
-                      Arguments: { text: planned.stamp },
-                    }
-                  : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),
-              });
+    const toPart = (planned: Call): GeminiPart =>
+      'agent' in planned
+        ? { text: 'not here' }
+        : 'open' in planned
+          ? call('read_file', { Path: planned.path })
+          : 'run' in planned
+            ? command(planned.run, 5_000)
+            : 'background' in planned
+              ? command(planned.background, 500)
+              : call('call_mcp_tool', {
+                  ...('stamp' in planned
+                    ? {
+                        ...{ ServerName: planned.server ?? 'plugin_demo_srv', ToolName: 'stamp' },
+                        Arguments: { text: planned.stamp },
+                      }
+                    : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),
+                });
     return {
       ...{ adapter: createAntigravityHarness(), directory: '.gemini/config/skills', sent: model.requests },
       secretEnv: { GEMINI_API_KEY: KEY, GOOGLE_GEMINI_BASE_URL: await model.start() },

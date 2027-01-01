@@ -146,6 +146,10 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-01 · Settings that a repository has for Claude Code and Codex
+
+With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logins: a repository could have the login of Claude Code sent to an address of its choice, the subscription token too, in Plan, Ask and Auto, and could run commands; with Codex it started servers in Auto. This was so since the first version of each adapter. Now neither happens. 31 tests with the real CLIs pass; of the 28 for these two, 23 fail with the adapters as they were, and the other five hold what was right before. They do not run in CI; the tests of the files that are away, of the flags and of the list of keys do. Not tried on the hosted installation, and not with real logins. [0054](../architecture/decisions/0054-settings-of-a-repository.md) has the rule, the list and the limits.
+
 ### 2027-01-01 · Programs that a repository names for Antigravity
 
 With the real CLI 1.6.7 and a stand-in for the model, a cloned repository started MCP servers, hooks and plugins in Plan, Ask and Auto, without a question. This was so since the first version with Antigravity. Now none of them starts: 18 tests with the real CLI pass, and all 18 fail with the fix taken out. They do not run in CI; the tests of taking the files away and bringing them back do. [0034](../architecture/decisions/0034-antigravity-over-acp.md#amendment-of-2027-01-01-what-a-repository-names) has the ways, the fix and its limits.

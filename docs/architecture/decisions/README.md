@@ -56,3 +56,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0051](0051-background-work.md) | Background work: read and ended from outside of its agent; no message waits for it or ends it; a process for each turn stays | |
 | [0052](0052-taking-the-browser-of-a-session.md) | A person takes the browser of a session, hands it back, and is asked for by the agent | |
 | [0053](0053-mcp-servers-of-the-harness.md) | MCP servers that a person adds to the harness on the machine work in chats; those of a repository are offered. Connectors that the harness connects to, with one sign-in per person | |
+| [0054](0054-settings-of-a-repository.md) | A repository does not configure the harness: not where the login goes, what runs unasked, or what is allowed | |
