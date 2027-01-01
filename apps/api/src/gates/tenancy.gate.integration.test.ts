@@ -61,6 +61,7 @@ const CASES: Record<string, Case> = {
   'GET /projects/:projectId': plain,
 
   'GET /provider-profiles': open,
+  'GET /provider-regions': open,
   'GET /provider-profiles/:profileId': plain,
   'POST /provider-profiles': () => [{ body: { kind: 'local', name: 'Probe' }, allowed: true }],
   'PATCH /provider-profiles/:profileId': () => [{ body: { name: 'Probe' } }],

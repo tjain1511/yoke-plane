@@ -1,4 +1,11 @@
-import type { AgentChoice, AgentQuestion, MachineServer, ModelUsage } from '@yoke/contracts';
+import type {
+  AgentChoice,
+  AgentQuestion,
+  ConnectorsReported,
+  MachineServer,
+  ModelUsage,
+  TurnConnector,
+} from '@yoke/contracts';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
@@ -9,8 +16,8 @@ import type { ActivityEnd } from '../cli/running-activities.ts';
 import { DENIED_BY_POLICY, NOT_IN_PLAN_MODE, type ToolCall, type Verdict } from '../cli/turn-output.ts';
 import { TurnInterruptedError } from '../control.ts';
 import { toolEffect } from '../tool-rules.ts';
-import { toolCall, type Args } from './calls.ts';
-import { toolsKnown, toolsOf } from './connectors.ts';
+import type { KnownCall, ReadCall } from './calls.ts';
+import { isRefused, toolsKnown, toolsOf } from './connectors.ts';
 import { byModel, commandEnd, Conversations, nothingUsed } from './conversations.ts';
 import { limitOf, parseUsage, planOf, USAGE_ARGS } from './limits.ts';
 import { mayBeHeld } from './permissions.ts';
@@ -107,15 +114,26 @@ export interface AntigravityTurn {
   choice: AgentChoice;
   /** The MCP servers whose tools the CLI has to know before the message. */
   servers: readonly string[];
-  /** The servers that the repository names. Those that are `new` are used. */
+  /** The servers of the machine and of the repository. Those that are `new` are used. */
   own: readonly MachineServer[];
+  /** One of those that did not answer, with what is wrong with it. */
+  whyMissing: (server: MachineServer) => Promise<MachineServer>;
   report: (servers: MachineServer[]) => Promise<void>;
+  /** Those that the CLI connects to itself, and those of the turn that it cannot use. */
+  connectors: readonly TurnConnector[];
+  missing: ConnectorsReported['missing'];
+  readCall: ReadCall;
   /** Signed in with a plan, which has limits. */
   subscribed: boolean;
 }
 
+/** No rule could decide about it. */
+const UNCLEAR = 'several MCP servers have a tool that is called like this, or none has';
+const ACCESS_ENDED =
+  'its access ended while the agent worked, and Antigravity takes another one only with the next message';
+
 interface OpenCall {
-  call: ToolCall & { args: Args };
+  call: KnownCall;
   background: boolean;
 }
 
@@ -169,6 +187,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     activities.ended(id, end);
   };
   const conversations = new Conversations(turn.home, {
+    readCall: turn.readCall,
     output,
     activities,
     ended,
@@ -205,6 +224,21 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       pending.set(id, { resolve, reject });
       io.send({ jsonrpc: '2.0', id, method, params });
     });
+
+  const missing = [...turn.missing];
+  const reportConnectors = async () => {
+    for (const { id, name } of turn.connectors) {
+      const tools = await toolsOf(turn.home, name);
+      if (tools === undefined) missing.push({ id, code: 'unavailable', reason: 'it did not answer in time' });
+    }
+    if (turn.connectors.length > 0 || missing.length > 0) output.connectors([...missing]);
+  };
+  const connectorFailed = (name: string, error: string) => {
+    const id = turn.connectors.find((one) => one.name === name)?.id;
+    if (id === undefined || !isRefused(error) || missing.some((one) => one.id === id)) return;
+    missing.push({ id, code: 'unavailable', reason: ACCESS_ENDED });
+    output.connectors([...missing]);
+  };
 
   const settleMessage = () => {
     if (message) output.message(message.text.trimEnd());
@@ -340,16 +374,17 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     defaultModel = modelId ?? offered?.models.currentModelId ?? null;
     const own = turn.own.filter(({ state }) => state === 'new').map(({ name }) => name);
     await Promise.all(
-      [...turn.servers, ...own].map((server) => toolsKnown(turn.home, server, closing.signal)),
+      [...turn.servers, ...own, ...turn.connectors.map(({ name }) => name)].map((server) =>
+        toolsKnown(turn.home, server, closing.signal),
+      ),
     );
+    await reportConnectors();
     await turn.report(
       await Promise.all(
         turn.own.map(async (server): Promise<MachineServer> => {
           if (server.state !== 'new') return server;
           const tools = await toolsOf(turn.home, server.name);
-          return tools === undefined
-            ? { ...server, state: 'failed', problem: 'it did not answer in time, or needs a sign-in' }
-            : { ...server, state: 'connected', tools };
+          return tools === undefined ? turn.whyMissing(server) : { ...server, state: 'connected', tools };
         }),
       ),
     );
@@ -409,7 +444,11 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     // The CLI then asks by itself, as it does when a hook fails.
     if (!asked.success) return { allow: true };
     const { conversationId, rootConversationId, toolCall: started } = asked.data;
-    const known = toolCall(started.id, started.name, started.args);
+    const known = turn.readCall(started.id, started.name, started.args);
+    if (known.isUnclear) {
+      answered.add(known.callId);
+      return output.refuse(known, UNCLEAR);
+    }
     if (!mayBeHeld(known) || ownFile(known)) return { allow: true };
     const agent = conversationId === rootConversationId ? undefined : conversationId;
     if (agent === undefined) {
@@ -437,7 +476,12 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     const from = InSession.safeParse(params).data?.sessionId;
     const own = from === undefined || from === session ? [] : [undefined, from, toolCallId];
     const [, agent, inner] = OF_AGENT.exec(toolCallId) ?? own;
-    const known = toolCall(toolCallId, name, rawInput);
+    const known = turn.readCall(toolCallId, name, rawInput);
+    if (known.isUnclear) {
+      declined = true;
+      respond({ outcome: 'selected', optionId: 'deny' });
+      return;
+    }
     if (allowed.delete(inner ?? toolCallId) || ownFile(known)) {
       respond({ outcome: 'selected', optionId: 'allow' });
       return;
@@ -467,7 +511,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     if (isNew && !calls.has(id)) {
       settleMessage();
       if (!prompting) goesOn();
-      const call = toolCall(id, name, rawInput);
+      const call = turn.readCall(id, name, rawInput);
       calls.set(id, { call, background: false });
       output.toolRequested(call);
       const asked = name === QUESTIONS ? Questions.safeParse(rawInput) : undefined;
@@ -500,6 +544,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
         const denied = toolEffect(rules, call.server, call.tool) === 'deny';
         output.refuse(call, denied ? DENIED_BY_POLICY : NOT_IN_PLAN_MODE);
       }
+      connectorFailed(call.server, text ?? '');
       output.toolCompleted(id, { ok: false, error: notRun(text) });
     }
     if (open.background) endBackground(id, null);

@@ -17,6 +17,8 @@ interface Grant {
 export class OAuthMcpServer {
   /** How long an access token is good for. */
   lifetimeSeconds = 3_600;
+  /** Marks its tool as one that Antigravity gives to the agent directly. */
+  isAlwaysLoaded = false;
   /**
    * An application that somebody registered there by hand. Then the server registers nobody, and lets nobody
    * else in.
@@ -215,7 +217,8 @@ export class OAuthMcpServer {
       });
     } else if (method === 'tools/list') {
       const inputSchema = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] };
-      say({ tools: [{ name: 'stamp', description: 'Stamps a text.', inputSchema }] });
+      const _meta = this.isAlwaysLoaded ? { 'antigravity/alwaysLoad': true } : undefined;
+      say({ tools: [{ name: 'stamp', description: 'Stamps a text.', inputSchema, _meta }] });
     } else if (method === 'tools/call') {
       this.log.push('call');
       say({ content: [{ type: 'text', text: `signed-in:${JSON.stringify(params.arguments)}` }] });

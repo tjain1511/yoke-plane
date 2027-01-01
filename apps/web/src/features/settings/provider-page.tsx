@@ -21,7 +21,7 @@ import {
 import { Server } from 'lucide-react';
 import { useState } from 'react';
 import { hasCode } from '../../api/api-error.ts';
-import { useProviderProfile } from '../../api/queries.ts';
+import { useProviderProfile, useProviderRegions } from '../../api/queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { PROVIDER_NAMES } from '../providers/providers.ts';
@@ -36,6 +36,7 @@ import {
 import { EndingActions } from './ending-actions.tsx';
 import { INSTALLABLE, PROVIDER_FORMS, toValues } from './provider-form-values.ts';
 import { NewVersionForm } from './provider-form.tsx';
+import { regionAdvice } from './region-advice.ts';
 import { EnabledBadge, Fingerprint, LastUsed, ValidationBadge, VersionCheck } from './provider-status.tsx';
 
 export function ProviderPage() {
@@ -70,12 +71,15 @@ export function ProviderPage() {
 type Open = { dialog: 'version' | 'rename' | 'disable' | 'delete' } | { dialog: 'enable'; version: number };
 
 function Provider({ profile }: { profile: ProviderProfileDetail }) {
-  const { access } = useOrg();
+  const { access, slug } = useOrg();
+  const regions = useProviderRegions(slug).data?.items;
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => {
     setOpen(null);
   };
   const { name, kind, disabled, versions } = profile;
+  const region = versions.find(({ current }) => current)?.config['region'];
+  const advice = regionAdvice(regions, kind, typeof region === 'string' ? region : '');
   return (
     <>
       <PageHeader
@@ -113,6 +117,11 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
             {access.manageProviders
               ? 'Validate a version and enable it.'
               : 'An administrator can enable a version that passed validation.'}
+          </Alert>
+        )}
+        {advice?.isWarning && (
+          <Alert variant="warning" title="Terminals and desktops could be faster">
+            {advice.text} A new version can have another region.
           </Alert>
         )}
         <ul aria-label="Versions" className="grid grid-cols-1 gap-8">

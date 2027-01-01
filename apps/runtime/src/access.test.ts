@@ -151,7 +151,7 @@ describe('a terminal', () => {
       path: `/runtime/v1/access/${GRANT}`,
       authorization: `Bearer ${TOKEN}`,
     });
-    expect(side.frames).toEqual([{ type: 'opened' }]);
+    expect(side.frames).toEqual([{ type: 'opened', measures: true }]);
 
     side.type('echo "$((40 + 2)) in $PWD"; tty\r');
     await until(() => side.text.includes(`42 in ${workdir}`) && side.text.includes('/dev/pts/'), 'output');
@@ -296,7 +296,7 @@ describe('a window', () => {
     const { open } = await setUp();
     const WINDOW = 200_000;
     const side = await open({ window: WINDOW });
-    expect(side.frames).toEqual([{ type: 'opened', flow: true }]);
+    expect(side.frames).toEqual([{ type: 'opened', measures: true, flow: true }]);
     let bytes = 0;
     side.socket.on('message', (data: Buffer, isBinary) => {
       if (isBinary) bytes += data.length;
@@ -325,7 +325,7 @@ describe('a window', () => {
   it('is not kept for a control plane that never says what was drawn', async () => {
     const { open } = await setUp();
     const side = await open();
-    expect(side.frames).toEqual([{ type: 'opened' }]);
+    expect(side.frames).toEqual([{ type: 'opened', measures: true }]);
     side.type("head -c 3000000 /dev/zero | tr '\\0' x; echo fin''ished\r");
     await until(() => side.text.includes('finished'), 'all of it', 10_000);
   });
@@ -340,7 +340,7 @@ describe('a port', () => {
     cleanups.push(() => new Promise((resolve) => echo.close(resolve)));
     const { port } = echo.address() as AddressInfo;
     const side = await open({ kind: 'port', port });
-    expect(side.frames).toEqual([{ type: 'opened' }]);
+    expect(side.frames).toEqual([{ type: 'opened', measures: true }]);
     side.type('over the relay');
     await until(() => side.text === 'over the relay', 'the echo');
     side.socket.close();

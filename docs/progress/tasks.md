@@ -92,8 +92,7 @@ Hardening found during M1 (with M1-40)
 - M3-07 · done · Connectors ask in the mode Auto too, answers that count for the session or always, and the page of a connector shows what happens in each mode (reported by the owner, 2027-01-01) — [0022](../architecture/decisions/0022-auto-by-default.md). On the hosted installation with real models of all three harnesses and a public server without sign-in (2027-01-01)
 - M3-08 · review · MCP servers that a person adds to Claude Code on the machine work in chats, and those of a repository are offered. Decision 0053 (owner's request of 2027-01-01) — with the real CLI and a stand-in model, and with a real model on the hosted installation at Daytona
 - M3-09 · review · Connectors that the harness connects to itself, with one sign-in per person for all their sessions; a sign-in on a machine can be kept. Claude Code. Decision 0053 (owner's request of 2027-01-01). After M3-08 — with the real CLI and a stand-in server. An OAuth application of one's own for servers that register nobody. Missing: a real server that admits only official clients, one that wants an application, and the hosted installation
-- M3-10 · todo · Both for Codex and Antigravity, as far as their programs can. After M3-09
-- M3-10 · todo · M3-08 and M3-09 for Codex and Antigravity, as far as their CLIs allow. After M3-09
+- M3-10 · review · M3-08 and M3-09 for Codex and Antigravity, as far as their CLIs allow. After M3-09 — Antigravity: done with the real CLI, a stand-in model and a stand-in server ([0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md#amendment-of-2027-01-01-antigravity)). Missing: Codex, a real server, a real login of Google, and the hosted installation
 
 ## M4 · More providers
 
@@ -272,3 +271,7 @@ Owner's request of 2026-12-30. Decisions 0035 and 0036.
 - M21-01 · review · Previews in Files and Outputs: HTML apart from the product, film and sound in parts, tables, trees, notebooks, logs with colours, a card for the rest; full screen and a new tab. Decision 0048 (owner's request of 2026-12-31) — tests of the api with the local provider, component tests, a hostile page in Chromium in CI, and `HOSTED_STEPS=previews-view` on Daytona with Claude Code on 2026-12-31, also after the end of the session. Missing: Safari, Firefox, real phones, and film in H.264, which the browser of the tests cannot play
 - M21-02 · blocked · Artifacts of claude.ai from Claude Code by default, under the approval rules, with a link in the chat and among the outputs. The vendor leaves them off for `-p` and the Agent SDK, and asks for a full `/login` instead of the stored token; a real session is not offered the tools; see decision 0048. Next: the owner decides
 - M21-03 · review · What Codex and Antigravity have at their vendors: hosted sites from ChatGPT and Codex, nothing found for the CLI; no link for artifacts of Antigravity. Nothing built. Decision 0048
+
+## M22 · Delay
+
+- M22-01 · review · Terminals and desktops respond sooner: the way is measured in parts and shown, new profiles start with the nearest region, TCP does not start slowly after a pause, keys look final at once, three levels for pictures, a budget for the relay. Decision 0055 (owner's request of 2027-01-01) — measured on a hosted installation before the change at all three providers. Missing: the same numbers after a deployment, and whether machines of Daytona and Railway let root change TCP

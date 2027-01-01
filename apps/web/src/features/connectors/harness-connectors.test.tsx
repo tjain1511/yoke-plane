@@ -81,6 +81,26 @@ describe('a connector that the harness connects to', () => {
     expect(router.state.location.href).not.toContain(CODE);
   });
 
+  it('takes the code that the page of Antigravity shows', async () => {
+    const view = { harness: 'antigravity', status: 'signed_out', signedInAt: null } as const;
+    const { server, user } = open(`/${signedIn.id}`, { ...withStatus('signed_out'), harnesses: [view] });
+    server.on(START, () => Response.json(started)).on(FINISH, () => Response.json(signedIn));
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(/Start only if you accept the terms/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    const field = await screen.findByRole('textbox', { name: /^Code of that page/ });
+    await user.type(field, 'https://sketches.example.test/?code=x');
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    expect(field).toHaveAccessibleDescription(/only the code/);
+    await user.clear(field);
+    await user.type(field, CODE);
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    await waitFor(() => {
+      expect(server.callsTo(FINISH)[0]?.body).toEqual({ returnAddress: CODE });
+    });
+    expect(server.callsTo(START)[0]?.body).toEqual({ harness: 'antigravity' });
+  });
+
   it('says why a sign-in failed, and starts again', async () => {
     const { server, user } = open(`/${signedIn.id}`, withStatus('sign_in_again'));
     server
@@ -94,7 +114,7 @@ describe('a connector that the harness connects to', () => {
     await user.click(await screen.findByRole('button', { name: 'Start' }));
     await user.type(await screen.findByRole('textbox', { name: /^Address of that page/ }), RETURNED);
     await user.click(screen.getByRole('button', { name: 'Finish' }));
-    expect(await screen.findByText(/An address works once/)).toBeVisible();
+    expect(await screen.findByText(/It works once, for a few minutes/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Start again' }));
     expect(await screen.findByRole('button', { name: 'Start' })).toBeVisible();
   });
@@ -167,6 +187,21 @@ describe('a server that registers nobody', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Start' }));
     expect(await screen.findByText(/needs exactly/)).toHaveTextContent('http://localhost:28431/callback');
+  });
+
+  it('shows the page of the vendor as the redirect address for Antigravity, and asks for no port', async () => {
+    const view = { harness: 'antigravity', status: 'signed_out', signedInAt: null } as const;
+    const { server, user } = open(`/${signedIn.id}`, { ...signedOut, harnesses: [view] });
+    server.on(CHECK, () => Response.json({ kind: 'own_application' })).on(PUT, () => Response.json(entered));
+    await user.click(await screen.findByRole('button', { name: 'Enter a client ID' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('https://antigravity.google/oauth-callback')).toBeVisible();
+    expect(dialog.queryByRole('textbox', { name: 'Port' })).toBeNull();
+    await user.type(dialog.getByRole('textbox', { name: 'Client ID' }), 'own-application');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(server.callsTo(PUT)[0]?.body).toEqual({ client: { clientId: 'own-application' }, scopes: [] });
+    });
   });
 
   it('tells whoever does not manage the connector who can', async () => {

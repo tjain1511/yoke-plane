@@ -17,6 +17,8 @@ class FakeSocket extends EventEmitter {
   isPaused = false;
   bufferedAmount = 0;
   answersPings = true;
+  /** Probes without an answer yet. */
+  readonly probes: Buffer[] = [];
   readonly sent: (string | Buffer)[] = [];
   readonly #drained: (() => void)[] = [];
   pause() {
@@ -34,8 +36,9 @@ class FakeSocket extends EventEmitter {
     this.bufferedAmount = 0;
     for (const done of this.#drained.splice(0)) done();
   }
-  ping() {
-    if (this.answersPings) this.emit('pong');
+  ping(data: string) {
+    if (this.answersPings) this.emit('pong', Buffer.from(data));
+    else this.probes.push(Buffer.from(data));
   }
   close() {
     this.readyState = 3;
@@ -460,13 +463,56 @@ describe('a terminal whose browser says what it drew', () => {
     await join(FLOWS);
     browser.receive('{"type":"ping","id":1}');
     vi.advanceTimersByTime(80);
-    machine.emit('pong');
+    machine.emit('pong', machine.probes[0]);
     browser.receive('{"type":"ping","id":2}');
-    expect(browser.frames.slice(1)).toEqual([
+    expect(browser.frames.slice(1)).toMatchObject([
       { type: 'pong', id: 1, received: 0, machineMs: null },
       { type: 'pong', id: 2, received: 0, machineMs: 80 },
     ]);
+    // An older runtime is asked for nothing that it does not know.
     expect(machine.frames).toEqual([]);
+  });
+
+  it('tells the answers of several probes apart, and believes none that waited or is made up', async () => {
+    const { browser, machine, join } = setUp({ flows: true });
+    machine.answersPings = false;
+    await join(FLOWS);
+    const measured = () => {
+      browser.receive('{"type":"ping","id":1}');
+      return (browser.frames.at(-1) as { machineMs: number | null }).machineMs;
+    };
+    vi.advanceTimersByTime(60);
+    measured();
+    vi.advanceTimersByTime(60);
+    // The answer to the first one, while the second is still on its way.
+    machine.emit('pong', machine.probes[0]);
+    expect(measured()).toBe(120);
+    machine.emit('pong', Buffer.from('99999999'));
+    machine.emit('pong', Buffer.from('soon'));
+    expect(measured()).toBe(120);
+    // While the window is full nothing is read from the machine.
+    machine.receive(Buffer.alloc(2 * TERMINAL_WINDOW_BYTES));
+    expect(machine.isPaused).toBe(true);
+    vi.advanceTimersByTime(5_000);
+    browser.receive(`{"type":"ack","bytes":${String(2 * TERMINAL_WINDOW_BYTES)}}`);
+    machine.emit('pong', machine.probes.at(-1));
+    expect(measured()).toBe(120);
+  });
+
+  it('passes on what the two ends add to the distance', async () => {
+    const { browser, machine, join } = setUp({ flows: true });
+    await join('{"type":"opened","flow":true,"measures":true}');
+    browser.receive('{"type":"ping","id":1}');
+    expect(browser.frames.at(-1)).toMatchObject({
+      parts: { relayMs: null, runtimeMs: null, answerMs: null },
+    });
+    expect(machine.frames).toEqual([{ type: 'measure' }]);
+    machine.receive('{"type":"measured","runtimeMs":0.2,"answerMs":3}');
+    machine.receive(Buffer.from('$ '));
+    vi.advanceTimersByTime(2);
+    browser.drain();
+    browser.receive('{"type":"ping","id":2}');
+    expect(browser.frames.at(-1)).toMatchObject({ parts: { relayMs: 2, runtimeMs: 0.2, answerMs: 3 } });
   });
 });
 

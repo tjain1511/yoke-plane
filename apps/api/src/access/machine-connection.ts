@@ -137,8 +137,8 @@ class NearEnd extends EventEmitter implements AccessEnd {
     return this.isPaused ? undefined : this.#waiting.shift();
   }
   /** It is in this process, so it is there. */
-  ping(): void {
-    queueMicrotask(() => this.emit('pong'));
+  ping(data: string): void {
+    queueMicrotask(() => this.emit('pong', Buffer.from(data)));
   }
   send(data: string | Buffer, _options?: { binary: true }, sent: () => void = () => undefined): void {
     if (typeof data === 'string') this.#side.tell(AccessServerFrame.parse(JSON.parse(data)));
