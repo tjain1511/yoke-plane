@@ -168,6 +168,7 @@ case "$answer" in
     if [ "$kind" = ask ]; then echo "The person is not done yet. Run the same command again to go on waiting." >&2
     else echo "A person is using the browser. Run the same command again later." >&2; fi
     exit 75 ;;
+  starting) echo "The browser is still being prepared. Run the same command again to go on waiting." >&2; exit 75 ;;
   off) echo "The settings of this organization do not let agents use the browser." >&2; exit 1 ;;
   ""|*[!0-9]*) echo "Session browser unavailable. Check /run/yoke-desktop/log and retry." >&2; exit 69 ;;
 esac

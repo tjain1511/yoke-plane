@@ -157,6 +157,10 @@ describe('agent-browser on the machine', () => {
       code: 75,
       stderr: expect.stringMatching(/not done yet/) as string,
     });
+    expect(await command('starting', 'snapshot')).toMatchObject({
+      code: 75,
+      stderr: expect.stringMatching(/still being prepared/) as string,
+    });
     const done = await command('done', 'ask-person', 'Sign', 'in');
     expect(done).toMatchObject({ code: 0, heard: [{ kind: 'ask', text: 'Sign in' }] });
     expect(await command('off', 'snapshot')).toMatchObject({
