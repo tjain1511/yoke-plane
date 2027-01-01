@@ -253,7 +253,7 @@ export function AskedApproval({
   const send = (decision: 'allow' | 'deny', answers?: AgentAnswers) => {
     if (sending !== null) return;
     setSending(decision);
-    answerApproval(approval.id, decision, answers).catch((error: unknown) => {
+    answerApproval(approval.id, { decision, ...(answers && { answers }) }).catch((error: unknown) => {
       setSending(null);
       toast({
         variant: 'destructive',

@@ -56,6 +56,13 @@ function decide({ policy }: Pick<ConnectorView, 'policy'>, { rules, annotations 
     : { effect, decidedBy: decidedBy as ConnectorToolView['decidedBy'], locked };
 }
 
+/** Plan refuses what is not marked as read-only; the other modes change nothing. */
+const inModes = (decision: ReturnType<typeof decide>, { annotations }: Tool) => {
+  const { effect } = decision;
+  const plan = annotations?.['readOnlyHint'] === true ? effect : 'deny';
+  return { ...decision, modes: { plan, ask: effect, auto: effect } };
+};
+
 const withTools = (connector: ConnectorView, tools: Tool[]): ConnectorDetail => ({
   ...connector,
   discovery: { ...connector.discovery, toolCount: tools.length },
@@ -64,7 +71,7 @@ const withTools = (connector: ConnectorView, tools: Tool[]): ConnectorDetail => 
     title: null,
     exposedName: `${connector.name}__${item.name}`,
     inputSchema: { type: 'object' },
-    ...decide(connector, item),
+    ...inModes(decide(connector, item), item),
   })),
 });
 

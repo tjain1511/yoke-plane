@@ -8,6 +8,7 @@ import {
   CreateConnector,
   hasPlaceholder,
   Id,
+  type PermissionMode,
   PutConnectorCredential,
   PutConnectorToolRule,
   PutSessionConnectors,
@@ -39,6 +40,7 @@ import {
 import {
   allows,
   canSeePlugin,
+  decideInMode,
   decideTool,
   exposedToolName,
   isWithin,
@@ -257,13 +259,10 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
   app.put(
     '/connectors/:connectorId/tool-rules',
     tenant(async (call) => {
-      const { trx, ctx, now } = call;
       const { level, ...rule } = parse(PutConnectorToolRule, call.request.body);
       const connector = level === 'connector' ? await manageableConnector(call) : await usableConnector(call);
       if (level === 'user') requirePermission(call, 'connector.manage_own');
-      const userId = level === 'user' ? ctx.userId : null;
-      await putConnectorToolRule(trx, ctx, { connectorId: connector.id, userId, ...rule, now });
-      await audit(call, 'set_tool_rule', connector.id, { level, ...rule });
+      await saveToolRule(call, connector, { level, ...rule });
       return detailOf(call, connector.id);
     }),
   );
@@ -522,6 +521,10 @@ export async function detailOf(call: TenantCall, connectorId: string): Promise<C
     const annotations = record(definition['annotations']);
     const connectorRule = rules.connector.get(name);
     const userRule = rules.user.get(name);
+    const readOnly = annotations?.['readOnlyHint'] === true;
+    const decision = decideTool({ policy: connector.policy, readOnly, connectorRule, userRule });
+    const inMode = (mode: PermissionMode) =>
+      decideInMode(decision, { mode, readOnly, allowedForSession: false }).effect;
     return {
       name,
       exposedName: exposedToolName(connector.name, name),
@@ -529,16 +532,31 @@ export async function detailOf(call: TenantCall, connectorId: string): Promise<C
       description: text(definition['description']),
       inputSchema: record(definition['inputSchema']) ?? {},
       annotations,
-      ...decideTool({
-        policy: connector.policy,
-        readOnly: annotations?.['readOnlyHint'] === true,
-        connectorRule,
-        userRule,
-      }),
+      ...decision,
+      modes: { plan: inMode('plan'), ask: inMode('ask'), auto: inMode('auto') },
       rules: { connector: connectorRule ?? null, user: userRule ?? null },
     };
   };
   return { ...(await viewOf(call, connector)), tools: (connector.tools ?? []).map(toolView) };
+}
+
+/** Check first that the caller may set the rule at this level. */
+export async function saveToolRule(
+  call: TenantCall,
+  connector: Connector,
+  { level, ...rule }: PutConnectorToolRule,
+): Promise<void> {
+  const { trx, ctx, now } = call;
+  const connectorId = connector.id;
+  const save = (userId: string | null, effect: ToolEffect | null) =>
+    putConnectorToolRule(trx, ctx, { connectorId, userId, ...rule, effect, now });
+  if (connector.ownerUserId === null) await save(level === 'user' ? ctx.userId : null, rule.effect);
+  else {
+    // One person, so one rule, the one on the page of the connector. A second one could hide behind it.
+    await save(ctx.userId, null);
+    await save(null, rule.effect);
+  }
+  await audit(call, 'set_tool_rule', connectorId, { level, ...rule });
 }
 
 /** As the owner's calls would find them, whoever looks. */

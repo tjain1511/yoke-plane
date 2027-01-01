@@ -173,7 +173,10 @@ async function decide(
 
   const { connector, tool, credential } = decision;
   if (decision.kind === 'ask' && approvalId === undefined) {
-    const question = { connector: connector.name, tool, args: call.args ?? {} };
+    const question = {
+      ...{ connector: connector.name, tool, args: call.args ?? {} },
+      ...(decision.rememberable && { rememberConnectorId: connector.id }),
+    };
     const record = await askApproval(trx, caller, question, now);
     return record ? { ask: record.approval.id } : turnOver();
   }

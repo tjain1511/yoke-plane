@@ -450,6 +450,7 @@ export interface Database {
     expires_at: Date;
     created_at: Generated<Date>;
     delivered_at: Date | null;
+    remember_connector_id: string | null;
   };
   session_activities: {
     organization_id: string;
@@ -766,6 +767,14 @@ export interface Database {
     locked: boolean;
     updated_by: string;
     updated_at: Date;
+  };
+  session_tool_grants: {
+    organization_id: string;
+    session_id: string;
+    connector_id: string;
+    tool: string;
+    granted_by: string;
+    granted_at: Date;
   };
   session_connectors: {
     organization_id: string;

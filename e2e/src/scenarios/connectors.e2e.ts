@@ -106,11 +106,31 @@ describe('connectors (R8, R10 to R14)', () => {
     expect(await result(conversation, declined)).toBe('failed: The user declined this tool call.');
     // One question for each call, not a second one from the harness.
     expect(conversation.stream.all('approval.required')).toHaveLength(2);
+  });
 
-    // Nobody made a rule for this tool, so the auto mode covers it.
-    const unasked = await conversation.send(whoami('asking', 'auto'), { permissionMode: 'auto' });
-    expect(await result(conversation, unasked)).toBe('marker:member:auto');
-    expect(conversation.stream.all('approval.required')).toHaveLength(2);
+  it('ask in the auto mode too, until the person says for how long not to', async () => {
+    const { id } = await member.post(`${ORG}/connectors`, ConnectorDetail, {
+      ...{ name: 'own', displayName: 'Own', scope: 'personal', transport: 'http', url: `${FIXTURE}/mcp` },
+      ...{ auth: 'bearer_token', policy: policy('ask') },
+    });
+    await change(member, 'PUT', `${id}/credential`, { credential: TOKENS.member });
+    const auto = { connectorIds: [id], permissionMode: 'auto' as const };
+    const conversation = await Conversation.start(member, whoami('own', 'a1'), auto);
+    const first = await conversation.firstTurn();
+    const question = await conversation.approval(first);
+    expect(question).toMatchObject({ source: 'gateway', connector: 'own', rememberable: true });
+    expect(await conversation.decide(question, 'allow', member, 'session')).toBe('ok');
+    expect(await result(conversation, first)).toBe('marker:member:a1');
+    expect(await result(conversation, await conversation.send(whoami('own', 'a2')))).toBe('marker:member:a2');
+    expect(conversation.stream.all('approval.required')).toHaveLength(1);
+
+    const other = await Conversation.start(member, whoami('own', 'b1'), auto);
+    const turnId = await other.firstTurn();
+    expect(await other.decide(await other.approval(turnId), 'allow', member, 'always')).toBe('ok');
+    expect(await result(other, turnId)).toBe('marker:member:b1');
+    const last = await Conversation.start(member, whoami('own', 'c1'), auto);
+    expect(await result(last, await last.firstTurn())).toBe('marker:member:c1');
+    expect(last.stream.all('approval.required')).toEqual([]);
   });
 
   it('refuse a tool that an admin locked, whatever the user prefers', async () => {

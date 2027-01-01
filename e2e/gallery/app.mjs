@@ -728,7 +728,7 @@ const PAGES = [
     name: 'chat-approval',
     path: chat(2),
     mobile: true,
-    ready: (page) => page.getByRole('button', { name: 'Allow' }),
+    ready: (page) => page.getByRole('button', { name: 'Allow', exact: true }),
   },
   {
     name: 'activity-agent',
@@ -756,7 +756,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByText('Asked by the subagent Write the changelog entries').waitFor();
-      return page.getByRole('button', { name: 'Allow' });
+      return page.getByRole('button', { name: 'Allow', exact: true });
     },
   },
   {
@@ -925,7 +925,7 @@ const PAGES = [
     path: chat(2),
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      await page.getByRole('button', { name: 'Allow', exact: true }).waitFor();
       return (await openTab(page, 'Overview')).getByRole('button', { name: /^Usage/ });
     },
   },
@@ -970,7 +970,7 @@ const PAGES = [
     only: 'desktop',
     path: chat(2),
     ready: async (page) => {
-      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      await page.getByRole('button', { name: 'Allow', exact: true }).waitFor();
       await openTab(page, 'Overview');
       await closePanel(page);
       // All that is left of it.
@@ -1672,7 +1672,7 @@ const PAGES = [
     path: chat(2),
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      await page.getByRole('button', { name: 'Allow', exact: true }).waitFor();
       return (await openRow(page, 'Connectors')).getByRole('checkbox', { name: 'Issue tracker' });
     },
   },
@@ -1789,7 +1789,7 @@ const PAGES = [
     path: chat(2),
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('button', { name: 'Allow' }).waitFor();
+      await page.getByRole('button', { name: 'Allow', exact: true }).waitFor();
       const list = (await openRow(page, 'Connectors')).getByRole('list', { name: 'Connectors of plugins' });
       await list.scrollIntoViewIfNeeded();
       return list;

@@ -366,6 +366,67 @@ describe('a connector', () => {
     });
   });
 
+  it('saves every rule for the tools of a personal connector, also two in quick succession', async () => {
+    const mine = { ...tracker, scope: 'personal', needsCredential: false } as const;
+    const { server, user } = open(`/${mine.id}`, 'member', () => [mine]);
+    const first = deferred<Response>();
+    const saved = (connector: 'allow' | 'deny') => {
+      const change = (tool: (typeof mine.tools)[number]) =>
+        tool.name === 'move_task'
+          ? {
+              ...{ ...tool, effect: connector, decidedBy: 'connector' as const },
+              ...{ modes: { plan: 'deny' as const, ask: connector, auto: connector } },
+              rules: { connector: { effect: connector, locked: false }, user: null },
+            }
+          : tool;
+      return Response.json({ ...mine, tools: mine.tools.map(change) });
+    };
+    const answers = [() => first.promise, () => saved('allow')];
+    server.on(rulesOf(mine.id), () => answers.shift()?.() ?? apiError(500, 'internal'));
+    // What the page says of the tool is what happens, in every mode.
+    expect((await row('move_task')).getByText('Ask')).toBeInTheDocument();
+    expect((await row('move_task')).getByText('In Plan: Deny')).toBeInTheDocument();
+    expect((await row('list_tasks')).queryByText(/^In /)).toBeNull();
+    expect(screen.queryByText('Rule for you')).toBeNull();
+
+    const choose = async (effect: string) => {
+      await user.click((await row('move_task')).getByRole('combobox', { name: 'Rule for move_task' }));
+      await user.click(await screen.findByRole('option', { name: effect }));
+      expect((await row('move_task')).getByRole('combobox')).toHaveTextContent(effect);
+    };
+    await choose('Deny');
+    // The first one is still on its way.
+    await choose('Allow');
+    expect(server.callsTo(rulesOf(mine.id))).toHaveLength(1);
+    first.resolve(saved('deny'));
+    await waitFor(() => {
+      expect(bodies(server.callsTo(rulesOf(mine.id)))).toEqual([
+        { level: 'connector', tool: 'move_task', effect: 'deny', locked: false },
+        { level: 'connector', tool: 'move_task', effect: 'allow', locked: false },
+      ]);
+    });
+    expect(await (await row('move_task')).findByText('Rule for this tool')).toBeInTheDocument();
+    expect((await row('move_task')).getByRole('combobox')).toHaveTextContent('Allow');
+  });
+
+  it('keeps a choice for all tools when the next one follows at once', async () => {
+    const mine = { ...tracker, scope: 'personal', needsCredential: false } as const;
+    const { server, user } = open(`/${mine.id}`, 'member', () => [mine]);
+    const first = deferred<Response>();
+    const PATCH = `PATCH ${API}/${mine.id}`;
+    const denied = { defaultEffect: 'deny', allowReadOnly: false, locked: false } as const;
+    const both = { ...denied, allowReadOnly: true };
+    const answers = [() => first.promise, () => Response.json({ ...mine, policy: both })];
+    server.on(PATCH, () => answers.shift()?.() ?? apiError(500, 'internal'));
+    await user.click(await screen.findByRole('combobox', { name: 'Default for tools' }));
+    await user.click(await screen.findByRole('option', { name: 'Deny' }));
+    await user.click(screen.getByRole('switch', { name: 'Allow read-only tools' }));
+    first.resolve(Response.json({ ...mine, policy: denied }));
+    await waitFor(() => {
+      expect(bodies(server.callsTo(PATCH))).toEqual([{ policy: denied }, { policy: both }]);
+    });
+  });
+
   it('lets a member only be stricter under a lock, and change nothing for others', async () => {
     const asMember = (all: ConnectorDetail[]) => all.map((item) => ({ ...item, manageable: false }));
     const { server, user, container } = open(`/${github.id}`, 'member', asMember);

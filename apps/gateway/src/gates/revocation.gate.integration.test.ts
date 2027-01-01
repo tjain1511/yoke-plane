@@ -1,4 +1,5 @@
 import {
+  type Approval,
   type ConnectorDetail,
   type CreatedApiToken,
   type HarnessAccountView,
@@ -281,6 +282,44 @@ describe('gate 3: access revocation', () => {
     await measure('removing a connector credential', () => admin.call('DELETE', `${path}/credential`), {
       'the next tool call is refused': async () => (await use()).includes('no credential'),
     });
+  });
+
+  it('locking a tool that was allowed for a session, in the mode auto', async () => {
+    const member = await gateway.api.browser('member@example.test');
+    const { id } = await connector();
+    const path = `${ORG}/connectors/${id}`;
+    const policy = { defaultEffect: 'ask', allowReadOnly: false, locked: false };
+    expect((await admin.call('PATCH', path, { policy })).status).toBe(200);
+    const turn = await gateway.startTurn(member, [id], 'auto');
+    cleanups.push(() => {
+      turn.runtime.drop();
+    });
+    const client = await openClient(turn);
+    cleanups.push(() => client.close());
+    const use = () => call(client, 'team__whoami_marker');
+    const approvals = `${ORG}/sessions/${turn.session.id}/approvals`;
+    const questions = async () => (await member.get<{ items: Approval[] }>(approvals)).body.items;
+
+    const first = use();
+    const question = await until(async () => (await questions())[0], 'the question');
+    const answer = { decision: 'allow', remember: 'session' };
+    expect((await member.post(`${approvals}/${question.id}`, answer)).status).toBe(200);
+    expect(await first).toBe('srv:team:m');
+    expect(await use()).toBe('srv:team:m');
+
+    const before = await marker.calls();
+    const rule = { level: 'connector', tool: 'whoami_marker', effect: 'ask', locked: true };
+    let next: Promise<string> | undefined;
+    await measure('locking a tool', () => admin.call('PUT', `${path}/tool-rules`, rule), {
+      'the next tool call asks again': async () => {
+        next ??= use();
+        return (await questions()).length === 1;
+      },
+    });
+    expect(await marker.calls()).toBe(before);
+    const [again] = await questions();
+    await member.post(`${approvals}/${again?.id ?? ''}`, { decision: 'deny' });
+    expect(await next).toMatch(/declined/);
   });
 
   it('revoking a harness account', async () => {

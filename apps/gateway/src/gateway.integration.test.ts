@@ -75,6 +75,16 @@ async function connector(extra: object = {}) {
   }
   return { id: created.id, name: created.name, whoami: `${created.name}__whoami_marker` };
 }
+/** One that the member added for themselves. */
+async function ownConnector(extra: object = {}) {
+  const input = { ...extra, scope: 'personal', credentialMode: 'per_user' };
+  const created = await gateway.addConnector(member, {
+    ...{ name: `marker-${String(++count)}`, displayName: 'Own', transport: 'http', url: marker.url },
+    ...{ auth: 'bearer_token', ...input },
+  });
+  await gateway.setCredential(member, created.id, TOKENS.member);
+  return { id: created.id, name: created.name, whoami: `${created.name}__whoami_marker` };
+}
 async function turn(browser: TestBrowser, connectorIds: string[], mode?: PermissionMode) {
   const running = await gateway.startTurn(browser, connectorIds, mode);
   cleanups.push(() => {
@@ -393,44 +403,175 @@ describe('isolation', () => {
 
 describe('permission modes', () => {
   const asking = { ...allowAll, defaultEffect: 'ask' };
-  const APPROVED = 'srv:member:m';
-  /** The call goes through, or somebody is asked about it. */
-  const outcome = async ({ client, session }: Awaited<ReturnType<typeof turn>>, tool: string) => {
-    const result = call(client, tool).catch(() => undefined);
-    const asked = until(async () => {
-      const { body } = await member.get<{ items: Approval[] }>(`${ORG}/sessions/${session.id}/approvals`);
-      return body.items[0] && 'asked';
-    }, 'an approval').catch(() => undefined);
-    return Promise.race([result, asked]);
+  const pending = async (sessionId: string) =>
+    (await member.get<{ items: Approval[] }>(`${ORG}/sessions/${sessionId}/approvals`)).body.items;
+  /** Starts a call and returns the question about it. Fails when the call goes through instead. */
+  const question = async ({ client, session }: Awaited<ReturnType<typeof turn>>, tool: string) => {
+    const result = call(client, tool);
+    const through = result.then((text) => {
+      throw new Error(`nobody was asked: ${text}`);
+    });
+    through.catch(() => undefined);
+    const [approval] = await Promise.race([
+      until(async () => {
+        const open = await pending(session.id);
+        return open.length > 0 && open;
+      }, 'an approval'),
+      through,
+    ]);
+    if (!approval) throw new Error('no approval');
+    return { result, approval };
   };
-  const setDefaultEffect = async (change: object) => {
-    const changes = [{ key: 'connector.defaultEffect', ...change }];
-    const { status } = await admin.call('PUT', `${ORG}/settings`, { scope: 'organization', changes });
-    expect(status).toBe(200);
+  const answer = (sessionId: string, { id }: Approval, body: object) =>
+    member.post<{ error?: { code: string } }>(`${ORG}/sessions/${sessionId}/approvals/${id}`, body);
+  const personal = (extra: object = {}) => ownConnector({ policy: asking, ...extra });
+  /** As if the server had marked its tools. */
+  const markReadOnly = async (connectorId: string) => {
+    const { owner } = gateway.api.db;
+    const row = owner.selectFrom('connectors').select('tools').where('id', '=', connectorId);
+    const tools = ((await row.executeTakeFirstOrThrow()).tools ?? []).map((tool) => ({
+      ...tool,
+      definition: { ...tool.definition, annotations: { readOnlyHint: true } },
+    }));
+    await owner
+      .updateTable('connectors')
+      .set({ tools: JSON.stringify(tools) })
+      .where('id', '=', connectorId)
+      .execute();
   };
 
-  it('auto runs what nobody decided about, and still asks where a rule says so', async () => {
+  it('auto asks about a personal connector whose default is to ask, and the call waits', async () => {
+    const one = await personal();
+    const auto = await turn(member, [one.id], 'auto');
+    const before = await marker.calls();
+    const { result, approval } = await question(auto, one.whoami);
+    expect(approval).toMatchObject({ source: 'gateway', connector: one.name, rememberable: true });
+    expect(await marker.calls()).toBe(before);
+    expect(await statusOf(auto)).toBe('awaiting_approval');
+    expect((await answer(auto.session.id, approval, { decision: 'allow' })).status).toBe(200);
+    expect(await result).toBe('srv:member:m');
+    // That was for one call.
+    const again = await question(auto, one.whoami);
+    await answer(auto.session.id, again.approval, { decision: 'deny' });
+    expect(await again.result).toMatch(/declined/);
+  });
+
+  it('auto asks about shared connectors, with a default, a rule and a lock', async () => {
     const open = await connector({ policy: asking });
-    const ruled = await connector({ policy: asking });
+    const ruled = await connector();
     await gateway.setRule(admin, ruled.id, {
       ...{ level: 'connector', tool: 'whoami_marker', effect: 'ask', locked: false },
     });
     const locked = await connector({ policy: { ...asking, locked: true } });
     const auto = await turn(member, [open.id, ruled.id, locked.id], 'auto');
-    expect(await outcome(auto, open.whoami)).toBe(APPROVED);
-    expect(await outcome(auto, ruled.whoami)).toBe('asked');
-    const other = await turn(member, [locked.id], 'auto');
-    expect(await outcome(other, locked.whoami)).toBe('asked');
+    for (const [one, rememberable] of [
+      [open, true],
+      [ruled, true],
+      [locked, undefined],
+    ] as const) {
+      const { result, approval } = await question(auto, one.whoami);
+      expect(approval.rememberable).toBe(rememberable);
+      if (!rememberable) {
+        const refused = await answer(auto.session.id, approval, { decision: 'allow', remember: 'session' });
+        expect(refused.body.error?.code).toBe('validation_failed');
+      }
+      await answer(auto.session.id, approval, { decision: 'deny' });
+      await result;
+    }
   });
 
-  it('auto asks where the organization lets no connector run unasked', async () => {
+  it('"for this session" lets later calls of the same tool through, and no other tool', async () => {
+    const one = await personal();
+    const auto = await turn(member, [one.id], 'auto');
+    const { result, approval } = await question(auto, one.whoami);
+    // The agent calls it twice at once: one answer is for both.
+    const twin = call(auto.client, one.whoami);
+    await until(async () => (await pending(auto.session.id)).length === 2, 'both questions');
+    const said = await answer(auto.session.id, approval, { decision: 'allow', remember: 'session' });
+    expect(said.status).toBe(200);
+    expect(await Promise.all([result, twin])).toEqual(['srv:member:m', 'srv:member:m']);
+    expect(await pending(auto.session.id)).toEqual([]);
+    expect(await statusOf(auto)).toBe('running');
+    expect(await call(auto.client, one.whoami)).toBe('srv:member:m');
+    const other = await question(auto, `${one.name}__echo_marker`);
+    await answer(auto.session.id, other.approval, { decision: 'deny' });
+    await other.result;
+
+    const elsewhere = await turn(member, [one.id], 'auto');
+    const there = await question(elsewhere, one.whoami);
+    await answer(elsewhere.session.id, there.approval, { decision: 'deny' });
+    await there.result;
+    // A rule that somebody sets afterwards is newer than the answer.
+    await gateway.setRule(member, one.id, { level: 'connector', tool: 'whoami_marker', effect: 'ask' });
+    const anew = await question(auto, one.whoami);
+    await answer(auto.session.id, anew.approval, { decision: 'deny' });
+    await anew.result;
+  });
+
+  it('a lock that comes later beats an answer for the session, and cannot be answered away', async () => {
     const one = await connector({ policy: asking });
-    await setDefaultEffect({ cap: ['deny', 'ask'] });
-    try {
-      expect(await outcome(await turn(member, [one.id], 'auto'), one.whoami)).toBe('asked');
-    } finally {
-      await setDefaultEffect({ cap: null });
+    const auto = await turn(member, [one.id], 'auto');
+    const first = await question(auto, one.whoami);
+    const lock = { level: 'connector', tool: 'whoami_marker', effect: 'ask', locked: true };
+    await gateway.setRule(admin, one.id, lock);
+    for (const remember of ['session', 'always']) {
+      const refused = await answer(auto.session.id, first.approval, { decision: 'allow', remember });
+      expect(refused.body.error?.code).toBe('not_allowed_by_policy');
     }
+    // A refused answer changed nothing: the question is still open.
+    expect((await answer(auto.session.id, first.approval, { decision: 'allow' })).status).toBe(200);
+    await first.result;
+    const second = await question(auto, one.whoami);
+    await answer(auto.session.id, second.approval, { decision: 'deny' });
+    await second.result;
+  });
+
+  it('"always" becomes the rule of the person, and counts in new sessions', async () => {
+    const shared = await connector({ policy: asking });
+    const own = await personal();
+    const auto = await turn(member, [shared.id, own.id], 'auto');
+    for (const one of [shared, own]) {
+      const { result, approval } = await question(auto, one.whoami);
+      await answer(auto.session.id, approval, { decision: 'allow', remember: 'always' });
+      expect(await result).toBe('srv:member:m');
+    }
+    const rules = await gateway.api.db.owner
+      .selectFrom('connector_tool_rules')
+      .select(['connector_id', 'user_id', 'tool', 'effect'])
+      .where('connector_id', 'in', [shared.id, own.id])
+      .execute();
+    const rule = { tool: 'whoami_marker', effect: 'allow' };
+    expect(rules).toHaveLength(2);
+    expect(rules).toEqual(
+      expect.arrayContaining([
+        // The person's own for a shared connector, and the only one that there is for a personal one.
+        { ...rule, connector_id: shared.id, user_id: auto.session.ownerUserId },
+        { ...rule, connector_id: own.id, user_id: null },
+      ]),
+    );
+    const next = await turn(member, [shared.id, own.id], 'auto');
+    expect(await call(next.client, shared.whoami)).toBe('srv:member:m');
+    expect(await call(next.client, own.whoami)).toBe('srv:member:m');
+    const other = await turn(member2, [shared.id], 'auto');
+    const result = call(other.client, shared.whoami);
+    const list = `${ORG}/sessions/${other.session.id}/approvals`;
+    const asked = await until(
+      async () => (await member2.get<{ items: Approval[] }>(list)).body.items[0],
+      'a question to the other member',
+    );
+    await member2.post(`${list}/${asked.id}`, { decision: 'deny' });
+    await result;
+  });
+
+  it('auto runs a tool that is marked as read-only where the connector allows those', async () => {
+    const one = await personal({ policy: { ...asking, allowReadOnly: true } });
+    const auto = await turn(member, [one.id], 'auto');
+    await toolNames(auto.client);
+    const before = await question(auto, one.whoami);
+    await answer(auto.session.id, before.approval, { decision: 'deny' });
+    await before.result;
+    await markReadOnly(one.id);
+    expect(await call(auto.client, one.whoami)).toBe('srv:member:m');
   });
 
   it('plan refuses a tool that is not known to only read, also an allowed one', async () => {
@@ -442,18 +583,7 @@ describe('permission modes', () => {
     );
     expect(await marker.calls()).toBe(before);
     expect(await deniedIn(session.id)).toMatchObject([{ code: 'plan_mode', tool: 'whoami_marker' }]);
-    // As if the connector had said so about its tools.
-    const { owner } = gateway.api.db;
-    const row = owner.selectFrom('connectors').select('tools').where('id', '=', one.id);
-    const tools = ((await row.executeTakeFirstOrThrow()).tools ?? []).map((tool) => ({
-      ...tool,
-      definition: { ...tool.definition, annotations: { readOnlyHint: true } },
-    }));
-    await owner
-      .updateTable('connectors')
-      .set({ tools: JSON.stringify(tools) })
-      .where('id', '=', one.id)
-      .execute();
+    await markReadOnly(one.id);
     expect(await call(client, one.whoami)).toBe('srv:member:m');
   });
 });

@@ -1,4 +1,5 @@
 import {
+  type AnswerApproval,
   type Approval,
   type CreateSession,
   Message,
@@ -137,8 +138,13 @@ export class Conversation {
     );
     return approval;
   }
-  decide(approval: Approval, decision: 'allow' | 'deny', by: Browser = this.browser): Promise<string> {
-    return by.refusal(`${this.path}/approvals/${approval.id}`, post({ decision }));
+  decide(
+    approval: Approval,
+    decision: AnswerApproval['decision'],
+    by: Browser = this.browser,
+    remember?: AnswerApproval['remember'],
+  ): Promise<string> {
+    return by.refusal(`${this.path}/approvals/${approval.id}`, post({ decision, remember }));
   }
 
   /** The newest generation of the machine. */

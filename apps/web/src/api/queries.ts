@@ -1,4 +1,5 @@
 import type {
+  AnswerApproval,
   ConnectorDetail,
   CreateConnector,
   CreateHarnessAccount,
@@ -753,6 +754,8 @@ export function useUpdateConnector(org: string, connectorId: string) {
   const { api } = useServices();
   return useMutation({
     mutationFn: (change: UpdateConnector) => api.updateConnector(org, connectorId, change),
+    // One after the other, so that the last choice is the one that stays.
+    scope: { id: `connector-${connectorId}` },
     onSuccess: useStoreConnector(org),
   });
 }
@@ -814,8 +817,25 @@ export function usePutConnectorToolRule(org: string, connectorId: string) {
   const { api } = useServices();
   return useMutation({
     mutationFn: (rule: PutConnectorToolRule) => api.putConnectorToolRule(org, connectorId, rule),
+    // One after the other, so that the last choice is the one that stays.
+    scope: { id: `connector-${connectorId}` },
     onSuccess: useStoreConnector(org),
   });
+}
+
+export function useAnswerApproval(org: string, sessionId: string) {
+  const { api } = useServices();
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (approvalId: string, answer: AnswerApproval) => {
+      await api.answerApproval(org, sessionId, approvalId, answer);
+      // It is a rule of the connector now, which a page may show.
+      if (answer.remember === 'always') {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org) });
+      }
+    },
+    [api, queryClient, org, sessionId],
+  );
 }
 
 /** What the agent of a session can reach. Everyone who can read the session can read this. */

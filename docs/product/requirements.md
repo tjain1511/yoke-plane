@@ -12,7 +12,7 @@ A condensed, numbered statement of what the product must do, drawn from `README.
 - R5a. A user can move a session to another provider profile between turns. The conversation moves; the old machine and its files do not, and the web app says so before.
 - R6. Background work continues when the dashboard or a remote client disconnects.
 - R7. Every harness presents the same conversation, progress, approvals, costs, logs, outputs and lifecycle controls. VM status, time to expiry and work that will be lost are visible.
-- R27. People choose the model, its reasoning effort and the permission mode (`auto`, `ask`, `plan`) in the chat, also in the middle of a conversation. Settings give the defaults and limit the choice. `auto` is the default.
+- R27. People choose the model, its reasoning effort and the permission mode (`auto`, `ask`, `plan`) in the chat, also in the middle of a conversation. Settings give the defaults and limit the choice. `auto` is the default. The modes are about the agent's own tools on the machine; for connectors see R13a.
 
 - R31. A person sees at any moment what happens in a session: which subagents and background tasks run, what each does, how the finished ones ended, and whether the agent itself works, waits or is idle; also after a reload. Where a harness does not report something, the page says so or shows nothing.
 
@@ -27,6 +27,7 @@ A condensed, numbered statement of what the product must do, drawn from `README.
 - R11. A user can register any compatible MCP server (remote HTTP or approved stdio) from the web app without a release, vendor-specific code or manual harness configuration.
 - R12. Personal registrations are private by default; admins can publish shared definitions. Sharing a definition never shares a login.
 - R13. Each tool call is authorised separately, bound to organization, user and session. Revocation blocks the next call, including in running sessions.
+- R13a. A connector's rule (allow, ask, deny) counts in every permission mode. `auto` never runs unasked what the connector says to ask about. Whoever is asked can allow a tool once, for the session, or always. The page of a connector shows what really happens.
 - R14. An unavailable connector does not block unrelated tools. Tools are the baseline; other MCP features need explicit checks.
 
 - Skills are generic in the same way: written or imported once, chosen for a session, and used by every harness. They give the agent instructions, not rights.

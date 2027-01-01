@@ -34,7 +34,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Models and modes | `GET /orgs/:org/harness-models?projectId=…`: for every enabled harness its models, efforts and permission modes, and what the settings leave of them | M9 |
 | Stream | `GET /orgs/:org/sessions/:id/events` (SSE) | M1 |
 | Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt` `{ keepBackground? }`, `POST …/turns/:turnId/send-now`, `POST …/turns/:turnId/activities/stop`, `POST …/activities/:activityId/stop`, `POST …/activities/:activityId/messages` | M1, M11 |
-| Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision }` | M1 |
+| Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision, remember?, answers? }`: `remember` is `session` or `always`, with `allow` and for an approval with `rememberable`; `answers` by the ID of the question, with `allow` and for an approval with `questions` | M1 |
 | Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only | M7 |
 | Providers | `GET|POST /orgs/:org/provider-profiles`, `PATCH …/:id` `{ name }` (a new name; 409 `conflict` when another profile has it, 404 for one that is removing), `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile) | M2, M4 |
 | Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id` | M2 |

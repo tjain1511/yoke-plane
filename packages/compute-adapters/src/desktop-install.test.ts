@@ -7,6 +7,7 @@ import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_BROWSER_COMMAND, DESKTOP_INSTALLER, desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
@@ -107,12 +108,13 @@ const stateIs = (wanted: string) =>
 
 describe('agent-browser on the machine', () => {
   /** Against a runtime that answers the same each time. */
-  async function command(answer: string, ...args: string[]) {
+  async function command(answer: string | (() => Promise<string>), ...args: string[]) {
     const heard: unknown[] = [];
     const runtime = createSocketServer((client) => {
       client.on('data', (line) => {
         heard.push(JSON.parse(String(line)));
-        client.end(answer);
+        if (typeof answer === 'string') client.end(answer);
+        else void answer().then((text) => client.end(text));
       });
     });
     await mkdir(join(root, 'run/user'), { recursive: true });
@@ -146,6 +148,19 @@ describe('agent-browser on the machine', () => {
     const link = await command('4455', 'open-link', url);
     expect(link).toMatchObject({ code: 0, stdout: `3:tab new ${url}:\n` });
     expect(link.heard).toEqual([{ kind: 'open', text: url }]);
+  });
+
+  it('says what it waits for, and nothing when it does not wait', async () => {
+    const late = async () => {
+      await sleep(2_500);
+      return '4455';
+    };
+    expect(await command(late, 'snapshot')).toMatchObject({
+      code: 0,
+      stdout: '1:snapshot:\n',
+      stderr: expect.stringMatching(/^Waiting for the browser.*not stuck/) as string,
+    });
+    expect(await command('4455', 'snapshot')).toMatchObject({ code: 0, stderr: '' });
   });
 
   it('says what an agent can do about each other answer', async () => {

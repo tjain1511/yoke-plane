@@ -57,6 +57,7 @@ Bound: 2 seconds from the request that revokes to the effect. For terminals and 
 | A personal token | Requests, streams | 18 ms |
 | A web session | Requests, streams | 18 ms |
 | A connector, or its credential | The next tool call in a running session | 63 ms |
+| A tool that was allowed for a session, by a lock or a changed rule | The next call asks again, in the mode `auto` too | not measured; asserted below 2 s |
 | A harness account | The next session or turn with it | 27 ms |
 | A provider profile | The next session on it | 21 ms |
 | API tokens turned off, a harness turned off, by a locked setting | Requests, streams; messages and new sessions | 52 ms |

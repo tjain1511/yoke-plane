@@ -1,5 +1,5 @@
 import { AssistantRuntimeProvider, ThreadPrimitive, useThreadViewport } from '@assistant-ui/react';
-import type { Activity, AgentAnswers, MachineView, Session, TurnChange } from '@yoke/contracts';
+import type { Activity, MachineView, Session, TurnChange } from '@yoke/contracts';
 import { Alert, Button, cn, EmptyState, ScrollEdge, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, MessageCircleQuestionMark, ShieldQuestion } from 'lucide-react';
 import {
@@ -14,7 +14,7 @@ import {
 import { AddRepositoryButton } from '../git/repository-list.tsx';
 import { errorMessage } from '../../api/api-error.ts';
 import { useSessionPlugins } from '../../api/plugins-queries.ts';
-import { useHarnessModels } from '../../api/queries.ts';
+import { useAnswerApproval, useHarnessModels } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useOnline } from '../../lib/use-online.ts';
 import { useServices } from '../../services.tsx';
@@ -183,6 +183,7 @@ export function ChatThread({
   onAboutChange,
 }: ChatThreadProps) {
   const { api, imageUrl } = useServices();
+  const answerApproval = useAnswerApproval(org, session.id);
   const [stopped, setStopped] = useState<{ turnId: string; keepBackground: boolean } | null>(null);
   const [askingToStop, setAskingToStop] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
@@ -285,9 +286,7 @@ export function ChatThread({
     shownTurn,
     imageUrl: (id) => previewOf(id) ?? imageUrl(org, session.id, id),
     canSend: blocked === null && turn === null,
-    answerApproval: async (approvalId: string, decision: 'allow' | 'deny', answers?: AgentAnswers) => {
-      await api.answerApproval(org, session.id, approvalId, { decision, answers });
-    },
+    answerApproval,
     openQuestions: new Set(asked),
     say:
       blocked === null

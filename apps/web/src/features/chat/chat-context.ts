@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { AgentAnswers, HarnessModelsView, MachineView, Session } from '@yoke/contracts';
+import type { AnswerApproval, HarnessModelsView, MachineView, Session } from '@yoke/contracts';
 import type { SessionAccess } from '../../lib/access.ts';
 import type { ConnectorNames } from '../connectors/connectors.ts';
 import type { Modes } from '../models/modes.ts';
@@ -31,7 +31,7 @@ export interface ChatContextValue {
   shownTurn: (item: TimelineItem) => Turn | undefined;
   /** Whether a new message can be sent now, so that "Retry" can be offered. */
   canSend: boolean;
-  answerApproval: (approvalId: string, decision: 'allow' | 'deny', answers?: AgentAnswers) => Promise<void>;
+  answerApproval: (approvalId: string, answer: AnswerApproval) => Promise<void>;
   /** The keys of those that the next message answers. */
   openQuestions: ReadonlySet<string>;
   /** Sends a message of the person. Null: not from here. */
