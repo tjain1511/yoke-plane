@@ -137,6 +137,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Changes of platform settings are in the platform's settings history, not in `audit_log`, which needs an organization. Refused attempts are only logged.
 - `audit_log.organization_id` is required, so events with no organization (a failed sign-in) cannot be recorded yet.
 - The rollout gates ran with the local provider and the scripted harness only. No Prometheus has read `/metrics`, and the alert thresholds are untested suggestions.
+- In one CI run of 2027-01-01 the gateway's integration tests all passed and then did not shut down within 30 seconds. Six runs of the same file did not repeat it, and the cause is not known.
 - The forwarding of `/hooks/` and `/mcp/` is checked with the production nginx configuration on the plain nginx image (`web-nginx` in the e2e stack), not with the built web image.
 - The repository has no licence file.
 
