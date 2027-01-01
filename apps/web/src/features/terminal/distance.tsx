@@ -30,7 +30,8 @@ export function Distance({
   container,
   className,
 }: DistanceProps) {
-  const whole = `${String(Math.round(totalMs))} ms`;
+  const ms = `${String(Math.round(totalMs))} ms`;
+  const text = word === undefined ? ms : `${word} · ${ms}`;
   const waiting = parts && (parts.relayMs ?? 0) + (parts.runtimeMs ?? 0);
   const rows: [string, number | null][] = [
     ['You and the server', totalMs - (machineMs ?? 0)],
@@ -43,14 +44,14 @@ export function Distance({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Distance: ${whole}`}
+          aria-label={`Distance: ${text}`}
           className={cn(
             'rounded-sm text-xs tabular-nums pointer-coarse:min-h-11 pointer-coarse:min-w-11',
             isSlow ? 'text-warning' : 'text-muted-foreground',
             className,
           )}
         >
-          {word === undefined ? whole : `${word} · ${whole}`}
+          {text}
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label="Where the time goes" container={container} className="grid gap-3">
