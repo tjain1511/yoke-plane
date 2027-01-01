@@ -154,6 +154,9 @@ exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 AGENT_BR
   /opt/yoke/desktop/agent-browser --config /opt/yoke/desktop/browser.json --cdp "$port" "$@"
 `;
 
+/** What opens a link for programs, where the image has nothing of that name. People and the agent have them. */
+const LINK_OPENERS = 'xdg-open sensible-browser x-www-browser www-browser';
+
 /**
  * Leaves the installer behind. Needs `fail` and the variables of `desktopEnv`, and the user `yoke`. Sets
  * `desktop` to what the runtime gets as `YOKE_DESKTOP`.
@@ -175,6 +178,10 @@ ${AGENT_BROWSER_COMMAND}COMMAND
   echo '{}' >/opt/yoke/desktop/browser.json
   chmod 0755 /opt/yoke/desktop/command
   ln -sf /opt/yoke/desktop/command /usr/local/bin/agent-browser
+  # The runtime writes this one, when it can open links.
+  for name in ${LINK_OPENERS}; do
+    command -v "$name" >/dev/null || ln -s "$DESKTOP_DIR/user/open" "/usr/local/bin/$name"
+  done
   if [ ! -p "$DESKTOP_DIR/request" ]; then rm -f "$DESKTOP_DIR/request"; mkfifo "$DESKTOP_DIR/request"; fi
   chown root:yoke "$DESKTOP_DIR/request"
   chmod 0620 "$DESKTOP_DIR/request"
