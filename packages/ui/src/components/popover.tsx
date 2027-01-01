@@ -18,10 +18,13 @@ export const PopoverClose = RadixPopover.Close;
 /** Has the dialog role, so give it an `aria-label` or `aria-labelledby`. */
 export const PopoverContent = forwardRef<
   ComponentRef<typeof RadixPopover.Content>,
-  ComponentPropsWithoutRef<typeof RadixPopover.Content>
->(function PopoverContent({ className, ...props }, ref) {
+  ComponentPropsWithoutRef<typeof RadixPopover.Content> & {
+    /** Where it goes instead of the page. Full screen shows nothing outside of its element. */
+    container?: HTMLElement | undefined;
+  }
+>(function PopoverContent({ className, container, ...props }, ref) {
   return (
-    <RadixPopover.Portal>
+    <RadixPopover.Portal container={container}>
       <RadixPopover.Content
         ref={ref}
         sideOffset={4}

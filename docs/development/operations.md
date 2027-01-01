@@ -25,6 +25,7 @@ Everything else gets 401. No label names an organization, a person, a session or
 | `yoke_http_request_duration_seconds` | api | `method`, `route`, `status`; no event streams |
 | `yoke_api_errors_total` | api | `code`: also what a limit refused, `rate_limited`, `quota_exceeded`, `budget_exceeded` |
 | `yoke_runtime_connections` | api | |
+| `yoke_access_delay_seconds` | api | `part`: round trips of open terminals and desktops to the `browser` and to the `machine`, and what the machine takes to `answer`. The same as percentiles for each connection is in the log line `how long the way of an access connection was` |
 | `yoke_turn_duration_seconds` | api | `harness`, `outcome` |
 | `yoke_turns_given_up_total` | api, worker | |
 | `yoke_approval_wait_seconds` | api, worker | `outcome`: `allowed`, `denied` (api), `expired` (worker) |

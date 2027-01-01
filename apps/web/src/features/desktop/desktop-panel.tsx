@@ -4,11 +4,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Copy, Hand, Maximize, Minimize, MousePointer2, RotateCw, Undo2, X } from 'lucide-react';
 import { lazy, type PointerEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { queryKeys } from '../../api/queries.ts';
+import { Distance } from '../terminal/distance.tsx';
 import { useMachinePower } from '../machine/machine-power.ts';
 import { progressOf, WakeAction } from '../machine/wake-action.tsx';
 import { DesktopKeyBar } from './desktop-key-bar.tsx';
 import { DesktopMenu } from './desktop-menu.tsx';
-import { distance, FAR_MS, pictureLevels, useDesktopPreferences } from './desktop-preferences.ts';
+import { pictureLevels, useDesktopPreferences } from './desktop-preferences.ts';
 import type { DesktopHandle } from './desktop-screen.tsx';
 import { STEP_TEXTS } from './desktop-texts.ts';
 import { PasteDialog } from './paste-dialog.tsx';
@@ -129,7 +130,7 @@ function OpenDesktop({
   const closeButton = useRef<HTMLButtonElement>(null);
   const isFull = useIsFullScreen(panel);
   const container = isFull && panel ? panel : undefined;
-  const { state, latency, grant, channel, active, hold, reconnect } = useDesktopConnection(
+  const { state, latency, distance, grant, channel, active, hold, reconnect } = useDesktopConnection(
     org,
     session.id,
     viewOnly,
@@ -142,7 +143,6 @@ function OpenDesktop({
   const hasClipboard = grant?.clipboard === true && !viewOnly;
   /** Undefined where the agent has no browser to share, as on a machine from before there was one. */
   const browser = session.machine?.browser;
-  const isFar = latency !== null && latency.totalMs >= FAR_MS;
 
   const ended = state.status === 'ended';
   useEffect(() => {
@@ -202,15 +202,14 @@ function OpenDesktop({
         <h2 className="text-sm font-medium max-sm:sr-only">Desktop</h2>
         <Status state={state} viewOnly={viewOnly} holding={holding} browser={browser} />
         {isConnected && latency && (
-          <span
-            title="A key or a click takes this long to the machine and back."
-            className={cn(
-              'text-xs tabular-nums max-sm:sr-only',
-              isFar ? 'text-warning' : 'text-muted-foreground',
-            )}
-          >
-            {`${distance(latency.totalMs)} · ${String(Math.round(latency.totalMs))} ms`}
-          </span>
+          <Distance
+            latency={latency}
+            word={distance ?? 'Good'}
+            isSlow={distance === 'Slow'}
+            answers="The screen"
+            note="The pointer moves at once. What it does on the screen takes this long."
+            container={container}
+          />
         )}
         <p className="ml-auto text-xs text-muted-foreground max-lg:sr-only">
           <kbd className="font-mono">F6</kbd> leaves the desktop
@@ -332,7 +331,7 @@ function OpenDesktop({
               viewOnly={viewOnly}
               stalled={!isConnected}
               size={preferences.size === 'match' && viewOnly ? 'fit' : preferences.size}
-              levels={pictureLevels(preferences.picture, isFar)}
+              levels={pictureLevels(preferences.picture, distance)}
               takesKeys={preferences.keys}
               onCopied={hasClipboard ? copy : null}
               onActive={active}

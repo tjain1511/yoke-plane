@@ -431,10 +431,12 @@ export async function steps(names, context) {
       await shell.printed.getByText('near-42').waitFor();
       // The second measurement knows the way to the machine too.
       await page.waitForTimeout(9_000);
-      await shell.distance.hover();
-      const parts = await page.getByRole('tooltip').first().innerText();
+      await shell.distance.click();
+      const details = page.getByRole('dialog', { name: 'Where the time goes' });
+      const parts = (await details.locator('dl').innerText()).replaceAll('\n', ' ');
       note(`${await shell.distance.getAttribute('aria-label')}; ${parts}`);
-      await page.mouse.move(5, 5, { steps: 5 });
+      await page.keyboard.press('Escape');
+      await details.waitFor({ state: 'detached' });
     });
     if (!shell) return;
     const { terminal, printed, enter, close } = shell;
