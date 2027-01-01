@@ -23,7 +23,7 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0017](0017-dynamic-secret-sources.md) | Secret sources read for every turn, and a credential endpoint in the machine | [0042](0042-connections.md) extends it |
 | [0018](0018-remote-access-relay.md) | Terminals and ports are relayed by the api, which can cut them | [0030](0030-typing-into-a-terminal-far-away.md), [0038](0038-ports-in-one-click.md), [0039](0039-ssh-through-the-control-plane.md) and [0040](0040-desktop-of-a-machine.md) extend it |
 | [0019](0019-extractive-restore-summary.md) | The restore summary is an extract, not written by a model | |
-| [0020](0020-single-instance-hosted-control-plane.md) | A hosted control plane on one machine: Caddy, a generated Dex administrator, secrets made on the machine | |
+| [0020](0020-single-instance-hosted-control-plane.md) | A hosted control plane on one machine: Caddy, a generated Dex administrator, secrets made on the machine | amended 2026-12-31: sign-in with Google |
 | [0021](0021-model-choice.md) | Models are listed by the adapter, chosen per session and fixed per turn | |
 | [0022](0022-auto-by-default.md) | Sessions run tools without asking by default | amended 2027-01-01: connectors ask by their rules in every mode |
 | [0023](0023-reported-cost-and-limits.md) | Cost is reported or computed, limits only as the CLI reports them | the part about limits is **superseded** by [0029](0029-live-limits.md) |
