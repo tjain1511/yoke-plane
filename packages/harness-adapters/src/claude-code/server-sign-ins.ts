@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { cleanEnv } from '../clean-env.ts';
 import { writeHomeFiles } from '../cli/home.ts';
 import { readJsonLines } from '../cli/json-lines.ts';
+import { killGroup } from '../cli/kill-group.ts';
 import { readObject } from '../cli/machine-servers.ts';
 import {
   checkAuthorizationUrl,
@@ -58,20 +59,6 @@ const environment = ({ home, baseEnv = process.env, proxy }: ServerSignInOptions
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     ...(proxy !== undefined && { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: '' }),
   });
-
-/** Its process group, so that whatever it started ends with it. */
-async function kill(child: ChildProcess): Promise<void> {
-  const { pid } = child;
-  if (pid === undefined) return;
-  const over = child.exitCode !== null || child.signalCode !== null;
-  const closed = over ? undefined : new Promise((resolve) => child.once('close', resolve));
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-  }
-  await closed;
-}
 
 export const claudeCodeServerSignIns: ServerSignIns = {
   start: async (server, options) => {
@@ -200,7 +187,7 @@ class ServerLogin implements ServerSignIn {
     const kept = entryOf(await readFurnished(this.#home), this.#server);
     if (kept) return JSON.stringify(kept);
     if (this.#startError) throw this.#failure();
-    const refused = new URL(returnAddress).searchParams.has('error');
+    const refused = URL.parse(returnAddress)?.searchParams.has('error');
     throw refused
       ? new SignInError('refused', 'the server did not let you in')
       : new SignInError(
@@ -240,7 +227,7 @@ class ServerLogin implements ServerSignIn {
   }
 
   end(): Promise<void> {
-    return kill(this.#child);
+    return killGroup(this.#child);
   }
 }
 
@@ -275,7 +262,7 @@ async function listTools(server: RemoteServer, options: ServerSignInOptions): Pr
     const request = { type: 'control_request', request_id: id, request: { subtype } };
     if (child.stdin.writable) child.stdin.write(`${JSON.stringify(request)}\n`);
   };
-  const timer = setTimeout(() => void kill(child), stepTimeoutMs);
+  const timer = setTimeout(() => void killGroup(child), stepTimeoutMs);
   try {
     send('start', 'initialize');
     send('look', 'mcp_status');
@@ -294,6 +281,6 @@ async function listTools(server: RemoteServer, options: ServerSignInOptions): Pr
     throw unavailable('Claude Code did not list the tools of the server');
   } finally {
     clearTimeout(timer);
-    await kill(child);
+    await killGroup(child);
   }
 }
