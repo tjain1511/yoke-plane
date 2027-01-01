@@ -1,6 +1,6 @@
 # Previews
 
-What an agent made can be looked at beside the conversation, in **Files** (what is on the machine now, so the machine has to run) and in **Outputs** (what was kept, also after the session).
+What an agent made can be looked at beside the conversation, in **Files** (what is on the machine now, so the machine has to run) and under **Overview → Artifacts** (what was kept, also after the session).
 
 | File | Shown as |
 | --- | --- |

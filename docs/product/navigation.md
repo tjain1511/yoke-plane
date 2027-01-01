@@ -56,7 +56,7 @@ Sent messages show the same Markdown as answers, with the line breaks that were 
 
 ## The panel of a session
 
-Everything about a session apart from its conversation is in one panel on its right, with the tabs **Overview**, **Files**, **Changes**, **Outputs** and **Access**. A button in the header opens and closes it, and has a dot when something in it needs somebody. While it is closed nothing of it is on the page. [What is where, and why](session-panel.md).
+Everything about a session apart from its conversation is in one panel on its right, with the tabs **Overview**, **Files**, **Changes** and **Access**. A button in the header opens and closes it, and has a dot when something in it needs somebody. While it is closed nothing of it is on the page. [What is where, and why](session-panel.md).
 
 ## The machine of a session
 

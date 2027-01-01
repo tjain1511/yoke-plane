@@ -148,22 +148,27 @@ export function workspaceSteps(context, tools) {
       );
       assert.ok((await events()).some(({ type }) => type === 'artifact.saved'));
 
-      await open('view=outputs');
-      for (const name of [DIRECTORY, SECOND_DIRECTORY]) {
-        await panel()
-          .getByRole('heading', { name: new RegExp(`^Branches.*${name}`) })
-          .waitFor();
-      }
-      await look(page, picture('workspace-outputs'));
+      await open('view=overview');
+      await panel().getByRole('list', { name: 'Artifacts' }).waitFor();
+      await look(page, picture('workspace-artifacts'));
       await end(session());
-      await page.reload();
+      await open('view=history');
+      for (const name of [DIRECTORY, SECOND_DIRECTORY]) {
+        for (const title of ['Commits not pushed', 'Branches']) {
+          await panel()
+            .getByRole('heading', { name: new RegExp(`^${title}.*${name}`) })
+            .waitFor({ timeout: START });
+        }
+      }
+      await look(page, picture('workspace-history-after-the-end'));
+      await open('view=overview');
       await panel()
         .getByRole('list', { name: 'Artifacts' })
         .getByRole('button')
         .filter({ hasText: 'summary.md' })
         .click();
       await panel().getByText('What was done').waitFor({ timeout: START });
-      await look(page, picture('workspace-outputs-after-the-end'));
+      await look(page, picture('workspace-artifact-after-the-end'));
       await log(page).waitFor();
     });
 

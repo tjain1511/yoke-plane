@@ -84,9 +84,9 @@ describe('the workspace', () => {
     await workspace.findByRole('tree', { name: 'Files of the workspace' });
     expect(router.state.location.search).toEqual({ view: 'files' });
     expect(screen.getByRole('log', { name: 'Conversation' })).toBeVisible();
-    await user.click(workspace.getByRole('tab', { name: 'Outputs' }));
+    await user.click(workspace.getByRole('tab', { name: 'Overview' }));
     expect(await workspace.findByRole('list', { name: 'Artifacts' })).toBeVisible();
-    expect(router.state.location.search).toMatchObject({ view: 'outputs' });
+    expect(router.state.location.search).toMatchObject({ view: 'overview' });
     await user.click(workspace.getByRole('button', { name: 'Hide the panel' }));
     expect(screen.queryByRole('tabpanel')).toBeNull();
     expect(router.state.location.search).toEqual({});
@@ -105,16 +105,33 @@ describe('the workspace', () => {
     expect(screen.queryByRole('complementary', { name: 'Session panel' })).toBeNull();
   });
 
-  it('says why there are no files, and leads to the outputs', async () => {
+  it('says why there are no files, and leads to the artifacts', async () => {
     const paused = { ...session, machine: machine(now, { status: 'paused' }) };
     const { user, server } = await open('?view=files', { shown: paused });
     const workspace = await panel();
     expect(await workspace.findByText('The machine is paused')).toBeVisible();
-    await user.click(workspace.getByRole('button', { name: 'Show the outputs' }));
+    await user.click(workspace.getByRole('button', { name: 'Show the artifacts' }));
     expect(await workspace.findByText('Summary of the export')).toBeVisible();
-    // What only the machine knows is not a link now.
-    expect(workspace.queryByRole('button', { name: 'main' })).toBeNull();
+    expect(workspace.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     expect(asked(server)).toEqual([]);
+  });
+
+  it.each([
+    ['paused', { ...session, machine: machine(now, { status: 'paused' }) }, 'The machine is paused'],
+    ['gone', { ...session, machine: null }, 'There is no machine'],
+  ])('keeps the branches and what was not pushed when the machine is %s', async (_name, shown, notice) => {
+    const { server, container } = await open('?view=history', { shown });
+    const workspace = await panel();
+    expect(await workspace.findByText(notice)).toBeVisible();
+    const unpushed = workspace.getByRole('list', { name: 'Commits not pushed' });
+    expect(within(unpushed).getAllByRole('listitem')).toHaveLength(2);
+    const branches = workspace.getByRole('list', { name: 'Branches' });
+    expect(within(branches).getAllByRole('listitem')[0]).toHaveTextContent(
+      /csv-exportOnly here2 commits ahead of main, 2 not pushed/,
+    );
+    expect(workspace.getByText(/^Branches and commits as of/)).toBeVisible();
+    expect(asked(server)).toEqual([]);
+    expect(await axeViolations(container)).toEqual([]);
   });
 });
 
@@ -211,6 +228,8 @@ describe('changes and history', () => {
     const { user, router } = await open('?view=history');
     const workspace = await panel();
     const commits = await workspace.findByRole('list', { name: 'Commits' });
+    expect(workspace.getByText('Only here')).toBeVisible();
+    expect(workspace.getByText('2 commits ahead of main, 2 not pushed')).toBeVisible();
     expect(within(commits).getAllByRole('button')).toHaveLength(30);
     await user.click(workspace.getByRole('button', { name: 'Show older commits' }));
     await waitFor(() => {
@@ -226,15 +245,20 @@ describe('changes and history', () => {
   });
 });
 
-describe('the outputs', () => {
-  it('names the branches, and shows and deletes an artifact', async () => {
-    const { user, server } = await open('?view=outputs');
+describe('the artifacts', () => {
+  it('are listed in Overview, a few at first, and one is shown and deleted there', async () => {
+    const { user, server, router } = await open('?view=outputs');
     const workspace = await panel();
-    const branches = await workspace.findByRole('list', { name: 'Branches' });
-    expect(within(branches).getAllByRole('listitem')[0]).toHaveTextContent(
-      /csv-exportOnly here2 commits ahead of main, 2 not pushed/,
-    );
+    const artifacts = await workspace.findByRole('list', { name: 'Artifacts' });
+    expect(workspace.queryByRole('list', { name: 'Branches' })).toBeNull();
+    expect(within(artifacts).getAllByRole('listitem')).toHaveLength(5);
+    await user.click(workspace.getByRole('button', { name: 'Show all 10' }));
+    expect(within(artifacts).getAllByRole('listitem')).toHaveLength(10);
     await user.click(workspace.getByRole('button', { name: /^New logo/ }));
+    expect(router.state.location.search).toMatchObject({ view: 'outputs' });
+    expect(workspace.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(await workspace.findByRole('button', { name: 'Back to Overview' }));
+    await user.click(await workspace.findByRole('button', { name: /^New logo/ }));
     const id = '00000000-0000-4000-8041-000000000003';
     expect(await workspace.findByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
@@ -268,13 +292,16 @@ describe('the outputs', () => {
         Response.json(
           (body as WorkspaceQuery).kind === 'overview'
             ? { kind: 'overview', ...overview }
-            : { kind: 'compare', files: [], total: 0 },
+            : (body as WorkspaceQuery).kind === 'log'
+              ? { kind: 'log', commits: [], nextOffset: null }
+              : { kind: 'compare', files: [], total: 0 },
         ),
       );
-    await router.navigate({ to: '.', search: { view: 'outputs' } });
+    await router.navigate({ to: '.', search: { view: 'history' } });
     const workspace = await panel();
-    const shown = await workspace.findByRole('list', { name: 'Branches' });
-    expect(within(shown).getByRole('listitem')).toHaveTextContent(/^mainPartly pushed1 not pushed$/);
+    expect((await workspace.findByText('Partly pushed')).parentElement).toHaveTextContent(
+      /^Partly pushed1 not pushed$/,
+    );
     await router.navigate({ to: '.', search: { view: 'changes' } });
     expect(await workspace.findByText('main compared with the pushed main')).toBeVisible();
   });
@@ -284,7 +311,7 @@ describe('the outputs', () => {
     const { user } = await open('?view=files', { shown, role: 'admin' });
     const workspace = await panel();
     expect(await workspace.findByText('Only the owner sees the files')).toBeVisible();
-    await user.click(workspace.getByRole('button', { name: 'Show the outputs' }));
+    await user.click(workspace.getByRole('button', { name: 'Show the artifacts' }));
     await user.click(await workspace.findByRole('button', { name: /^Example of a report/ }));
     expect(workspace.queryByRole('button', { name: 'Delete' })).toBeNull();
   });

@@ -11,11 +11,11 @@ export const RANGE_NAMES: Record<Range, string> = {
 
 type Reason = NonNullable<SessionOutputs['files']['reason']>;
 
-/** Why nobody can look at the machine now. What the control plane has is in the outputs. */
+/** Why nobody can look at the machine now. What the control plane has is among the artifacts and the commits. */
 export const UNAVAILABLE: Record<Reason, { title: string; text: string }> = {
   not_owner: {
     title: 'Only the owner sees the files',
-    text: 'You can read the conversation and the outputs of this session.',
+    text: 'You can read the conversation and the artifacts of this session.',
   },
   turned_off: {
     title: 'Files are turned off',
@@ -23,7 +23,7 @@ export const UNAVAILABLE: Record<Reason, { title: string; text: string }> = {
   },
   no_machine: {
     title: 'There is no machine',
-    text: 'The files were on the machine and went with it. What was kept is in the outputs.',
+    text: 'The files were on the machine and went with it. What was kept is among the artifacts.',
   },
   machine_paused: {
     title: 'The machine is paused',

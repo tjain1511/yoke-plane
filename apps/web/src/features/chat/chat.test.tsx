@@ -1720,19 +1720,29 @@ describe('the panel of a session', () => {
     expect(await section('Repositories')).toHaveTextContent('No repository');
   });
 
-  it('only counts the outputs in Overview, and leads to their tab', async () => {
+  it('has the artifacts below the repositories, and no tab for outputs', async () => {
     wide();
-    const { user } = await openChat({ server: answers() });
+    await openChat({ server: answers() });
     const overview = within(await openTab('Overview'));
-    expect(overview.queryByRole('region', { name: 'Artifacts' })).toBeNull();
-    await user.click(await overview.findByRole('button', { name: /^Outputs/ }));
-    expect(shown()).toHaveAccessibleName('Outputs');
+    expect(await overview.findByRole('region', { name: 'Artifacts' })).toBeVisible();
+    const sections = overview.getAllByRole('region');
+    expect(sections).toHaveLength(3);
+    for (const [index, name] of ['Agent', 'Repositories', 'Artifacts'].entries()) {
+      expect(sections[index]).toHaveAccessibleName(name);
+    }
+    expect(within(screen.getByRole('tablist', { name: 'Session panel' })).getAllByRole('tab')).toHaveLength(
+      4,
+    );
   });
 
   it('says the name of a tab that has only room for its picture, and what its mark means', async () => {
     wide();
     await openChat();
     await openTab('Overview');
+    act(() => {
+      tab('Overview').focus();
+    });
+    expect(screen.queryByRole('tooltip')).toBeNull();
     act(() => {
       tab('Files').focus();
     });
@@ -1785,7 +1795,7 @@ describe('the panel of a session', () => {
     act(() => {
       tab('Overview').focus();
     });
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
     expect(tab('Access')).toHaveFocus();
     expect(shown()).toHaveAccessibleName('Overview');
     await user.keyboard('{Enter}');
@@ -1799,7 +1809,7 @@ describe('the panel of a session', () => {
     const widthOf = () => panel()?.style.width;
     const before = widthOf();
     expect(before).toContain('rem');
-    for (const name of ['Files', 'Changes', 'Outputs', 'Access']) {
+    for (const name of ['Files', 'Changes', 'Access']) {
       await user.click(tab(name));
       expect(widthOf()).toBe(before);
     }
@@ -1856,7 +1866,7 @@ describe('the panel of a session', () => {
     });
     await user.click(toggle());
     expect(tab('Overview')).toHaveAccessibleDescription('Something here does not work yet');
-    expect(tab('Outputs')).not.toHaveAccessibleDescription();
+    expect(tab('Changes')).not.toHaveAccessibleDescription();
   });
 });
 

@@ -50,10 +50,10 @@ export function Unavailable() {
             variant="link"
             className="h-auto p-0 text-sm"
             onClick={() => {
-              go({ view: 'outputs' });
+              go({ view: 'overview' });
             }}
           >
-            Show the outputs
+            Show the artifacts
           </Button>
         </div>
       }
