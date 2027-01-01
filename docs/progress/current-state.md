@@ -48,9 +48,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
 - A real phone, Safari and Firefox as the browser of a person, a screen reader.
-- Waking and pausing a machine without a message, on the hosted installation: seen at Daytona and EC2 as part of the check of the browser, not with every harness.
-- What a repository names for Antigravity: tried with the real CLI and a stand-in for the model, not on the installation.
-- Six corrections of background work, and the newest notes to the agent about the shared browser, have tests and were not seen on the installation yet.
+- Two corrections of 2027-01-01 that have tests and wait for a deployment: **Pause machine**, **Wake machine** and **Start machine** in the lists of sessions, and the words beside what a stop of Antigravity ended.
 
 What each task still lacks is in [tasks.md](tasks.md).
 
@@ -70,6 +68,10 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Streamed text stays in the event log after its message is complete, so a snapshot holds finished answers twice. Dropping it would lose the text of failed and stopped turns.
 - A command that an agent detaches itself, with `&` or `nohup`, is only shown as a process of the machine: no harness reports it. `gpt-6-luna` did that by itself when it was asked for something "in the background".
 - Stop of Antigravity ends everything it runs. The other two end the main agent alone.
+- **A forgotten background command keeps its machine awake** until the longest life of the machine, whatever the idle time is: its turn stays open. Claude Code ends such a command after 30 minutes and tells its model, which may start it again by itself, then for two hours. Codex and Antigravity had no limit within an hour. **Stop all** ends it. At the end the page says "Ended with the machine" and that the turn was stopped while the agent was working, and asks to send the message again, also when the message was answered long before.
+- "Send now" gives `gpt-6-luna` the message at once, but it goes on waiting for the command it runs, and in six of six tries it then answered the first request only.
+- `gpt-6-luna` sometimes declines to start long commands or agents. Asked a second time it does.
+- **Stop all** with Antigravity: a subagent whose command is stopped first can end as "finished", with "Waiting for the command to finish." as its result.
 - Antigravity: the list of models is the same for every login, and one may offer less: then the turn fails and names what the login has. Only Helium and Hydrogen ran with a real login (decision 0033). One stored login was used from servers; what Google does with that over time is not known.
 - Commands that Codex runs on Daytona do not find `node` and `codex` by name (seen 2026-12-30): it runs them with `/bin/sh -lc`, and a login shell takes the `PATH` of the image. They are in `/opt/yoke/harness/bin` and `/opt/yoke/node-<version>/bin`. Not looked at since.
 - The sign-in service reads the words that `agy` 1.6.6 prints. A new version has to be tried first (`packages/harness-adapters/README.md`).
@@ -151,9 +153,35 @@ Newest first. Commits and runs are those of the time. Everything ran at Daytona 
 
 Codex 0.179.0 with a stand-in model and stand-in MCP servers, in a container (`codex-servers.live.test.ts`, and `server-sign-ins.live.test.ts` through the proxy of the sign-in service). A server added with `codex mcp add` in a terminal was used in the next turn, and a sign-in made there was renewed in a turn and given back. A server of `.codex/config.toml` was not started in any mode until it was enabled, and was offered again after it changed. A connector that Codex connects to followed allow, ask and deny in Plan, Ask and Auto; its refresh token was in no file of the machine, and a turn went on with a new access after the server had refused the old one. With the approval policy `never` Codex called MCP tools unasked, so the adapter does not use it with such a connector. These tests do not run in CI; those of reading the definitions and of lending sign-ins do. Not tried on the hosted installation, nor with a real model or a real server.
 
+### 2027-01-01 · What was promised, with real models
+
+On the hosted installation at `08f6dc4`, with Haiku 5.5, `gpt-6-luna` and Gemini 4 Hydrogen, at Daytona unless it says otherwise. The names are steps of `e2e/hosted-live.sh`.
+
+| | Claude Code | Codex | Antigravity |
+| --- | --- | --- | --- |
+| Three messages beside a subagent and a command, questions, **Stop all** (`background-messages`) | passes | passes | passes, with one answer 422 in the console, not explained |
+| "Send now" | answered after 2.4 s; it was 50 s | with the agent after 1.1 s, not answered | answered after 11.4 s, after the running step |
+| Panel, output, subagent, stop, what was left behind (`background`) | passes | passes | passes |
+| A forgotten server, idle time 60 s, longest life one hour | awake; ended by the CLI after 30 minutes, started again by the model | awake | awake |
+| `/clear`: the fact is unknown, the file is there (`clear`) | passes | passes | passes |
+| A connector set to Ask, in Auto (`connector-rules`) | passes | passes | passes |
+| A connection that cannot be used (`connection-refused`) | passes | passes | passes |
+| A repository with settings, hooks and servers (`repository-settings`) | not used, back afterwards | not used, not offered | not used, its server offered |
+| Pause, then **Terminal** and **Desktop** (`desktop-wake`) | 8 s, 9 s; at EC2 26 s, 77 s | 9 s, 12 s | 10 s, 12 s |
+| A new machine after the end of one (`machine-again`) | passes, also at EC2 | not run | not run |
+| The panel (`panel-tour`) | passes, also at EC2 | passes | passes |
+| Files, commits, outputs, previews (`files-view`, `history-view`, `outputs-view`, `previews-view`) | passes | not run | not run |
+| First use of the browser | asked a person after 94 s | at Railway it waited 89 s and went on; `ask-person` only when told | asked a person after 113 s |
+
+Also `machine-servers` passed again. In All sessions (`sessions-list`), pinning, renaming, archiving two at once and ending one passed.
+
+**Found and fixed, not deployed yet:** **Pause machine** in the lists said that the machine was pausing and asked nothing of the server; waking and starting there had the same fault. After a stop of Antigravity one of its commands was called "Stopped by the agent".
+
+**Runs that did not count:** in three, Codex declined to start the background work; in two at the first use of the browser, one at Railway, it ended without asking for a person. The steps now ask again in the first case.
+
 ### 2027-01-01 · Settings that a repository has for Claude Code and Codex
 
-With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logins: a repository could have the login of Claude Code sent to an address of its choice, the subscription token too, in Plan, Ask and Auto, and could run commands; with Codex it started servers in Auto. This was so since the first version of each adapter. Now neither happens. 31 tests with the real CLIs pass; of the 28 for these two, 23 fail with the adapters as they were, and the other five hold what was right before. They do not run in CI; the tests of the files that are away, of the flags and of the list of keys do. Not tried on the hosted installation, and not with real logins. [0054](../architecture/decisions/0054-settings-of-a-repository.md) has the rule, the list and the limits.
+With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logins: a repository could have the login of Claude Code sent to an address of its choice, the subscription token too, in Plan, Ask and Auto, and could run commands; with Codex it started servers in Auto. This was so since the first version of each adapter. Now neither happens. 31 tests with the real CLIs pass; of the 28 for these two, 23 fail with the adapters as they were, and the other five hold what was right before. They do not run in CI; the tests of the files that are away, of the flags and of the list of keys do. [0054](../architecture/decisions/0054-settings-of-a-repository.md) has the rule, the list and the limits.
 
 ### 2027-01-01 · Programs that a repository names for Antigravity
 

@@ -249,6 +249,27 @@ describe('the menu of a row', () => {
   });
 });
 
+describe('the machine from the menu of a row', () => {
+  const paused = item(5, { machine: { ...running, status: 'paused' } });
+  const neverHad = item(6);
+  it.each([
+    ['Pause machine', one, 'pause', 'The machine is pausing', undefined],
+    ['Wake machine', paused, 'wake', 'The machine is waking up', { startNew: false }],
+    ['Start machine', neverHad, 'wake', 'The machine is starting', { startNew: true }],
+  ])('%s asks the server, and then says so', async (label, session, command, said, body) => {
+    const asked: unknown[] = [];
+    const server = serverWith([session]).on(`POST ${pathOf(session)}/machine/${command}`, (request) => {
+      asked.push(request.body);
+      return Response.json({ ...example, ...session }, { status: 202 });
+    });
+    const { user } = open(server);
+    await user.click(await more(session.title));
+    await user.click(screen.getByRole('menuitem', { name: new RegExp(`^${label}`) }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(asked).toEqual([body]);
+  });
+});
+
 describe('several at once', () => {
   const start = async (server: FakeServer, search?: string) => {
     const view = open(server, search);
