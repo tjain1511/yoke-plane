@@ -17,6 +17,13 @@ interface Grant {
 export class OAuthMcpServer {
   /** How long an access token is good for. */
   lifetimeSeconds = 3_600;
+  /** Marks its tool as one that Antigravity gives to the agent directly. */
+  isAlwaysLoaded = false;
+  /**
+   * An application that somebody registered there by hand. Then the server registers nobody, and lets nobody
+   * else in.
+   */
+  application: { clientId: string; clientSecret: string | null; redirectAddress: string } | null = null;
   /** What was done, in order: `register`, `token`, `refresh`, `reuse` and `call`. */
   readonly log: string[] = [];
   /** Every code and token that it gave out. */
@@ -76,15 +83,19 @@ export class OAuthMcpServer {
         issuer: this.#origin,
         authorization_endpoint: `${this.#origin}/authorize`,
         token_endpoint: `${this.#origin}/token`,
-        registration_endpoint: `${this.#origin}/register`,
+        ...(!this.application && { registration_endpoint: `${this.#origin}/register` }),
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
-        token_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: this.application?.clientSecret
+          ? ['client_secret_post']
+          : ['none'],
       });
-    } else if (url.pathname === '/register') {
+    } else if (url.pathname === '/register' && !this.application) {
       this.log.push('register');
       json({ ...(JSON.parse(body) as object), client_id: 'synthetic-client' }, 201);
+    } else if (url.pathname === '/authorize' && !this.#isKnown(url.searchParams)) {
+      json({ error: 'invalid_client' }, 400);
     } else if (url.pathname === '/authorize') {
       const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
       const code = `code-${randomUUID()}`;
@@ -103,6 +114,15 @@ export class OAuthMcpServer {
     } else response.writeHead(404).end();
   }
 
+  /** A browser that comes with the client, and the redirect address that it was registered with. */
+  #isKnown(query: URLSearchParams): boolean {
+    const { clientId, redirectAddress } = this.application ?? {};
+    return (
+      !this.application ||
+      (query.get('client_id') === clientId && query.get('redirect_uri') === redirectAddress)
+    );
+  }
+
   #grant(family: string, json: (value: unknown) => void): void {
     const expiresAt = Date.now() + this.lifetimeSeconds * 1_000;
     const grant = { family, access: `access-${randomUUID()}`, refresh: `refresh-${randomUUID()}`, expiresAt };
@@ -116,6 +136,15 @@ export class OAuthMcpServer {
     const refused = () => {
       json({ error: 'invalid_grant' }, 400);
     };
+    const { application } = this;
+    const isIt =
+      !application ||
+      (form.get('client_id') === application.clientId &&
+        form.get('client_secret') === application.clientSecret);
+    if (!isIt) {
+      json({ error: 'invalid_client' }, 401);
+      return;
+    }
     if (form.get('grant_type') === 'refresh_token') {
       const token = form.get('refresh_token') ?? '';
       const reused = this.#used.get(token);
@@ -188,7 +217,8 @@ export class OAuthMcpServer {
       });
     } else if (method === 'tools/list') {
       const inputSchema = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] };
-      say({ tools: [{ name: 'stamp', description: 'Stamps a text.', inputSchema }] });
+      const _meta = this.isAlwaysLoaded ? { 'antigravity/alwaysLoad': true } : undefined;
+      say({ tools: [{ name: 'stamp', description: 'Stamps a text.', inputSchema, _meta }] });
     } else if (method === 'tools/call') {
       this.log.push('call');
       say({ content: [{ type: 'text', text: `signed-in:${JSON.stringify(params.arguments)}` }] });

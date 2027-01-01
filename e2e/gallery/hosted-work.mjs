@@ -14,6 +14,7 @@ import { remote } from './hosted-remote.mjs';
 import { desktop } from './hosted-desktop.mjs';
 import { repositories } from './hosted-repositories.mjs';
 import { profiles } from './hosted-profiles.mjs';
+import { promises } from './hosted-promises.mjs';
 import { sweep } from './hosted-sweep.mjs';
 import { button, done, log, look, problems, readTerminal, send } from './real-browser.mjs';
 
@@ -924,6 +925,7 @@ export async function steps(names, context) {
     ...skillsAndConnectors(context, tools),
     ...pluginSteps(context, tools),
     ...background(context, tools),
+    ...promises(context, tools),
     ...{ chat, terminal, limits, activity, risk, theme, lights, programs, 'sign-in': signIn },
     'terminal-tabs': ways.terminalTabs,
     'ports-auto': ways.portsAuto,

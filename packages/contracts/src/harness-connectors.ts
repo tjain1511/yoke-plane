@@ -8,6 +8,15 @@ import { ConnectorSignInStatus } from './connector-sign-ins.ts';
  * program in the sign-in service, and all their sessions with the harness use it.
  */
 
+/** A port on the machine of whoever signs in. Nothing has to listen there: the address is copied. */
+export const CallbackPort = z.number().int().min(1_024).max(65_535);
+const ANTIGRAVITY_PAGE = 'https://antigravity.google/oauth-callback';
+/** Antigravity does not: it always uses a page of its vendor, which shows a code. */
+export const waitsAtPort = (harness: HarnessKind): boolean => harness !== 'antigravity';
+/** What a client has to be registered with at the server, for the program of a harness. */
+export const harnessRedirectAddress = (harness: HarnessKind, port: number): string =>
+  waitsAtPort(harness) ? `http://localhost:${String(port)}/callback` : ANTIGRAVITY_PAGE;
+
 /** How the caller is signed in for the sessions of one harness. Never holds a token. */
 export const ConnectorHarnessView = z.object({
   harness: HarnessKind,
@@ -22,29 +31,36 @@ export type StartConnectorHarnessSignIn = z.infer<typeof StartConnectorHarnessSi
 
 export const ConnectorHarnessSignInStart = z.object({
   id: Id,
-  /** A page of the connector's server. It sends the browser to an address that does not open. */
+  /** A page of the connector's server. What the browser shows in the end is the answer. */
   authorizationUrl: z.url({ protocol: /^https?$/ }),
   expiresAt: Timestamp,
 });
 export type ConnectorHarnessSignInStart = z.infer<typeof ConnectorHarnessSignInStart>;
 
-/** What the browser shows as its address in the end. Holds a one-time code. */
+const RETURN_PAGES = ['http://localhost', 'http://127.0.0.1'];
+function isReturnAddress(text: string): boolean {
+  const url = URL.parse(text);
+  // The page of Antigravity shows the code by itself, without an address.
+  if (!url) return !text.includes('://');
+  const isPage =
+    RETURN_PAGES.includes(`${url.protocol}//${url.hostname}`) ||
+    `${url.origin}${url.pathname}` === ANTIGRAVITY_PAGE;
+  return isPage && (url.searchParams.has('code') || url.searchParams.has('error'));
+}
+
+/**
+ * What the browser shows in the end: for most harnesses an address at which nothing opens, for Antigravity a
+ * page with a code. Holds a one-time code.
+ */
 const ReturnAddress = z
   .string()
   .trim()
+  .min(1)
   .max(4_000)
-  .regex(/^[\x21-\x7e]+$/, 'must be one address, without spaces')
-  .refine(
-    (text) => {
-      const url = URL.parse(text);
-      return (
-        url?.protocol === 'http:' &&
-        ['localhost', '127.0.0.1'].includes(url.hostname) &&
-        (url.searchParams.has('code') || url.searchParams.has('error'))
-      );
-    },
-    { error: 'must be the address that starts with http://localhost and has a code in it' },
-  );
+  .regex(/^[\x21-\x7e]+$/, 'must be one address or code, without spaces')
+  .refine(isReturnAddress, {
+    error: 'must be the address that starts with http://localhost and has a code in it, or the code',
+  });
 export const FinishConnectorHarnessSignIn = z.strictObject({ returnAddress: ReturnAddress });
 export type FinishConnectorHarnessSignIn = z.infer<typeof FinishConnectorHarnessSignIn>;
 
@@ -78,6 +94,11 @@ export const MachineSignIn = z.object({
   name: z.string().max(100),
   url: z.string().max(2_000),
   place: SignInPlace,
+  /**
+   * Why it cannot be kept. `not_renewable`: it ends soon, and nothing renews it. `needs_more`: the server
+   * gets more than an address there, for example a header. Null: it can be.
+   */
+  problem: z.enum(['not_renewable', 'needs_more']).nullable(),
 });
 export type MachineSignIn = z.infer<typeof MachineSignIn>;
 
@@ -85,7 +106,7 @@ export const MachineSignIns = z.object({ items: z.array(MachineSignIn).max(100) 
 export type MachineSignIns = z.infer<typeof MachineSignIns>;
 
 /** Keeps one of them for all sessions of its person with the same harness. */
-export const KeepMachineSignIn = z.strictObject(MachineSignIn.shape);
+export const KeepMachineSignIn = z.strictObject(MachineSignIn.omit({ problem: true }).shape);
 export type KeepMachineSignIn = z.infer<typeof KeepMachineSignIn>;
 export const KeptMachineSignIn = z.object({
   connectorId: Id,
@@ -172,8 +193,29 @@ export const ServerTool = z.object({
 });
 export type ServerTool = z.infer<typeof ServerTool>;
 
+/**
+ * How the program introduces itself to a server that it does not know yet. Without a client it registers
+ * itself. Holds a secret. Only to start with: what it keeps of a sign-in has the client in it.
+ */
+export const ServerOAuth = z.strictObject({
+  client: z
+    .strictObject({
+      clientId: z.string().min(1).max(1_000),
+      clientSecret: z.string().min(1).max(4_000).nullable(),
+      callbackPort: CallbackPort.nullable(),
+    })
+    .nullable(),
+  /** Empty: those that the server names. */
+  scopes: z.array(z.string()).max(100),
+});
+export type ServerOAuth = z.infer<typeof ServerOAuth>;
+
 /** Answered with `ServerSignInStarted`. */
-export const ServerSignInStart = z.strictObject({ harness: HarnessKind, server: RemoteServer });
+export const ServerSignInStart = z.strictObject({
+  harness: HarnessKind,
+  server: RemoteServer,
+  oauth: ServerOAuth.optional(),
+});
 export const ServerSignInStarted = ConnectorHarnessSignInStart.omit({ id: true });
 export type ServerSignInStarted = z.infer<typeof ServerSignInStarted>;
 export const ServerSignInFinish = FinishConnectorHarnessSignIn;

@@ -144,6 +144,7 @@ A person can add MCP servers to the harness in a terminal, and turns use them. [
 - What a repository names is not started. The owner of the session enables it after seeing what it runs, for one session and one definition, by its hash. The files that it runs are not part of the hash.
 - Servers of the platform win when names are the same, and names that look like tools of the gateway are refused.
 - The harness's login is not in their environment. What the machine reports about them has no headers and no values of variables.
+- For Antigravity they are in the HOME of the person, which is ignored when it is inside of the repository of the session.
 - `harness.machineServers` and `harness.repositoryServers` can be locked by an organization.
 
 ## Connectors that the harness connects to
@@ -154,7 +155,10 @@ For servers that admit only the vendor's program. Off unless an organization tur
 - Machines never get the refresh token. What they get ends by itself. Until then the agent, which is the same user, can read it and use it past the rules.
 - The address that a person pastes holds a code for one use. It goes to the vendor's program in the sign-in service. It is in no log, event, audit entry or cache of the web app, and neither is what the program prints.
 - Of the program's files only the entry of this one server is taken, never the login of the harness.
+- The secret of an OAuth application goes to the sign-in service only, to sign in and to renew. Machines never get it. The product has no client ID of a vendor in it.
 - The rules for tools are those of connectors, decided by the adapter on the machine and not by the gateway. The audit log has the calls that the harness reports (`via: harness`).
+- A call whose server cannot be told from its name is refused. That is possible with Antigravity only.
+- The programs reach public addresses only, through a proxy. Antigravity's does not use one for addresses of its own machine, so the sign-in service refuses those before it starts any program.
 - Ending the sign-in, removing the connector and leaving the organization delete it at once. Turns get nothing from then on, and a running machine loses its copy with its next turn. The server is not told.
 - A sign-in on a machine is taken only when the owner of the session asks for it in a browser, one at a time, after seeing its name and address. An agent could have put it there, for another account: the person has to recognise it.
 

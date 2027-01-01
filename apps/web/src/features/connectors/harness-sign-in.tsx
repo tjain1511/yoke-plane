@@ -4,7 +4,9 @@ import {
   type ConnectorHarnessView,
   FinishConnectorHarnessSignIn,
   type HarnessKind,
+  harnessRedirectAddress,
   HarnessSignInProblem,
+  waitsAtPort,
 } from '@yoke/contracts';
 import {
   Alert,
@@ -22,37 +24,116 @@ import {
   Section,
   toast,
 } from '@yoke/ui';
+import { Link } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import {
   useCancelConnectorHarnessSignIn,
+  useConnectorAddressKind,
   useEndConnectorHarnessSignIn,
   useFinishConnectorHarnessSignIn,
   useStartConnectorHarnessSignIn,
 } from '../../api/harness-connectors-queries.ts';
+import { useConnectors } from '../../api/queries.ts';
 import { formatTime, sentence } from '../../lib/format.ts';
 import { useEndOnLeave } from '../../lib/use-end-on-leave.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { SignInBadge } from './connector-status.tsx';
+import { ClientDialog } from './oauth-client.tsx';
 
 const NOT_ALLOWED = 'Some servers do not allow an access to be kept like this. Check their terms.';
 
+/**
+ * Whether somebody has to enter a client before anybody can sign in, because the server registers nobody.
+ * Where the server cannot be asked, a sign-in may work, and says so if it does not.
+ */
+export function useNeedsClient(connector: ConnectorDetail): 'asking' | boolean {
+  const { slug } = useOrg();
+  const { url, auth, needsCredential, oauth } = connector;
+  const mayNeed = auth === 'oauth' && needsCredential && !oauth?.client;
+  const kind = useConnectorAddressKind(slug, mayNeed ? url : null);
+  if (!mayNeed) return false;
+  return kind.isPending ? 'asking' : kind.data?.kind === 'own_application';
+}
+
+function ClientNeeded({ connector }: { connector: ConnectorDetail }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Alert variant="warning" title="This server needs an OAuth application of your own">
+        <p>
+          It lets no program register itself, so nobody can sign in yet.{' '}
+          {connector.manageable
+            ? 'Make an application at the server, and enter its client ID here.'
+            : 'An administrator has to make an application at the server, and enter its client ID here.'}
+        </p>
+        {connector.manageable && (
+          <Button
+            size="sm"
+            className="mt-2"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            Enter a client ID
+          </Button>
+        )}
+      </Alert>
+      {open && (
+        <ClientDialog
+          mustEnter
+          connector={connector}
+          onClose={() => {
+            setOpen(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Somebody may look at the wrong one of two, for example after a sign-in was kept from a machine. */
+function SameAddress({ connector: { id, url } }: { connector: ConnectorDetail }) {
+  const { slug } = useOrg();
+  const { data } = useConnectors(slug);
+  const other = data?.items.find(
+    (one) => one.id !== id && one.url === url && one.harnesses !== null && !one.needsCredential,
+  );
+  if (!other) return null;
+  return (
+    <Alert title={`You are signed in to ${other.displayName}, which has the same address`}>
+      Your sessions can use{' '}
+      <Link
+        to="/o/$orgSlug/settings/connectors/$connectorId"
+        params={{ orgSlug: slug, connectorId: other.id }}
+        className="rounded-sm underline underline-offset-4"
+      >
+        that connector
+      </Link>
+      , and this one is not needed for it.
+    </Alert>
+  );
+}
+
 /** In place of the sign-in with the platform, for a connector that the harness connects to. */
 export function HarnessSignInCard({ connector }: { connector: ConnectorDetail }) {
+  const needsClient = useNeedsClient(connector);
   return (
     <Section
       title="Your sign-in"
       description="You sign in once, and all your sessions with the harness use it. Nobody else’s do."
     >
       <Panel>
+        {connector.needsCredential && <SameAddress connector={connector} />}
         <ul aria-label="Your sign-in" className="grid grid-cols-1 gap-4">
           {(connector.harnesses ?? []).map((view) => (
-            <HarnessLine key={view.harness} connector={connector} view={view} />
+            <HarnessLine key={view.harness} {...{ connector, view }} canSignIn={needsClient === false} />
           ))}
         </ul>
+        {needsClient === true && <ClientNeeded connector={connector} />}
         <p className="text-sm text-muted-foreground">
           The harness connects by itself, so calls do not pass the connector gateway, and the agent on the
           machine could read the access it gets. That access ends after a while and is renewed here, not
@@ -63,7 +144,15 @@ export function HarnessSignInCard({ connector }: { connector: ConnectorDetail })
   );
 }
 
-function HarnessLine({ connector, view }: { connector: ConnectorDetail; view: ConnectorHarnessView }) {
+function HarnessLine({
+  connector,
+  view,
+  canSignIn,
+}: {
+  connector: ConnectorDetail;
+  view: ConnectorHarnessView;
+  canSignIn: boolean;
+}) {
   const { slug } = useOrg();
   const end = useEndConnectorHarnessSignIn(slug, connector.id);
   const [open, setOpen] = useState<'sign-in' | 'sign-out' | null>(null);
@@ -97,7 +186,7 @@ function HarnessLine({ connector, view }: { connector: ConnectorDetail; view: Co
         </Alert>
       )}
       <div className="flex flex-wrap gap-2">
-        {status !== 'signed_in' && (
+        {status !== 'signed_in' && canSignIn && (
           <Button
             size="sm"
             disabled={connector.status === 'disabled'}
@@ -186,6 +275,40 @@ function HarnessSignInDialog({
   );
 }
 
+/** What a person brings back from the browser. */
+interface Returned {
+  label: string;
+  /** In place of what it is called in a sentence. */
+  noun: string;
+  /** Where it is. */
+  where: string;
+  hint: string;
+  isIt: (text: string) => boolean;
+  wrong: string;
+  /** What the person should know before it starts. */
+  before?: string;
+}
+const ADDRESS: Returned = {
+  label: 'Address of that page',
+  noun: 'address',
+  where:
+    'At the end your browser shows a page that cannot be opened. That is right: copy its whole address from the address bar.',
+  hint: 'It starts with http://localhost.',
+  isIt: (text) => text.includes('://'),
+  wrong: 'This is not it. It starts with http://localhost and has “code=” in it.',
+};
+const CODE: Returned = {
+  label: 'Code of that page',
+  noun: 'code',
+  where: 'At the end your browser shows a page of Antigravity with a code. Copy the code.',
+  hint: 'It is on the page at antigravity.google.',
+  isIt: () => true,
+  wrong: 'This is not it. Copy only the code that the page shows.',
+  before:
+    'Antigravity shows its terms of service (antigravity.google/terms) before it can do this, and Yoke Plane goes on for you. It does not agree to Google using your data to improve Antigravity. Start only if you accept the terms.',
+};
+const returnedOf = (harness: HarnessKind): Returned => (harness === 'antigravity' ? CODE : ADDRESS);
+
 const hostOf = (address: string) => URL.parse(address)?.host ?? 'the server';
 
 interface FormProps {
@@ -201,6 +324,7 @@ export function HarnessSignInForm({ connector, harness, leave, onDone }: FormPro
   const start = useStartConnectorHarnessSignIn(slug, connector.id);
   const [started, setStarted] = useState<ConnectorHarnessSignInStart>();
   const name = HARNESS_NAMES[harness];
+  const { noun, before } = returnedOf(harness);
   if (started) {
     return (
       <Finish
@@ -216,8 +340,9 @@ export function HarnessSignInForm({ connector, harness, leave, onDone }: FormPro
     <div className="grid grid-cols-1 gap-5">
       <p className="text-sm">
         {name} asks {hostOf(connector.url ?? '')} for a page to sign in on. You open it in your browser, and
-        bring back the address at which it ends.
+        bring back the {noun} that it ends with.
       </p>
+      {before !== undefined && <p className="text-sm">{before}</p>}
       {start.error !== null && <Failed error={start.error} harness={harness} />}
       <DialogFooter>
         {leave}
@@ -245,7 +370,10 @@ function Finish({
   const { slug } = useOrg();
   const finish = useFinishConnectorHarnessSignIn(slug, connector.id, started.id);
   const open = useEndOnLeave(started.id, useCancelConnectorHarnessSignIn(slug, connector.id));
+  const returned = returnedOf(harness);
   const [address, setAddress] = useState('');
+  const client = connector.oauth?.client ?? null;
+  const port = client?.callbackPort ?? null;
   const [invalid, setInvalid] = useState<string>();
   if (finish.error !== null) {
     return (
@@ -260,12 +388,8 @@ function Finish({
   }
   const submit = () => {
     const input = FinishConnectorHarnessSignIn.safeParse({ returnAddress: address });
-    if (!input.success) {
-      setInvalid(
-        address.trim() === ''
-          ? 'Paste the address.'
-          : 'This is not it. It starts with http://localhost and has “code=” in it.',
-      );
+    if (!input.success || !returned.isIt(address)) {
+      setInvalid(address.trim() === '' ? `Paste the ${returned.noun}.` : returned.wrong);
       return;
     }
     setInvalid(undefined);
@@ -304,17 +428,23 @@ function Finish({
             </Button>
           </div>
         </li>
-        <li>
-          At the end your browser shows a page that cannot be opened. That is right: copy its whole address
-          from the address bar.
-        </li>
+        {client && (port !== null || !waitsAtPort(harness)) && (
+          <li>
+            If the page says that the redirect address is wrong, your application at the server needs exactly{' '}
+            <code className="font-mono text-xs wrap-anywhere">
+              {harnessRedirectAddress(harness, port ?? 0)}
+            </code>
+            .
+          </li>
+        )}
+        <li>{returned.where}</li>
         <li>Paste it here. It works once.</li>
       </ol>
       <Field
-        label="Address of that page"
+        label={returned.label}
         required
         error={invalid}
-        hint={`It starts with http://localhost. Until ${formatTime(started.expiresAt)}.`}
+        hint={`${returned.hint} Until ${formatTime(started.expiresAt)}.`}
       >
         <Input
           value={address}
@@ -340,9 +470,10 @@ function Finish({
 
 /** What to do about each problem, besides what the message says. */
 const ADVICE: Partial<Record<HarnessSignInProblem, (harness: string) => string>> = {
-  code_refused: () => 'An address works once, for a few minutes. Start again for a new one.',
+  code_refused: () => 'It works once, for a few minutes. Start again for a new one.',
   refused: (harness) => `The server said no to ${harness}, or to your account.`,
   expired: () => 'It waited for some minutes, and then ended.',
+  client_required: () => 'The client is under “OAuth client” on the page of the connector.',
 };
 
 function Failed({ error, harness }: { error: unknown; harness: HarnessKind }) {

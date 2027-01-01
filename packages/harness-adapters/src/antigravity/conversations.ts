@@ -7,7 +7,7 @@ import { parseObject } from '../cli/json-lines.ts';
 import type { TurnIo } from '../cli/run-turn.ts';
 import type { ActivityEnd } from '../cli/running-activities.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
-import { toolCall, type Args } from './calls.ts';
+import type { Args, ReadCall } from './calls.ts';
 import { BRAIN, commandResult, savedResult, textArg } from './results.ts';
 
 const LINE_END = 0x0a;
@@ -106,6 +106,7 @@ export interface BackgroundTask {
 }
 
 export interface ConversationsIo extends Pick<TurnIo, 'output' | 'findCommand'> {
+  readCall: ReadCall;
   activities: Pick<TurnIo['activities'], 'has' | 'started' | 'reportOutput' | 'progress'>;
   ended(id: string, end: ActivityEnd): void;
   /** The same, when the CLI tells no agent about it. */
@@ -250,7 +251,7 @@ export class Conversations {
   #onAnswer(conversation: Conversation, line: Line, main: boolean): void {
     line.tool_calls.forEach(({ name, args }, index) => {
       const step = line.step_index + 1 + index;
-      const call = toolCall(`${conversation.id}/${String(step)}`, name, unquoted(args));
+      const call = this.#io.readCall(`${conversation.id}/${String(step)}`, name, unquoted(args));
       conversation.calls.set(step, { ...call, asked: false, told: false, done: false });
     });
     if (main) {

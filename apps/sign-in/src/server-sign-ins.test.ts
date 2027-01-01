@@ -80,7 +80,7 @@ it('is only for the api, and refuses what it cannot do', async () => {
     expect((await ask(method, url, {}, 'other')).status).toBe(401);
     expect((await ask(method, url, {})).status).toBe(400);
   }
-  const other = { harness: 'antigravity', server: designs, credential: null };
+  const other = { harness: 'codex', server: designs, credential: null };
   expect(await ask('POST', '/server-tools', other)).toMatchObject({ body: { problem: 'unavailable' } });
   const { path } = await start();
   // No address at all, and one that is not of this sign-in.
@@ -93,6 +93,24 @@ it('reaches no private address where the installation does not allow it', async 
   await app.close();
   app = build(false);
   const wanted = { harness: 'fake', server: designs, credential: null };
-  expect(await ask('POST', '/server-tools', wanted)).toMatchObject({ body: { problem: 'unavailable' } });
+  expect(await ask('POST', '/server-tools', wanted)).toMatchObject({ body: { problem: 'refused' } });
   expect(server.log).toEqual([]);
+});
+
+it('introduces itself with the client that it is given, where a server registers nobody', async () => {
+  const redirectAddress = 'http://localhost:28431/callback';
+  const clientSecret = 'synthetic-client-secret-0123456789';
+  server.application = { clientId: 'own-application', clientSecret, redirectAddress };
+  const wanted = { harness: 'fake', server: designs };
+  const path = `/server-sign-ins/${randomUUID()}`;
+  expect(await ask('PUT', path, wanted)).toMatchObject({ status: 422, body: { problem: 'client_required' } });
+  const client = { clientId: 'own-application', clientSecret, callbackPort: 28_431 };
+  const started = await ask('PUT', path, { ...wanted, oauth: { client, scopes: [] } });
+  const returnAddress = await server.agree(ServerSignInStarted.parse(started.body).authorizationUrl);
+  const done = await ask('POST', path, { returnAddress });
+  const { credential } = ServerSignInDone.parse(done.body);
+  // Without being told the client again.
+  const renewed = await ask('POST', '/server-renewals', { ...wanted, credential });
+  expect(renewed.status).toBe(200);
+  expect(logs.join('')).not.toContain(clientSecret);
 });
