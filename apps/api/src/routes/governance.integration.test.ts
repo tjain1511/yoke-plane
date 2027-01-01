@@ -269,6 +269,8 @@ describe('the budget', () => {
     // From the start of a month, so that the hours below fall into one.
     const { to } = monthOf(api.clock.now());
     api.clock.advance((to.getTime() - api.clock.now().getTime()) / 1000 + 60);
+    // Early in a long month that is further away than the end of a web session.
+    await signIn();
     const { body: session } = await create(member, { firstMessage: 'go' });
     const { body: waiting } = await create(member2);
     const { machine } = await bootMachine(api, session.id);

@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-01._
 
+## Secrets of entered OAuth clients (2027-01-01)
+
+Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). The parts of the gate passed in Podman, each run on its own (2913 unit and component tests, the integration tests, builds). Not verified: a sign-in at Google with a valid client, and the hosted installation, which does not have this yet.
+
 ## Shared Firefox (M16-06, 2027-01-01)
 
 On isolated machines with the desktop installer, `agent-browser` starts the desktop on demand and attaches to the same Firefox as the Browser button and OAuth launcher. Sign-ins are visible to the agent. See [decision 0049](../architecture/decisions/0049-shared-session-browser.md). The shared-host local image keeps its browser-free offline path.
