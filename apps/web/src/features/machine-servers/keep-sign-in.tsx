@@ -1,4 +1,4 @@
-import type { MachineSignIn, Session } from '@yoke/contracts';
+import type { KeepMachineSignIn, MachineSignIn, Session } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import {
   Alert,
@@ -112,18 +112,22 @@ function SignIns({ org, session }: { org: string; session: Session }) {
             <div className="grid min-w-0 flex-1 gap-0.5 text-sm">
               <span className="font-medium wrap-anywhere">{signIn.name}</span>
               <code className="font-mono text-xs text-muted-foreground wrap-anywhere">{signIn.url}</code>
+              {signIn.problem && <p className="text-xs text-muted-foreground">{NOT_KEPT[signIn.problem]}</p>}
             </div>
-            <Button
-              size="sm"
-              aria-label={`Use the sign-in to ${signIn.name} in all my sessions`}
-              disabled={keep.isPending && keep.variables !== signIn}
-              loading={keep.isPending && keep.variables === signIn}
-              onClick={() => {
-                keep.mutate(signIn);
-              }}
-            >
-              Use it
-            </Button>
+            {!signIn.problem && (
+              <Button
+                size="sm"
+                aria-label={`Use the sign-in to ${signIn.name} in all my sessions`}
+                disabled={keep.isPending && !isSame(keep.variables, signIn)}
+                loading={keep.isPending && isSame(keep.variables, signIn)}
+                onClick={() => {
+                  const { name, url, place } = signIn;
+                  keep.mutate({ name, url, place });
+                }}
+              >
+                Use it
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -136,4 +140,10 @@ function SignIns({ org, session }: { org: string; session: Session }) {
   );
 }
 
-const keyOf = ({ name, url, place }: MachineSignIn) => `${place} ${name} ${url}`;
+const keyOf = ({ name, url, place }: KeepMachineSignIn) => `${place} ${name} ${url}`;
+const isSame = (a: KeepMachineSignIn, b: KeepMachineSignIn) => keyOf(a) === keyOf(b);
+
+const NOT_KEPT: Record<NonNullable<MachineSignIn['problem']>, string> = {
+  not_renewable: 'It cannot be kept: the server gave nothing to renew it with, so it ends soon.',
+  needs_more: 'It cannot be kept: the server gets more than an address here, for example a header.',
+};

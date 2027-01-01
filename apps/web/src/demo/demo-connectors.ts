@@ -1,4 +1,5 @@
 import {
+  CheckConnectorAddress,
   type ConnectorDetail,
   type ConnectorToolView,
   ConnectorView,
@@ -221,7 +222,7 @@ export function connectorDetails(now: number): ConnectorDetail[] {
           status: 'sign_in_again',
           issuer: 'https://login.crm.example.test',
           scopes: ['customers.read'],
-          client: { clientId: 'yoke-acme-7f31', source: 'entered', hasSecret: true },
+          client: { clientId: 'yoke-acme-7f31', source: 'entered', hasSecret: true, callbackPort: null },
         },
       },
       [tool('search_customers', 'Finds customers by name.', { readOnly: true })],
@@ -238,7 +239,7 @@ export function connectorDetails(now: number): ConnectorDetail[] {
           status: 'signed_in',
           issuer: 'https://design.example.test',
           scopes: [],
-          client: { clientId: 'dyn-4b1f9c', source: 'registered', hasSecret: false },
+          client: { clientId: 'dyn-4b1f9c', source: 'registered', hasSecret: false, callbackPort: null },
         },
       },
       [tool('get_file', 'Reads a design file.', { readOnly: true })],
@@ -353,9 +354,7 @@ export function createDemoConnectors(now: number) {
       credential: null,
       needsCredential: input.auth !== 'none',
       oauth:
-        input.auth === 'oauth' && !http?.harnesses
-          ? { status: 'signed_out', issuer: null, scopes: [], client: null }
-          : undefined,
+        input.auth === 'oauth' ? { status: 'signed_out', issuer: null, scopes: [], client: null } : undefined,
       discovery: {
         toolCount: 0,
         hash: null,
@@ -469,6 +468,9 @@ export function createDemoConnectors(now: number) {
       ...connector,
       credential: null,
       needsCredential: true,
+      harnesses:
+        connector.harnesses?.map(({ harness }) => ({ harness, status: 'signed_out', signedInAt: null })) ??
+        null,
       oauth: {
         status: 'signed_out',
         issuer: null,
@@ -477,6 +479,7 @@ export function createDemoConnectors(now: number) {
           clientId: client.clientId,
           source: 'entered',
           hasSecret: client.clientSecret !== undefined,
+          callbackPort: client.callbackPort ?? null,
         },
       },
     });
@@ -501,6 +504,7 @@ export function createDemoConnectors(now: number) {
       clientId: 'dyn-5e0a77',
       source: 'registered' as const,
       hasSecret: false,
+      callbackPort: null,
     };
     save({ ...connector, oauth: { ...oauth, issuer: server.origin, client } });
     const address = new URL('/authorize', server);
@@ -538,7 +542,10 @@ export function createDemoConnectors(now: number) {
   /** `null` for a resource that is not about the catalogue. */
   function route(method: string, path: string[], body: unknown): Response | null {
     const [resource, id, action] = path;
-    if (resource === 'connector-address-checks') return json({ kind: 'sign_in' });
+    if (resource === 'connector-address-checks') {
+      const { url } = CheckConnectorAddress.parse(body);
+      return json({ kind: new URL(url).host.includes('client') ? 'own_application' : 'sign_in' });
+    }
     if (resource !== 'connectors') return null;
     if (id === undefined) return method === 'GET' ? json(listConnectors(connectors)) : create(body);
     const connector = connectors.find((item) => item.id === id);

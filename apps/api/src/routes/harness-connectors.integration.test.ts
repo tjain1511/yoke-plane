@@ -9,6 +9,7 @@ import type {
   ConnectorList,
   KeptMachineSignIn,
   MachineSignIns,
+  ServerOAuth,
   Session,
   SessionConnectorView,
   StoredSessionEvent,
@@ -177,7 +178,7 @@ describe('a connector that the harness connects to', () => {
       needsCredential: true,
       harnesses: [{ harness: 'fake', status: 'signed_out' }],
     });
-    expect(made).not.toHaveProperty('oauth');
+    expect(made.oauth).toMatchObject({ client: null, scopes: [] });
     const signedIn = await signIn(member, made);
     expect(signedIn).toMatchObject({
       ...{ needsCredential: false, harnesses: [{ status: 'signed_in' }] },
@@ -318,14 +319,67 @@ describe('a connector that the harness connects to', () => {
   });
 });
 
+describe('a server that registers nobody', () => {
+  const callbackPort = 28_431;
+  const redirectAddress = `http://localhost:${String(callbackPort)}/callback`;
+  const clientSecret = 'synthetic-client-secret-0123456789';
+  const client = { clientId: 'own-application', clientSecret, callbackPort };
+  beforeEach(() => {
+    server.application = { clientId: client.clientId, clientSecret, redirectAddress };
+    server.issued.push(clientSecret);
+  });
+
+  it('is signed in to with a client that somebody entered', async () => {
+    const check = { url };
+    expect(await ask(member, 'POST', '/connector-address-checks', check)).toEqual({
+      kind: 'own_application',
+    });
+    const shared = await create(admin, 'organization');
+    const path = `/connectors/${shared.id}`;
+    const body = { harness: 'fake' };
+    const failed = await member.call('POST', `${ORG}${path}/harness-sign-ins`, body, keyed());
+    expect(failed).toMatchObject({
+      status: 422,
+      body: { error: { code: 'harness_sign_in_failed', details: { reason: 'client_required' } } },
+    });
+    const put = { client, scopes: [] };
+    expect((await refusal(member, 'PUT', `${path}/oauth`, put))[0]).toBe(403);
+    const { callbackPort: _port, ...portless } = client;
+    const invalid = { client: portless, scopes: [] };
+    expect(await refusal(admin, 'PUT', `${path}/oauth`, invalid)).toEqual([400, 'validation_failed']);
+    const saved = await ask<ConnectorDetail>(admin, 'PUT', `${path}/oauth`, put);
+    const view = { clientId: client.clientId, source: 'entered', hasSecret: true, callbackPort };
+    expect(saved.oauth?.client).toEqual(view);
+    expect(JSON.stringify(saved)).not.toContain(clientSecret);
+    expect(await refusal(member, 'POST', `${path}/oauth/start`, {})).toEqual([400, 'validation_failed']);
+
+    await signIn(member, shared);
+    const { turn } = await start([shared.id]);
+    server.expire();
+    expect((await turn(call(shared.name), { decision: 'allow' })).results).toMatchObject([answered]);
+    expect(server.log).not.toContain('register');
+
+    // Another client ends what was signed in to with this one.
+    await ask(admin, 'PUT', `${path}/oauth`, { client: { ...client, clientId: 'other' }, scopes: [] });
+    expect(await ask(member, 'GET', path)).toMatchObject({ harnesses: [{ status: 'signed_out' }] });
+  });
+});
+
+interface ByHand {
+  oauth?: ServerOAuth;
+  /** What the program did not write down. */
+  without?: string[];
+}
+
 describe('a sign-in that somebody made on the machine of a session', () => {
   /** As the program of the harness leaves it when a person signs in by hand. */
-  async function signInByHand(workdir: string, name: string) {
+  async function signInByHand(workdir: string, name: string, { oauth, without = [] }: ByHand = {}) {
     const signIns = getHarnessAdapter('fake').serverSignIns;
     if (!signIns) throw new Error('the fake harness signs in');
-    const signing = await signIns.start({ name, url }, { home: workdir });
+    const signing = await signIns.start({ name, url }, { home: workdir }, oauth);
     const credential = await signing.finish(await server.agree(signing.authorizationUrl));
-    const { key, entry } = JSON.parse(credential) as { key: string; entry: object };
+    const { key, entry: all } = JSON.parse(credential) as { key: string; entry: object };
+    const entry = Object.fromEntries(Object.entries(all).filter(([field]) => !without.includes(field)));
     const file = join(workdir, '.yoke/harness/fake/.credentials.json');
     await mkdir(dirname(file), { recursive: true });
     const login = { accessToken: 'synthetic-login-of-the-harness' };
@@ -338,7 +392,9 @@ describe('a sign-in that somebody made on the machine of a session', () => {
     await signInByHand(workdir, 'My Designs');
     const path = `${at}/machine-sign-ins`;
     const wanted = { name: 'My Designs', url, place: 'harness' };
-    expect(await ask<MachineSignIns>(member, 'GET', path)).toEqual({ items: [wanted] });
+    expect(await ask<MachineSignIns>(member, 'GET', path)).toEqual({
+      items: [{ ...wanted, problem: null }],
+    });
     expect(await refusal(admin, 'POST', path, wanted)).toEqual([403, 'forbidden']);
     expect(await refusal(member2, 'POST', path, wanted)).toEqual([404, 'not_found']);
     expect(await refusal(member, 'POST', path, { ...wanted, name: 'Other' })).toEqual([404, 'not_found']);
@@ -370,6 +426,38 @@ describe('a sign-in that somebody made on the machine of a session', () => {
 
     await allow(false);
     expect(await refusal(member, 'GET', path)).toEqual([422, 'not_allowed_by_policy']);
+  });
+
+  it('is kept with the client that it was made with, or not at all', async () => {
+    const clientSecret = 'synthetic-client-secret-0123456789';
+    const client = { clientId: 'own-application', clientSecret, callbackPort: 28_431 };
+    const redirectAddress = 'http://localhost:28431/callback';
+    server.application = { clientId: client.clientId, clientSecret, redirectAddress };
+    server.issued.push(clientSecret);
+    const { at, workdir, turn } = await start();
+    await turn('hello');
+    const path = `${at}/machine-sign-ins`;
+    const oauth = { client, scopes: [] };
+    const wanted = { name: 'Messages', url, place: 'harness' };
+    const before = (await ask<ConnectorList>(member, 'GET', '/connectors')).items.length;
+    for (const without of [['clientId'], ['refreshToken']]) {
+      await signInByHand(workdir, 'Messages', { oauth, without });
+      expect(await refusal(member, 'POST', path, wanted)).toEqual([400, 'validation_failed']);
+    }
+    const listed = await ask<MachineSignIns>(member, 'GET', path);
+    expect(listed.items).toEqual([{ ...wanted, problem: 'not_renewable' }]);
+    expect((await ask<ConnectorList>(member, 'GET', '/connectors')).items).toHaveLength(before);
+
+    await signInByHand(workdir, 'Messages', { oauth });
+    const { connectorId } = await ask<KeptMachineSignIn>(member, 'POST', path, wanted);
+    const made = await ask<ConnectorDetail>(member, 'GET', `/connectors/${connectorId}`);
+    expect(made.oauth?.client).toMatchObject({ clientId: client.clientId, hasSecret: true });
+    // It can be renewed, and the person can sign in again on the page.
+    const fresh = await start([made.id]);
+    server.expire();
+    expect((await fresh.turn(call(made.name), { decision: 'allow' })).results).toMatchObject([answered]);
+    await ask(member, 'DELETE', `/connectors/${made.id}/harnesses/fake/sign-in`);
+    expect(await signIn(member, made)).toMatchObject({ harnesses: [{ status: 'signed_in' }] });
   });
 });
 

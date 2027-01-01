@@ -43,6 +43,19 @@ Some MCP servers admit only the programs that their operator knows. The gateway 
 6. **Off by default.** `connector.allowHarness` is turned on by an organization, and can be locked by the platform. Its text says what is kept, and that the terms of a server may not allow it.
 7. **The address is looked at, and nothing is registered.** The form says whether a server is open, wants a sign-in, or wants an application of one's own. That a server admits listed programs only is not in its metadata. It shows at the first sign-in, so the form and the failure name this way out.
 
+### A server that registers nobody
+
+Some servers let no program register itself, and take no document that describes one. Slack is an example: its MCP server admits applications of its marketplace, and internal ones that an organization made for itself. Then somebody has to make an application at the provider.
+
+1. **Its client belongs to the connector**, as for the gateway ([0016](0016-oauth-for-connectors.md)): an ID, a secret as a secret reference, and scopes. A harness needs a port too, because the program is registered with the redirect address `http://localhost:<port>/callback`. The form proposes a random port and shows the address. Nothing opens there, since the person copies it.
+2. **It is given to the program as its vendor documents it**: `oauth.clientId`, `oauth.callbackPort` and `oauth.scopes` of the server, and the secret in the program's own credential file. It is needed to sign in and to renew, so only the sign-in service gets it. Turns do not: a machine never sees the secret. None of it is part of the name under which the program keeps a sign-in, which covers type, address and headers.
+3. **Another client ends the sign-ins** made with the one before.
+4. **Nobody is offered a sign-in that cannot work.** The page asks the address first, and asks for the client in place of **Sign in** where the server registers nobody.
+5. **The program really waits at the port** while somebody signs in, for up to some minutes. Two people cannot sign in with the same port at the same moment; the second is told so. Random ports keep connectors apart.
+6. **A sign-in from a machine brings its client**, or is refused before anything is created. Without the client it would end at its first renewal. In a connector of the person the client is stored as if they had entered it. In one of the organization it stays inside of this person's sign-in, and nobody else's uses it.
+7. **The product ships no client ID of any vendor**, and copies none from a plugin or another program. What a person used on their own machine is their configuration, like the token beside it, and is kept as part of their sign-in only.
+8. **A failure says what happened**: the server registers nobody, it refused to, this installation does not allow the address, the port is taken, or the server cannot be reached. The words are ours, chosen by what the program printed. Each run has an outbound proxy of its own, which knows whether it refused something: to the program that looks like a refusal of the server.
+
 ### Keeping a sign-in that was made on a machine
 
 Whoever signed in to a server by hand in a terminal can press **Use a sign-in in all my sessions**. The api then runs one command on the machine, through an access grant of the kind `terminal` whose ticket nobody gets, and reads names and addresses of the sign-ins there. For the one that the person chooses it reads that entry, and stores it as if it came from the sign-in service, in a connector with this address. An older runtime can do it too, because it is a command.

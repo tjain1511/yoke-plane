@@ -135,7 +135,9 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
       },
       turnOn: async (session: Session, startNew: boolean) => {
         try {
-          onChanged?.(await wake({ sessionId: session.id, startNew }));
+          // Not inside `onChanged?.(…)`, which would leave it out where nobody listens.
+          const changed = await wake({ sessionId: session.id, startNew });
+          onChanged?.(changed);
           toast({
             title: startNew ? 'The machine is starting' : 'The machine is waking up',
             description: session.title,
@@ -150,7 +152,8 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
       },
       pause: async (session: Session) => {
         try {
-          onChanged?.(await pause(session.id));
+          const changed = await pause(session.id);
+          onChanged?.(changed);
           toast({ title: 'The machine is pausing', description: session.title });
         } catch (error) {
           toast({

@@ -36,7 +36,7 @@ export const MACHINE_SERVERS: readonly MachineServer[] = [
 
 /** Made by hand in a terminal. */
 export const MACHINE_SIGN_INS: readonly MachineSignIn[] = [
-  { name: 'sketches', url: 'https://sketches.example.test/mcp', place: 'harness' },
+  { name: 'sketches', url: 'https://sketches.example.test/mcp', place: 'harness', problem: null },
 ];
 
 export function createDemoMachineServers() {

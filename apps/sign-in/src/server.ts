@@ -99,9 +99,9 @@ export function buildServer({ token, logger, options }: SignInServerDependencies
       return reply.code(204).send();
     });
     scope.put('/server-sign-ins/:id', async (request) => {
-      const { harness, server } = ServerSignInStart.parse(request.body);
+      const { harness, server, oauth } = ServerSignInStart.parse(request.body);
       const { id } = Params.parse(request.params);
-      const started = await serverSignIns.start(id, (home) => programs.begin(harness, server, home));
+      const started = await serverSignIns.start(id, (home) => programs.begin(harness, server, home, oauth));
       request.log.info({ signInId: id, harness }, 'sign-in to a server started');
       return started;
     });
@@ -136,7 +136,6 @@ export function buildServer({ token, logger, options }: SignInServerDependencies
   });
   app.addHook('onClose', async () => {
     await Promise.all([signIns.close(), serverSignIns.close()]);
-    await programs.close();
   });
   return app;
 }
