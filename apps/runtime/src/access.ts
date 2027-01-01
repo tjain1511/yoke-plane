@@ -42,6 +42,8 @@ interface Target {
   resize?: (cols: number, rows: number) => void;
   /** No more input, of a process that may still have something to say. */
   eof?: () => void;
+  /** Takes the browser of a desktop from the agent, or gives it back. */
+  hold?: (held: boolean) => void;
   /** Of a process. */
   ended?: Promise<ProcessEnd>;
   close: () => Promise<void>;
@@ -217,10 +219,14 @@ async function openDesktop(
 ): Promise<Target> {
   if (!desktop?.isOffered) throw new DesktopError('unsupported_system', 'this machine has no desktop');
   const { input, output } = await desktop.connect(rights, onStep);
+  // The machine holds to it, whatever the browser sends.
+  const holder = rights.viewOnly ? undefined : desktop.holdBrowser();
   return {
     input,
     outputs: [{ stream: output }],
+    ...(holder && { hold: holder.hold }),
     close: () => {
+      holder?.end();
       output.destroy();
       return Promise.resolve();
     },
@@ -307,7 +313,7 @@ function watchdog(socket: WebSocket): { stop: () => void } {
  * that is what the screen of a person takes, not only what the network does.
  */
 function join(socket: WebSocket, target: Target, window: number | undefined, log: Logger): void {
-  const { input, outputs, resize, eof, ended } = target;
+  const { input, outputs, resize, eof, hold, ended } = target;
   let sent = 0;
   let drawn = 0;
   let heardAt = performance.now();
@@ -361,6 +367,7 @@ function join(socket: WebSocket, target: Target, window: number | undefined, log
     const command = parseCommand(data);
     if (command?.type === 'resize') resize?.(command.cols, command.rows);
     else if (command?.type === 'eof') eof?.();
+    else if (command?.type === 'hold') hold?.(command.held);
     else if (command?.type === 'ack') {
       drawn = Math.min(sent, Math.max(drawn, command.bytes));
       goOn();

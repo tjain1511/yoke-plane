@@ -89,11 +89,15 @@ describe('configuration', () => {
 describe('the shared browser', () => {
   const DISPLAYED = { DISPLAY: ':7', BROWSER: '/run/yoke-desktop/user/open' };
   const desktop = (offersBrowser = true) => {
-    const fake: Pick<Desktop, 'shellEnv' | 'offersBrowser' | 'browserPort' | 'isOffered' | 'close'> = {
+    const fake: Partial<Desktop> = {
       shellEnv: DISPLAYED,
       offersBrowser,
       browserPort: undefined,
       isOffered: true,
+      browserState: undefined,
+      onBrowserChange: () => undefined,
+      letAgentBrowse: () => undefined,
+      endAgentRequests: () => undefined,
       close: () => Promise.resolve(),
     };
     return fake as Desktop;
@@ -111,17 +115,18 @@ describe('the shared browser', () => {
     });
     const turns = [
       ['/compact', 'h1'],
+      ['not with this setting', 'h1'],
       ['go', 'h1'],
       ['go on', 'h1'],
       ['another session', null],
     ] as const;
     for (const [index, [input, harnessSessionId]] of turns.entries()) {
       const id = `0193f3a0-0000-7000-8000-00000000001${String(index)}`;
-      plane.startTurn(id, input, { harnessSessionId });
+      plane.startTurn(id, input, { harnessSessionId, agentBrowser: input !== 'not with this setting' });
       await plane.turnEnd(id);
     }
     const told = expect.stringMatching(/^\[Environment of this session.*agent-browser.*\]$/) as string;
-    expect(notes).toEqual([undefined, told, undefined, told]);
+    expect(notes).toEqual([undefined, undefined, told, undefined, told]);
   });
 
   it('reaches the harness as plain variables, which are not masked like secrets', async () => {

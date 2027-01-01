@@ -198,7 +198,7 @@ function Contents({
   // The changes have a button that asks the machine too, for those who may.
   const canReadAgain =
     tab === 'files' ||
-    tab === 'outputs' ||
+    tab === 'overview' ||
     place.view === 'history' ||
     (tab === 'changes' && access !== 'write');
   const views = (
@@ -267,11 +267,13 @@ function Contents({
                 go({ view: 'overview' });
               }}
             />
+          ) : place.view === 'outputs' && place.artifact !== undefined ? (
+            views
           ) : (
             <Overview
               {...{ org, session, access, timeline, isBusy }}
-              onShowOutputs={() => {
-                show('outputs');
+              onOpenArtifact={(artifact) => {
+                go({ view: 'outputs', artifact });
               }}
             />
           )

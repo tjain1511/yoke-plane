@@ -106,8 +106,13 @@ const ARTIFACT_TIMEOUT_MS = 20_000;
 const AFTER_TURN_LIMIT_MS = 45_000;
 const SKILL_TIMEOUT_MS = 15_000;
 
-const BROWSER_NOTE =
-  '[Environment of this session, not written by the person: Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.]';
+/** The same for every harness: a command that is on the PATH of its shell. */
+const BROWSER_NOTE = `[${[
+  'Environment of this session, not written by the person: Use agent-browser for browser tasks.',
+  'It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.',
+  'Never type passwords or codes, and do not try to solve a captcha: run agent-browser ask-person "what you need",',
+  'and the person does it in Desktop. When a command says that a person has the browser, run it again later.',
+].join(' ')}]`;
 
 /** The gateway's address carries a token in its query. */
 const queryValues = (url: string | null): string[] =>
@@ -201,6 +206,9 @@ export class Runtime {
       onChange: () => {
         this.#report();
       },
+    });
+    options.desktop?.onBrowserChange(() => {
+      this.#report();
     });
     this.#connection = new Connection({
       controlPlaneUrl: options.controlPlaneUrl,
@@ -422,6 +430,7 @@ export class Runtime {
         log.info('turn ended');
         turn.finished = true;
         this.#active = undefined;
+        this.#options.desktop?.endAgentRequests();
         this.#sendHeartbeat();
         // The first turn clones the repository, after which people start in it.
         this.#report();
@@ -769,14 +778,15 @@ export class Runtime {
 
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
+    this.#options.desktop?.letAgentBrowse(options.start.agentBrowser !== false);
     const env = { ...this.#options.desktop?.shellEnv, ...options.env };
     const note = [options.note, this.#browserNote(options.start)].filter(Boolean).join('\n\n');
     return { ...options, env, ...(note !== '' && { note }) };
   }
 
   /** Once in each session of the harness, like the note about repositories. */
-  #browserNote({ harnessSessionId, input }: TurnStart): string | undefined {
-    if (!this.#options.desktop?.offersBrowser) return undefined;
+  #browserNote({ harnessSessionId, input, agentBrowser }: TurnStart): string | undefined {
+    if (!this.#options.desktop?.offersBrowser || agentBrowser === false) return undefined;
     if (this.#toldOfBrowser && harnessSessionId !== null) return undefined;
     // A harness only takes its own commands at the start of a message. The next one is as good.
     if (input.startsWith('/')) return undefined;
@@ -914,10 +924,13 @@ export class Runtime {
 
   /** All of it each time, so that nothing has to be known about what the control plane has. */
   #report(): void {
+    const browser = this.#options.desktop?.browserState;
     const frame: RuntimeFrame = {
       type: 'machine.report',
       listening: this.#ports.listening.filter(({ port }) => port !== this.#options.desktop?.browserPort),
       directory: this.#repositories.directory,
+      // The words are those of the agent, which can have read a secret.
+      ...(browser && { browser: this.#options.redactor.value(browser) }),
     };
     void this.#connection.send(JSON.stringify(frame));
   }

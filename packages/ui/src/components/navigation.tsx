@@ -110,8 +110,13 @@ export function IconTabsTrigger({
     <Tooltip
       side="bottom"
       content={meaning === undefined ? children : `${children}: ${meaning}`}
-      // A name that is only there for screen readers is one pixel wide.
-      isNeeded={() => meaning !== undefined || (nameRef.current?.offsetWidth ?? 0) <= 1}
+      // What the mark of the open tab means is below it. A sheet that opens has the focus there, too.
+      isNeeded={() => {
+        const name = nameRef.current;
+        if (name?.closest('[role=tab]')?.getAttribute('aria-selected') === 'true') return false;
+        // A name that is only there for screen readers is one pixel wide.
+        return meaning !== undefined || (name?.offsetWidth ?? 0) <= 1;
+      }}
     >
       <StatefulTab
         {...props}
@@ -128,7 +133,7 @@ export function IconTabsTrigger({
           <Icon aria-hidden className="size-4" />
           {mark !== false && mark !== 0 && <TabMark mark={mark} />}
         </span>
-        <span ref={nameRef} className="truncate @max-[28.5rem]/tabs:group-data-[state=inactive]/tab:sr-only">
+        <span ref={nameRef} className="truncate @max-[24rem]/tabs:group-data-[state=inactive]/tab:sr-only">
           {children}
         </span>
         {meaning !== undefined && (

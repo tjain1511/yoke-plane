@@ -18,8 +18,10 @@ import {
   FolderPlus,
   GitCommitHorizontal,
   GitPullRequest,
+  Globe,
   Info,
   type LucideIcon,
+  Monitor,
   PackageCheck,
   Pause,
   Play,
@@ -150,6 +152,10 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return <ArtifactNotice artifact={notice.artifact} />;
     case 'ports_opened':
       return <PortsNotice {...notice} />;
+    case 'browser_opened':
+      return <BrowserOpened {...notice} />;
+    case 'browser_asked':
+      return <BrowserAsked {...notice} />;
     case 'system':
       return <Line icon={Info}>{notice.text}</Line>;
   }
@@ -306,6 +312,51 @@ function PortsNotice({ ports }: Extract<Notice, { type: 'ports_opened' }>) {
         );
       })}
     </div>
+  );
+}
+
+/** A program on the machine, such as a sign-in of a command line, opened a page that nobody may be looking at. */
+function BrowserOpened({ site }: Extract<Notice, { type: 'browser_opened' }>) {
+  const openDesktop = useMachine()?.openDesktop;
+  return (
+    <Line icon={Globe}>
+      {site === '' ? 'A page was opened on the desktop.' : `A page of ${site} was opened on the desktop.`}
+      {openDesktop && (
+        <Button
+          variant="link"
+          size="sm"
+          className="ml-2 h-auto p-0 text-xs pointer-coarse:min-h-11"
+          onClick={openDesktop}
+        >
+          Open desktop
+        </Button>
+      )}
+    </Line>
+  );
+}
+
+/** Stands out for as long as the agent waits. */
+function BrowserAsked({ id, text }: Extract<Notice, { type: 'browser_asked' }>) {
+  const { session } = useChat();
+  const openDesktop = useMachine()?.openDesktop;
+  const { machine } = session;
+  if (machine?.status !== 'running' || machine.browser?.asked?.id !== id) {
+    return <Line icon={Monitor}>{`The agent asked for help in the browser: ${text}`}</Line>;
+  }
+  return (
+    <Alert
+      title="The agent needs you in the browser"
+      action={
+        openDesktop && (
+          <Button size="sm" onClick={openDesktop}>
+            <Monitor aria-hidden />
+            Open desktop
+          </Button>
+        )
+      }
+    >
+      <span className="wrap-anywhere">{text}</span>
+    </Alert>
   );
 }
 

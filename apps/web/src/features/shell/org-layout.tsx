@@ -65,6 +65,18 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
     },
   });
 
+  // A window of its own, without a way to other pages.
+  if (matchRoute({ to: '/o/$orgSlug/sessions/$sessionId/desktop' })) {
+    return (
+      <OrgContext value={{ me, organization }}>
+        <Suspense fallback={<PageSkeleton />}>
+          <Outlet />
+        </Suspense>
+        <OfflineNote />
+      </OrgContext>
+    );
+  }
+
   return (
     <OrgContext value={{ me, organization }}>
       <AppShell

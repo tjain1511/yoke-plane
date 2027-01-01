@@ -179,6 +179,11 @@ export class TerminalLink {
     this.#tell({ type: 'active' });
   }
 
+  /** Takes the browser of a desktop from the agent, or gives it back. */
+  hold(held: boolean): void {
+    this.#tell({ type: 'hold', held });
+  }
+
   /** The person leaves. The shell ends. */
   close(): void {
     // Without a connection the api would keep the shell for a while.

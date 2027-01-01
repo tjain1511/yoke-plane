@@ -1,9 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useOutputs } from '../../api/workspace-queries.ts';
+import { ArtifactView } from './artifact-view.tsx';
 import { ChangesView } from './changes-view.tsx';
 import { FilesView, type Opened } from './files-view.tsx';
 import { HistoryView } from './history-view.tsx';
-import { OutputsView } from './outputs-view.tsx';
 import { Failed, LoadingRows } from './parts.tsx';
 import { WorkspaceContext, type WorkspaceContextValue } from './workspace-context.ts';
 
@@ -13,7 +13,7 @@ export interface WorkspaceViewsProps extends Omit<WorkspaceContextValue, 'output
   onOpened: Dispatch<SetStateAction<Opened>>;
 }
 
-/** The files, changes, commits and outputs of a session, with all of their viewers. */
+/** The files, changes, commits and artifacts of a session, with all of their viewers. */
 export default function WorkspaceViews({ opened, onOpened, ...context }: WorkspaceViewsProps) {
   const { org, session, place } = context;
   const outputs = useOutputs(org, session.id);
@@ -24,13 +24,15 @@ export default function WorkspaceViews({ opened, onOpened, ...context }: Workspa
       <LoadingRows label="Opening the workspace" />
     );
   }
-  const { view } = place;
+  const { view, artifact: id } = place;
   return (
     <WorkspaceContext value={{ ...context, outputs: outputs.data }}>
       {view === 'files' && <FilesView opened={opened} onOpened={onOpened} />}
       {view === 'changes' && <ChangesView />}
       {view === 'history' && <HistoryView />}
-      {view === 'outputs' && <OutputsView />}
+      {view === 'outputs' && id !== undefined && (
+        <ArtifactView id={id} artifact={outputs.data.artifacts.find((one) => one.id === id)} />
+      )}
     </WorkspaceContext>
   );
 }

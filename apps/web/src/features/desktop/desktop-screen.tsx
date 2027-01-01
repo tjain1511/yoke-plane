@@ -2,10 +2,8 @@ import RFB from '@novnc/novnc';
 import { cn } from '@yoke/ui';
 import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from 'react';
 import type { DesktopChannel } from './desktop-channel.ts';
+import type { DesktopSize, PictureLevels } from './desktop-preferences.ts';
 import { type DesktopKey, KEYSYMS, keysymOf, type Modifier } from './desktop-keys.ts';
-
-/** `match`: the desktop takes the size of the panel. `fit`: its picture does. `actual`: neither. */
-export type DesktopSize = 'match' | 'fit' | 'actual';
 
 export interface DesktopHandle {
   focus: () => void;
@@ -26,6 +24,9 @@ export interface DesktopScreenProps {
   /** The connection is away. Nothing that is pressed now would arrive soon. */
   stalled: boolean;
   size: DesktopSize;
+  levels: PictureLevels;
+  /** Without it keys stay with the page, and only the pointer works. */
+  takesKeys: boolean;
   onActive: () => void;
   onLeave: () => void;
   /** The first picture is there. */
@@ -40,7 +41,8 @@ function sendTo(rfb: RFB, key: DesktopKey, isDown?: boolean) {
 
 /** The picture of the machine, with its keyboard and pointer. Loaded only when somebody opens a desktop. */
 export default function DesktopScreen(props: DesktopScreenProps) {
-  const { ref, channel, viewOnly, onCopied, stalled, size, onActive, onLeave } = props;
+  const { ref, channel, viewOnly, onCopied, stalled, size, levels, takesKeys, onActive, onLeave } = props;
+  const { quality, compression } = levels;
   const place = useRef<HTMLDivElement>(null);
   const client = useRef<RFB | null>(null);
   const copied = useEffectEvent((text: string) => onCopied?.(text));
@@ -52,6 +54,8 @@ export default function DesktopScreen(props: DesktopScreenProps) {
     rfb.clipViewport = size === 'actual';
     rfb.dragViewport = size === 'actual' && viewOnly;
     rfb.resizeSession = size === 'match' && !viewOnly;
+    rfb.qualityLevel = quality;
+    rfb.compressionLevel = compression;
   });
 
   useEffect(() => {
@@ -88,7 +92,7 @@ export default function DesktopScreen(props: DesktopScreenProps) {
 
   useEffect(() => {
     if (client.current) settle(client.current);
-  }, [channel, viewOnly, stalled, size]);
+  }, [channel, viewOnly, stalled, size, quality, compression]);
 
   const withHeld = (held: readonly Modifier[], press: (rfb: RFB) => void) => {
     const rfb = client.current;
@@ -135,6 +139,8 @@ export default function DesktopScreen(props: DesktopScreenProps) {
       event.preventDefault();
       event.stopPropagation();
       if (event.type === 'keydown') onLeave();
+    } else if (!takesKeys) {
+      event.stopPropagation();
     } else if (onCopied && !viewOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
       // The browser gives its clipboard only to a paste of its own, so it gets the keys.
       event.stopPropagation();
@@ -151,7 +157,7 @@ export default function DesktopScreen(props: DesktopScreenProps) {
     }
   });
   const pasted = useEffectEvent((event: ClipboardEvent) => {
-    if (!onCopied || viewOnly || !place.current?.contains(document.activeElement)) return;
+    if (!onCopied || viewOnly || !takesKeys || !place.current?.contains(document.activeElement)) return;
     event.preventDefault();
     paste(event.clipboardData?.getData('text/plain') ?? '');
   });

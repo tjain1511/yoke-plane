@@ -1,4 +1,4 @@
-import type { AccessKind, ListeningPort, MachineStatus, MachineView } from '@yoke/contracts';
+import type { AccessKind, ListeningPort, MachineBrowser, MachineStatus, MachineView } from '@yoke/contracts';
 import { err, idleDeadline, lifetimeDeadline, ok, type Result } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
@@ -36,6 +36,8 @@ export interface Machine {
   announcedPorts: number[];
   /** Where terminals start, once it is known. */
   directory: string | null;
+  /** What a person and the agent share on its desktop, as of its last report. */
+  browser: MachineBrowser | null;
   createdAt: Date;
   destroyedAt: Date | null;
   /** When its session gave it up for one at another provider. It no longer stands in the way of that. */
@@ -79,6 +81,7 @@ const toMachine = (row: Row): Machine => ({
   listening: row.listening_ports,
   announcedPorts: row.announced_ports,
   directory: row.work_directory,
+  browser: row.browser,
   createdAt: row.created_at,
   destroyedAt: row.destroyed_at,
   supersededAt: row.superseded_at,
@@ -109,6 +112,7 @@ export const toMachineView = (machine: Machine): MachineView => ({
   working: machine.working,
   willLoseWork: willLoseWork(machine),
   failure: machine.failure,
+  ...(machine.browser && { browser: machine.browser }),
 });
 
 /**
@@ -261,6 +265,7 @@ export async function updateMachine(
     listening?: ListeningPort[];
     announcedPorts?: number[];
     directory?: string;
+    browser?: MachineBrowser;
     /** Only for a machine in `destroying`. */
     supersededAt?: Date;
   },
@@ -279,6 +284,7 @@ export async function updateMachine(
       listening_ports: patch.listening && JSON.stringify(patch.listening),
       announced_ports: patch.announcedPorts,
       work_directory: patch.directory,
+      browser: patch.browser && toJson(patch.browser),
       superseded_at: patch.supersededAt,
     })
     .where('organization_id', '=', tenant.organizationId)

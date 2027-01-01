@@ -215,6 +215,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M16-04 · review · Checked on real machines: `desktop-open` and `desktop-cutoff` on Daytona, with the times of the installation. EC2 has not been tried, only its system in a container. After M16-01
 - M16-05 · review · Open HTTP and HTTPS sign-in links from desktop terminals using the session browser. New Terminal tabs and SSH processes also inherit the browser launcher after Desktop starts. Offline regression covers both `BROWSER` and the fallback `xdg-open`. Hosted OAuth remains unverified.
 - M16-06 · review · One desktop Firefox controlled by agent-browser in isolated sessions, including first use before the viewer opens. See decision 0049. Live provider checks remain open.
+- M16-07 · review · Taking the browser of a session and handing it back, the agent's request for a person, links of programs in the conversation, and a setting for agents. Decision 0052. After M16-06. Live provider checks remain open.
+- M16-08 · review · The desktop view: one menu, keys that browsers keep, a field to paste into, picture quality, a window of its own, how good the connection is, and the time of the first installation. After M16-02. Not tried on a real phone.
 
 ## M17 · Skills
 
@@ -259,7 +261,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - doing · Background work, second part: a message to the main agent while it runs, keeping it when the main agent is stopped, stopping a subagent of Antigravity, and going on in the place of a subagent.
 - todo · Enforce selected-repository GitHub access for sessions using pasted personal access tokens. Keep the token in the control plane and verify the VM can clone selected private repositories and is refused access to other private repositories the token can reach. Deploy the combined changes after verification.
 
-- review · [Session panel](../product/session-panel.md) (2027-01-01) — one compact line of five tabs at every width, every kind in Agent with "None" where it has nothing, Repositories always there with **Add repository**, Outputs as a tab with a line in Overview that leads to it. Checked with component tests and the demo in CI. Missing: a look on the hosted installation and on a real phone
+- review · [Session panel](../product/session-panel.md) (2027-01-01) — one compact line of four tabs at every width, every kind in Agent with "None" where it has nothing, and Repositories always there with **Add repository**. Pull requests and artifacts moved into Overview without an Outputs tab (owner's request); branches and commits not pushed are in Changes → Commits. Checked with component tests and the demo in CI. Missing: a look on the hosted installation and on a real phone
 - review · The settings in one layout: five groups beside the page, a page of their own on a phone, a search over pages and rules, and the same header, lists, forms and danger zone everywhere; no change of what they do (owner's request of 2026-12-31) — [settings-layout.md](../product/settings-layout.md). Checked with component tests and the demo in Chromium at desktop and phone width. Missing: a look on the hosted installation and on a real phone
 - review · The actions of a session in one menu, in the sidebar, in All sessions and in the bar of a session, and several sessions at once in All sessions (owner's request of 2026-12-31) — [navigation.md](../product/navigation.md). Only routes that existed. Missing: a look on the hosted installation and on a real phone
 

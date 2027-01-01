@@ -6,7 +6,7 @@ import {
   ActivityProgress,
   ACTIVITY_OUTPUT_CHARS,
 } from './activities.ts';
-import { ListeningPort } from './access.ts';
+import { ListeningPort, MachineBrowser } from './access.ts';
 import { Id, Timestamp } from './common.ts';
 import {
   CloneProgress,
@@ -252,6 +252,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     listening: z.array(ListeningPort),
     /** Those that were not there before on this machine. */
     opened: z.array(ListeningPort),
+  }),
+  /** Something about the browser that a person and the agent share on the machine. */
+  z.object({
+    ...base,
+    type: z.literal('browser.changed'),
+    browser: MachineBrowser,
+    /** What the conversation should say. Null: nothing new for people. */
+    news: z.enum(['opened', 'asked']).nullable(),
   }),
   z.object({
     ...base,
