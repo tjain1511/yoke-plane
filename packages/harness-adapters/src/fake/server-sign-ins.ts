@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { type RemoteServer, ServerTool } from '@yoke/contracts';
+import { harnessRedirectAddress, type RemoteServer, ServerTool } from '@yoke/contracts';
 import { z } from 'zod';
 import { machineSignIns } from '../claude-code/machine-sign-ins.ts';
-import { accessOnly, expiryOf, keyOf, parseKept, secretsOf } from '../claude-code/server-entry.ts';
+import { accessOnly, clientOf, expiryOf, keyOf, parseKept, secretsOf } from '../claude-code/server-entry.ts';
 import { checkAuthorizationUrl, type ServerSignInOptions, type ServerSignIns } from '../server-sign-ins.ts';
 import { SignInError } from '../sign-in.ts';
 import type { VendorFetch } from '../vendor-limits.ts';
@@ -22,7 +22,7 @@ const Metadata = z.object({
   issuer: z.string(),
   authorization_endpoint: z.url(),
   token_endpoint: z.url(),
-  registration_endpoint: z.url(),
+  registration_endpoint: z.url().optional(),
 });
 const Tokens = z.object({
   access_token: z.string().min(1),
@@ -54,6 +54,8 @@ async function ask<T>(
 
 interface Client {
   clientId: string;
+  clientSecret?: string | undefined;
+  redirectUri: string;
   issuer: string;
   tokenEndpoint: string;
 }
@@ -61,10 +63,13 @@ interface Client {
 async function getTokens(
   get: VendorFetch,
   server: RemoteServer,
-  { clientId, issuer, tokenEndpoint }: Client,
+  { clientId, clientSecret, redirectUri, issuer, tokenEndpoint }: Client,
   form: Record<string, string>,
 ): Promise<string> {
-  const body = new URLSearchParams({ ...form, client_id: clientId, resource: server.url });
+  const body = new URLSearchParams({
+    ...{ ...form, client_id: clientId, resource: server.url },
+    ...(clientSecret !== undefined && { client_secret: clientSecret }),
+  });
   const tokens = await ask(get, Tokens, tokenEndpoint, { method: 'POST', body });
   const refreshToken = tokens.refresh_token ?? form['refresh_token'];
   return JSON.stringify({
@@ -73,13 +78,14 @@ async function getTokens(
       ...{ serverName: server.name, serverUrl: server.url, accessToken: tokens.access_token },
       ...(refreshToken !== undefined && { refreshToken }),
       ...(tokens.expires_in !== undefined && { expiresAt: Date.now() + tokens.expires_in * 1_000 }),
-      ...{ clientId, issuer, tokenEndpoint },
+      ...{ clientId, issuer, tokenEndpoint, redirectUri },
+      ...(clientSecret !== undefined && { clientSecret }),
     },
   });
 }
 
 export const fakeServerSignIns: ServerSignIns = {
-  start: async (server, options) => {
+  start: async (server, options, oauth) => {
     const get = fetchOf(options);
     const { origin, pathname } = new URL(server.url);
     const resource = `${origin}/.well-known/oauth-protected-resource${pathname}`;
@@ -88,25 +94,31 @@ export const fakeServerSignIns: ServerSignIns = {
     const path = issuer.pathname === '/' ? '' : issuer.pathname;
     const metadata = `${issuer.origin}/.well-known/oauth-authorization-server${path}`;
     const found = await ask(get, Metadata, metadata);
+    const port = oauth?.client?.callbackPort ?? null;
+    const redirectUri = port === null ? RETURN_ADDRESS : harnessRedirectAddress('fake', port);
     const registration = {
       client_name: 'yoke-fake-harness',
-      redirect_uris: [RETURN_ADDRESS],
+      redirect_uris: [redirectUri],
       token_endpoint_auth_method: 'none',
     };
-    const { client_id: clientId } = await ask(
-      ...([get, z.object({ client_id: z.string() }), found.registration_endpoint] as const),
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(registration),
-      },
-    );
+    const register = async (): Promise<string> => {
+      const { registration_endpoint: endpoint } = found;
+      if (endpoint === undefined) {
+        throw new SignInError('client_required', 'the server lets no program register itself');
+      }
+      const body = JSON.stringify(registration);
+      const headers = { 'content-type': 'application/json' };
+      const answer = z.object({ client_id: z.string() });
+      return (await ask(get, answer, endpoint, { method: 'POST', headers, body })).client_id;
+    };
+    const clientId = oauth?.client?.clientId ?? (await register());
+    const clientSecret = oauth?.client?.clientSecret ?? undefined;
     const verifier = randomBytes(32).toString('base64url');
     const state = randomBytes(16).toString('base64url');
     const address = new URL(found.authorization_endpoint);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     for (const [name, value] of Object.entries({
-      ...{ response_type: 'code', client_id: clientId, redirect_uri: RETURN_ADDRESS, state },
+      ...{ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state },
       ...{ code_challenge: challenge, code_challenge_method: 'S256', resource: server.url },
     })) {
       address.searchParams.set(name, value);
@@ -115,16 +127,19 @@ export const fakeServerSignIns: ServerSignIns = {
       authorizationUrl: checkAuthorizationUrl(server, address.href),
       waitsMs: WAITS_MS,
       finish: async (returnAddress) => {
-        const answer = new URL(returnAddress).searchParams;
+        const answer = URL.parse(returnAddress)?.searchParams ?? new URLSearchParams({ code: returnAddress });
         const code = answer.get('code');
         if (code === null) throw new SignInError('refused', 'the server did not let you in');
         if (answer.get('state') !== state) {
           throw new SignInError('code_refused', 'the address is not from this sign-in');
         }
-        const client = { clientId, issuer: found.issuer, tokenEndpoint: found.token_endpoint };
+        const client = {
+          ...{ clientId, clientSecret, redirectUri },
+          ...{ issuer: found.issuer, tokenEndpoint: found.token_endpoint },
+        };
         return getTokens(get, server, client, {
           ...{ grant_type: 'authorization_code', code },
-          ...{ code_verifier: verifier, redirect_uri: RETURN_ADDRESS },
+          ...{ code_verifier: verifier, redirect_uri: redirectUri },
         });
       },
       end: () => Promise.resolve(),
@@ -133,9 +148,9 @@ export const fakeServerSignIns: ServerSignIns = {
 
   renew: async (server, credential, options) => {
     const { entry } = parseKept(credential);
-    const { refreshToken, clientId = '', issuer = '', tokenEndpoint } = entry;
+    const { refreshToken, clientId = '', clientSecret, redirectUri = '', issuer = '', tokenEndpoint } = entry;
     if (refreshToken === undefined) throw new SignInError('refused', 'the sign-in cannot be renewed');
-    const client = { clientId, issuer, tokenEndpoint: String(tokenEndpoint) };
+    const client = { clientId, clientSecret, redirectUri, issuer, tokenEndpoint: String(tokenEndpoint) };
     return getTokens(fetchOf(options), server, client, {
       ...{ grant_type: 'refresh_token', refresh_token: refreshToken },
     });
@@ -159,5 +174,6 @@ export const fakeServerSignIns: ServerSignIns = {
   expiresAt: (credential) => expiryOf(parseKept(credential).entry),
   forMachine: (credential) => JSON.stringify(accessOnly(parseKept(credential))),
   secrets: secretsOf,
+  clientOf: (credential) => clientOf(parseKept(credential).entry),
   onMachine: machineSignIns({ harness: '.yoke/harness/fake' }),
 };

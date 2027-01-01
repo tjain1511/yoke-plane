@@ -139,7 +139,7 @@ it('can be made by hand in a terminal, and kept', async () => {
 
   const signIns = `${conversation.path}/machine-sign-ins`;
   const wanted = { name: 'by-hand', url: ADDRESS, place: 'harness' };
-  expect(await member.get(signIns, MachineSignIns)).toEqual({ items: [wanted] });
+  expect(await member.get(signIns, MachineSignIns)).toEqual({ items: [{ ...wanted, problem: null }] });
   const { connectorId } = await member.post(signIns, KeptMachineSignIn, wanted);
 
   const connector = await member.get(`${ORG}/connectors/${connectorId}`, ConnectorDetail);

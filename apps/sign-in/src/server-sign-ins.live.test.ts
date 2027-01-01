@@ -1,4 +1,4 @@
-// The service with the real Claude Code in its image, through its proxy. Needs no account.
+// The service with the real programs in its image, through its proxy. Needs no account.
 import { ServerSignInDone, ServerSignInStarted } from '@yoke/contracts';
 import { OAuthMcpServer } from '@yoke/harness-adapters/testing/oauth-mcp';
 import { randomUUID } from 'node:crypto';
@@ -7,9 +7,10 @@ import { buildServer } from './server.ts';
 
 const TOKEN = 'synthetic-sign-in-token';
 
-it('signs in to a server with the program of the vendor, and only where that is allowed', async () => {
+const HARNESSES = ['claude-code', 'antigravity'] as const;
+it.each(HARNESSES)('signs in to a server with %s, and only where that is allowed', async (harness) => {
   const server = new OAuthMcpServer();
-  const wanted = { harness: 'claude-code', server: { name: 'designs', url: await server.start() } };
+  const wanted = { harness, server: { name: 'designs', url: await server.start() } };
   const logs: string[] = [];
   const logger = { level: 'trace', stream: { write: (line: string) => logs.push(line) } };
   const open = buildServer({ token: TOKEN, logger, options: { allowPrivate: true } });
@@ -20,7 +21,9 @@ it('signs in to a server with the program of the vendor, and only where that is 
   };
   try {
     const path = `/server-sign-ins/${randomUUID()}`;
-    expect(await ask(strict, 'PUT', path, wanted)).toMatchObject({ problem: 'refused' });
+    expect(await ask(strict, 'PUT', path, wanted)).toMatchObject({
+      ...{ problem: 'refused', message: expect.stringContaining('this installation') as string },
+    });
     expect(server.log).toEqual([]);
 
     const started = ServerSignInStarted.parse(await ask(open, 'PUT', path, wanted));

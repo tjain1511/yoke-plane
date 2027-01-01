@@ -69,15 +69,22 @@ const Definition = z.looseObject({
   serverUrl: z.string().optional(),
   disabled: z.boolean().optional(),
   cwd: z.string().optional(),
+  authProviderType: z.string().optional(),
 });
 
 /** In the words that other harnesses have for it. */
-function toFound(server: FoundServer): FoundServer[] {
+export function toFound(server: FoundServer): FoundServer[] {
   const definition = Definition.safeParse(server.definition).data;
   if (!definition) return [server];
   const { disabled, serverUrl, url = serverUrl, ...rest } = definition;
   if (disabled) return [];
-  if (rest.cwd !== undefined) {
+  const isOfPerson = server.origin !== 'repository';
+  if (isOfPerson && rest.authProviderType !== undefined) {
+    // Of a program that looks for it in HOME, which is another one in a turn.
+    const refusal = 'an account of the machine as its sign-in is not supported';
+    return [{ ...server, definition: url === undefined ? rest : { ...rest, type: 'http', url }, refusal }];
+  }
+  if (!isOfPerson && rest.cwd !== undefined) {
     return [{ ...server, definition: rest, refusal: 'a directory of its own to run in is not supported' }];
   }
   // The CLI has it in its environment, and puts variables in.

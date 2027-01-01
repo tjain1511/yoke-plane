@@ -1,4 +1,11 @@
-import { type ConnectorDetail, PutConnectorOAuth } from '@yoke/contracts';
+import {
+  CallbackPort,
+  type ConnectorDetail,
+  type HarnessKind,
+  harnessRedirectAddress,
+  PutConnectorOAuth,
+  waitsAtPort,
+} from '@yoke/contracts';
 import {
   Alert,
   Badge,
@@ -30,19 +37,32 @@ import { sentence } from '../../lib/format.ts';
 import { useOrg } from '../shell/org-context.ts';
 
 type Source = 'automatic' | 'entered';
-type ClientField = 'clientId' | 'clientSecret' | 'scopes';
+type ClientField = 'clientId' | 'clientSecret' | 'callbackPort' | 'scopes';
 type Problems = Partial<Record<ClientField, string>>;
 
 const FIELDS: Record<string, ClientField> = {
   'client.clientId': 'clientId',
   'client.clientSecret': 'clientSecret',
+  'client.callbackPort': 'callbackPort',
   scopes: 'scopes',
 };
 /** A problem with one scope is a problem of the field that holds them all. */
 const fieldOf = (path: string): ClientField | undefined => FIELDS[path.replace(/^scopes\..*/, 'scopes')];
 
 /** Where the server sends browsers back to. The API uses the public address, which is this one. */
-const redirectAddress = () => `${location.origin}/oauth/connectors/callback`;
+export const redirectAddress = () => `${location.origin}/oauth/connectors/callback`;
+
+/** One for each way in which the programs of these harnesses come back. Without a port only the fixed ones. */
+function harnessAddresses(harnesses: readonly HarnessKind[], port: number | null): string[] {
+  const known = harnesses.filter((harness) => port !== null || !waitsAtPort(harness));
+  return [...new Set(known.map((harness) => harnessRedirectAddress(harness, port ?? 0)))];
+}
+
+/**
+ * The program of a harness really waits at its port in the sign-in service, where two people cannot use the
+ * same one at a time. So it is seldom the same.
+ */
+const anyPort = () => String(20_000 + Math.floor(Math.random() * 10_000));
 
 export interface ClientFormProps {
   connector: ConnectorDetail;
@@ -63,6 +83,13 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   const [source, setSource] = useState<Source>(mustEnter || entered ? 'entered' : 'automatic');
   const [clientId, setClientId] = useState(entered?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
+  const harnesses = connector.harnesses?.map(({ harness }) => harness) ?? [];
+  const hasPort = harnesses.some(waitsAtPort);
+  const [port, setPort] = useState(() => String(entered?.callbackPort ?? anyPort()));
+  const isPort = CallbackPort.safeParse(Number(port)).success;
+  const addresses = connector.harnesses
+    ? harnessAddresses(harnesses, isPort ? Number(port) : 0)
+    : [redirectAddress()];
   const [scopes, setScopes] = useState((connector.oauth?.scopes ?? []).join(' '));
   const [problems, setProblems] = useState<Problems>({});
   const keepsSecret = entered?.hasSecret === true && clientId.trim() === entered.clientId;
@@ -80,11 +107,19 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
       client:
         source === 'automatic'
           ? null
-          : { clientId, ...(clientSecret.trim() !== '' && { clientSecret: clientSecret.trim() }) },
+          : {
+              clientId,
+              ...(clientSecret.trim() !== '' && { clientSecret: clientSecret.trim() }),
+              ...(hasPort && { callbackPort: Number(port) }),
+            },
       scopes: scopes.split(/\s+/).filter((scope) => scope !== ''),
     });
     if (source === 'entered' && clientId.trim() === '') {
       setProblems({ clientId: 'Enter the client ID.' });
+      return;
+    }
+    if (source === 'entered' && hasPort && !isPort) {
+      setProblems({ callbackPort: 'Enter a number from 1024 to 65535.' });
       return;
     }
     if (!parsed.success) {
@@ -138,10 +173,38 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
           <>
             <div className="grid grid-cols-1 gap-2">
               <p className="text-sm text-muted-foreground">
-                Make a client at the server with exactly this redirect address:
+                Make a client at the server with exactly{' '}
+                {addresses.length > 1 ? 'these redirect addresses' : 'this redirect address'}:
               </p>
-              <CodeBlock title="Redirect address" code={redirectAddress()} wrap />
+              {addresses.map((address) => (
+                <CodeBlock key={address} title="Redirect address" code={address} wrap />
+              ))}
+              {hasPort && (
+                <p className="text-sm text-muted-foreground">
+                  Nothing opens at the port, and that is right: you copy the address at the end. Some servers
+                  take an address without https only from an application that uses PKCE, which you turn on
+                  there.
+                </p>
+              )}
             </div>
+            {hasPort && (
+              <Field
+                label="Port"
+                required
+                hint="Part of the redirect address. Change it if your application has another one already."
+                error={problems.callbackPort}
+              >
+                <Input
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="font-mono"
+                  value={port}
+                  onChange={(event) => {
+                    setPort(event.target.value.trim());
+                  }}
+                />
+              </Field>
+            )}
             <Field label="Client ID" required error={problems.clientId}>
               <Input
                 autoComplete="off"
@@ -201,9 +264,13 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   );
 }
 
-function clientFacts({ oauth }: ConnectorDetail): Fact[] {
+function clientFacts({ oauth, harnesses }: ConnectorDetail): Fact[] {
   const client = oauth?.client ?? null;
   const scopes = oauth?.scopes ?? [];
+  const addresses = harnessAddresses(
+    client && harnesses ? harnesses.map(({ harness }) => harness) : [],
+    client?.callbackPort ?? null,
+  );
   return [
     {
       name: 'Client',
@@ -218,6 +285,14 @@ function clientFacts({ oauth }: ConnectorDetail): Fact[] {
         ),
     },
     ...(client ? [{ name: 'Client secret', value: client.hasSecret ? 'Stored' : 'None' }] : []),
+    ...(addresses.length > 0
+      ? [
+          {
+            name: addresses.length > 1 ? 'Redirect addresses' : 'Redirect address',
+            value: <code className="font-mono text-xs wrap-anywhere">{addresses.join(' ')}</code>,
+          },
+        ]
+      : []),
     {
       name: 'Asks for',
       value:
@@ -239,7 +314,7 @@ export function ClientCard({ connector }: { connector: ConnectorDetail }) {
   return (
     <Section
       title="OAuth client"
-      description="How this product introduces itself at the server. Most servers let it register itself; for others, make a client there and enter it here."
+      description={`How ${connector.harnesses ? 'the program of the harness' : 'this product'} introduces itself at the server. Most servers let it register itself; for others, make a client there and enter it here.`}
     >
       <Panel>
         <Facts label="OAuth client" facts={clientFacts(connector)} />
@@ -255,30 +330,46 @@ export function ClientCard({ connector }: { connector: ConnectorDetail }) {
           </Button>
         </div>
       </Panel>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>OAuth client of {connector.displayName}</DialogTitle>
-            <DialogDescription>
-              Another client ends every sign-in that was made with the one before. Everybody then has to sign
-              in again.
-            </DialogDescription>
-          </DialogHeader>
-          <ClientForm
-            connector={connector}
-            submitLabel="Save"
-            leave={
-              <Button variant="outline" onClick={close}>
-                Cancel
-              </Button>
-            }
-            onSaved={() => {
-              toast({ variant: 'success', title: 'The client was saved' });
-              close();
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      {open && <ClientDialog connector={connector} onClose={close} />}
     </Section>
+  );
+}
+
+export function ClientDialog({
+  connector,
+  mustEnter = false,
+  onClose,
+}: Pick<ClientFormProps, 'connector' | 'mustEnter'> & { onClose: () => void }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>OAuth client of {connector.displayName}</DialogTitle>
+          <DialogDescription>
+            Another client ends every sign-in that was made with the one before. Everybody then has to sign in
+            again.
+          </DialogDescription>
+        </DialogHeader>
+        <ClientForm
+          connector={connector}
+          mustEnter={mustEnter}
+          submitLabel="Save"
+          leave={
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+          }
+          onSaved={() => {
+            toast({ variant: 'success', title: 'The client was saved' });
+            onClose();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }

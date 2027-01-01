@@ -14,6 +14,8 @@ export interface ConnectorOAuthClient {
   /** How the secret is sent. Null: what the server prefers. */
   authMethod: string | null;
   secretExpiresAt: Date | null;
+  /** For a connector of a harness. Null: any free port. */
+  callbackPort: number | null;
 }
 
 /** How the platform signs people in to one connector. */
@@ -38,6 +40,7 @@ const toConnectorOAuth = (row: Selectable<Database['connector_oauth']>): Connect
           secretId: row.client_secret_id,
           authMethod: row.client_auth_method,
           secretExpiresAt: row.client_secret_expires_at,
+          callbackPort: row.client_callback_port,
         },
 });
 
@@ -70,6 +73,7 @@ export async function putConnectorOAuth(
     client_secret_id: value.client?.secretId ?? null,
     client_auth_method: value.client?.authMethod ?? null,
     client_secret_expires_at: value.client?.secretExpiresAt ?? null,
+    client_callback_port: value.client?.callbackPort ?? null,
     updated_by: ctx.userId,
     updated_at: now,
   };

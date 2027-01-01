@@ -26,6 +26,7 @@ Nothing here stops work. Each entry is a question for the owner with the default
 - **How long access lasts.** `access.maxGrantSeconds` went from one hour to eight by default, for terminals and ports too, because an editor that loses its connection every hour is of little use (ADR 0039). An organization can set less.
 - **SSH is on by default**, for the owner of a session only, and ends with their sign-in. `access.sshEnabled` turns it off.
 - **One-time SSH names stay on by default**, because without them nobody has a first click without a key. `access.sshNamesEnabled` turns them off (ADR 0039).
+- **The terms of Antigravity's program.** To sign somebody in to a connector, the sign-in service passes the screen with its terms of service and leaves the box for Google's use of the data empty. Default: the dialog says so before it starts ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md#amendment-of-2027-01-01-antigravity)). The setting `connector.allowHarness` turns it off with all such connectors.
 
 ## Closed
 

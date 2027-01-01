@@ -42,7 +42,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - A push, a pull request and everything of GitLab; a GitHub App. Reading at GitHub with a fine-grained token works.
 - API keys of harness vendors, and with them cost against an invoice, budgets and pools of accounts.
 - A sign-in of a connector (OAuth) at a real provider. Discovery and registration met two real servers.
-- A connector that the harness connects to: seen with the real Claude Code and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
+- A connector that the harness connects to: seen with the real Claude Code and Antigravity, and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
 - AWS roles and the Identity Center. Vault and private networks ran for real.
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
@@ -83,7 +83,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 ### Connectors, plugins, skills and connections
 
 - Plugins: a hook is not a security control, because a call goes on when the hook breaks or takes too long. Hooks and servers can read what the agent can read, also the login that Codex keeps in a file during a turn. A plugin cannot be renamed or change its scope, and older versions cannot be restored. The model that a subagent names is not used. An older runtime runs turns without plugins.
-- MCP servers added on the machine: with Claude Code only. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
+- MCP servers added on the machine: with Claude Code and Antigravity. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
 - Skills: a skill cannot be renamed or change its scope. An import is only refreshed by hand. Skills that a repository has itself are found by the CLIs and not shown in the app. Sessions that webhooks start have those that are on by default.
 - OAuth: servers without RFC 9728 metadata or PKCE S256 are refused, and one that registers only clients it knows needs a client ID by hand. A lost answer to a token refresh means signing in again.
 - Connections: a Vault token that was entered is not renewed. AWS does not say when a login ends that renews itself, so nothing warns before. A source that does not answer delays each turn by up to ten seconds. Whatever runs in the machine during a turn can read the values.
@@ -148,6 +148,10 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-01 · MCP servers and connectors of Antigravity
+
+The real CLI 1.6.6 with a stand-in model and a stand-in MCP server, in a container (`antigravity-servers.live.test.ts`, 15 tests, not in CI): a server added with `agy mcp add` was used in the next turn after the question, without the login in its environment, and the one of a repository only after it was agreed to. A sign-in on the screen `/mcp` was used and renewed by turn and terminal from one file. The sign-in service signed in, renewed and listed tools through its proxy. Rules of a connector held in Plan, Ask and Auto, also for a tool that the agent calls directly. An access that the server refused was replaced before the turn; one that ended during it was not, and the chat said so. Not tried: a real MCP server, a real login of Google, the hosted installation. [0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md#amendment-of-2027-01-01-antigravity) has the differences to Claude Code.
+
 ### 2027-01-01 · What was promised, with real models
 
 On the hosted installation at `08f6dc4`, with Haiku 5.5, `gpt-6-luna` and Gemini 4 Hydrogen, at Daytona unless it says otherwise. The names are steps of `e2e/hosted-live.sh`.
@@ -181,6 +185,10 @@ With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logi
 ### 2027-01-01 · Programs that a repository names for Antigravity
 
 With the real CLI 1.6.7 and a stand-in for the model, a cloned repository started MCP servers, hooks and plugins in Plan, Ask and Auto, without a question. This was so since the first version with Antigravity. Now none of them starts: 18 tests with the real CLI pass, and all 18 fail with the fix taken out. They do not run in CI; the tests of taking the files away and bringing them back do. [0034](../architecture/decisions/0034-antigravity-over-acp.md#amendment-of-2027-01-01-what-a-repository-names) has the ways, the fix and its limits.
+
+### 2027-01-01 · OAuth applications for connectors of the harness
+
+Claude Code 2.1.358 with a stand-in server that registers nobody: signed in with a public client and with one that has a secret, renewed twice, used in a turn, and kept from a machine together with its client. The machine never had the secret. The texts of failures are recorded ones of this version. Not tried at a real server that wants an application, Slack included, and not on the hosted installation.
 
 ### 2027-01-01 · Connectors that the harness connects to
 

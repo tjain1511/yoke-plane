@@ -1,13 +1,16 @@
-import type { HarnessKind } from '@yoke/contracts';
+import type { HarnessKind, ServerOAuth } from '@yoke/contracts';
 import {
   type Connector,
+  getConnectorOAuth,
   putConnectorHarnessSignIn,
+  putConnectorOAuth,
   recordConnectorProblem,
   recordConnectorTools,
   removeConnectorHarnessSignIns,
   withTenant,
 } from '@yoke/db';
 import type { ResolvedSettings } from '@yoke/domain';
+import { SecretUnavailableError } from '@yoke/secrets';
 import { appendUserAction } from './audit.ts';
 import type { ApiDependencies } from './dependencies.ts';
 import { type AccessDeps, freshAccess, listServerTools, serverSignInsOf } from './harness-access.ts';
@@ -15,6 +18,7 @@ import { type HarnessConnector, offeredHarnesses } from './harness-connectors.ts
 import { ApiError } from './http/errors.ts';
 import type { Action } from './http/tenant.ts';
 import { refusedBy } from './settings.ts';
+import { signInFailed } from './sign-in-service.ts';
 
 /** Refuses what the organization turned off or this installation cannot do. */
 export function requireOffered(
@@ -77,6 +81,59 @@ export async function storeHarnessSignIn(
     { ...ctx, action: 'connector.harness_signed_in', target, detail: { harness, via } },
     now,
   );
+}
+
+/** How the harness's program introduces itself at the server of a connector. Undefined: as it likes. */
+export async function harnessOAuth(
+  { secrets }: Pick<ApiDependencies, 'secrets'>,
+  { trx, ctx }: Action,
+  connectorId: string,
+): Promise<ServerOAuth | undefined> {
+  const stored = await getConnectorOAuth(trx, ctx, connectorId);
+  if (!stored) return undefined;
+  const { client, scopes } = stored;
+  if (!client) return { client: null, scopes };
+  const { clientId, secretId, callbackPort } = client;
+  const use = { purpose: 'connector_sign_in', userId: ctx.userId, context: { connectorId } };
+  try {
+    const clientSecret = secretId === null ? null : await secrets.resolve(trx, ctx, secretId, use);
+    return { client: { clientId, clientSecret, callbackPort }, scopes };
+  } catch (error) {
+    if (!(error instanceof SecretUnavailableError)) throw error;
+    throw signInFailed('unavailable', 'the stored client secret cannot be read; enter it again');
+  }
+}
+
+/**
+ * Keeps the client that a person's own sign-in on a machine was made with, so that they can sign in again.
+ * Only for a connector of their own that has none: it is their configuration, and nobody else's.
+ */
+export async function keepClient(
+  { secrets }: Pick<ApiDependencies, 'secrets'>,
+  { trx, ctx, now }: Action,
+  { id: connectorId, name, ownerUserId }: Pick<Connector, 'id' | 'name' | 'ownerUserId'>,
+  { clientId, clientSecret, callbackPort }: NonNullable<ServerOAuth['client']>,
+): Promise<void> {
+  if (ownerUserId !== ctx.userId) return;
+  const stored = await getConnectorOAuth(trx, ctx, connectorId);
+  if (stored?.client) return;
+  const secretId =
+    clientSecret === null
+      ? null
+      : await secrets.put(trx, ctx, {
+          kind: 'connector.oauth_client',
+          name: `${name} client`,
+          value: clientSecret,
+        });
+  const client = { source: 'entered', clientId, secretId, authMethod: null, secretExpiresAt: null } as const;
+  await putConnectorOAuth(trx, ctx, {
+    connectorId,
+    value: {
+      ...{ scopes: stored?.scopes ?? [], server: null, resource: null },
+      client: { ...client, callbackPort },
+    },
+    now,
+  });
 }
 
 /** Ends the caller's sign-in here. The provider is not told: only the vendor's own client may do that. */

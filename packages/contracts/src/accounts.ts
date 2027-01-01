@@ -73,6 +73,8 @@ export const HarnessSignInProblem = z.enum([
   'expired',
   /** Signed in as somebody other than before. */
   'wrong_account',
+  /** A server that registers nobody: it needs a client of one's own, or did not accept the one it got. */
+  'client_required',
   'failed',
 ]);
 export type HarnessSignInProblem = z.infer<typeof HarnessSignInProblem>;
