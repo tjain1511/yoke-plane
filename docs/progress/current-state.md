@@ -15,11 +15,25 @@ Measured on the hosted installation, on new amd64 machines, by hand from a termi
 | The three harnesses, started together but not signed in | 511 MB | 544 MB | 464 MB |
 | Available memory with all of that | 1788 MB | 1190 MB, 79 MB swapped | 753 MB |
 
-No process was killed for memory. Changed because of this: a command that waits for the installation ends after 90 seconds with code 75 and says to run it again, because harnesses give up after about two minutes, and Firefox has 60 seconds to start instead of 30. The change is tested with stand-ins, and not yet on a hosted machine.
+No process was killed for memory. Changed because of this: a command that waits for the installation ends after 90 seconds with code 75 and says to run it again, because harnesses give up after about two minutes, and Firefox has 60 seconds to start instead of 30. At Railway, Claude Code met this during a first installation, ran the command again and went on.
 
 The first page of the sign-in of Google, GitHub and Microsoft opens normally in the controlled Firefox, which tells sites that it is automated (`navigator.webdriver` is true). Google decides after the address is entered, which was not tried.
 
-Not verified: whether Claude Code, Codex and Antigravity use `agent-browser` and `ask-person` by themselves, `/compact` in a session with a desktop, the memory of a harness at work, why one EC2 installation took so long, and why one page at Railway, opened right after the three harnesses had run, never answered. Two later runs of the same steps did not repeat that.
+Then with real turns through the pages (**Open desktop**, **Take control**, **Hand back**, **Pause now**, **Terminal**, **Desktop**). Asked to open a page and to get a code from the person, without a word on how, Claude Code, Codex and Antigravity each used `agent-browser` and `ask-person` by themselves. `/compact` worked in all three, and they still knew the page after it. One harness at work with Firefox and the links of the check open, and three real sites:
+
+| | Least available | Firefox | Harness | Terminal and Desktop after a pause |
+| --- | --- | --- | --- | --- |
+| Claude Code, Daytona | 1774 MB | 896 MB | 161 MB | 5 s, 12 s |
+| Codex, Daytona | 1769 MB | 822 MB | 218 MB | 4 s, 10 s |
+| Antigravity, Daytona | 1619 MB | 918 MB | 309 to 426 MB | 5 s, 11 s |
+| Claude Code, Railway | 1151 MB | 827 MB | 165 MB | no pause is offered |
+| Codex, Railway | 1227 MB | 786 MB | 200 MB | no pause is offered |
+| Claude Code, EC2 | 717 MB | 826 MB | 158 MB | 19 s, 43 s |
+| Antigravity, EC2 | 624 MB | 824 MB | 282 to 411 MB | 20 s, 44 s |
+
+No process was killed for memory. All three began with `snapshot -i`, which leaves out headings, and Claude Code guessed the names of tabs wrong, so the note to the agent now explains both. At Railway Codex once gave up during the first installation: it looks at a command before it ends, and this one said nothing. It now says after two seconds what it waits for, and the note says that the first command can take minutes. These changes are not on the hosted installation yet. At EC2 Firefox is closed after a pause, because the machine is stopped.
+
+Not verified: Codex at EC2, Antigravity at Railway, heavier work such as a build beside Firefox, why one EC2 installation took so long, and why one page at Railway, opened right after the three harnesses had run, never answered. Two later runs of the same steps did not repeat that.
 
 ## Waking a machine without a message, and clearing a conversation (2027-01-01)
 
