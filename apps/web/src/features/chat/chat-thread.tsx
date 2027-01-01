@@ -1,8 +1,16 @@
 import { AssistantRuntimeProvider, ThreadPrimitive, useThreadViewport } from '@assistant-ui/react';
-import type { MachineView, Session, TurnChange } from '@yoke/contracts';
+import type { Activity, AgentAnswers, MachineView, Session, TurnChange } from '@yoke/contracts';
 import { Alert, Button, cn, EmptyState, ScrollEdge, toast, useArrivals } from '@yoke/ui';
-import { ArrowDown, ShieldQuestion } from 'lucide-react';
-import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { ArrowDown, MessageCircleQuestionMark, ShieldQuestion } from 'lucide-react';
+import {
+  type Dispatch,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AddRepositoryButton } from '../git/repository-list.tsx';
 import { errorMessage } from '../../api/api-error.ts';
 import { useSessionPlugins } from '../../api/plugins-queries.ts';
@@ -16,9 +24,9 @@ import { modesOf } from '../models/modes.ts';
 import { ModelMenu, ModeMenu } from '../models/turn-choices.tsx';
 import { LimitIndicator } from '../usage/account-limits.tsx';
 import { useConnectorNames } from '../connectors/use-connector-names.ts';
-import { agentState, nextMessageNote } from './activities.ts';
+import { agentState, countKinds, isRunning, nextMessageNote } from './activities.ts';
 import { ActivityIndicator } from './activity-list.tsx';
-import { ChatContext, type ChatContextValue } from './chat-context.ts';
+import { ChatContext, type ChatContextValue, type MessageWait } from './chat-context.ts';
 import { ClearConversationDialog } from './clear-dialog.tsx';
 import { Composer } from './composer.tsx';
 import { CLEAR, commandsOf } from './directives.ts';
@@ -31,11 +39,15 @@ import {
   activeTurn,
   lastCleared,
   lastUserMessage,
+  openQuestions,
   pendingApprovals,
   type Timeline,
   type TimelineAction,
   type TimelineItem,
+  type Turn,
+  type UserItem,
 } from './timeline.ts';
+import { StopDialog } from './stop-dialog.tsx';
 import { TurnStatusLine } from './turn-status.tsx';
 import type { ConnectionState } from './use-session-stream.ts';
 
@@ -105,6 +117,20 @@ function latestAnswer({ items }: Timeline): string {
   return texts.at(-1) ?? '';
 }
 
+/** The newest message that was sent from this page. */
+const lastSent = ({ items }: Timeline) =>
+  items.findLast((item) => item.kind === 'user' && item.idempotencyKey !== null)?.key ?? null;
+
+/** The turn of a message that waits for the one that runs. */
+function waitingTurn({ turns }: Timeline, active: Turn | null, { turnId }: UserItem): Turn | undefined {
+  return turns.find(({ id, status }) => id === turnId && id !== active?.id && status === 'queued');
+}
+
+function waitNote(active: Turn, queued: Turn): string {
+  if (active.waiting) return 'Waits for what still runs';
+  return queued.hurried ? 'The agent reads this after this step' : 'Waits until the agent is done';
+}
+
 /** Another one each time that something is added at the end, also to an answer that is being written. */
 function endOf({ items }: Timeline): string {
   const last = items.at(-1);
@@ -138,6 +164,9 @@ export interface ChatThreadProps {
   starting?: boolean;
   /** Takes pictures from elsewhere on the page into the composer. */
   addImages?: RefObject<((files: readonly File[]) => void) | null>;
+  /** What the next message is about. */
+  about?: Activity | null;
+  onAboutChange?: (about: Activity | null) => void;
 }
 
 export function ChatThread({
@@ -150,17 +179,17 @@ export function ChatThread({
   onReconnect,
   starting = false,
   addImages,
+  about = null,
+  onAboutChange,
 }: ChatThreadProps) {
   const { api, imageUrl } = useServices();
-  const [stoppingTurnId, setStoppingTurnId] = useState<string | null>(null);
+  const [stopped, setStopped] = useState<{ turnId: string; keepBackground: boolean } | null>(null);
+  const [askingToStop, setAskingToStop] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const arrivals = useArrivals(!starting);
   const earlier = useEarlierEvents(org, session.id, timeline, dispatch);
   const turn = activeTurn(timeline);
   const blocked = disabledReason(access, session);
-  const sendNote = nextMessageNote(timeline);
-  /** The agent has nothing left to do itself, so a message can follow. */
-  const isFree = turn === null || sendNote !== null;
   const models = useHarnessModels(org, session.projectId).data?.items.find(
     ({ harness }) => harness === session.harness,
   );
@@ -179,15 +208,30 @@ export function ChatThread({
   const note = turn ? 'Applies from the next message on. The running turn stays as it is.' : undefined;
   const { names: connectors, ids: connectorIds } = useConnectorNames(org, session.id);
 
+  const support = models?.background ?? { messages: false, keepsBackground: false };
+  const nextToIt = timeline.activities.filter(
+    (activity) => activity.turnId === turn?.id && isRunning(activity),
+  );
+
+  /** The agent has nothing to do, and each of the others has its own Stop. */
+  const onlyBackground =
+    turn?.waiting === true && nextToIt.length > 0 && nextToIt.every(({ stoppable }) => stoppable);
+
   const images = useComposerImages({
     ...{ draftKey: session.id, org, projectId: session.projectId, view: models, model },
     enabled: blocked === null,
   });
   useImperativeHandle(addImages, () => images.add);
 
-  const post = (key: string, { body, attachments }: Outgoing) => {
+  const sendNote = nextMessageNote(timeline);
+
+  const post = (key: string, { body, attachments, about }: Outgoing) => {
     const attachmentIds = attachments.map(({ id }) => id);
-    const input = { body, ...(attachmentIds.length > 0 && { attachmentIds }) };
+    const input = {
+      body,
+      ...(attachmentIds.length > 0 && { attachmentIds }),
+      ...(about && { about: { turnId: about.turnId, activityId: about.activityId } }),
+    };
     api.postMessage(org, session.id, input, key).then(
       ({ messageId, turnId }) => {
         dispatch({ type: 'accepted', key, messageId, turnId });
@@ -218,14 +262,18 @@ export function ChatThread({
         setChoosing(false);
       });
   };
-  const stop = (turnId: string) => {
-    setStoppingTurnId(turnId);
+  const stop = (turnId: string, { keepBackground } = { keepBackground: false }) => {
+    setStopped({ turnId, keepBackground });
     focusComposer();
-    api.interruptTurn(org, session.id, turnId).catch((error: unknown) => {
-      setStoppingTurnId(null);
+    api.interruptTurn(org, session.id, turnId, { keepBackground }).catch((error: unknown) => {
+      setStopped(null);
       toast({ variant: 'destructive', title: 'The turn was not stopped', description: errorMessage(error) });
     });
   };
+
+  const isStopping =
+    stopped !== null && stopped.turnId === turn?.id && !(stopped.keepBackground && turn.waiting === true);
+  const asked = openQuestions(timeline);
 
   const chat: ChatContextValue = {
     session,
@@ -236,9 +284,34 @@ export function ChatThread({
     modes,
     shownTurn,
     imageUrl: (id) => previewOf(id) ?? imageUrl(org, session.id, id),
-    canSend: blocked === null && isFree,
-    answerApproval: async (approvalId, decision) => {
-      await api.answerApproval(org, session.id, approvalId, { decision });
+    canSend: blocked === null && turn === null,
+    answerApproval: async (approvalId: string, decision: 'allow' | 'deny', answers?: AgentAnswers) => {
+      await api.answerApproval(org, session.id, approvalId, { decision, answers });
+    },
+    openQuestions: new Set(asked),
+    say:
+      blocked === null
+        ? (body) => {
+            send({ body, attachments: [] });
+            focusComposer();
+          }
+        : null,
+    waitOf: (item) => {
+      const queued = waitingTurn(timeline, turn, item);
+      if (!queued || !turn) return null;
+      const canHurry =
+        support.messages && turn.status !== 'queued' && !turn.waiting && !queued.hurried && !turn.outdated;
+      return {
+        note: waitNote(turn, queued),
+        sendNow:
+          canHurry && access === 'write'
+            ? () => api.sendNow(org, session.id, queued.id).then(() => undefined)
+            : null,
+        takeBack:
+          access === 'write'
+            ? () => api.interruptTurn(org, session.id, queued.id).then(() => undefined)
+            : null,
+      } satisfies MessageWait;
     },
     resend: (key) => {
       const item = timeline.items.find((item) => item.key === key);
@@ -256,7 +329,7 @@ export function ChatThread({
     },
     repeatLastMessage: () => {
       const last = lastUserMessage(timeline);
-      if (last) send({ body: last.body, attachments: last.attachments });
+      if (last) send({ body: last.body, attachments: last.attachments, about: last.about });
       focusComposer();
     },
     retryableTurnId: retryableTurnId(timeline),
@@ -265,10 +338,15 @@ export function ChatThread({
 
   const runtime = useChatRuntime({
     items: isFolded ? timeline.items.slice(clearedAt) : timeline.items,
-    isRunning: !isFree,
+    isRunning: turn !== null && turn.waiting !== true,
+    queues: true,
     isDisabled: blocked !== null,
     onSend: (body) => {
-      send({ body, attachments: images.take() });
+      send({
+        ...{ body, attachments: images.take() },
+        ...(about && { about: { turnId: about.turnId, activityId: about.id, title: about.title } }),
+      });
+      onAboutChange?.(null);
     },
   });
 
@@ -341,10 +419,11 @@ export function ChatThread({
                   status={turn.status}
                   machine={session.machine}
                   waitsFor={agentState(timeline)?.waitsFor ?? null}
+                  stopped={turn.stopped === true}
                 />
               )}
             </div>
-            <JumpToLatest end={endOf(timeline)} />
+            <JumpToLatest end={endOf(timeline)} sent={lastSent(timeline)} />
           </ThreadPrimitive.Viewport>
           <div aria-live="polite" className="sr-only">
             {latestAnswer(timeline)}
@@ -352,9 +431,15 @@ export function ChatThread({
           <div className="mx-auto grid w-full max-w-3xl gap-2 px-gutter pt-2 pb-2 max-md:px-3">
             <ConnectionBanner connection={connection} onReconnect={onReconnect} />
             {access === 'write' && (
-              <PendingApprovalBar ids={pendingApprovals(timeline).map(({ id }) => id)} />
+              <PendingApprovalBar
+                approvals={pendingApprovals(timeline).flatMap(({ id, questions }) => (questions ? [] : id))}
+                questions={[
+                  ...pendingApprovals(timeline).flatMap(({ id, questions }) => (questions ? id : [])),
+                  ...asked,
+                ]}
+              />
             )}
-            <ActivityIndicator timeline={timeline} sessionId={session.id} />
+            <ActivityIndicator {...{ org, session, timeline }} canStop={access === 'write'} />
           </div>
           <Composer
             draftKey={session.id}
@@ -374,13 +459,24 @@ export function ChatThread({
                 />
               )
             }
-            isRunning={!isFree}
             sendNote={sendNote}
-            stopping={stoppingTurnId !== null && stoppingTurnId === turn?.id}
+            about={
+              about && {
+                title: about.title,
+                onRemove: () => {
+                  onAboutChange?.(null);
+                  focusComposer();
+                },
+              }
+            }
+            stopping={isStopping}
             onStop={
-              turn && access === 'write' && !starting
+              turn && access === 'write' && !starting && !onlyBackground
                 ? () => {
-                    stop(turn.id);
+                    if (nextToIt.length === 0) stop(turn.id);
+                    else if (turn.waiting || !support.keepsBackground) setAskingToStop(true);
+                    // What runs next to it is stopped where it is listed.
+                    else stop(turn.id, { keepBackground: true });
                   }
                 : null
             }
@@ -418,6 +514,19 @@ export function ChatThread({
             }
           />
         </ThreadPrimitive.Root>
+        {askingToStop && turn && nextToIt.length > 0 && (
+          <StopDialog
+            running={countKinds(nextToIt, ' and ')}
+            answered={turn.waiting === true}
+            onStop={() => {
+              stop(turn.id);
+            }}
+            onClose={() => {
+              setAskingToStop(false);
+            }}
+            onFocusBack={focusComposer}
+          />
+        )}
         {clearing && (
           <ClearConversationDialog
             org={org}
@@ -435,8 +544,14 @@ export function ChatThread({
 }
 
 /** While the end is out of sight. With a dot once something came that the person has not scrolled to. */
-function JumpToLatest({ end }: { end: string }) {
+function JumpToLatest({ end, sent }: { end: string; sent: string | null }) {
   const isAtBottom = useThreadViewport((viewport) => viewport.isAtBottom);
+  const scrollToBottom = useThreadViewport((viewport) => viewport.scrollToBottom);
+  const [before] = useState(sent);
+  // The library does so for a message that starts something. One can also be sent while something runs.
+  useEffect(() => {
+    if (sent !== null && sent !== before) scrollToBottom();
+  }, [sent, before, scrollToBottom]);
   const [seen, setSeen] = useState(end);
   if (isAtBottom && seen !== end) setSeen(end);
   const hasNews = !isAtBottom && seen !== end;
@@ -496,17 +611,29 @@ function ConnectionBanner({ connection, onReconnect }: Pick<ChatThreadProps, 'co
 }
 
 /** Tells about a question that may be out of sight, without taking the focus from the composer. */
-function PendingApprovalBar({ ids }: { ids: string[] }) {
-  const [first] = ids;
+function PendingApprovalBar({ approvals, questions }: { approvals: string[]; questions: string[] }) {
+  const [first] = [...approvals, ...questions];
+  const isQuestion = approvals.length === 0;
+  const Icon = isQuestion ? MessageCircleQuestionMark : ShieldQuestion;
+  const count = isQuestion ? questions.length : approvals.length;
   return (
     <div role="status">
       {first !== undefined && (
-        <div className="arrive flex items-center justify-between gap-3 rounded-lg border border-warning/25 bg-warning/5 py-1.5 pr-1.5 pl-3 text-sm">
+        <div
+          className={cn(
+            'arrive flex items-center justify-between gap-3 rounded-lg border py-1.5 pr-1.5 pl-3 text-sm',
+            isQuestion ? 'border-info/25 bg-info/5' : 'border-warning/25 bg-warning/5',
+          )}
+        >
           <span className="flex items-center gap-2">
-            <ShieldQuestion aria-hidden className="size-4 shrink-0 text-warning" />
-            {ids.length === 1
-              ? 'The agent needs your approval'
-              : `The agent needs ${String(ids.length)} approvals`}
+            <Icon aria-hidden className={cn('size-4 shrink-0', isQuestion ? 'text-info' : 'text-warning')} />
+            {isQuestion
+              ? count === 1
+                ? 'The agent has a question for you'
+                : `The agent has ${String(count)} questions for you`
+              : count === 1
+                ? 'The agent needs your approval'
+                : `The agent needs ${String(count)} approvals`}
           </span>
           <Button
             size="sm"

@@ -94,6 +94,7 @@ export function nowDoing(part: ActivityPart, connectors: ConnectorNames): string
     case undefined:
       return 'Starting';
     case 'text':
+      if (last.from === 'person') return 'Reads what you wrote';
       return firstLine(last.text) || null;
     case 'tool': {
       const { connector, tool } = toolLabel(last, connectors);
@@ -103,6 +104,8 @@ export function nowDoing(part: ActivityPart, connectors: ConnectorNames): string
     }
     case 'activity':
       return isRunning(last.activity) ? `Waits for: ${last.activity.title}` : 'Thinking';
+    case 'question':
+      return 'Has a question';
     case 'approval':
     case 'denied':
     case 'skill':
@@ -121,19 +124,12 @@ export function latestNews(timeline: Timeline, connectors: ConnectorNames): stri
   return doing === null ? null : `${activity.title}: ${doing}`;
 }
 
-/** Everything that runs, the oldest first, and what ended last, the newest first. */
-export function sortActivities(activities: readonly Activity[], ended = 8) {
-  const at = (time: string | null) => (time === null ? 0 : Date.parse(time));
-  return {
-    running: activities.filter(isRunning).toSorted((a, b) => at(a.startedAt) - at(b.startedAt)),
-    recent: activities
-      .filter((activity) => !isRunning(activity))
-      .toSorted((a, b) => at(b.endedAt) - at(a.endedAt))
-      .slice(0, ended),
-  };
-}
+/** Everything that runs, the oldest first. */
+export const runningOf = (activities: readonly Activity[]): Activity[] =>
+  activities.filter(isRunning).toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
 
-export type AgentState = { status: TurnStatus; waitsFor: string | null } | null;
+/** `stopped`: a person stopped it, so that it has not answered. */
+export type AgentState = { status: TurnStatus; waitsFor: string | null; stopped: boolean } | null;
 
 /** What the main agent does itself, whatever runs next to it. Null: nothing. */
 export function agentState(timeline: Timeline): AgentState {
@@ -147,28 +143,27 @@ export function agentState(timeline: Timeline): AgentState {
   return {
     status: turn.status,
     waitsFor: turn.waiting ? countKinds(agents.length > 0 ? agents : running, ' and ') : null,
+    stopped: turn.stopped === true,
   };
 }
 
-/**
- * What the next message does to the work that keeps an answered turn open. Null: the agent itself still
- * works, or a message waits already, so none can be sent.
- */
+/** When the agent gets the next message. What runs next to it goes on, whatever the message is. Null: at once. */
 export function nextMessageNote(timeline: Timeline): string | null {
   const turn = activeTurn(timeline);
-  if (!turn?.waiting) return null;
-  if (timeline.turns.some(({ id, status }) => id !== turn.id && !isFinished(status))) return null;
-  const waits = timeline.activities.some(
-    (activity) => activity.turnId === turn.id && activity.kind === 'subagent' && isRunning(activity),
-  );
-  return waits ? 'Your message waits for the subagents' : 'Your message ends the background tasks';
+  if (!turn) return null;
+  const queued = timeline.turns.some(({ id, status }) => id !== turn.id && !isFinished(status));
+  if (queued) return 'The agent gets this after what already waits';
+  return turn.waiting
+    ? 'The agent gets this now, and what runs goes on'
+    : 'The agent gets this when it is done';
 }
 
 export function describeAgent(state: AgentState): string {
   if (state === null) return 'Idle';
   if (state.status === 'awaiting_approval') return 'Waits for an approval';
   if (state.waitsFor !== null) {
-    return state.waitsFor === '' ? 'Answered' : `Answered, waits for ${state.waitsFor}`;
+    const before = state.stopped ? 'Stopped' : 'Answered';
+    return state.waitsFor === '' ? before : `${before}, waits for ${state.waitsFor}`;
   }
   return state.status === 'queued' ? 'Queued' : 'Working';
 }

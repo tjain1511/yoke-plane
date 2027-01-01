@@ -831,7 +831,7 @@ const PAGES = [
     path: chat(24),
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('button', { name: '2 background tasks' }).click();
+      await page.getByRole('button', { name: '2 background tasks · 1 process' }).click();
       return page.getByRole('dialog').getByRole('button', { name: 'Stop pnpm test --run' });
     },
   },

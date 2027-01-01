@@ -1,7 +1,7 @@
 import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react';
 import { PostMessage } from '@yoke/contracts';
 import { cn, IconButton, Kbd } from '@yoke/ui';
-import { ArrowUp, Square } from 'lucide-react';
+import { ArrowUp, MessageSquareQuote, Square, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -32,10 +32,13 @@ export interface ComposerProps {
   draftKey: string;
   /** Those that go with the text. */
   images: ComposerImages;
+  /** The subagent or the command that the message is about. */
+  about?: { title: string; onRemove: () => void } | null;
   /** Why nothing can be written here, or null. */
   disabledReason: string | null;
-  isRunning: boolean;
-  /** What sending does to the work of an answered turn. */
+  /** What was sent before is still on its way, and nothing else can be. */
+  isSending?: boolean;
+  /** When the agent gets the message, if not at once. */
   sendNote?: string | null;
   /** Null when no turn runs, or this person may not stop it. */
   onStop: (() => void) | null;
@@ -60,8 +63,9 @@ export interface ComposerProps {
 export function Composer({
   draftKey,
   images,
+  about = null,
   disabledReason,
-  isRunning,
+  isSending = false,
   sendNote = null,
   onStop,
   stopping,
@@ -98,7 +102,7 @@ export function Composer({
   const hold = (event: SyntheticEvent) => {
     if (runCommand()) event.preventDefault();
     else if (cannotSend || maySend?.() === false) event.preventDefault();
-    else if (onlyImages && !isRunning) {
+    else if (onlyImages && !isSending) {
       // The library sends nothing without a text.
       event.preventDefault();
       composer.setText('');
@@ -121,6 +125,15 @@ export function Composer({
           )}
           onPaste={images.onPaste}
         >
+          {about && (
+            <p className="arrive mb-1.5 flex max-w-full min-w-0 items-center gap-1.5 justify-self-start rounded-md bg-muted py-1 pr-1 pl-2 text-xs">
+              <MessageSquareQuote aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">About: {about.title}</span>
+              <IconButton label="Not about it" className="size-6" onClick={about.onRemove}>
+                <X aria-hidden />
+              </IconButton>
+            </p>
+          )}
           <ImageStrip images={images} />
           <MarkdownInput
             id={COMPOSER_INPUT_ID}
@@ -151,8 +164,8 @@ export function Composer({
             {disabledReason === null && (
               // Still the description of the field where there is no room to show it.
               <span id={hintId} className="shrink-0 text-xs text-muted-foreground @max-xl:hidden">
-                {isRunning
-                  ? 'It can be sent when the agent is done'
+                {isSending
+                  ? 'It can be sent in a moment'
                   : inCode
                     ? `Enter for a new line, ${commandKeys('Enter')} to send`
                     : (sendNote ?? 'Enter to send, Shift+Enter for a new line')}
@@ -170,13 +183,13 @@ export function Composer({
                 <Square aria-hidden className="fill-current" />
               </IconButton>
             )}
-            {isRunning && onStop ? null : onlyImages ? (
+            {onlyImages ? (
               <IconButton
                 type="submit"
                 label="Send"
                 variant="default"
                 className="rounded-xl"
-                disabled={cannotSend || isRunning}
+                disabled={cannotSend || isSending}
               >
                 <ArrowUp aria-hidden />
               </IconButton>

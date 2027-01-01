@@ -8,7 +8,8 @@ import {
   describeAgent,
   formatElapsed,
   nowDoing,
-  sortActivities,
+  nextMessageNote,
+  runningOf,
 } from './activities.ts';
 import { type ActivityPart, type AssistantPart, EMPTY_TIMELINE, type Timeline } from './timeline.ts';
 
@@ -65,7 +66,7 @@ describe('what an activity does now', () => {
   });
 });
 
-it('lists what runs from the oldest, and what ended from the newest', () => {
+it('lists only what runs, from the oldest', () => {
   const at = (minute: number) => `2026-12-29T12:0${String(minute)}:00Z`;
   const ended = (id: string, minute: number) =>
     activity({ id, status: 'completed', ending: 'finished', endedAt: at(minute) });
@@ -75,9 +76,20 @@ it('lists what runs from the oldest, and what ended from the newest', () => {
     ended('new', 4),
     activity({ id: 'early', startedAt: at(2) }),
   ];
-  const { running, recent } = sortActivities(all);
-  expect([...running, ...recent].map(({ id }) => id)).toEqual(['early', 'late', 'new', 'old']);
-  expect(sortActivities(all, 1).recent).toHaveLength(1);
+  expect(runningOf(all).map(({ id }) => id)).toEqual(['early', 'late']);
+});
+
+it('never says that a message waits for the background, or ends it', () => {
+  const note = (change: Partial<Timeline>) => nextMessageNote({ ...EMPTY_TIMELINE, ...change });
+  const turn = { id: TURN, status: 'running' } as const;
+  const activities = [activity(), activity({ id: 'b', ...command })];
+  expect(note({})).toBeNull();
+  expect(note({ turns: [turn], activities })).toBe('The agent gets this when it is done');
+  for (const outdated of [false, true]) {
+    expect(note({ turns: [{ ...turn, waiting: true, outdated }], activities })).toBe(
+      'The agent gets this now, and what runs goes on',
+    );
+  }
 });
 
 it('says what the agent itself does', () => {

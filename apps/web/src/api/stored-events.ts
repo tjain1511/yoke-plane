@@ -11,7 +11,7 @@ export const readableEvents = (items: unknown): SessionEventEnvelope[] =>
 
 /** The others that name a turn may come after its end, such as what it left in the repository. */
 const DURING_A_TURN = /^(turn\.started|message\.|tool\.|approval\.|activity\.|agent\.)/;
-const END_OF_A_TURN = /^turn\.(completed|failed|interrupted)$/;
+const END_OF_A_TURN = /^turn\.(completed|failed|interrupted|joined)$/;
 
 const turnOf = ({ event }: SessionEventEnvelope) =>
   event.type === 'message.created' ? event.message.turnId : 'turnId' in event ? event.turnId : null;

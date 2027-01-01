@@ -22,14 +22,19 @@ export function TurnStatusLine({
   status,
   machine,
   waitsFor = null,
+  stopped = false,
 }: {
   status: TurnStatus;
   machine: MachineView | null;
   /** The agent has answered, and this still runs. */
   waitsFor?: string | null;
+  /** Or a person has stopped it, and that alone. */
+  stopped?: boolean;
 }) {
   const text =
-    status === 'running' && waitsFor ? `Answered. Still running: ${waitsFor}` : describe(status, machine);
+    status === 'running' && waitsFor
+      ? `${stopped ? 'Stopped' : 'Answered'}. Still running: ${waitsFor}`
+      : describe(status, machine);
   return (
     <p role="status" className="arrive flex items-center gap-2 text-sm text-muted-foreground">
       {status === 'awaiting_approval' ? (

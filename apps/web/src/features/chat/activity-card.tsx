@@ -21,9 +21,10 @@ import {
   KIND_LABELS,
   nowDoing,
 } from './activities.ts';
-import { StopActivity } from './activity-stop.tsx';
+import { BringIn, StopActivity } from './activity-controls.tsx';
+import { AskedQuestion } from './question-card.tsx';
 import { useChat } from './chat-context.ts';
-import { Markdown } from './markdown.tsx';
+import { Markdown, SentMarkdown } from './markdown.tsx';
 import { type ActivityPart, allParts, approvalOf, type AssistantPart } from './timeline.ts';
 import { CommandNote, HookNote } from './plugin-notes.tsx';
 import { SkillNote } from './skill-note.tsx';
@@ -209,6 +210,7 @@ export function ActivityDetails({ part, alone = false }: { part: ActivityPart; a
       {!alone && (
         <div className="flex flex-wrap gap-2 empty:hidden">
           <StopActivity activity={activity} />
+          <BringIn activity={activity} />
           {open && activity.reports !== 'start_only' && (
             <Button
               size="sm"
@@ -230,6 +232,14 @@ export function ActivityDetails({ part, alone = false }: { part: ActivityPart; a
 function InnerPart({ part }: { part: AssistantPart }) {
   switch (part.type) {
     case 'text':
+      if (part.from === 'person') {
+        return (
+          <div className="grid max-w-[85%] min-w-0 gap-2 justify-self-end rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 wrap-anywhere text-secondary-foreground [--muted:var(--background)]">
+            <span className="sr-only">You said: </span>
+            <SentMarkdown text={part.text} />
+          </div>
+        );
+      }
       return (
         <div className="grid min-w-0 gap-3 leading-relaxed wrap-anywhere">
           <Markdown text={part.text} />
@@ -240,6 +250,8 @@ function InnerPart({ part }: { part: AssistantPart }) {
     case 'approval':
       // While it waits for an answer it is below the card.
       return part.approval.status === 'pending' ? null : <ApprovalCard approval={part.approval} />;
+    case 'question':
+      return <AskedQuestion part={part} />;
     case 'denied':
       return <DeniedNote {...part} />;
     case 'skill':

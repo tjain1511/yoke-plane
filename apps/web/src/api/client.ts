@@ -34,6 +34,7 @@ import {
   SshKeyList,
   SshEnded,
   SshOpened,
+  type PostActivityMessage,
   type PostMessage,
   PostMessageAccepted,
   Project,
@@ -289,10 +290,31 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     },
     deleteImage: (org: string, attachmentId: string) =>
       authenticated('DELETE', `${orgPath(org)}/attachments/${segment(attachmentId)}`, { schema: Ignored }),
-    interruptTurn: (org: string, sessionId: string, turnId: string) =>
+    /** `keepBackground`: only the main agent stops. */
+    interruptTurn: (org: string, sessionId: string, turnId: string, { keepBackground = false } = {}) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/turns/${segment(turnId)}/interrupt`, {
         schema: Ignored,
+        ...(keepBackground && { body: { keepBackground } }),
       }),
+    sendNow: (org: string, sessionId: string, turnId: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/turns/${segment(turnId)}/send-now`, {
+        schema: Ignored,
+      }),
+    stopActivities: (org: string, sessionId: string, turnId: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/turns/${segment(turnId)}/activities/stop`, {
+        schema: Ignored,
+      }),
+    messageActivity: (
+      org: string,
+      sessionId: string,
+      { turnId, id }: Pick<Activity, 'turnId' | 'id'>,
+      body: PostActivityMessage,
+    ) =>
+      authenticated(
+        'POST',
+        `${sessionPath(org, sessionId)}/turns/${segment(turnId)}/activities/${segment(id)}/messages`,
+        { schema: Ignored, body },
+      ),
     stopActivity: (org: string, sessionId: string, { turnId, id }: Pick<Activity, 'turnId' | 'id'>) =>
       authenticated(
         'POST',

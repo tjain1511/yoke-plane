@@ -40,6 +40,8 @@ function toPart(part: Exclude<AssistantPart, ActivityPart>): MessagePart {
       };
     case 'approval':
       return { type: 'data-approval', id: part.key, data: part };
+    case 'question':
+      return { type: 'data-question', id: part.key, data: part };
     case 'denied':
       return { type: 'data-denied', id: part.key, data: part };
     case 'skill':
@@ -72,24 +74,38 @@ export function toThreadMessage(item: TimelineItem): ThreadMessageLike {
   }
 }
 
+const nothing = () => undefined;
+
 const textOf = (message: AppendMessage) =>
   message.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
 
 export interface ChatRuntimeOptions {
   items: readonly TimelineItem[];
   isRunning: boolean;
+  /** A message can be sent while something runs. It waits on the server. */
+  queues?: boolean;
   isDisabled: boolean;
   onSend: (text: string) => void;
 }
 
-export function useChatRuntime({ items, isRunning, isDisabled, onSend }: ChatRuntimeOptions) {
+export function useChatRuntime({ items, isRunning, queues = false, isDisabled, onSend }: ChatRuntimeOptions) {
+  const send = (message: AppendMessage) => {
+    onSend(textOf(message));
+  };
   return useExternalStoreRuntime<TimelineItem>({
     messages: items,
     convertMessage: toThreadMessage,
     isRunning,
     isDisabled,
+    // The server has the queue, and the conversation shows what is in it. The library only has to let go.
+    ...(queues && {
+      queue: {
+        ...{ items: [], steerItems: [], enqueue: send, steer: send },
+        ...{ move: nothing, edit: nothing, remove: nothing },
+      },
+    }),
     onNew: (message) => {
-      onSend(textOf(message));
+      send(message);
       return Promise.resolve();
     },
   });

@@ -1,10 +1,10 @@
-import type { Activity } from '@yoke/contracts';
+import type { Activity, Session } from '@yoke/contracts';
 import { cn, IconButton, Popover, PopoverContent, PopoverTrigger, StatusGlyph } from '@yoke/ui';
 import { ChevronDown, PanelRight } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { useOpenBackground } from '../background/open-background.ts';
+import { ProcessLine, useLeftRunning } from '../background/process-line.tsx';
 import { useConnectorNames } from '../connectors/use-connector-names.ts';
-import { useOrg } from '../shell/org-context.ts';
 import {
   activityState,
   type AgentState,
@@ -14,24 +14,29 @@ import {
   isRunning,
   KIND_LABELS,
   latestNews,
+  runningOf,
   showActivity,
-  sortActivities,
 } from './activities.ts';
 import { ActivityStatusIcon, Elapsed } from './activity-card.tsx';
-import { StopActivity } from './activity-stop.tsx';
+import { StopActivity, StopAll } from './activity-controls.tsx';
 import { focusComposer } from './focus.ts';
 import { activityKey, allParts, type Timeline } from './timeline.ts';
 
 interface ActivityListProps {
+  org: string;
+  session: Session;
+  /** Whether the person may end what an earlier turn left running. */
+  canStop: boolean;
   timeline: Timeline;
   /** Called before the conversation shows one, to get out of its way. */
   onJump?: () => void;
 }
 
-/** Everything that runs now and what ended last, and what the agent itself does. */
-export function ActivityList({ timeline, onJump }: ActivityListProps) {
+/** Everything that runs now, and what the agent itself does. What has ended is in the conversation. */
+export function ActivityList({ org, session, canStop, timeline, onJump }: ActivityListProps) {
   const { activities } = timeline;
-  const { running, recent } = sortActivities(activities);
+  const running = runningOf(activities);
+  const { left, others } = useLeftRunning(org, session, canStop);
   const placed = new Set(
     timeline.items.flatMap((item) =>
       item.kind === 'assistant'
@@ -39,32 +44,30 @@ export function ActivityList({ timeline, onJump }: ActivityListProps) {
         : [],
     ),
   );
-  const rows = (listed: readonly Activity[]) =>
-    listed.map((activity) => (
-      <ActivityRow
-        key={activityKey(activity)}
-        activity={activity}
-        onLeave={onJump}
-        onJump={
-          placed.has(activityKey(activity))
-            ? () => {
-                onJump?.();
-                showActivity(activity, activities);
-              }
-            : null
-        }
-      />
-    ));
+  const rows = running.map((activity) => (
+    <ActivityRow
+      key={activityKey(activity)}
+      activity={activity}
+      onLeave={onJump}
+      onJump={
+        placed.has(activityKey(activity))
+          ? () => {
+              onJump?.();
+              showActivity(activity, activities);
+            }
+          : null
+      }
+    />
+  ));
   return (
     <div className="grid min-w-0 gap-3">
       <AgentRow state={agentState(timeline)} />
-      {running.length > 0 && <Rows title="Running">{rows(running)}</Rows>}
-      {recent.length > 0 && <Rows title="Ended">{rows(recent)}</Rows>}
-      {running.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          Your next message waits for subagents, and ends background tasks.
-        </p>
-      )}
+      <Rows title="Running" action={<StopAll activities={running} others={others} />}>
+        {rows}
+        {left.map((process) => (
+          <ProcessLine key={process.id} {...{ org, process, canStop }} sessionId={session.id} />
+        ))}
+      </Rows>
     </div>
   );
 }
@@ -78,13 +81,14 @@ function AgentRow({ state }: { state: AgentState }) {
   );
 }
 
-function Rows({ title, children }: { title: string; children: React.ReactNode }) {
+function Rows({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   const headingId = useId();
   return (
     <div className="grid min-w-0 gap-1.5">
-      <p id={headingId} className="text-xs text-muted-foreground">
-        {title}
-      </p>
+      <div className="flex min-h-5 items-center justify-between gap-2 text-xs text-muted-foreground">
+        <p id={headingId}>{title}</p>
+        {action}
+      </div>
       <ul aria-labelledby={headingId} className="grid min-w-0 gap-2">
         {children}
       </ul>
@@ -152,25 +156,33 @@ function ActivityRow({
   );
 }
 
-/** Next to the composer while anything runs. Opens the list. */
-export function ActivityIndicator({ timeline, sessionId }: { timeline: Timeline; sessionId: string }) {
-  const { slug } = useOrg();
-  const { names } = useConnectorNames(slug, sessionId);
+/** Above the composer while anything runs. Opens the list, which goes with the last of it. */
+export function ActivityIndicator({ org, session, canStop, timeline }: Omit<ActivityListProps, 'onJump'>) {
+  const { names } = useConnectorNames(org, session.id);
+  const { left } = useLeftRunning(org, session, canStop);
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const running = timeline.activities.filter(isRunning);
-  const summary = countKinds(running);
+  const processes = left.length === 1 ? '1 process' : `${String(left.length)} processes`;
+  const summary = (separator: string) =>
+    [countKinds(running, separator), ...(left.length > 0 ? [processes] : [])].filter(Boolean).join(separator);
   const news = latestNews(timeline, names);
+  const isEmpty = running.length + left.length === 0;
+  // What starts later does not open it again.
+  if (isEmpty && open) setOpen(false);
   return (
     <>
       <span role="status" className="sr-only">
-        {summary === '' ? '' : `Running: ${countKinds(running, ', ')}`}
+        {isEmpty ? '' : `Running: ${summary(', ')}`}
       </span>
-      {/* Stays while it is open, so that nobody loses what they are reading. */}
-      {(running.length > 0 || open) && (
+      {!isEmpty && (
         <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger className="arrive inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 justify-self-start rounded-full border border-border bg-card px-3 py-1 text-xs transition-colors hover:bg-muted/50 pointer-coarse:min-h-11">
-            {running.length > 0 && <StatusGlyph state="working" className="shrink-0" />}
-            <span className="shrink-0">{summary === '' ? 'Nothing runs any more' : summary}</span>
+          <PopoverTrigger
+            ref={trigger}
+            className="arrive inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 justify-self-start rounded-full border border-border bg-card px-3 py-1 text-xs transition-colors hover:bg-muted/50 pointer-coarse:min-h-11"
+          >
+            <StatusGlyph state="working" className="shrink-0" />
+            <span className="shrink-0">{summary(' · ')}</span>
             {/* Changes all the time. The list says the same to who cannot see it. */}
             {news !== null && (
               <span aria-hidden className="min-w-0 truncate text-muted-foreground">
@@ -193,14 +205,14 @@ export function ActivityIndicator({ timeline, sessionId }: { timeline: Timeline;
             onCloseAutoFocus={(event) => {
               // It went to the conversation, or there is no button left to go back to.
               if (jumped(event.currentTarget)) event.preventDefault();
-              else if (running.length === 0) {
+              else if (!trigger.current) {
                 event.preventDefault();
                 focusComposer();
               }
             }}
           >
             <ActivityList
-              timeline={timeline}
+              {...{ org, session, canStop, timeline }}
               onJump={() => {
                 setOpen(false);
               }}

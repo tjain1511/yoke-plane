@@ -59,6 +59,7 @@ export const TURN_STATUS_DISPLAY: Record<TurnStatus, StatusDisplay> = {
   failed: display('Failed', 'destructive'),
   interrupted: display('Interrupted', 'warning'),
   cancelled: display('Cancelled', 'neutral'),
+  joined: display('Read in another turn', 'neutral'),
 };
 
 export type StatusProps = (

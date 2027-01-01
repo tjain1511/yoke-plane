@@ -25,7 +25,7 @@ import { TerminalPanel } from '../terminal/terminal-panel.tsx';
 import { useTerminalAccess } from '../terminal/use-terminal-access.ts';
 import { changeDirectory, mentionOf } from '../workspace/paths.ts';
 import { WorkspaceLinks } from '../workspace/workspace-links.tsx';
-import { StopActivityContext } from './activity-stop.tsx';
+import { type ActivityControls, ActivityControlsContext } from './activity-controls.tsx';
 import { ConversationSkeleton, HeaderSkeleton } from './chat-skeleton.tsx';
 import { ChatThread } from './chat-thread.tsx';
 import { LoseWorkWarning, SessionHeader } from './session-header.tsx';
@@ -114,6 +114,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
     watched: place?.view === 'overview' || place?.view === 'access',
     portsSeq: timeline.portsSeq,
   });
+  /** What the next message is about. */
+  const [about, setAbout] = useState<Activity | null>(null);
   const [sshTarget, setSshTarget] = useState<SshTarget | null>(null);
   useDocumentTitle(session.title);
 
@@ -165,15 +167,33 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
         }
       : null;
 
-  const stopActivity =
+  const controls: ActivityControls | null =
     access === 'write' && session.status !== 'archived'
-      ? (activity: Activity) => api.stopActivity(slug, session.id, activity).then(() => undefined)
+      ? {
+          stop: async (activity) => {
+            await api.stopActivity(slug, session.id, activity);
+          },
+          stopAll: async (activities) => {
+            const turns = [...new Set(activities.map(({ turnId }) => turnId))];
+            await Promise.all(turns.map((turnId) => api.stopActivities(slug, session.id, turnId)));
+          },
+          writeTo: async (activity, body) => {
+            await api.messageActivity(slug, session.id, activity, { body });
+          },
+          bringIn: (activity) => {
+            setAbout(activity);
+            // A sheet covers the conversation.
+            if (!panel.beside) panel.close();
+            toConversation();
+            requestAnimationFrame(focusComposer);
+          },
+        }
       : null;
 
   return (
     <MachinePowerContext value={access === 'write' ? power : null}>
       <MachineContext value={mayReach ? { ports, connect: setSshTarget, openDesktop } : null}>
-        <StopActivityContext value={stopActivity}>
+        <ActivityControlsContext value={controls}>
           <WorkspaceLinks org={slug} sessionId={session.id} go={go}>
             <SessionHeader
               org={slug}
@@ -227,6 +247,8 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                       connection={connection}
                       onReconnect={reconnect}
                       addImages={addImages}
+                      about={about}
+                      onAboutChange={setAbout}
                     />
                   )}
                 </div>
@@ -302,7 +324,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
               />
             )}
           </WorkspaceLinks>
-        </StopActivityContext>
+        </ActivityControlsContext>
       </MachineContext>
       {power.confirming && access === 'write' && (
         <StartMachineDialog onStart={power.confirm} onClose={power.cancel} />

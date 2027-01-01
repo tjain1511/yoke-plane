@@ -6,7 +6,7 @@ import {
   useAuiState,
 } from '@assistant-ui/react';
 import { BusyMark, Button, cn, CopyButton, InfoTip, StatusText } from '@yoke/ui';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, MessageSquareQuote } from 'lucide-react';
 import { sentence } from '../../lib/format.ts';
 import { SentImages, type SentImagesProps } from '../attachments/sent-images.tsx';
 import { EFFORT_NAMES, modelLabel, reportedEffort } from '../models/models.ts';
@@ -21,6 +21,7 @@ import {
   type AssistantPart,
   type DeniedPart,
   isFinished,
+  type QuestionPart,
   type TimelineItem,
   type CommandPart,
   type HookPart,
@@ -30,6 +31,8 @@ import {
 import type { Outgoing } from './drafts.ts';
 import { TokenBreakdown } from './token-breakdown.tsx';
 import { CommandNote, HookNote } from './plugin-notes.tsx';
+import { QueuedNote } from './queued-note.tsx';
+import { AskedQuestion } from './question-card.tsx';
 import { SkillNote } from './skill-note.tsx';
 import { ApprovalCard, DeniedNote, ToolCard } from './tool-card.tsx';
 
@@ -92,7 +95,14 @@ export function UserMessage() {
   const { delivery } = item;
   return (
     <MessagePrimitive.Root className="arrive grid justify-items-end gap-1.5">
+      {item.about && (
+        <p className="flex max-w-[85%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <MessageSquareQuote aria-hidden className="size-3.5 shrink-0" />
+          <span className="truncate">About: {item.about.title ?? 'something in the background'}</span>
+        </p>
+      )}
       <UserContent message={item} srcOf={imageUrl} failed={delivery === 'failed'} />
+      <QueuedNote item={item} />
       {delivery === 'sending' && (
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <BusyMark className="size-3" />
@@ -147,6 +157,8 @@ const ApprovalPartView = ({ data }: DataMessagePartProps) => (
   <ApprovalCard approval={(data as ApprovalPart).approval} />
 );
 
+const QuestionPartView = ({ data }: DataMessagePartProps) => <AskedQuestion part={data as QuestionPart} />;
+
 function DeniedPartView({ data }: DataMessagePartProps) {
   const { connector, tool, reason, code } = data as DeniedPart;
   return <DeniedNote connector={connector} tool={tool} reason={reason} code={code} />;
@@ -169,6 +181,7 @@ const PARTS = {
   data: {
     by_name: {
       approval: ApprovalPartView,
+      question: QuestionPartView,
       denied: DeniedPartView,
       skill: SkillPartView,
       command: CommandPartView,

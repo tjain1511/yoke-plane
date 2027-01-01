@@ -81,7 +81,7 @@ describe('the background of a session', () => {
     await list.findByText(/Left running/);
     expect(list.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       expect.stringContaining('Find callersStarting'),
-      expect.stringContaining('pnpm devready · Port 5173 · 3% CPU · 50 MB'),
+      expect.stringMatching(/pnpm devready · 3% CPU · 50 MB.*5173Stop$/),
       expect.stringContaining('python3 -m http.serverLeft running · 3% CPU · 50 MB'),
     ]);
     expect(await axeViolations(await sessionPanel())).toEqual([]);
@@ -95,14 +95,32 @@ describe('the background of a session', () => {
       expect(list.queryByText(/Left running/)).toBeNull();
     });
     stream.send(agent({ status: 'completed', ending: 'finished', endedAt: new Date(now).toISOString() }));
-    expect(list.getByRole('button', { name: /Find callers/ })).toHaveTextContent('Done');
+    // What it found is in the conversation.
+    await waitFor(() => {
+      expect(list.queryByRole('button', { name: /Find callers/ })).toBeNull();
+    });
+    expect(overview.getByRole('region', { name: /^Background/ })).toHaveTextContent(/^Background1/);
+    server.on(PROCESSES, () => page([]));
+    stream.send(command({ status: 'cancelled', ending: 'stopped_by_user', endedAt: startedAt }));
+    expect(overview.queryByRole('region', { name: /^Background/ })).toBeNull();
   });
 
-  it('has no place when nothing runs', async () => {
-    await open([]);
+  it('has no place when nothing runs, whatever has ended', async () => {
+    const ended = { status: 'completed', ending: 'finished', endedAt: startedAt } as const;
+    await open([agent(ended), command(ended)]);
     const overview = within(await openTab('Overview'));
     await overview.findByRole('region', { name: 'Agent' });
-    expect(overview.queryByRole('region', { name: 'Background' })).toBeNull();
+    expect(overview.queryByRole('region', { name: /^Background/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /subagent|background task/ })).toBeNull();
+  });
+
+  it('has what an earlier turn left running in the line above the composer as well', async () => {
+    const left = process({ id: '8-80', command: 'python3 -m http.server', activity: null });
+    const { user } = await open([agent()], { processes: [left] });
+    await user.click(await screen.findByRole('button', { name: '1 subagent · 1 process' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Activity in this session' }));
+    expect(panel.getByRole('button', { name: 'Stop python3 -m http.server' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Stop all' })).toBeInTheDocument();
   });
 
   it('opens an agent with all that it did, and leads back', async () => {
