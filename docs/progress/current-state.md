@@ -14,7 +14,11 @@ Connectors with a client ID and secret that somebody entered could fail with "Th
 
 **Take control** makes the agent's browser commands wait, **Hand back** lets them go on, and `agent-browser ask-person` asks for somebody in the conversation ([decision 0052](../architecture/decisions/0052-taking-the-browser-of-a-session.md)). `xdg-open` and the like exist on every machine with the installer. The bar of the desktop is shorter and has one menu.
 
-Verified with stand-ins for Firefox: the whole way from the command on the machine through the real runtime and api and back (integration test), the web app (component tests), and every launcher with a login that waits for its callback, as an unprivileged user in a Debian 13 container. Measured there on 2 CPUs and 1.9 GB (arm64), without a harness beside it: Firefox ready in 0.4 to 0.6 s, 537 to 635 MB with an empty page, 849 to 873 MB with three pages. Not verified: a real provider, the three harnesses, amd64, a real phone, and the keys of the browser in full screen.
+Verified with stand-ins for Firefox: the way from the command on the machine through the real runtime and api and back (integration test), and the web app (component tests, and the demo pages in both themes on a desktop, a tablet and a phone).
+
+Verified with the real installer, Firefox and controller, and the runtime's desktop code without a control plane, in a Debian 13 container (arm64, 2 CPUs, 1.9 GB) as an unprivileged user: the first page after 48 s with the installation, `xdg-open`, `sensible-browser`, `$BROWSER` and `python3 -m webbrowser`, asking for a person, taking and handing back, and the setting. In the same kind of container: a login that waits for its callback, with a stand-in for the controller. Firefox was ready in 0.4 to 0.6 s. It took 537 to 635 MB with an empty page, 616 MB with five small pages and 849 to 873 MB with three pages of real sites, without a harness beside it.
+
+Not verified: a real provider, whether the three harnesses use the command by themselves, amd64, a real phone, and the keys of the browser in full screen. `HOSTED_STEPS=desktop-browser` is for the first two.
 
 ## Shared Firefox (M16-06, 2027-01-01)
 
