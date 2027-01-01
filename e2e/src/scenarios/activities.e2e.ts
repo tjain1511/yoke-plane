@@ -1,4 +1,4 @@
-import { type Activity, page, SessionListItem } from '@yoke/contracts';
+import { type Activity, ActivityOutput, BackgroundProcess, page, SessionListItem } from '@yoke/contracts';
 import { beforeAll, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
@@ -87,4 +87,26 @@ it('stops one, ends a forgotten command after the idle time, and none outlives i
   expect(newest(conversation).get('command-1')).toMatchObject({
     ...{ turnId: third, status: 'cancelled', ending: 'machine_ended' },
   });
+});
+
+it('reads the output of a real command, sees its process, and ends it from outside', async () => {
+  const line = JSON.stringify({ command: 'echo ready; sleep 600; true', seconds: 1, real: true });
+  const conversation = await Conversation.start(member, `/background ${line}`);
+  const turnId = await conversation.firstTurn();
+  await waits(conversation);
+  const output = `${conversation.path}/turns/${turnId}/activities/command-1/output`;
+  await until('the output of the command', PROMPT, async () => {
+    return (await member.get(output, ActivityOutput)).text === 'ready\n';
+  });
+  const processes = async () =>
+    (await member.get(`${conversation.path}/processes`, page(BackgroundProcess))).items;
+  // What is younger than some seconds can still be a step of the agent.
+  await until('the machine to list the process', START, async () => (await processes()).length === 1);
+  const [process] = await processes();
+  expect(process?.activity).toEqual({ turnId, id: 'command-1' });
+  const stop = `${conversation.path}/processes/${process?.id ?? ''}/stop`;
+  expect(await member.refusal(stop, post())).toBe('ok');
+  await conversation.turnEnd(turnId);
+  expect(newest(conversation).get('command-1')).toMatchObject({ status: 'failed', ending: 'finished' });
+  expect(await processes()).toEqual([]);
 });

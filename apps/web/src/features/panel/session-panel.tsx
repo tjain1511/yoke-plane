@@ -34,6 +34,7 @@ import { LoadingRows } from '../workspace/parts.tsx';
 import { useViewPreferences } from '../workspace/view-preferences.ts';
 import type { WorkspaceContextValue } from '../workspace/workspace-context.ts';
 import type { Place } from '../workspace/workspace-search.ts';
+import { ActivityView } from '../background/activity-view.tsx';
 import { AccessView } from './access-view.tsx';
 import { Overview } from './overview.tsx';
 import { isForReading, PANEL_TABS, type PanelTab, tabOf } from './panel-tabs.ts';
@@ -257,6 +258,16 @@ function Contents({
         {tab === 'overview' ? (
           place.artifact ? (
             views
+          ) : place.turn && place.activity ? (
+            <ActivityView
+              key={`${place.turn} ${place.activity}`}
+              {...{ org, session, access, timeline, openTerminal }}
+              turnId={place.turn}
+              activityId={place.activity}
+              onBack={() => {
+                go({ view: 'overview' });
+              }}
+            />
           ) : (
             <Overview {...{ org, session, access, timeline, isBusy, go }} />
           )

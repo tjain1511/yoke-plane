@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-01._
 
+## Background work, first part (2027-01-01)
+
+The Overview of the session panel begins with **Background** while something runs: subagents and commands with what they do, and processes that an earlier turn left. Each agent and command has a view of its own. A command shows its output from the machine, up to 1 MiB, until its turn ends. See [decision 0051](../architecture/decisions/0051-background-work.md), which also has what each harness can do, found out with the real CLIs and a stand-in model. No migration. Not verified: real sessions with a real account, Safari, Firefox and a real phone. Not built yet: messages to the main agent while background work runs, and taking over a subagent.
+
 ## Secrets of entered OAuth clients (2027-01-01)
 
 Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). The parts of the gate passed in Podman, each run on its own (2913 unit and component tests, the integration tests, builds). Not verified: a sign-in at Google with a valid client, and the hosted installation, which does not have this yet.

@@ -255,6 +255,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 
 ## Without a milestone
 
+- review · Background work, first part (owner's request of 2027-01-01): agents and commands with what they use, the whole output of a command, and what the machine itself sees running — [decision 0051](../architecture/decisions/0051-background-work.md). Checked with real child processes, recordings of the CLIs and the scripted harness. Missing: real sessions.
+- doing · Background work, second part: a message to the main agent while it runs, keeping it when the main agent is stopped, stopping a subagent of Antigravity, and going on in the place of a subagent.
 - review · Move pull requests and artifacts into Overview and remove the Outputs tab and duplicate branches. Preserve artifact deep links.
 - todo · Enforce selected-repository GitHub access for sessions using pasted personal access tokens. Keep the token in the control plane and verify the VM can clone selected private repositories and is refused access to other private repositories the token can reach. Deploy the combined changes after verification.
 

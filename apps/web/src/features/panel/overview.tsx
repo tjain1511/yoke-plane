@@ -17,6 +17,7 @@ import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { providerTitle } from '../providers/providers.ts';
 import { effectiveSettings } from '../sessions/effective-settings.ts';
 import { SessionUsageRow } from '../usage/session-usage.tsx';
+import { BackgroundSection } from '../background/background-section.tsx';
 import { ConnectorsRow } from './connectors-row.tsx';
 import { NetworksRow } from './networks-row.tsx';
 import { ExpandableRow, PanelRow } from './panel-row.tsx';
@@ -54,6 +55,7 @@ export function Overview({ org, session, access, timeline, isBusy, go }: Overvie
   const shared = { org, session, access };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <BackgroundSection {...{ org, session, timeline }} canStop={access === 'write'} />
       <PanelSection title="Agent">
         <div className="grid grid-cols-1">
           <Harness org={org} session={session} />

@@ -1,7 +1,10 @@
 import type { Activity } from '@yoke/contracts';
-import { cn, Popover, PopoverContent, PopoverTrigger, StatusGlyph } from '@yoke/ui';
-import { ChevronDown } from 'lucide-react';
+import { cn, IconButton, Popover, PopoverContent, PopoverTrigger, StatusGlyph } from '@yoke/ui';
+import { ChevronDown, PanelRight } from 'lucide-react';
 import { useId, useState } from 'react';
+import { useOpenBackground } from '../background/open-background.ts';
+import { useConnectorNames } from '../connectors/use-connector-names.ts';
+import { useOrg } from '../shell/org-context.ts';
 import {
   activityState,
   type AgentState,
@@ -10,6 +13,7 @@ import {
   describeAgent,
   isRunning,
   KIND_LABELS,
+  latestNews,
   showActivity,
   sortActivities,
 } from './activities.ts';
@@ -40,6 +44,7 @@ export function ActivityList({ timeline, onJump }: ActivityListProps) {
       <ActivityRow
         key={activityKey(activity)}
         activity={activity}
+        onLeave={onJump}
         onJump={
           placed.has(activityKey(activity))
             ? () => {
@@ -87,7 +92,16 @@ function Rows({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
-function ActivityRow({ activity, onJump }: { activity: Activity; onJump: (() => void) | null }) {
+function ActivityRow({
+  activity,
+  onJump,
+  onLeave,
+}: {
+  activity: Activity;
+  onJump: (() => void) | null;
+  onLeave: (() => void) | undefined;
+}) {
+  const open = useOpenBackground();
   const title = (
     <>
       <span className="sr-only">{KIND_LABELS[activity.kind]}: </span>
@@ -122,15 +136,30 @@ function ActivityRow({ activity, onJump }: { activity: Activity; onJump: (() => 
         </p>
       </div>
       <StopActivity activity={activity} compact />
+      {open && (
+        <IconButton
+          label={`Show ${activity.title} beside the conversation`}
+          className="size-8"
+          onClick={() => {
+            onLeave?.();
+            open(activity);
+          }}
+        >
+          <PanelRight aria-hidden />
+        </IconButton>
+      )}
     </li>
   );
 }
 
 /** Next to the composer while anything runs. Opens the list. */
-export function ActivityIndicator({ timeline }: { timeline: Timeline }) {
+export function ActivityIndicator({ timeline, sessionId }: { timeline: Timeline; sessionId: string }) {
+  const { slug } = useOrg();
+  const { names } = useConnectorNames(slug, sessionId);
   const [open, setOpen] = useState(false);
   const running = timeline.activities.filter(isRunning);
   const summary = countKinds(running);
+  const news = latestNews(timeline, names);
   return (
     <>
       <span role="status" className="sr-only">
@@ -141,7 +170,13 @@ export function ActivityIndicator({ timeline }: { timeline: Timeline }) {
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger className="arrive inline-flex min-h-8 max-w-full items-center gap-2 justify-self-start rounded-full border border-border bg-card px-3 py-1 text-xs transition-colors hover:bg-muted/50 pointer-coarse:min-h-11">
             {running.length > 0 && <StatusGlyph state="working" className="shrink-0" />}
-            <span className="truncate">{summary === '' ? 'Nothing runs any more' : summary}</span>
+            <span className="shrink-0">{summary === '' ? 'Nothing runs any more' : summary}</span>
+            {/* Changes all the time. The list says the same to who cannot see it. */}
+            {news !== null && (
+              <span aria-hidden className="min-w-0 truncate text-muted-foreground">
+                {news}
+              </span>
+            )}
             <ChevronDown
               aria-hidden
               className={cn(

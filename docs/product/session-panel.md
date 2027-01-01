@@ -10,7 +10,7 @@ The four tabs stay in place across the top of the panel. Each name appears besid
 
 | Tab | What is there | Its mark |
 | --- | --- | --- |
-| **Overview** | Agent, Repositories with **Add repository**, Pull requests when present, Artifacts, and Details. | A dot: a clone or a private network failed, or a connector needs a credential |
+| **Overview** | Background while there is something in it, Agent, Repositories with **Add repository**, Pull requests when present, Artifacts, and Details. | A dot: a clone or a private network failed, or a connector needs a credential |
 | **Files** | The tree and the viewers | None |
 | **Changes** | What there is to commit, push and open; the changed files or the commits | A dot: work that is only on the machine |
 | **Access** | Ports, and who has SSH access | How many ways into the machine are open |
@@ -45,7 +45,9 @@ Before, there were a column "Session details" and, beside it, a panel "Workspace
 | Repositories: name, branch, clone | – | Overview, below Agent | It is what the session is about |
 | Section without a repository | – | Overview → Repositories → Add repository | The first repository and later ones start in the same place |
 | "Git reaches these repositories only" | – | Details | A fact about rights, not about the work |
-| Activity: subagents and background tasks | Cards in the conversation, indicator above the composer | Removed | The indicator is there while anything runs and has the same list; the cards stay |
+| Activity: subagents and background tasks | Cards in the conversation, line above the composer | Overview → Background, first | They are work that somebody may want to follow or end while the conversation goes on. Gone when nothing runs and nothing ended lately |
+| One agent or command by itself | Its card in the conversation | In place of the Overview, with a way back and an address of its own | An agent: all that it did. A command: its output, which can be followed, copied and downloaded |
+| What an earlier turn left running | – | Overview → Background, as **Left running** | Nobody else knows of it. Ending it asks first |
 | Summary of the changes, commit, push, pull request | Workspace had the same files | Changes, above the files | One place to look and to act |
 | Not committed, not pushed | Outputs listed the commits too | Overview, a small mark by the branch that leads to Changes | It is what gets lost with the machine |
 | Changed files | Workspace → Changes | Changes, once | While the machine sleeps, the list of the last turn is there instead |

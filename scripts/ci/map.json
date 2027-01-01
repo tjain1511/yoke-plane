@@ -11,6 +11,7 @@
       "demo": ["token", "pool", "webhook", "event"],
       "steps": ["automation"]
     },
+    "apps/web/src/features/background/": { "demo": ["activity", "panel", "background"], "steps": ["chat"] },
     "apps/web/src/features/chat/": {
       "demo": ["chat", "message", "composer", "activity", "model", "mode-menu"],
       "steps": ["chat", "earlier"]

@@ -24,10 +24,11 @@ export function usePlace() {
       }),
     [navigate],
   );
-  const { repository, path, folder, line, commit, range, branch, artifact } = rest;
+  const { repository, path, folder, line, commit, range, branch, artifact, turn, activity } = rest;
   const place = useMemo<Place | null>(
-    () => (view ? { view, repository, path, folder, line, commit, range, branch, artifact } : null),
-    [view, repository, path, folder, line, commit, range, branch, artifact],
+    () =>
+      view ? { view, repository, path, folder, line, commit, range, branch, artifact, turn, activity } : null,
+    [view, repository, path, folder, line, commit, range, branch, artifact, turn, activity],
   );
   return { place, wide, go, setWide };
 }

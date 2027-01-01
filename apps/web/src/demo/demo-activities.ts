@@ -1,4 +1,10 @@
-import type { Activity, Session, StoredSessionEvent } from '@yoke/contracts';
+import type {
+  Activity,
+  ActivityOutput,
+  BackgroundProcess,
+  Session,
+  StoredSessionEvent,
+} from '@yoke/contracts';
 import { LIMITS, machine, PROJECT_ID, timestamps, TURN_ID, USER_ID } from './demo-data.ts';
 
 /**
@@ -90,6 +96,12 @@ const SCENES: Record<Name, Scene> = {
       const { agent, is, says, calls } = recorder(now);
       const finder = agent('a', 'Find callers of the old login', 74 * SECOND, {
         detail: 'Find every place that calls `loginLegacy`, also through re-exports. Report file and line.',
+        ...{
+          role: 'Explore',
+          model: 'claude-haiku-4-5',
+          tokens: 18_420,
+          lastActivityAt: new Date(now).toISOString(),
+        },
       });
       return [
         ...started('I let a subagent look, and read the new login meanwhile.'),
@@ -242,3 +254,60 @@ export const activitiesOf = (events: readonly { event: StoredSessionEvent }[]): 
     ),
   ).values(),
 ];
+
+const MACHINE_FACTS: Record<string, { cpuPercent: number; memory: number; ports: number[] }> = {
+  a: { cpuPercent: 2, memory: 184, ports: [5173] },
+  b: { cpuPercent: 161, memory: 912, ports: [] },
+};
+
+/** What the machine of a session with commands says, with something that an earlier turn left. */
+export function processesOf(
+  sessionId: string,
+  activities: readonly Activity[],
+  now: number,
+): BackgroundProcess[] {
+  if (sessionId !== ACTIVITY_SESSION_IDS.command) return [];
+  const process = (
+    key: string,
+    command: string,
+    { cpuPercent, memory, ports }: { cpuPercent: number; memory: number; ports: number[] },
+  ) => ({
+    ...{ id: `${String(key.charCodeAt(0) + 400)}-90210`, command, cwd: '/workspace/web', cpuPercent, ports },
+    memoryBytes: memory * 1024 * 1024,
+  });
+  return [
+    ...activities
+      .filter(({ status }) => status === 'running')
+      .map(({ id: key, title, turnId, startedAt }) => ({
+        ...process(key, title, MACHINE_FACTS[key] ?? { cpuPercent: 0, memory: 12, ports: [] }),
+        ...{ startedAt, activity: { turnId, id: key } },
+      })),
+    {
+      ...process('z', 'python3 -m http.server 8080', { cpuPercent: 0, memory: 19, ports: [8080] }),
+      ...{ startedAt: timestamps(now)(-52 * MINUTE), activity: null },
+    },
+  ];
+}
+
+/** The machine has more of an output than the conversation. */
+export function outputOf(
+  events: readonly { event: StoredSessionEvent }[],
+  activityId: string,
+): ActivityOutput {
+  const tail =
+    events
+      .map(({ event }) => event)
+      .findLast(
+        (event): event is Extract<StoredSessionEvent, { type: 'activity.output' }> =>
+          event.type === 'activity.output' && event.activityId === activityId,
+      )?.tail ?? '';
+  const earlier = tail === TEST_OUTPUT ? EARLIER_OUTPUT : '';
+  const text = earlier + tail;
+  return { text, bytes: text.length };
+}
+
+const EARLIER_OUTPUT = Array.from(
+  { length: 40 },
+  (_, index) =>
+    ` ✓ src/billing/case-${String(index + 1)}.test.ts (${String((index % 7) + 2)} tests) ${String(20 + index * 3)}ms\n`,
+).join('');
