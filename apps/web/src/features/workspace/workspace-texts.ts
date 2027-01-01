@@ -27,7 +27,7 @@ export const UNAVAILABLE: Record<Reason, { title: string; text: string }> = {
   },
   machine_paused: {
     title: 'The machine is paused',
-    text: 'Its files are kept. A message or the terminal wakes it up.',
+    text: 'Its files are kept. A message wakes it, too.',
   },
   machine_starting: {
     title: 'The machine is starting',

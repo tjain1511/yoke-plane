@@ -138,7 +138,7 @@ async function seedLocalProvider(trx: Trx, organizationId: string): Promise<void
       // The shape of ComputeCapabilities in docs/architecture/components.md.
       capabilities: toJson({
         isolation: 'process',
-        pause: 'none',
+        pause: 'memory',
         maxLifetimeSeconds: null,
         egressPolicy: false,
         nestedContainers: false,

@@ -195,6 +195,7 @@ const STEPS = {
     await loadEarlier(admin);
     done('earlier messages are loaded above, and what is being read does not move');
   },
+  wake: ({ member }) => wakeAndClear(member),
   'sign-in-error': ({ browser }) => failedSignIn(browser),
 };
 
@@ -1478,6 +1479,51 @@ async function desktopOfMachine(page) {
   await button(page, 'Close the desktop').click();
   await desktop.waitFor({ state: 'detached' });
   done('a program of the agent was seen on the desktop, and a picture of it arrived with a message');
+}
+
+/** Without a message: pause, wake by opening a terminal, and then let the agent forget. */
+async function wakeAndClear(page) {
+  await startSession(page, '/remember colour=teal', { title: 'Wake and clear' });
+  await log(page).getByText('Remembered colour').waitFor({ timeout: START });
+  await button(page, 'Send').waitFor();
+  await send(page, '/write note.txt kept-on-the-disk');
+  await log(page).getByText('Wrote note.txt').waitFor();
+  await button(page, 'Send').waitFor();
+
+  const status = content(page).getByRole('button', { name: /^Status: / });
+  await status.click();
+  await page.getByRole('menuitem', { name: /^Pause now/ }).click();
+  await log(page)
+    .getByText(/^The machine is paused/)
+    .waitFor({ timeout: START });
+  await look(page, 'm1-real-paused');
+  await button(page, 'Terminal').click();
+  const terminal = page.getByRole('region', { name: 'Terminal' });
+  await terminal.getByText('Connected', { exact: true }).waitFor({ timeout: START });
+  const printed = await readTerminal(page);
+  await page.keyboard.type('cat note.txt; echo "awake-$((40 + 2))"');
+  await page.keyboard.press('Enter');
+  await printed.getByText('awake-42').waitFor();
+  await printed.getByText('kept-on-the-disk').first().waitFor();
+  await page.keyboard.press('F6');
+  await button(page, 'Close the terminal').click();
+  done('a click on Terminal woke the paused machine and ended in a shell with its files');
+
+  await send(page, '/clear');
+  const dialog = page.getByRole('alertdialog', { name: 'Clear the conversation?' });
+  await look(page, 'm1-real-clear-dialog');
+  await dialog.getByRole('button', { name: 'Clear conversation' }).click();
+  await log(page).getByRole('separator', { name: 'Conversation cleared' }).waitFor();
+  assert.equal(await log(page).getByText('Remembered colour').count(), 0);
+  await send(page, '/recall colour');
+  await log(page).getByText('UNKNOWN').waitFor({ timeout: START });
+  await button(page, 'Send').waitFor();
+  await send(page, '/read note.txt');
+  await log(page).getByText('kept-on-the-disk').waitFor({ timeout: START });
+  await button(page, 'Show earlier messages').click();
+  await log(page).getByText('Remembered colour').waitFor();
+  await look(page, 'm1-real-cleared');
+  done('after a clear the agent did not know the fact, and the file was still there');
 }
 
 /** A session with more events than a snapshot carries: each of these calls is at least two. */

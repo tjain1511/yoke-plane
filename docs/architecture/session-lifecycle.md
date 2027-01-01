@@ -22,9 +22,9 @@ stateDiagram-v2
     requested --> provisioning: worker claims job
     provisioning --> booting: provider reports machine
     booting --> running: runtime connected
-    running --> pausing: idle deadline
+    running --> pausing: idle deadline, or a person pauses it
     pausing --> paused
-    paused --> resuming: message or authorised reconnect
+    paused --> resuming: message, or a person wakes it
     resuming --> running: runtime connected
     running --> destroying: lifetime deadline / user ends / policy
     paused --> destroying: lifetime deadline
@@ -128,6 +128,52 @@ Measured with all three harnesses on all three providers: this works, and a newe
 - Both settings go down to the user, can be locked and capped, and count from the next replacement of a machine.
 - The agent is always told how much was left out, so it says "unknown" instead of guessing.
 - Images are not given to the new machine. The text says that a message had some, and their names.
+
+## Waking a machine without a message
+
+`POST …/sessions/:id/machine/wake` with `{ startNew }` gives a session a running machine for its terminal, desktop, ports and files ([0050](decisions/0050-machines-without-messages.md)). Whoever may send messages to the session may do it, and no harness account is needed.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant A as api
+    participant D as PostgreSQL
+    participant W as worker
+    participant P as provider
+    B->>A: POST …/machine/wake (Idempotency-Key)
+    alt paused, or on its way to it
+        A->>D: tx: touch activity, job(session.wake), audit machine.wake
+        W->>D: machine → resuming, boot timeout
+        W->>P: resume
+    else gone, without startNew
+        A-->>B: 409 machine_gone
+        B->>B: says that the files are gone, and asks
+    else gone, with startNew
+        A->>D: tx: touch activity, job(session.wake, startAfter: generation), audit machine.start
+        W->>D: new generation → requested
+        W->>P: create
+    end
+    A->>D: runtime connected: running, idle deadline from now
+    D-->>B: machine.status at every step
+```
+
+- A running machine, or one on its way, needs nothing: the request only counts as activity.
+- The worker decides again under the lock of the session. A message at the same moment leads to one wake, and a pause that has begun is waited for.
+- A new machine is empty. Repositories are cloned, and the conversation is restored, with the next message.
+- If it does not come up, it is destroyed after the boot timeout as any other, and not tried again by itself.
+
+`POST …/sessions/:id/machine/pause` pauses a running machine now. It is refused while a turn is queued or anything runs (`session_busy`), and where the provider cannot pause (`not_supported_by_machine`).
+
+| Provider | Pause keeps | What can be done later |
+| --- | --- | --- |
+| Local, Daytona | Memory and disk | Wake |
+| AWS EC2 | Disk | Wake; programs start again |
+| Railway | Nothing: an idle machine is destroyed | Only start a new one |
+
+## Clearing the conversation
+
+`POST …/sessions/:id/clear` lets the agent start over on the same machine. Files, repositories, connections, skills and plugins stay. In one transaction `sessions.cleared_through_seq` becomes the `seq` of the last message, the machine forgets the ID of the harness's conversation, and `session.cleared` goes to the stream. The next turn starts a new conversation of the harness, and a later machine is only told of messages after that line. Nothing is deleted. It is refused while a turn is queued or running, and does nothing when nothing was said since the last time.
 
 ## Moving to another provider
 

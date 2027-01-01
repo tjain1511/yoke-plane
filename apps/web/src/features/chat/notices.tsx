@@ -47,6 +47,7 @@ import { choiceLabel } from '../models/models.ts';
 import { MODE_NAMES } from '../models/modes.ts';
 import { providerTitle } from '../providers/providers.ts';
 import { failedSource } from '../secrets/secrets.ts';
+import { WakeAction } from '../machine/wake-action.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { limitName } from '../usage/limits.ts';
 import { useOpenWorkspace } from '../workspace/open-workspace.ts';
@@ -69,7 +70,7 @@ const MACHINE_TEXTS: Record<MachineView['status'], string> = {
   booting: 'The machine is starting…',
   running: 'The machine is ready.',
   pausing: 'Pausing the machine…',
-  paused: 'The machine is paused because nothing was happening. Its files are kept; a message wakes it up.',
+  paused: 'The machine is paused. Its files are kept; a message wakes it up.',
   resuming: 'Waking the machine up…',
   destroying: 'Shutting the machine down…',
   destroyed: 'The machine was shut down and its files are gone. The next message starts a new one.',
@@ -92,13 +93,9 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return <MachineNotice phase={notice.phase} machine={notice.machine} />;
     case 'new_machine':
       return (
-        <div role="separator" aria-label="New machine" className="flex items-center gap-3 text-xs">
-          <span className="h-px flex-1 bg-border" />
-          <span className="text-center text-muted-foreground">
-            Continued on a new machine: files from the previous one are gone
-          </span>
-          <span className="h-px flex-1 bg-border" />
-        </div>
+        <Divider label="New machine">
+          Continued on a new machine: files from the previous one are gone
+        </Divider>
       );
     case 'turn_failed':
       return <FailedTurn {...notice} />;
@@ -115,6 +112,12 @@ export function NoticeView({ notice }: { notice: Notice }) {
         <Line icon={ArrowRightLeft}>
           {`Moved from ${providerTitle(notice.from)} to ${providerTitle(notice.to)}. Files on the old machine were not copied.`}
         </Line>
+      );
+    case 'cleared':
+      return (
+        <Divider label="Conversation cleared">
+          Conversation cleared — the agent no longer remembers what is above
+        </Divider>
       );
     case 'budget':
       return <BudgetNotice {...notice} />;
@@ -392,8 +395,17 @@ function interruptText(reason: InterruptReason | null): string {
     : 'This turn was stopped.';
 }
 
+/** Between what was before and what is now. */
+const Divider = ({ label, children }: { label: string; children: string }) => (
+  <div role="separator" aria-label={label} className="flex items-center gap-3 text-xs">
+    <span className="h-px flex-1 bg-border" />
+    <span className="text-center text-muted-foreground">{children}</span>
+    <span className="h-px flex-1 bg-border" />
+  </div>
+);
+
 /** Moves only while the machine of the session is in this very step, whatever the line itself says. */
-function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: MachineView }) {
+function MachineLine({ phase, machine }: { phase: MachinePhase; machine: MachineView }) {
   const now = useChat().session.machine;
   const reason = describeEnd(machine.failure);
   // While it is shut down as well: the reason is what matters, and it does not change any more.
@@ -417,7 +429,7 @@ function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: Machi
       );
     }
     // The session can know more than the conversation, for a moment.
-    if (now?.generation === machine.generation) return <MachineNotice phase={phase} machine={now} />;
+    if (now?.generation === machine.generation) return <MachineLine phase={phase} machine={now} />;
     const failed = phase === 'start' || phase === 'resume';
     return (
       <Line icon={failed ? TriangleAlert : PHASE_ICONS[phase]} {...(failed && { tone: 'text-destructive' })}>
@@ -431,6 +443,22 @@ function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: Machi
         ? 'The machine is awake again.'
         : MACHINE_TEXTS[machine.status]}
     </Line>
+  );
+}
+
+/** Older lines of the same kind are history: only the last one can do something about the machine. */
+function MachineNotice({ phase, machine }: { phase: MachinePhase; machine: MachineView }) {
+  const { session, latestMachine } = useChat();
+  const now = session.machine;
+  const isOver = machine.status === 'paused' || machine.status === 'destroyed' || machine.status === 'failed';
+  const isNow = now?.generation === machine.generation && now.status === machine.status;
+  const line = <MachineLine phase={phase} machine={machine} />;
+  if (!isOver || !isNow || latestMachine !== machine) return line;
+  return (
+    <div className="grid justify-items-center gap-2">
+      {line}
+      <WakeAction besideReason />
+    </div>
   );
 }
 

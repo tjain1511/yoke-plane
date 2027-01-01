@@ -21,6 +21,7 @@ const item = (number: number, change: Partial<SessionListItem> = {}): SessionLis
   ...change,
 });
 const running = machine(Date.now());
+const PROVIDER = { id: example.id, kind: 'local', name: 'Local' } as const;
 const [one, two, three] = [item(1, { machine: running }), item(2), item(3)];
 const foreign = item(4, { ownerUserId: COLLEAGUE_ID, machine: running });
 
@@ -72,18 +73,32 @@ describe('what is offered', () => {
   const links = ['open', 'open_tab', 'copy_link'];
 
   it.each([
-    ['idle, without a machine', {}, [...links, 'pin', 'rename', 'move', 'archive']],
+    ['idle, without a machine', {}, [...links, 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive']],
     [
       'working, pinned',
       { state: 'working', pinned: true, machine: running },
-      [...links, 'unpin', 'rename', 'stop', 'move', 'archive', 'end'],
+      [...links, 'unpin', 'rename', 'stop', 'pause', 'clear', 'move', 'archive', 'end'],
     ],
-    ['with a new answer', { unread: true }, [...links, 'pin', 'mark_read', 'rename', 'move', 'archive']],
+    [
+      'on a machine that cannot be paused',
+      { machine: running, provider: { ...PROVIDER, canPause: false } },
+      [...links, 'pin', 'rename', 'clear', 'move', 'archive', 'end'],
+    ],
+    [
+      'paused',
+      { machine: { ...running, status: 'paused' } },
+      [...links, 'pin', 'rename', 'wake', 'clear', 'move', 'archive', 'end'],
+    ],
+    [
+      'with a new answer',
+      { unread: true, machine: { ...running, status: 'booting' } },
+      [...links, 'pin', 'mark_read', 'rename', 'clear', 'move', 'archive', 'end'],
+    ],
     ['archived', { status: 'archived', state: 'archived' }, [...links, 'pin', 'rename', 'move', 'reopen']],
     [
       'with a machine that goes away',
       { machine: { ...running, status: 'destroying' } },
-      [...links, 'pin', 'rename', 'move', 'archive'],
+      [...links, 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive'],
     ],
   ] as const)('for a session that is %s', (_name, change, expected) => {
     expect(flat(change, 'write')).toEqual(expected);
@@ -97,7 +112,7 @@ describe('what is offered', () => {
 
   it('leaves out what makes no sense on the page of the session', () => {
     expect(flat({ unread: true }, 'write', true)).toEqual([
-      ...['open_tab', 'copy_link', 'pin', 'rename', 'move', 'archive'],
+      ...['open_tab', 'copy_link', 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive'],
     ]);
   });
 
@@ -138,7 +153,8 @@ describe('the menu of a row', () => {
     await user.keyboard('{Enter}');
     expect(items()).toEqual([
       ...['Open', 'Open in new tab', 'Copy link', 'Pin', 'Rename…'],
-      ...['Move to another provider…', 'Archive…', 'End session…'],
+      ...['Pause machine', 'Clear conversation…', 'Move to another provider…'],
+      ...['Archive…', 'End session…'],
     ]);
     expect(await axeViolations(screen.getByRole('menu'))).toEqual([]);
     await user.keyboard('{Escape}');

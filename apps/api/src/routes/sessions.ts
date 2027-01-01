@@ -1,4 +1,4 @@
-import { CreateSession, MoveSession, SessionListQuery, UpdateSession } from '@yoke/contracts';
+import { CreateSession, MoveSession, SessionListQuery, UpdateSession, WakeMachine } from '@yoke/contracts';
 import {
   appendEvent,
   listSessions,
@@ -25,7 +25,9 @@ import {
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
 import { applyChoice, chooseForTurns } from '../turn-choice.ts';
+import { clearSession } from '../session-clear.ts';
 import { endSession, raiseSessionEnded } from '../session-end.ts';
+import { pauseMachine, wakeMachine } from '../session-machine.ts';
 import { moveSession } from '../session-move.ts';
 import { startSession } from '../session-start.ts';
 import { loadSettings } from '../settings.ts';
@@ -160,6 +162,36 @@ export function registerSessionRoutes(
       const input = parse(MoveSession, call.request.body);
       call.reply.code(202);
       return idempotent(call, input, () => moveSession(call, config, session, input));
+    }),
+  );
+
+  // Without a message, to work on the machine itself: with a terminal, its desktop or its files.
+  app.post(
+    '/sessions/:sessionId/machine/wake',
+    tenant(async (call) => {
+      await stayMember(call);
+      const session = await writableSession(call, sessionIdOf(call.request), 'session.message');
+      const input = parse(WakeMachine, call.request.body ?? {});
+      call.reply.code(202);
+      return idempotent(call, input, () => wakeMachine(call, config, session, input));
+    }),
+  );
+
+  // Asking again changes nothing.
+  app.post(
+    '/sessions/:sessionId/machine/pause',
+    tenant(async (call) => {
+      const session = await writableSession(call, sessionIdOf(call.request), 'session.message');
+      call.reply.code(202);
+      return pauseMachine(call, session);
+    }),
+  );
+
+  app.post(
+    '/sessions/:sessionId/clear',
+    tenant(async (call) => {
+      const session = await writableSession(call, sessionIdOf(call.request), 'session.message');
+      return idempotent(call, null, () => clearSession(call, session));
     }),
   );
 }

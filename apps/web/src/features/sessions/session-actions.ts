@@ -1,9 +1,21 @@
 import type { Session, SessionState } from '@yoke/contracts';
 import type { SessionsChange } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
+import { canPause, needOf } from '../machine/machine-need.ts';
 
 export type SessionAction =
-  SessionsChange | 'open' | 'open_tab' | 'copy_link' | 'mark_read' | 'rename' | 'stop' | 'move';
+  | SessionsChange
+  | 'open'
+  | 'open_tab'
+  | 'copy_link'
+  | 'mark_read'
+  | 'rename'
+  | 'stop'
+  | 'wake'
+  | 'start_machine'
+  | 'pause'
+  | 'clear'
+  | 'move';
 
 /** A row of a list, or the session of the page. There, some things are known a moment later. */
 export type ActionSession = Session & {
@@ -14,7 +26,7 @@ export type ActionSession = Session & {
 };
 
 const BUSY: readonly (SessionState | null)[] = ['working', 'awaiting_approval', 'queued', 'background'];
-const isBusy = ({ state }: ActionSession) => BUSY.includes(state);
+export const isBusy = ({ state }: ActionSession) => BUSY.includes(state);
 
 const hasMachine = ({ machine }: Session) =>
   machine !== null && !['destroying', 'destroyed', 'failed'].includes(machine.status);
@@ -31,10 +43,23 @@ export function actionsOf(session: ActionSession, access: SessionAccess, isOpen 
       unread && !isOpen && 'mark_read',
       mayWrite && 'rename',
     ],
-    [mayWrite && isBusy(session) && 'stop', mayWrite && 'move'],
+    [
+      mayWrite && isBusy(session) && 'stop',
+      mayWrite && needOf(session) === 'wake' && 'wake',
+      mayWrite && needOf(session) === 'start' && 'start_machine',
+      mayWrite && canPause(session) && 'pause',
+      mayWrite && status === 'open' && 'clear',
+      mayWrite && 'move',
+    ],
     [mayWrite && (status === 'archived' ? 'reopen' : 'archive'), mayWrite && hasMachine(session) && 'end'],
   ];
   return groups.map((group) => group.filter((action) => action !== false)).filter(({ length }) => length > 0);
+}
+
+/** Why an action that is shown cannot be taken now, or null. */
+export function obstacleOf(action: SessionAction, session: ActionSession): string | null {
+  if (action === 'move') return moveObstacle(session);
+  return action === 'pause' && isBusy(session) ? 'Stop the agent first.' : null;
 }
 
 /** Why the session cannot move to another provider now, or null. */

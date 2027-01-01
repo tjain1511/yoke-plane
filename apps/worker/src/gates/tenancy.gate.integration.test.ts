@@ -10,6 +10,7 @@ import {
   type TestTenant,
 } from '@yoke/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { applyMachineEvent } from '../controller/transitions.ts';
 import { createHandlers } from '../jobs/handlers.ts';
 import { JOB_PAYLOADS, type JobKind } from '../jobs/kinds.ts';
 import { BOOT_SECONDS, Harness, IDLE_SECONDS } from '../test-support.ts';
@@ -28,8 +29,17 @@ afterAll(() => db.drop());
 beforeEach(() => resetSessions(db.owner));
 
 /** For each kind a payload of acme that has something to do. */
-const WORK: Record<JobKind, (h: Harness) => Promise<Record<string, string>>> = {
+const WORK: Record<JobKind, (h: Harness) => Promise<Record<string, string | null>>> = {
   'turn.dispatch': (h) => h.session(),
+  'session.wake': async (h) => {
+    const { sessionId, machine } = await h.runningSession();
+    await h.in((trx) => applyMachineEvent(trx, h.deps, acme, machine, 'idle_deadline'));
+    await h.in(async (trx) => {
+      const pausing = await h.machine(sessionId);
+      await applyMachineEvent(trx, h.deps, acme, pausing, 'paused');
+    });
+    return { sessionId, startAfter: null };
+  },
   'vm.continue_provision': async (h) => {
     const { sessionId } = await h.session();
     h.adapter.failNext('create', 'timeout-before-effect');

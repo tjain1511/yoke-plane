@@ -365,6 +365,16 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
   }),
   /** The next machine comes from another provider profile. Files of the last one were not copied. */
   z.object({ ...base, type: z.literal('session.moved'), from: SessionProvider, to: SessionProvider }),
+  /**
+   * The agent starts over with the next message and knows nothing of what was said until here. The machine
+   * and everything on it stay. The messages stay in the history.
+   */
+  z.object({
+    ...base,
+    type: z.literal('session.cleared'),
+    /** `seq` of the last message that it does not know any more. */
+    throughSeq: z.number().int().positive(),
+  }),
   z.object({ ...base, type: z.literal('session.updated'), session: Session }),
 ]);
 export type StoredSessionEvent = z.infer<typeof StoredSessionEvent>;

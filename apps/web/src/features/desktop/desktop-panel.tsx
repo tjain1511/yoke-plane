@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Copy, Hand, Maximize, Minimize, MousePointer2, RotateCw, Undo2, X } from 'lucide-react';
 import { lazy, type PointerEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { queryKeys } from '../../api/queries.ts';
+import { useMachinePower } from '../machine/machine-power.ts';
+import { progressOf, WakeAction } from '../machine/wake-action.tsx';
 import { DesktopKeyBar } from './desktop-key-bar.tsx';
 import { DesktopMenu } from './desktop-menu.tsx';
 import { distance, FAR_MS, pictureLevels, useDesktopPreferences } from './desktop-preferences.ts';
@@ -32,8 +34,75 @@ interface DesktopPanelProps {
 /** The screen of the machine, under the conversation. On a phone it takes the place of it. */
 export function DesktopPanel(props: DesktopPanelProps) {
   const offer = useDesktopOffer(props.org, props.session);
+  const power = useMachinePower();
+  // With the machine the desktop goes, and comes back with it.
+  if (power && power.need !== 'nothing' && power.need !== null) return <DesktopAway {...props} />;
   // How it opens depends on the answer, and that is there: the button needed it.
   return offer && <OpenDesktop {...props} mayDrive={offer.mayDrive} watchFirst={offer.watchFirst} />;
+}
+
+const PANEL = 'flex min-h-0 flex-col bg-background';
+const BELOW_CONVERSATION =
+  'shrink-0 border-t border-border animate-rise-in max-md:animate-slide-in-bottom max-md:absolute max-md:inset-0 max-md:h-full! max-md:border-t-0 max-md:pb-safe-bottom';
+const BAR =
+  'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-gutter py-1 max-md:px-3';
+
+/** In its place while the machine does not run. */
+function DesktopAway({ session: { machine }, onClose }: DesktopPanelProps) {
+  const power = useMachinePower();
+  const progress = power && progressOf(power);
+  const isPaused = power?.need === 'wake';
+  return (
+    <section
+      aria-label="Desktop"
+      className={cn(PANEL, BELOW_CONVERSATION)}
+      style={{ height: `${String(HEIGHT.usual)}%` }}
+    >
+      <div className={BAR}>
+        <h2 className="text-sm font-medium">Desktop</h2>
+        <IconButton label="Close the desktop" className="ml-auto size-7" onClick={onClose}>
+          <X aria-hidden />
+        </IconButton>
+      </div>
+      <div className="relative min-h-0 flex-1 bg-muted">
+        <Middle>
+          <StatusGlyph state={progress === null ? 'off' : 'starting'} size="md" />
+          <div role="status" className="grid gap-1 text-sm">
+            <p className="font-medium">
+              {progress !== null ? (
+                <StatusText>{progress}</StatusText>
+              ) : isPaused ? (
+                'The machine is paused'
+              ) : machine ? (
+                'The machine was shut down'
+              ) : (
+                'There is no machine yet'
+              )}
+            </p>
+            <p className="text-muted-foreground">
+              {progress !== null
+                ? 'The desktop opens as soon as it runs.'
+                : isPaused
+                  ? 'Its files are kept. The desktop opens when it is awake.'
+                  : 'The desktop opens when one runs.'}
+            </p>
+          </div>
+          {progress === null ? (
+            <WakeAction />
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              title="Closes the desktop. The machine still starts, and pauses by itself when nothing happens."
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+          )}
+        </Middle>
+      </div>
+    </section>
+  );
 }
 
 function OpenDesktop({
@@ -125,16 +194,11 @@ function OpenDesktop({
     <section
       ref={setPanel}
       aria-label="Desktop"
-      className={cn(
-        'flex min-h-0 flex-col bg-background',
-        onWindow === null
-          ? 'flex-1 pb-safe-bottom'
-          : 'shrink-0 border-t border-border animate-rise-in max-md:animate-slide-in-bottom max-md:absolute max-md:inset-0 max-md:h-full! max-md:border-t-0 max-md:pb-safe-bottom',
-      )}
+      className={cn(PANEL, onWindow === null ? 'flex-1 pb-safe-bottom' : BELOW_CONVERSATION)}
       style={onWindow === null ? undefined : { height: `${String(height)}%` }}
     >
       {!isFull && onWindow !== null && <ResizeHandle height={height} onChange={setHeight} />}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-gutter py-1 max-md:px-3">
+      <div className={BAR}>
         <h2 className="text-sm font-medium max-sm:sr-only">Desktop</h2>
         <Status state={state} viewOnly={viewOnly} holding={holding} browser={browser} />
         {isConnected && latency && (
