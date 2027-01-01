@@ -2,6 +2,25 @@
 
 _Last updated: 2027-01-01._
 
+## The shared browser at the three providers (2027-01-01)
+
+Measured on the hosted installation, on new amd64 machines, by hand from a terminal tab, because no turn could start there: a connection that counts for every session had lost its sign-in at AWS. All of it worked at Daytona, Railway and EC2: a first `agent-browser open` that installs everything, `ask-person` with taking and handing back, `xdg-open`, `sensible-browser`, `$BROWSER` and `python3 -m webbrowser`, a login that waits for its callback on a port of the machine, and a second start of Firefox. All machines were destroyed.
+
+| | Daytona (3 GB) | Railway (2 CPUs, 2 GB limit, 256 MB swap) | EC2 `t3.small` (1.9 GB, no swap) |
+| --- | --- | --- | --- |
+| Machine ready after the message | 25 to 36 s | 40 to 88 s | 54 to 59 s |
+| First page with the installation | 28 s | 70, 93, 130 and about 200 s | 51, 88, 93, 96 s; once not within 400 s |
+| Firefox and its first page again | 0.8 to 1.3 s (empty page) | 11 to 20 s | 3.4 to 3.9 s |
+| Firefox with three real sites | 768 MB | 756 MB | 706 MB |
+| The three harnesses, started together but not signed in | 511 MB | 544 MB | 464 MB |
+| Available memory with all of that | 1788 MB | 1190 MB, 79 MB swapped | 753 MB |
+
+No process was killed for memory. Changed because of this: a command that waits for the installation ends after 90 seconds with code 75 and says to run it again, because harnesses give up after about two minutes, and Firefox has 60 seconds to start instead of 30. The change is tested with stand-ins, and not yet on a hosted machine.
+
+The first page of the sign-in of Google, GitHub and Microsoft opens normally in the controlled Firefox, which tells sites that it is automated (`navigator.webdriver` is true). Google decides after the address is entered, which was not tried.
+
+Not verified: whether Claude Code, Codex and Antigravity use `agent-browser` and `ask-person` by themselves, `/compact` in a session with a desktop, the memory of a harness at work, why one EC2 installation took so long, and why one page at Railway, opened right after the three harnesses had run, never answered. Two later runs of the same steps did not repeat that.
+
 ## Waking a machine without a message, and clearing a conversation (2027-01-01)
 
 A paused machine wakes from **Terminal**, **Desktop**, the status in the header, the panel, the conversation or the menu of a session. One that is gone is replaced after a question, and **Pause now** pauses early. **Clear conversation** (`/clear`) lets the agent start over on the same machine ([decision 0050](../architecture/decisions/0050-machines-without-messages.md)). Checked with the fake harness and the local provider: tests of the domain, the API, the worker and the web app, two end-to-end scenarios and a step of the browser walk-through. For Claude Code, Codex and Antigravity only what their adapters start after a clear is tested, not a real CLI. Not verified: any real provider. By their capabilities Daytona and AWS EC2 can wake, and Railway can only start a new machine. Not on the hosted installation.
