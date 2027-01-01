@@ -60,6 +60,7 @@ import { governanceCalls } from './governance.ts';
 import { automationApi } from './automation.ts';
 import { secretsApi } from './secrets.ts';
 import { backgroundApi } from './background.ts';
+import { harnessConnectorsApi } from './harness-connectors.ts';
 import { machineServersApi } from './machine-servers.ts';
 import { workspaceApi } from './workspace.ts';
 import { pluginsApi } from './plugins.ts';
@@ -475,6 +476,7 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
     ...gitApi(authenticated),
     ...workspaceApi(authenticated),
     ...backgroundApi(authenticated),
+    ...harnessConnectorsApi(authenticated),
     ...machineServersApi(authenticated),
   };
 }

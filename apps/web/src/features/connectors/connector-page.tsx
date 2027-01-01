@@ -29,6 +29,7 @@ import { SignInCard, SignInNotice } from './connector-sign-in.tsx';
 import { connectionFacts } from './connector-status.tsx';
 import { ToolsCard } from './connector-tools.tsx';
 import { SCOPE_NAMES } from './connectors.ts';
+import { HarnessSignInCard } from './harness-sign-in.tsx';
 import { ClientCard } from './oauth-client.tsx';
 
 export function ConnectorPage() {
@@ -143,7 +144,9 @@ function aboutFacts(connector: ConnectorDetail, slug: string): Fact[] {
     ...(credentialVariable === null
       ? []
       : [{ name: 'Variable with the credential', value: code(credentialVariable) }]),
-    { name: 'Tools are called', value: code(`${name}__…`) },
+    connector.harnesses
+      ? { name: 'The harness calls it', value: code(name) }
+      : { name: 'Tools are called', value: code(`${name}__…`) },
   ];
 }
 
@@ -151,7 +154,7 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
   const update = useUpdateConnector(slug, connector.id);
   const [open, setOpen] = useState<'disable' | 'delete' | null>(null);
-  const { displayName, scope, status, manageable, auth, plugin } = connector;
+  const { displayName, scope, status, manageable, auth, plugin, harnesses } = connector;
   const disabled = status === 'disabled';
   const close = () => {
     setOpen(null);
@@ -209,8 +212,14 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
             <Facts label="Connection" facts={aboutFacts(connector, slug)} />
           </Panel>
         </Section>
-        {auth === 'oauth' ? <SignInCard connector={connector} /> : <CredentialCard connector={connector} />}
-        {auth === 'oauth' && manageable && <ClientCard connector={connector} />}
+        {harnesses ? (
+          <HarnessSignInCard connector={connector} />
+        ) : auth === 'oauth' ? (
+          <SignInCard connector={connector} />
+        ) : (
+          <CredentialCard connector={connector} />
+        )}
+        {auth === 'oauth' && !harnesses && manageable && <ClientCard connector={connector} />}
         <ToolsCard connector={connector} />
         {manageable && (
           <EndingActions
@@ -244,7 +253,7 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
             update.mutate({ status: 'disabled' }, { onSuccess: close });
           }}
         >
-          Running sessions that use it lose it on their next call, and new sessions cannot choose it.
+          Running sessions that use it lose it {lostWhen(connector)}, and new sessions cannot choose it.
           Credentials and rules are kept. You can enable it again at any time.
         </ConfirmDialog>
       )}
@@ -253,13 +262,12 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
   );
 }
 
-function DeleteDialog({
-  connector: { id, displayName },
-  onClose,
-}: {
-  connector: ConnectorDetail;
-  onClose: () => void;
-}) {
+/** The gateway asks for every call. The harness is told when a message starts a turn. */
+const lostWhen = ({ harnesses }: ConnectorDetail) =>
+  harnesses ? 'with their next message' : 'on their next call';
+
+function DeleteDialog({ connector, onClose }: { connector: ConnectorDetail; onClose: () => void }) {
+  const { id, displayName } = connector;
   const { slug } = useOrg();
   const navigate = useNavigate();
   const remove = useRemoveConnector(slug, id);
@@ -280,7 +288,7 @@ function DeleteDialog({
         });
       }}
     >
-      Running sessions that use it lose it on their next call. Everybody’s credentials for it and all its
+      Running sessions that use it lose it {lostWhen(connector)}. Everybody’s credentials for it and all its
       rules are deleted for good. To stop it for a while, disable it instead.
     </ConfirmDialog>
   );

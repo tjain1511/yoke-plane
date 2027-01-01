@@ -14,7 +14,7 @@ import {
 import { ExternalLink } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
-import { useRemoveConnectorCredential, useStartConnectorSignIn } from '../../api/queries.ts';
+import { useConnectors, useRemoveConnectorCredential, useStartConnectorSignIn } from '../../api/queries.ts';
 import { describeSignIn, SIGN_IN_PROBLEMS, startProblem } from '../../lib/connector-sign-in.ts';
 import { useServices } from '../../services.tsx';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
@@ -222,6 +222,7 @@ export function SignInStep({ connector, leave }: { connector: ConnectorDetail; l
   const { leaveTo } = useServices();
   const start = useStartConnectorSignIn(slug, connector.id);
   const [found, setFound] = useState<ConnectorOAuthStart | null>(null);
+  const offersHarness = (useConnectors(slug).data?.offeredHarnesses.length ?? 0) > 0;
   const needsClient = startProblem(start.error) === 'client_required' && connector.manageable;
   const host = hostOf(connector.url) ?? 'the server';
 
@@ -234,6 +235,8 @@ export function SignInStep({ connector, leave }: { connector: ConnectorDetail; l
         <Alert title="The server needs a client ID">
           It does not let this product register itself. Make a client there and enter it here, once for
           everybody who uses the connector.
+          {offersHarness &&
+            ' If it only admits official clients, add it again as a connector that the harness connects to.'}
         </Alert>
         <ClientForm
           connector={connector}

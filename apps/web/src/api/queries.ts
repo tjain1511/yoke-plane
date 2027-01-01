@@ -733,7 +733,7 @@ export function useConnector(org: string, connectorId: string) {
   });
 }
 
-function useStoreConnector(org: string) {
+export function useStoreConnector(org: string) {
   const queryClient = useQueryClient();
   return (connector: ConnectorDetail) => {
     queryClient.setQueryData(queryKeys.connector(org, connector.id), connector);

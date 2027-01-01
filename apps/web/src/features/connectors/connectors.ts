@@ -4,9 +4,11 @@ import type {
   ConnectorToolView,
   ConnectorTransport,
   ConnectorView,
+  HarnessKind,
   SessionConnectorView,
   ToolEffect,
 } from '@yoke/contracts';
+import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 
 export const TRANSPORT_NAMES: Record<ConnectorTransport, string> = {
   http: 'HTTP',
@@ -46,10 +48,22 @@ export const isStricter = (effect: ToolEffect, than: ToolEffect) => STRICTNESS[e
 export const saysReadOnly = ({ annotations }: Pick<ConnectorToolView, 'annotations'>): boolean =>
   annotations?.['readOnlyHint'] === true;
 
-type Usable = Pick<ConnectorView, 'status' | 'needsCredential' | 'credentialMode' | 'auth'>;
-/** Why the agent of the person could not use it in a new session, or null. */
-export function connectorProblem({ status, needsCredential, credentialMode, auth }: Usable): string | null {
+const names = new Intl.ListFormat('en', { type: 'conjunction' });
+export const harnessNames = (harnesses: readonly { harness: HarnessKind }[]): string =>
+  names.format(harnesses.map(({ harness }) => HARNESS_NAMES[harness]));
+
+type Usable = Pick<ConnectorView, 'status' | 'needsCredential' | 'credentialMode' | 'auth' | 'harnesses'>;
+/** Why the agent of the person could not use it in a new session, or null. With `harness`: in one with it. */
+export function connectorProblem(
+  { status, needsCredential, credentialMode, auth, harnesses }: Usable,
+  harness?: HarnessKind,
+): string | null {
   if (status === 'disabled') return 'disabled';
+  if (harnesses && harness) {
+    const signIn = harnesses.find((one) => one.harness === harness);
+    if (!signIn) return `only for ${harnessNames(harnesses)}`;
+    return auth !== 'none' && signIn.status !== 'signed_in' ? 'needs you to sign in' : null;
+  }
   if (!needsCredential) return null;
   if (auth === 'oauth') {
     return credentialMode === 'shared' ? 'an administrator has to sign in' : 'needs you to sign in';

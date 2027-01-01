@@ -3,7 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { listed, machine, ME, SESSION_IDS, sessions, TURN_ID } from '../../demo/demo-data.ts';
-import { MACHINE_SERVERS } from '../../demo/demo-machine-servers.ts';
+import { CONNECTOR_IDS, listConnectors } from '../../demo/demo-connectors.ts';
+import { MACHINE_SERVERS, MACHINE_SIGN_INS } from '../../demo/demo-machine-servers.ts';
 import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { openTab, sessionPanel } from '../../testing/session-panel.ts';
@@ -138,5 +139,24 @@ describe('MCP servers on the machine of a session', () => {
       expect(server.callsTo(SERVERS).length).toBeGreaterThan(before);
     });
     expect(log.getAllByText(/This repository offers/)).toHaveLength(1);
+  });
+
+  it('has a sign-in that its owner can keep for all their sessions', async () => {
+    const { server, user } = await open([]);
+    server
+      .on('GET /api/v1/orgs/acme/connectors', () => Response.json(listConnectors([])))
+      .on(`GET ${path}/machine-sign-ins`, () => Response.json({ items: MACHINE_SIGN_INS }))
+      .on(`POST ${path}/machine-sign-ins`, () =>
+        Response.json({ connectorId: CONNECTOR_IDS.sketches, created: true }),
+      );
+    const overview = await openRow(user);
+    await user.click(await overview.findByRole('button', { name: 'Use a sign-in in all my sessions' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('https://sketches.example.test/mcp')).toBeVisible();
+    expect(dialog.getByText(/Check that the address is the one you signed in to/)).toBeVisible();
+    expect(await axeViolations(await screen.findByRole('dialog'))).toEqual([]);
+    await user.click(dialog.getByRole('button', { name: 'Use the sign-in to sketches in all my sessions' }));
+    expect(await dialog.findByText(/sketches is now one of your connectors/)).toBeVisible();
+    expect(server.callsTo(`POST ${path}/machine-sign-ins`)[0]?.body).toEqual(MACHINE_SIGN_INS[0]);
   });
 });

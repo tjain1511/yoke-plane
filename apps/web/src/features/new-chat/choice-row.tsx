@@ -131,6 +131,7 @@ export function ChoiceRow({
           />
         )}
         <ConnectorsChoice
+          harness={choices.harness?.kind}
           selected={connectorIds}
           onChange={onConnectorsChange}
           invalid={refused === 'connectors'}
