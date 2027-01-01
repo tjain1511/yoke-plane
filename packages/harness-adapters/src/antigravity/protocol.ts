@@ -173,13 +173,10 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   let idleSince = 0;
   const closing = new AbortController();
 
-  /** A person stopped the turn, and with it all that runs. */
+  /** A person stopped the turn, and with it all that runs. The end of the turn says so of each. */
   let interrupting = false;
   const ended = (id: string, end: ActivityEnd) => {
-    if (interrupting) {
-      activities.ended(id, commandEnd(null, true));
-      return;
-    }
+    if (interrupting) return;
     // The agent hears of it, and goes on by itself: in this prompt, or without one.
     if (prompting) activities.working();
     else activities.expectFollowUp(id);
@@ -304,7 +301,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
 
   const timer = setInterval(() => {
     readRecords();
-    if (!conversations.idle || broken) idleSince = 0;
+    if (!conversations.idle || broken || interrupting) idleSince = 0;
     // Its words may still be on their way when they are in the record.
     else if (++idleSince >= 2 && (prompting ? activities.any || abandoned : session !== undefined)) {
       settleMessage();
@@ -348,6 +345,10 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       over = await prompt([{ type: 'text', text: GO_ON }]);
     }
     if (!over) return;
+    if (interrupting) {
+      io.finish({ ok: false, error: 'interrupted' });
+      return;
+    }
     if (failure !== undefined) throw new Error(failure);
     activities.answered({ ok: true });
   };

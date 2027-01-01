@@ -59,6 +59,11 @@
 #                       of the agent, bringing one into the conversation and “Stop all”.
 #                       `background-stop` (two turns), alone, for Antigravity: writing to the subagent, and Stop
 #                       that ends everything
+#                       With any harness, each in sessions of its own: `clear` (three turns), `connector-rules`
+#                       (seven, with HOSTED_CONNECTOR_URL=https://learn.microsoft.com/api/mcp),
+#                       `connection-refused` (two; AWS is shown made-up keys), `repository-settings` (two),
+#                       `panel-tour` (one) and `sessions-list` (one). `machine-again`, after another step:
+#                       its machine is destroyed, and the page starts a new one
 #                       `claude-tools` (one turn), alone: which tools Claude Code offers in a session
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
@@ -123,6 +128,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-sweep.mjs:/visual/hosted-sweep.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-connections.mjs:/visual/hosted-connections.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-workspace.mjs:/visual/hosted-workspace.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-promises.mjs:/visual/hosted-promises.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-previews.mjs:/visual/hosted-previews.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     -v "$PWD/e2e/gallery/session-panel.mjs:/visual/session-panel.mjs:ro" \
