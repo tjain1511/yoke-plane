@@ -20,6 +20,10 @@
 #   HOSTED_CHECK=machine-servers  instead, with claude-code: an MCP server added in a terminal, and the one
 #                       that a public repository names, used by the real model (three turns). Makes the
 #                       profile HOSTED_PROFILE and deletes it
+#   HOSTED_CHECK=harness-connector  instead, with claude-code: a connector that the harness connects to, by
+#                       its name HOSTED_CONNECTOR, with the sign-in that the person has stored. Calls its tool
+#                       HOSTED_TOOL once, which has to change nothing, and tells nothing of the answer (one
+#                       turn). Makes the profile HOSTED_PROFILE and deletes it
 #   HOSTED_CHECK=experience  instead: what a person sees, in a real browser: pictures for the model, the effort,
 #                       the sidebar, the details and changes of a session, the brand and a budget. Uses a
 #                       profile (HOSTED_PROFILE, default `features <provider> <harness>`) and an account
@@ -135,7 +139,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
 fi
 
 case ${HOSTED_CHECK:-cloud} in
-  cloud | features | machine-servers) github= ;;
+  cloud | features | machine-servers | harness-connector) github= ;;
   private-repository)
     : "${HOSTED_REPOSITORY:?}" "${HOSTED_REPOSITORY_REF:?}"
     github=GITHUB_ACCESS_TOKEN
@@ -179,6 +183,7 @@ exec podman run --rm --init "$@" -e HOSTED_PASSWORD \
   -e "HOSTED_PORT=${HOSTED_PORT:-0}" -e "HOSTED_UPGRADE=${HOSTED_UPGRADE:-0}" \
   -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" -e "HOSTED_PROFILE=${HOSTED_PROFILE:-machine-servers check}" \
   -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" -e "HOSTED_REPOSITORY_REF=${HOSTED_REPOSITORY_REF:-}" \
+  -e "HOSTED_CONNECTOR=${HOSTED_CONNECTOR:-}" -e "HOSTED_TOOL=${HOSTED_TOOL:-}" \
   -v "$PWD/e2e/src:/workspace/e2e/src:ro" -v "$PWD/e2e/vitest.hosted.config.ts:/workspace/e2e/vitest.hosted.config.ts:ro" \
   -v "$PWD/packages/contracts/src:/workspace/packages/contracts/src:ro" \
   -w /workspace/e2e "localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}" \
