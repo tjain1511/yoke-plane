@@ -1,4 +1,5 @@
 import type { Session, SessionUsage, TokenUsage } from '@yoke/contracts';
+import { LoadingRows } from '@yoke/ui';
 import { ChartNoAxesColumn } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useSessionUsage } from '../../api/governance-queries.ts';
@@ -7,7 +8,7 @@ import { modelLabel, reportedEffort, withEffort } from '../models/models.ts';
 import { ExpandableRow, type RowState } from '../panel/panel-row.tsx';
 import { formatCount, formatTokens, formatUsd, partialText, tokensIn, totalTokens } from './amounts.ts';
 
-/** What the turns of a session used so far. Not there before the first one reported it. */
+/** What the turns of a session used so far. */
 export function SessionUsageRow({
   org,
   session,
@@ -25,16 +26,20 @@ export function SessionUsageRow({
   // Two efforts of one model have a row each.
   const nameOf = (model: string) =>
     withEffort(modelLabel(catalogue, model), reportedEffort(catalogue, model));
-  if (usage.data ? usage.data.total.turns === 0 : !usage.isError) return null;
+  const isUnused = usage.data?.total.turns === 0;
   return (
     <ExpandableRow
       {...row}
       icon={ChartNoAxesColumn}
       label="Usage"
-      summary={usage.data ? inShort(usage.data.total) : 'Not loaded'}
+      summary={isUnused ? 'None' : usage.data ? inShort(usage.data.total) : usage.isError ? 'Not loaded' : ''}
     >
-      {usage.data ? (
+      {isUnused ? (
+        <p>No turn has reported its tokens yet.</p>
+      ) : usage.data ? (
         <Usage usage={usage.data} nameOf={nameOf} />
+      ) : !usage.isError ? (
+        <LoadingRows label="Loading the usage" rows={2} />
       ) : (
         <p className="text-muted-foreground">The tokens could not be loaded. {errorMessage(usage.error)}</p>
       )}

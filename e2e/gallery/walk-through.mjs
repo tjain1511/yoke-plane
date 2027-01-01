@@ -855,7 +855,7 @@ async function repositories(admin, member) {
   await workspace.getByRole('button', { name: /^Add notes/ }).click();
   await workspace.getByText('Written by the agent').waitFor();
   await look(member, 'm14-real-commit');
-  await workspace.getByRole('tab', { name: 'Overview' }).click();
+  await workspace.getByRole('tab', { name: 'Outputs' }).click();
   await workspace.getByRole('list', { name: 'Artifacts' }).getByRole('button').first().click();
   await workspace.getByText('What was done').waitFor();
   await look(member, 'm14-real-artifact');
@@ -878,7 +878,7 @@ async function repositories(admin, member) {
   await button(member, 'Send').waitFor();
   const linked = (name) => answered.getByRole('button', { name });
   await linked('Open linked.md in the workspace').click();
-  await workspace.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
+  await workspace.getByRole('tab', { name: 'Outputs', selected: true }).waitFor();
   await workspace.getByRole('group', { name: 'Preview of outputs/linked.md' }).waitFor();
   await workspace.getByText('Opened from the message').waitFor();
   await look(member, 'm19-real-file-link');

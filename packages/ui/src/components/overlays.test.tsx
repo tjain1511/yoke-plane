@@ -206,6 +206,18 @@ it('Tooltip describes its element on keyboard focus', async () => {
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
+it('Tooltip stays away when there is nothing more to say', async () => {
+  const user = userEvent.setup();
+  render(
+    <Tooltip content="Share" isNeeded={() => false}>
+      <Button>Share</Button>
+    </Tooltip>,
+  );
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Share' })).toHaveFocus();
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});
+
 describe('Toast', () => {
   it('shows a message with an action and can be dismissed', async () => {
     const user = userEvent.setup();

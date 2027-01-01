@@ -1,16 +1,13 @@
-import { useOutputs } from '../../api/workspace-queries.ts';
-import { Artifacts, PullRequests } from '../workspace/outputs-view.tsx';
-import { Failed, LoadingRows } from '../workspace/parts.tsx';
-import type { WorkspaceContextValue } from '../workspace/workspace-context.ts';
 import type { Session } from '@yoke/contracts';
 import { Button, CopyButton, Countdown } from '@yoke/ui';
-import { Bot, Plus } from 'lucide-react';
+import { Bot, Package, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
+import { useOutputs } from '../../api/workspace-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { formatDateTime, shortId } from '../../lib/format.ts';
 import { cloneOf, type Timeline } from '../chat/timeline.ts';
-import { repositoriesOf } from '../git/repositories.ts';
+import { counted, repositoriesOf } from '../git/repositories.ts';
 import { AddRepository, RepositoryList, useGitReach } from '../git/repository-list.tsx';
 import { useHasGitHost } from '../git/repository-picker.tsx';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
@@ -19,7 +16,7 @@ import { effectiveSettings } from '../sessions/effective-settings.ts';
 import { SessionUsageRow } from '../usage/session-usage.tsx';
 import { ConnectorsRow } from './connectors-row.tsx';
 import { NetworksRow } from './networks-row.tsx';
-import { ExpandableRow, PanelRow } from './panel-row.tsx';
+import { ExpandableRow, LinkRow, namesOf, PanelRow } from './panel-row.tsx';
 import { PanelSection } from './panel-section.tsx';
 import { PluginsRow } from './plugins-row.tsx';
 import { SecretsRow } from './secrets-row.tsx';
@@ -28,19 +25,19 @@ import { SkillsRow } from './skills-row.tsx';
 type Row = 'connectors' | 'skills' | 'plugins' | 'connections' | 'networks' | 'usage' | 'details';
 
 interface OverviewProps {
-  go: WorkspaceContextValue['go'];
   org: string;
   session: Session;
   access: SessionAccess;
   timeline: Timeline;
   /** Whether a turn is queued, running or waiting for an approval. The machine is not idle then. */
   isBusy: boolean;
+  /** Goes to the tab with what came out of the session. */
+  onShowOutputs: () => void;
 }
 
 /** What the session works in and what its agent has. Its state is in the header, its model in the composer. */
-export function Overview({ org, session, access, timeline, isBusy, go }: OverviewProps) {
+export function Overview({ org, session, access, timeline, isBusy, onShowOutputs }: OverviewProps) {
   const [opened, setOpened] = useState<Partial<Record<Row, boolean>>>({});
-  const outputs = useOutputs(org, session.id);
   const hasHost = useHasGitHost();
   const count = repositoriesOf(session).length;
   const { repositorySeq } = timeline;
@@ -70,49 +67,66 @@ export function Overview({ org, session, access, timeline, isBusy, go }: Overvie
           <SessionUsageRow {...{ org, session, isBusy }} {...rowOf('usage')} />
         </div>
       </PanelSection>
-      {(count > 0 || canAdd) && (
-        <PanelSection
-          title="Repositories"
-          count={count}
-          action={
-            canAdd && (
-              <AddRepository org={org} session={session}>
-                {(open) => (
-                  <Button size="sm" variant="ghost" className="-mr-2 px-2" onClick={open}>
-                    <Plus aria-hidden />
-                    Add repository
-                  </Button>
-                )}
-              </AddRepository>
-            )
-          }
-        >
-          {count > 0 && (
-            <RepositoryList
-              {...{ ...shared, isBusy, repositorySeq }}
-              progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
-            />
-          )}
-        </PanelSection>
-      )}
-      <PullRequests session={session} />
-      {outputs.data ? (
-        <Artifacts outputs={outputs.data} {...{ org, session, go }} />
-      ) : (
-        <PanelSection title="Artifacts">
-          {outputs.isError ? (
-            <Failed title="Artifacts could not be loaded" query={outputs} />
-          ) : (
-            <LoadingRows label="Loading artifacts" />
-          )}
-        </PanelSection>
-      )}
+      <PanelSection
+        title="Repositories"
+        count={count > 0 ? count : undefined}
+        action={
+          canAdd && (
+            <AddRepository org={org} session={session}>
+              {(open) => (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="-my-1.5 -mr-2 px-2 text-muted-foreground hover:text-foreground"
+                  onClick={open}
+                >
+                  <Plus aria-hidden />
+                  Add repository
+                </Button>
+              )}
+            </AddRepository>
+          )
+        }
+      >
+        {count > 0 ? (
+          <RepositoryList
+            {...{ ...shared, isBusy, repositorySeq }}
+            progressOf={(id) => cloneOf(timeline, id)?.notice.progress ?? null}
+          />
+        ) : (
+          <p className="text-muted-foreground">No repository</p>
+        )}
+      </PanelSection>
       <div className="border-t border-border px-4 py-2 text-sm">
+        <OutputsRow {...{ org, session, onShow: onShowOutputs }} />
         <ExpandableRow {...rowOf('details')} label="Details">
           <Details {...{ org, session, isBusy, repositorySeq }} />
         </ExpandableRow>
       </div>
     </div>
+  );
+}
+
+/** How much came out of the session. What it is has a tab of its own. */
+function OutputsRow({
+  org,
+  session,
+  onShow,
+}: Pick<OverviewProps, 'org' | 'session'> & { onShow: () => void }) {
+  const outputs = useOutputs(org, session.id);
+  const artifacts = outputs.data?.artifacts.length ?? 0;
+  const pullRequests = repositoriesOf(session).filter(({ pullRequest }) => pullRequest).length;
+  const counts = [
+    ...(artifacts > 0 ? [counted(artifacts, 'artifact')] : []),
+    ...(pullRequests > 0 ? [counted(pullRequests, 'pull request')] : []),
+  ];
+  return (
+    <LinkRow
+      icon={Package}
+      label="Outputs"
+      summary={outputs.isPending ? '' : outputs.isError ? 'Not loaded' : namesOf(counts)}
+      onOpen={onShow}
+    />
   );
 }
 
