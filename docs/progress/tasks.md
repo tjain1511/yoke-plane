@@ -92,8 +92,7 @@ Hardening found during M1 (with M1-40)
 - M3-07 · review · Connectors ask in the mode Auto too, answers that count for the session or always, and the page of a connector shows what happens in each mode (reported by the owner, 2027-01-01) — [0022](../architecture/decisions/0022-auto-by-default.md). Missing: a real connector in a real session
 - M3-08 · review · MCP servers that a person adds to Claude Code on the machine work in chats, and those of a repository are offered. Decision 0053 (owner's request of 2027-01-01) — with the real CLI and a stand-in model, and with a real model on the hosted installation at Daytona
 - M3-09 · review · Connectors that the harness connects to itself, with one sign-in per person for all their sessions; a sign-in on a machine can be kept. Claude Code. Decision 0053 (owner's request of 2027-01-01). After M3-08 — with the real CLI and a stand-in server. Missing: a real server that admits only official clients, and the hosted installation
-- M3-10 · todo · Both for Codex and Antigravity, as far as their programs can. After M3-09
-- M3-10 · todo · M3-08 and M3-09 for Codex and Antigravity, as far as their CLIs allow. After M3-09
+- M3-10 · review · M3-08 and M3-09 for Codex and Antigravity, as far as their CLIs allow. After M3-09 — Antigravity: done with the real CLI, a stand-in model and a stand-in server ([0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md#amendment-of-2027-01-01-antigravity)). Missing: Codex, a real server, a real login of Google, and the hosted installation
 
 ## M4 · More providers
 
