@@ -57,7 +57,8 @@ export class SessionBrowser {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     this.#child = child;
-    child.once('close', () => {
+    // Not `close`: programs that Firefox started can hold its output open after it has ended.
+    child.once('exit', () => {
       if (this.#child === child) {
         this.#child = undefined;
         this.#port = undefined;
@@ -71,6 +72,7 @@ export class SessionBrowser {
           reject(new Error('Firefox did not start'));
         };
         child.once('error', failed);
+        child.once('exit', failed);
         lines.once('close', failed);
         const timeout = setTimeout(failed, 30_000);
         lines.once('close', () => {

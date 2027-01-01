@@ -95,8 +95,42 @@ exec sleep 600
     await launch([]);
     await launch([url]);
     await expect(launch(['--help'])).rejects.toThrow();
-    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n3 tab new ${url}\n`);
+    await until(
+      async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n3 tab new ${url}\n`,
+    );
     expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
+  });
+
+  it('starts another browser while a program of the last one still holds its output', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    await writeFile(join(root, 'browser'), 'ready');
+    await writeFile(
+      join(bin, 'firefox'),
+      `#!/bin/sh
+echo start >>${root}/launches
+sleep 5 &
+echo "WebDriver BiDi listening on ws://127.0.0.1:4455$(wc -l <${root}/launches | tr -d ' ')" >&2
+while [ ! -e ${root}/end ]; do sleep 0.05; done
+rm ${root}/end
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${bin}:/bin:/usr/bin`);
+    const made = desktop({ installerDir: root });
+    await made.enableBrowser();
+    const ask = async () => {
+      let result = '';
+      for await (const bytes of connect(join(root, 'user/browser.sock'))) result += String(bytes);
+      return result;
+    };
+    expect(await ask()).toBe('44551');
+    await writeFile(join(root, 'end'), '');
+    await vi.waitFor(() => {
+      expect(made.browserPort).toBeUndefined();
+    }, 2_000);
+    expect(await ask()).toBe('44552');
   });
 
   it('opens sign-in URLs from desktop programs on the same display', async () => {
