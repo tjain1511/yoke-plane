@@ -172,6 +172,10 @@ describe('session event stream', () => {
         ...{ v: 1, type: 'ports.changed', listening: [{ port: 5173, process: 'node' }] },
         opened: [{ port: 5173, process: 'node' }],
       },
+      {
+        ...{ v: 1, type: 'browser.changed', news: 'opened' },
+        browser: { held: false, asked: null, opened: { id: crypto.randomUUID(), site: 'example.test', at } },
+      },
       { v: 1, type: 'session.updated', session },
     ];
     await withTenant(api.db.app, api.acme, async (trx) => {

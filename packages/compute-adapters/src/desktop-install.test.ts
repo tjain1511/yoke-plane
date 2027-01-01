@@ -129,11 +129,10 @@ describe('agent-browser on the machine', () => {
     const env = { PATH: process.env['PATH'], HOME: root, TOKEN: 'leak' };
     const result = await run('/bin/sh', ['-c', script, 'agent-browser', ...args], { env }).then(
       ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
-      ({ code, stdout, stderr }: { code: number; stdout: string; stderr: string }) => ({
-        code,
-        stdout,
-        stderr,
-      }),
+      (error: unknown) => {
+        const { code, stdout, stderr } = error as { code: number; stdout: string; stderr: string };
+        return { code, stdout, stderr };
+      },
     );
     await new Promise((resolve) => runtime.close(resolve));
     return { ...result, heard };

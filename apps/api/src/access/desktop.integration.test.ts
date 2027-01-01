@@ -176,7 +176,7 @@ describe('the browser of a desktop', () => {
 
     const { viewer } = await open(member, sessionId);
     viewer.tell({ type: 'hold', held: true });
-    await until(async () => (await browserOf())?.held || undefined, 'the person');
+    await until(async () => (await browserOf())?.held === true || undefined, 'the person');
     let isThrough = false;
     const using = askBrowser({ kind: 'use' }).then((answer) => {
       isThrough = true;
@@ -206,7 +206,7 @@ describe('the browser of a desktop', () => {
     const sessionId = await runningSession();
     const { viewer } = await open(member, sessionId);
     viewer.tell({ type: 'hold', held: true });
-    await until(async () => (await currentMachine(api, sessionId)).browser?.held || undefined, 'the person');
+    await until(async () => (await currentMachine(api, sessionId)).browser?.held === true || undefined, 'the person');
     const using = askBrowser({ kind: 'use' });
     viewer.tell({ type: 'close' });
     expect(await using).toBe('44557');
