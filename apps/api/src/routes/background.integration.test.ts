@@ -63,6 +63,24 @@ describe('what runs in the background', () => {
     expect((await output(member, 'command-1', '?bytes=99999999')).status).toBe(400);
   });
 
+  it('has the last lines also when the turn ended with the command, as with a stop of everything', async () => {
+    const { session, turnId } = await start('echo ready; sleep 62; true');
+    const output = (query = '') =>
+      member.get<ActivityOutput>(at(session, `turns/${turnId}/activities/command-1/output${query}`));
+    await until(async () => (await output()).body.text === 'ready\n', 'the output');
+    expect((await member.post(at(session, `turns/${turnId}/activities/stop`))).status).toBe(202);
+    await until(async () => {
+      const row = await api.db.owner
+        .selectFrom('turns')
+        .select('ended_at')
+        .where('id', '=', turnId)
+        .executeTakeFirst();
+      return Boolean(row?.ended_at);
+    }, 'the turn to end');
+    expect(await output()).toMatchObject({ status: 200, body: { text: 'ready\n', bytes: 6 } });
+    expect(await output('?bytes=3')).toMatchObject({ status: 200, body: { text: 'dy\n', bytes: 6 } });
+  });
+
   it('is listed by the machine, and ended by the owner alone', async () => {
     const { session, turnId, activity } = await start('sleep 61; true');
     const list = async (browser = member) =>

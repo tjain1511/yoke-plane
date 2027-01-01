@@ -8,14 +8,14 @@ import {
   type MachineProcess,
   ProcessId,
 } from '@yoke/contracts';
-import { getActivity, getTurn, listActivities, touchSession } from '@yoke/db';
+import { getActivity, getTurn, listActivities, readActivityTexts, touchSession, withTenant } from '@yoke/db';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
 import { notFound } from '../http/errors.ts';
 import { readableSession, sessionIdOf, stayMember, writableSession } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
-import { askAboutBackground, askMachine, type WorkspaceDeps } from '../workspace.ts';
+import { askAboutBackground, type Asked, askMachine, isProblem, type WorkspaceDeps } from '../workspace.ts';
 
 const ActivityParams = z.object({ turnId: Id, activityId: ActivityId });
 const ProcessParams = z.object({ processId: ProcessId });
@@ -40,14 +40,28 @@ export function registerBackgroundRoutes(app: FastifyInstance, deps: WorkspaceDe
       const { turnId, activityId } = parse(ActivityParams, request.params);
       const { bytes: maxBytes } = parse(ActivityOutputQuery, request.query);
       const task = { kind: 'activity_output', turnId, activityId, maxBytes } as const;
-      const { answer } = await askMachine(deps, request, reply, task, async (call) => {
-        const session = await readableSession(call, sessionIdOf(request));
-        const turn = await getTurn(call.trx, call.ctx, turnId);
-        const activity = await getActivity(call.trx, call.ctx, { turnId, id: activityId });
-        if (turn?.sessionId !== session.id || !activity) throw notFound('activity');
-        return askAboutBackground(call, session, task);
-      });
-      return { text: answer.text, bytes: answer.bytes };
+      let asked: Asked | undefined;
+      try {
+        const { answer } = await askMachine(deps, request, reply, task, async (call) => {
+          const session = await readableSession(call, sessionIdOf(request));
+          const turn = await getTurn(call.trx, call.ctx, turnId);
+          const activity = await getActivity(call.trx, call.ctx, { turnId, id: activityId });
+          if (turn?.sessionId !== session.id || !activity) throw notFound('activity');
+          asked = await askAboutBackground(call, session, task);
+          return asked;
+        });
+        return { text: answer.text, bytes: answer.bytes };
+      } catch (error) {
+        // A command and its turn can end together, just when a page asks for the last lines. The machine has
+        // forgotten it then, and the conversation has its end.
+        if (!asked || !isProblem(error, 'not_found')) throw error;
+        const { ctx, sessionId } = asked;
+        const [tail = ''] = await withTenant(deps.db, ctx, (trx) =>
+          readActivityTexts(trx, ctx, { sessionId, turnId, id: activityId }),
+        );
+        const text = endOf(tail, maxBytes);
+        return { text, bytes: Buffer.byteLength(tail) };
+      }
     },
   );
 
@@ -74,6 +88,13 @@ export function registerBackgroundRoutes(app: FastifyInstance, deps: WorkspaceDe
     return reply.code(204).send();
   });
 }
+
+/** The last bytes of a text, without half a character in front. */
+const endOf = (text: string, bytes: number): string =>
+  Buffer.from(text)
+    .subarray(-bytes)
+    .toString('utf8')
+    .replace(/^\uFFFD+/, '');
 
 /**
  * Says which of them a harness told about. The machine knows nothing of that, only what runs. Of several
