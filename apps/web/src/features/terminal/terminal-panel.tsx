@@ -15,6 +15,8 @@ import {
   useState,
 } from 'react';
 import { queryKeys } from '../../api/queries.ts';
+import { useMachinePower } from '../machine/machine-power.ts';
+import { progressOf, WakeAction } from '../machine/wake-action.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { MOST_TABS, type OpenTerminals, type TerminalTab } from './kept-terminals.ts';
 import type { KeptTerminal, Latency } from './terminal-link.ts';
@@ -80,6 +82,11 @@ export function TerminalPanel({ org, session, terminals, start = null, onStarted
     terminals.remove(number);
   };
 
+  const closeAll = () => {
+    for (const { number } of tabs) closed.current.add(number);
+    terminals.removeAll();
+  };
+
   return (
     <section
       aria-label="Terminal"
@@ -131,10 +138,7 @@ export function TerminalPanel({ org, session, terminals, start = null, onStarted
             ref={closeButton}
             label={tabs.length > 1 ? 'Close all terminals' : 'Close the terminal'}
             className="size-7"
-            onClick={() => {
-              for (const { number } of tabs) closed.current.add(number);
-              terminals.removeAll();
-            }}
+            onClick={closeAll}
           >
             <X aria-hidden />
           </IconButton>
@@ -179,6 +183,7 @@ export function TerminalPanel({ org, session, terminals, start = null, onStarted
               setReports((all) => new Map(all).set(tab.number, next));
             }}
             onLeave={() => closeButton.current?.focus()}
+            onCancel={closeAll}
             onSearch={() => {
               setSearching(true);
             }}
@@ -283,6 +288,8 @@ interface TerminalViewProps {
   onScreen: (screen: ScreenHandle | null) => void;
   onReport: (report: Report) => void;
   onLeave: () => void;
+  /** Waits for the machine no longer. */
+  onCancel: () => void;
   onSearch: () => void;
   onMatches: (matches: Matches) => void;
 }
@@ -290,7 +297,10 @@ interface TerminalViewProps {
 /** One shell. Behind the others it goes on, at the same size. */
 function TerminalView(props: TerminalViewProps) {
   const { id, labelledBy, org, session, tab, isActive, start, onStarted, preferences } = props;
-  const { isClosed, onKept, onScreen, onReport, onLeave, onSearch, onMatches } = props;
+  const { isClosed, onKept, onScreen, onReport, onLeave, onCancel, onSearch, onMatches } = props;
+  const power = useMachinePower();
+  // Without the machine another try would only fail.
+  const isOff = power !== null && power.need !== 'nothing' && power.need !== null;
   const queryClient = useQueryClient();
   const place = useRef<HTMLDivElement>(null);
   const screen = useRef<ScreenHandle>(null);
@@ -364,26 +374,30 @@ function TerminalView(props: TerminalViewProps) {
       inert={!isActive}
       className={cn('absolute inset-0 flex flex-col', !isActive && 'invisible')}
     >
-      {state.status === 'waiting' && <WaitingLine session={session} />}
+      {state.status === 'waiting' && <WaitingLine session={session} onCancel={onCancel} />}
       {state.status === 'ended' && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-muted px-gutter py-2 max-md:px-3">
           <div role="alert" className="text-sm">
             <p className="font-medium">{state.title}</p>
             <p className="text-muted-foreground">{state.explanation}</p>
           </div>
-          <Button
-            ref={again}
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              screen.current?.reset();
-              screen.current?.focus();
-              reconnect();
-            }}
-          >
-            <RotateCw aria-hidden />
-            Reconnect
-          </Button>
+          {isOff && state.untilMachineRuns ? (
+            <WakeAction />
+          ) : (
+            <Button
+              ref={again}
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                screen.current?.reset();
+                screen.current?.focus();
+                reconnect();
+              }}
+            >
+              <RotateCw aria-hidden />
+              Reconnect
+            </Button>
+          )}
         </div>
       )}
       {state.status !== 'ended' && state.status !== 'waiting' && (
@@ -430,19 +444,36 @@ function TerminalView(props: TerminalViewProps) {
 const COMING: ReadonlySet<string> = new Set(['requested', 'provisioning', 'booting', 'resuming']);
 
 /** Says what the terminal waits for, and what helps. */
-function WaitingLine({ session: { machine } }: { session: Session }) {
-  const coming = machine !== null && COMING.has(machine.status);
+function WaitingLine({ session: { machine }, onCancel }: { session: Session; onCancel: () => void }) {
+  const power = useMachinePower();
+  const coming =
+    (power && progressOf(power)) ??
+    (machine !== null && COMING.has(machine.status)
+      ? `The machine is ${machine.status === 'resuming' ? 'waking up' : 'starting'}`
+      : null);
   return (
-    <div
-      role="status"
-      className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-gutter py-2 text-sm max-md:px-3"
-    >
-      {coming && <BusyMark />}
-      {coming
-        ? machine.status === 'resuming'
-          ? 'The machine is waking up. The terminal opens as soon as it runs.'
-          : 'The machine is starting. The terminal opens as soon as it runs.'
-        : 'The machine is not running. Send a message to start or wake it, and the terminal opens then.'}
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-muted px-gutter py-2 text-sm max-md:px-3">
+      {/* Always there, so that a screen reader hears what changes in it. */}
+      <p role="status" className="flex min-w-0 items-center gap-2">
+        {coming !== null && <BusyMark />}
+        {coming !== null
+          ? `${coming}. The terminal opens as soon as it runs.`
+          : power
+            ? 'The machine is not running. The terminal opens as soon as it does.'
+            : 'The machine is not running. Send a message to start or wake it, and the terminal opens then.'}
+      </p>
+      {coming === null ? (
+        <WakeAction />
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          title="Closes the terminal. The machine still starts, and pauses by itself when nothing happens."
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+      )}
     </div>
   );
 }

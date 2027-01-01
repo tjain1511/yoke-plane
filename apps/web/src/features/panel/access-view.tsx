@@ -2,6 +2,7 @@ import type { Session } from '@yoke/contracts';
 import { ConnectSection } from '../connect/connect-section.tsx';
 import { useMachine } from '../connect/machine-context.ts';
 import { PortsSection } from '../ports/ports-section.tsx';
+import { WakeAction } from '../machine/wake-action.tsx';
 import { MachineNotice } from './machine-notice.tsx';
 
 type MachineStatus = NonNullable<Session['machine']>['status'];
@@ -18,8 +19,9 @@ export function AccessView({ machineStatus }: { machineStatus: MachineStatus | n
           {isAsleep && (
             <MachineNotice
               title={machineStatus === 'paused' ? 'The machine is paused' : 'The machine is not running'}
+              action={<WakeAction />}
             >
-              Send a message to start or wake it.
+              Ports and SSH need it. A message turns it on, too.
             </MachineNotice>
           )}
           <PortsSection ports={machine.ports} />

@@ -25,11 +25,11 @@ const ENDED: Partial<Record<AccessEndReason, EndText>> = {
   },
   machine_paused: {
     title: 'The machine was paused',
-    explanation: 'Send a message to wake it, then open the desktop again.',
+    explanation: 'Its desktop comes back when it is awake again.',
   },
   machine_stopped: {
     title: 'The machine was shut down',
-    explanation: 'The next message starts a new one. Then open the desktop again.',
+    explanation: 'Its files are gone. The desktop comes back with another one.',
   },
   signed_out: { title: 'You were signed out', explanation: 'Sign in again to open the desktop.' },
   permission_lost: {

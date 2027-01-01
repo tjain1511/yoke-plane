@@ -978,7 +978,7 @@ describe('the machine', () => {
     expect(screen.queryByRole('timer', { name: 'Pauses in' })).toBeNull();
 
     stream.send(machineIs({ status: 'paused', idleDeadlineAt: null }));
-    expect(screen.getByText(/The machine is paused because/)).toBeInTheDocument();
+    expect(screen.getByText(/The machine is paused\. Its files are kept/)).toBeInTheDocument();
     stream.send(machineIs({ status: 'destroyed' }), machineIs({ status: 'booting', generation: 2 }));
     expect(screen.getByRole('separator', { name: 'New machine' })).toHaveTextContent(
       'files from the previous one are gone',
@@ -1940,7 +1940,9 @@ describe('directives of the scripted harness', () => {
   it('are not suggested for a real harness', async () => {
     const { user, input } = await openChat({ session: { ...session, harness: 'codex' } });
     await user.type(input, '/');
-    expect(screen.queryByRole('listbox')).toBeNull();
+    // What the page does itself is there with every harness.
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: /^\/clear/ })).toBeInTheDocument();
   });
 });
 

@@ -1,6 +1,7 @@
 import type { ComparedFile, GitMark } from '@yoke/contracts';
 import { Button, cn, ErrorState, LoadingRows as Rows, type LoadingRowsProps } from '@yoke/ui';
 import type { ReactNode } from 'react';
+import { WakeAction } from '../machine/wake-action.tsx';
 import { MachineNotice } from '../panel/machine-notice.tsx';
 import { useWorkspaceContext } from './workspace-context.ts';
 import { UNAVAILABLE, workspaceError } from './workspace-texts.ts';
@@ -42,16 +43,19 @@ export function Unavailable() {
     <MachineNotice
       title={title}
       action={
-        <Button
-          size="sm"
-          variant="link"
-          className="h-auto p-0 text-sm"
-          onClick={() => {
-            go({ view: 'outputs' });
-          }}
-        >
-          Show the outputs
-        </Button>
+        <div className="mt-1 flex flex-wrap items-start gap-x-4 gap-y-2">
+          {(reason === 'machine_paused' || reason === 'no_machine') && <WakeAction />}
+          <Button
+            size="sm"
+            variant="link"
+            className="h-auto p-0 text-sm"
+            onClick={() => {
+              go({ view: 'outputs' });
+            }}
+          >
+            Show the outputs
+          </Button>
+        </div>
       }
     >
       {text}

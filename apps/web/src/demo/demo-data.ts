@@ -95,11 +95,14 @@ export const SESSION_IDS = {
   broken: id('004', 14),
   waking: id('004', 15),
   waiting: id('004', 16),
+  cleared: id('004', 17),
 } as const;
 export type DemoSessionName = keyof typeof SESSION_IDS;
 
-const LOCAL: SessionProvider = { id: id('010', 3), kind: 'local', name: 'Local' };
-const DAYTONA: SessionProvider = { id: id('010', 1), kind: 'daytona', name: 'team-eu' };
+const LOCAL: SessionProvider = { id: id('010', 3), kind: 'local', name: 'Local', canPause: true };
+const DAYTONA: SessionProvider = { id: id('010', 1), kind: 'daytona', name: 'team-eu', canPause: true };
+/** Its machines cannot be paused, so nothing of them is left. */
+const RAILWAY: SessionProvider = { id: id('010', 7), kind: 'railway', name: 'team-apps', canPause: false };
 
 export function sessions(now: number): Session[] {
   const at = timestamps(now);
@@ -174,6 +177,10 @@ export function sessions(now: number): Session[] {
     session('waiting', 'Sort the icons by where they are used', -33 * MINUTE, {
       machine: machine(now, { status: 'pausing', idleDeadlineAt: null }),
     }),
+    session('cleared', 'Move the import to the new parser', -55 * MINUTE, {
+      provider: RAILWAY,
+      machine: machine(now, { status: 'destroyed', idleDeadlineAt: null, failure: 'idle_no_pause' }),
+    }),
     session('archived', 'Rename the billing module', -9 * DAY, {
       status: 'archived',
       machine: machine(now, { status: 'destroyed', idleDeadlineAt: null }),
@@ -237,6 +244,10 @@ const HISTORY: Record<DemoSessionName, readonly (readonly [Message['role'], stri
   ],
   waking: [['user', 'Why does the worker need so long until it takes its first job?']],
   waiting: [['user', 'Which icons are used on one page only?']],
+  cleared: [
+    ['user', 'Move the import to the new parser, and keep the old one as a fallback.'],
+    ['assistant', 'Done, in `src/import/parser.ts`. The old one is used when the new one fails.'],
+  ],
   broken: [['user', 'Move the jobs of the queue to the new schema.']],
   onboarding: [
     ['user', 'Draft a guide for somebody who joins the platform team.'],
@@ -373,6 +384,28 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
       error: 'connect ETIMEDOUT registry.example.test:443',
     },
     { ...turn, type: 'turn.failed', error: 'The package registry could not be reached from this machine.' },
+  ],
+  cleared: (now) => [
+    { v: 1, type: 'session.cleared', throughSeq: 2 },
+    {
+      ...{ v: 1, type: 'message.created' },
+      message: {
+        ...{ id: id('005', 9_001), seq: 3, role: 'user', turnId: null },
+        ...{ body: 'Which parsers are there in `src/import`?', createdAt: timestamps(now)(-MINUTE) },
+      },
+    },
+    {
+      ...{ v: 1, type: 'message.completed', turnId: TURN_ID },
+      message: {
+        ...{ id: id('005', 9_002), seq: 4, role: 'assistant', turnId: TURN_ID },
+        ...{ body: 'Two: `parser.ts` and `legacy-parser.ts`.', createdAt: timestamps(now)(-MINUTE) },
+      },
+    },
+    {
+      v: 1,
+      type: 'machine.status',
+      machine: machine(now, { status: 'destroyed', idleDeadlineAt: null, failure: 'idle_no_pause' }),
+    },
   ],
   paused: (now) => [
     { v: 1, type: 'machine.status', machine: machine(now, { status: 'paused', idleDeadlineAt: null }) },

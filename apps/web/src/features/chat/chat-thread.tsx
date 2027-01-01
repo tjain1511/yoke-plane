@@ -1,5 +1,5 @@
 import { AssistantRuntimeProvider, ThreadPrimitive, useThreadViewport } from '@assistant-ui/react';
-import type { Session, TurnChange } from '@yoke/contracts';
+import type { MachineView, Session, TurnChange } from '@yoke/contracts';
 import { Alert, Button, cn, EmptyState, ScrollEdge, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, ShieldQuestion } from 'lucide-react';
 import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -19,8 +19,9 @@ import { useConnectorNames } from '../connectors/use-connector-names.ts';
 import { agentState, nextMessageNote } from './activities.ts';
 import { ActivityIndicator } from './activity-list.tsx';
 import { ChatContext, type ChatContextValue } from './chat-context.ts';
+import { ClearConversationDialog } from './clear-dialog.tsx';
 import { Composer } from './composer.tsx';
-import { commandsOf } from './directives.ts';
+import { CLEAR, commandsOf } from './directives.ts';
 import type { Outgoing } from './drafts.ts';
 import { approvalCardId, focusComposer } from './focus.ts';
 import { keepPlace } from './keep-place.ts';
@@ -28,6 +29,7 @@ import { AssistantMessage, NoticeMessage, UserMessage } from './messages.tsx';
 import { useChatRuntime } from './runtime.ts';
 import {
   activeTurn,
+  lastCleared,
   lastUserMessage,
   pendingApprovals,
   type Timeline,
@@ -85,6 +87,12 @@ function disabledReason(access: SessionAccess, session: Session): string | null 
 function retryableTurnId({ items }: Timeline): string | null {
   const last = items.findLast((item) => item.kind !== 'notice' || item.notice.type !== 'machine');
   return last?.kind === 'notice' && last.notice.type === 'turn_failed' ? last.notice.turnId : null;
+}
+
+/** Of the newest line about a machine. */
+function latestMachine({ items }: Timeline): MachineView | null {
+  const last = items.findLast((item) => item.kind === 'notice' && item.notice.type === 'machine');
+  return last?.kind === 'notice' && last.notice.type === 'machine' ? last.notice.machine : null;
 }
 
 /** The newest finished answer, to be read out once instead of piece by piece. */
@@ -158,10 +166,16 @@ export function ChatThread({
   );
   const modes = models && modesOf(models, session);
   const plugins = useSessionPlugins(org, session.id).data?.items;
-  const commands = useMemo(() => commandsOf(plugins ?? []), [plugins]);
+  const commands = useMemo(() => [CLEAR, ...commandsOf(plugins ?? [])], [plugins]);
   const { model = null, reasoningEffort = null, permissionMode = null } = session;
   const shownTurn = useShownTurns(timeline);
   const [choosing, setChoosing] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  /** The last clear whose history the person wants to see. */
+  const [unfolded, setUnfolded] = useState<string | null>(null);
+  const clearedAt = lastCleared(timeline);
+  const divider = clearedAt < 0 ? undefined : timeline.items[clearedAt];
+  const isFolded = divider !== undefined && divider.key !== unfolded;
   const note = turn ? 'Applies from the next message on. The running turn stays as it is.' : undefined;
   const { names: connectors, ids: connectorIds } = useConnectorNames(org, session.id);
 
@@ -246,10 +260,11 @@ export function ChatThread({
       focusComposer();
     },
     retryableTurnId: retryableTurnId(timeline),
+    latestMachine: latestMachine(timeline),
   };
 
   const runtime = useChatRuntime({
-    items: timeline.items,
+    items: isFolded ? timeline.items.slice(clearedAt) : timeline.items,
     isRunning: !isFree,
     isDisabled: blocked !== null,
     onSend: (body) => {
@@ -274,7 +289,24 @@ export function ChatThread({
             {/* Headings in answers start one level below this one. */}
             <h2 className="sr-only">Conversation</h2>
             <div className="mx-auto grid w-full max-w-3xl gap-6 px-gutter py-6">
-              {timeline.hasMore && (
+              {isFolded && (clearedAt > 0 || timeline.hasMore) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="justify-self-center"
+                  onClick={() => {
+                    const log = viewport.current;
+                    if (log) keepPlace(log);
+                    setUnfolded(divider.key);
+                    if (clearedAt === 0) void earlier.load(log);
+                    // The button is gone now.
+                    log?.focus({ preventScroll: true });
+                  }}
+                >
+                  Show earlier messages
+                </Button>
+              )}
+              {!isFolded && timeline.hasMore && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -354,6 +386,11 @@ export function ChatThread({
             }
             suggestDirectives={session.harness === 'fake'}
             commands={commands}
+            onCommand={(text) => {
+              if (text !== CLEAR.command) return false;
+              setClearing(true);
+              return true;
+            }}
             choices={
               blocked === null &&
               models &&
@@ -381,6 +418,17 @@ export function ChatThread({
             }
           />
         </ThreadPrimitive.Root>
+        {clearing && (
+          <ClearConversationDialog
+            org={org}
+            session={session}
+            busy={turn !== null}
+            onClose={() => {
+              setClearing(false);
+            }}
+            onFocusBack={focusComposer}
+          />
+        )}
       </AssistantRuntimeProvider>
     </ChatContext>
   );

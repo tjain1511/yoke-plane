@@ -9,6 +9,7 @@ import {
   ConnectorDetail,
   ConnectorList,
   ConnectorOAuthStart,
+  ConversationCleared,
   type CreateConnector,
   type CreateHarnessAccount,
   type CreateProject,
@@ -49,6 +50,7 @@ import {
   type UpdateConnector,
   type UpdateProviderProfile,
   type UpdateSession,
+  type WakeMachine,
 } from '@yoke/contracts';
 import { z } from 'zod';
 import { ApiError, errorFromResponse } from './api-error.ts';
@@ -256,6 +258,20 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
       authenticated('POST', `${sessionPath(org, sessionId)}/end`, { schema: Session }),
     moveSession: (org: string, sessionId: string, body: MoveSession, idempotencyKey: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/move`, { schema: Session, body, idempotencyKey }),
+
+    wakeMachine: (org: string, sessionId: string, body: WakeMachine, idempotencyKey: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/machine/wake`, {
+        schema: Session,
+        body,
+        idempotencyKey,
+      }),
+    pauseMachine: (org: string, sessionId: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/machine/pause`, { schema: Session }),
+    clearConversation: (org: string, sessionId: string, idempotencyKey: string) =>
+      authenticated('POST', `${sessionPath(org, sessionId)}/clear`, {
+        schema: ConversationCleared,
+        idempotencyKey,
+      }),
 
     postMessage: (org: string, sessionId: string, body: PostMessage, idempotencyKey: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/messages`, {
