@@ -10,16 +10,18 @@ const COMMAND = 'i=0; while [ $i -lt 400 ]; do echo tick-$i; i=$((i+1)); sleep 2
 
 export function background(context, tools) {
   const { page, api, check, eventually, picture, tag, kind } = context;
-  const { start, note, ended, events, lastTurn, session, activities, tell } = tools;
+  const { start, note, ended, events, lastTurn, session, activities, tell, openTerminal } = tools;
   const panel = () => sessionPanel(page);
   const isCodex = kind === 'codex';
-  const open =
-    'with your command tool and a yield time of one second, so that it returns while the command runs, no `&`';
-  const work =
-    `${isCodex ? 'Spawn one agent that runs' : 'In one step: start one subagent in the background that runs'} ` +
-    '`sleep 400; echo alpha`, waits for it and reports the word. Then run ' +
-    `${isCodex ? 'this yourself' : 'this as a background command of your own'}, exactly as it is: \`${COMMAND}\`` +
-    `${isCodex ? `, ${open}` : ''}. Do not wait for either of them: reply "started" at once.`;
+  // Without the names of its tools, the small model sometimes says that it cannot do this.
+  const work = isCodex
+    ? 'You have the tools spawn_agent and exec_command; use each once. First spawn one agent that runs ' +
+      '`sleep 400; echo alpha`, waits for it and reports the word. Then run this yourself with exec_command and ' +
+      `yield_time_ms 1000, exactly as it is and without \`&\`: \`${COMMAND}\`. ` +
+      'Do not wait for either of them: reply "started" at once.'
+    : 'In one step: start one subagent in the background that runs `sleep 400; echo alpha`, waits for it and ' +
+      `reports the word. Then run this as a background command of your own, exactly as it is: \`${COMMAND}\`. ` +
+      'Do not wait for either of them: reply "started" at once.';
   /** The line above the message. */
   const strip = page.getByRole('button', { name: /^\d+ (subagent|background task|process)/ });
   const overview = async () =>
@@ -28,14 +30,16 @@ export function background(context, tools) {
   const running = async (turnId, wanted) =>
     (await activities(turnId)).find((one) => one.kind === wanted && one.status === 'running');
 
-  /** A connection that everybody gets may not work at the moment, and is not what this is about. */
-  async function withoutConnections() {
-    const connections = button(page, /^Connections:/);
-    if ((await connections.count()) === 0) return;
-    await connections.click();
-    const chosen = page.getByRole('checkbox', { checked: true });
-    while ((await chosen.count()) > 0) await chosen.first().click();
-    await page.keyboard.press('Escape');
+  /** What the person gave to all of their sessions is not what this is about, and can change what an agent does. */
+  async function withoutExtras() {
+    for (const name of [/^Connections:/, /^Plugins:/, /^Skills:/]) {
+      const choice = button(page, name);
+      if ((await choice.count()) === 0) continue;
+      await choice.click();
+      const chosen = page.getByRole('checkbox', { checked: true });
+      while ((await chosen.count()) > 0) await chosen.first().click();
+      await page.keyboard.press('Escape');
+    }
   }
 
   async function besideTheAgent() {
@@ -48,14 +52,14 @@ export function background(context, tools) {
 
     await check('a subagent and a long command are in the panel while they run', async () => {
       await start(async () => {
-        await withoutConnections();
+        await withoutExtras();
         await page.getByRole('textbox', { name: 'Message' }).focus();
         await page.keyboard.insertText(`bg ${tag}: ${work}`);
       });
       turnId = await lastTurn();
       await eventually('both of them', 4 * START, async () => {
         const { status } = await api('GET', `/sessions/${session()}/turns/${turnId}`);
-        assert.notEqual(status, 'failed');
+        assert.doesNotMatch(status, /^(completed|failed)$/, 'the agent did not start them');
         agent = await running(turnId, 'subagent');
         command = await running(turnId, 'background_command');
         return agent && command;
@@ -124,7 +128,7 @@ export function background(context, tools) {
   async function stopEverything() {
     await check('an agent is written to, and Stop ends everything after it said so', async () => {
       await start(async () => {
-        await withoutConnections();
+        await withoutExtras();
         await page.getByRole('textbox', { name: 'Message' }).focus();
         await page.keyboard.insertText(`bg ${tag}: ${work}`);
       });
@@ -174,6 +178,16 @@ export function background(context, tools) {
         return now !== before && now;
       });
       await ended(turnId, 'that leaves something behind');
+      if (kind === 'antigravity') {
+        // Its CLI ends with a turn all that the turn started, so there is nothing to show.
+        const { printed, enter, close } = await openTerminal();
+        await enter('clear; echo "left=$(pgrep -fxc "sleep 4321")"');
+        await printed.getByText(/^left=\d+$/).waitFor();
+        assert.match(await printed.innerText(), /^left=0$/m);
+        await close();
+        assert.deepEqual(await processes(), []);
+        return;
+      }
       const left = (await overview()).getByRole('listitem').filter({ hasText: 'sleep 4321' });
       await left.getByText(/^Left running/).waitFor({ timeout: START });
       await look(page, picture('background-left'));
@@ -205,7 +219,7 @@ export function background(context, tools) {
     const rest = () => page.getByText(/^(Answered|Stopped)\. Still running/).waitFor({ timeout: 2 * START });
     await check('three messages are answered while a subagent and a command go on', async () => {
       await start(async () => {
-        await withoutConnections();
+        await withoutExtras();
         await page.getByRole('textbox', { name: 'Message' }).focus();
         await page.keyboard.insertText(`bg ${tag}: ${work}`);
       });
