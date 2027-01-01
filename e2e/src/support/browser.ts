@@ -21,6 +21,12 @@ export interface Request {
   signal?: AbortSignal;
 }
 
+/** An address as HTML has it. Dex writes the plus signs as numbers, and a `#` would cut the address off. */
+const addressIn = (attribute: string): string =>
+  attribute
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replaceAll('&amp;', '&');
+
 /** One person's browser: keeps cookies, follows redirects, and speaks to the web address only. */
 export class Browser {
   /** Everything the server ever sent to this browser, to search for what it must not see. */
@@ -40,12 +46,12 @@ export class Browser {
     // With more than one way to sign in, Dex asks for the way first.
     const way = /<a[^>]*\shref="([^"]*)"(?:(?!<\/a>)[^])*Log in with Email/.exec(html)?.[1];
     if (way) {
-      form = await browser.#navigate(new URL(way.replaceAll('&amp;', '&'), form.url));
+      form = await browser.#navigate(new URL(addressIn(way), form.url));
       html = await form.response.text();
     }
-    const action = /<form[^>]*\saction="([^"]*)"/.exec(html)?.[1]?.replaceAll('&amp;', '&');
+    const action = /<form[^>]*\saction="([^"]*)"/.exec(html)?.[1];
     if (!html.includes('name="password"')) throw new Error(`no login form at ${form.url.href}`);
-    const landed = await browser.#navigate(new URL(action ?? '', form.url), {
+    const landed = await browser.#navigate(new URL(addressIn(action ?? ''), form.url), {
       method: 'POST',
       body: new URLSearchParams({ login, password }),
     });

@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AccessPort } from '@yoke/contracts';
 import { z } from 'zod';
-import { SharedBrowser } from './shared-browser.ts';
+import { SharedBrowser, WAIT_MS } from './shared-browser.ts';
 
 /**
  * What the commands on the machine ask, as one line of JSON. `use`: a command of the agent. `open`: a link, or
@@ -20,6 +20,8 @@ const Request = z.discriminatedUnion('kind', [
 ]);
 type Request = z.infer<typeof Request>;
 const MAX_REQUEST = 32_768;
+/** On a small machine right after the installation, with the harness at work, it can take 20 seconds. */
+const START_MS = 60_000;
 
 /** One visible Firefox per guest. Callers can request a start, never supply flags or an environment. */
 export class SessionBrowser {
@@ -30,11 +32,13 @@ export class SessionBrowser {
   #closed = false;
 
   readonly shared: SharedBrowser;
+  readonly #waitMs: number;
   /** Whether the agent may use it. People always may. */
   agentMayUse = true;
 
-  constructor(shared = new SharedBrowser()) {
-    this.shared = shared;
+  constructor(waitMs = WAIT_MS) {
+    this.shared = new SharedBrowser(waitMs);
+    this.#waitMs = waitMs;
   }
 
   get port(): number | undefined {
@@ -58,7 +62,7 @@ export class SessionBrowser {
     await once(server, 'listening');
   }
 
-  /** The port, or why there is none: `off`, `held`, and `done` for what a person did. */
+  /** The port, or why there is none: `off`, `held`, `starting`, and `done` for what a person did. */
   async #answer(request: Request, ready: () => Promise<number>): Promise<string> {
     if (request.kind === 'open') {
       // Said at once: the first link may have to wait for the installation.
@@ -71,8 +75,22 @@ export class SessionBrowser {
       ready().catch(() => undefined);
       return (await this.shared.ask(request.text)) === 'free' ? 'done' : 'held';
     }
+    const since = performance.now();
     if ((await this.shared.free()) === 'held') return 'held';
-    return String(await ready());
+    return this.#soon(ready(), this.#waitMs - (performance.now() - since));
+  }
+
+  /** An installation can take minutes. It goes on, and the next command finds more of it done. */
+  async #soon(port: Promise<number>, waitMs: number): Promise<string> {
+    const limit = new AbortController();
+    const late = sleep(Math.max(0, waitMs), 'starting', { signal: limit.signal });
+    try {
+      return String(await Promise.race([port, late]));
+    } finally {
+      late.catch(() => undefined);
+      port.catch(() => undefined);
+      limit.abort();
+    }
   }
 
   #ready(directory: string, desktop: () => Promise<Record<string, string>>): Promise<number> {
@@ -119,7 +137,7 @@ export class SessionBrowser {
         child.once('error', failed);
         child.once('exit', failed);
         lines.once('close', failed);
-        const timeout = setTimeout(failed, 30_000);
+        const timeout = setTimeout(failed, START_MS);
         lines.once('close', () => {
           clearTimeout(timeout);
         });
