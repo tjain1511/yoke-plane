@@ -190,18 +190,19 @@ export class RuntimeConnection {
   }
 
   /** Tells the runtime to dial for the access that somebody waits for. A slow turn does not hold it up. */
-  openAccess(): void {
+  openAccess({ repeat = false } = {}): void {
     const binding = this.#binding;
-    if (!binding) return;
-    this.#sendAccessRequests(binding).catch((error: unknown) => {
+    // One that was replaced would lose them.
+    if (!binding || !this.#isOpen) return;
+    this.#sendAccessRequests(binding, repeat).catch((error: unknown) => {
       this.#log.error({ err: error }, 'could not ask the runtime to open access');
     });
   }
 
-  async #sendAccessRequests(binding: RuntimeBinding): Promise<void> {
+  async #sendAccessRequests(binding: RuntimeBinding, repeat: boolean): Promise<void> {
     const { db, clock } = this.#deps;
     const now = clock.now();
-    const due = await withTenant(db, binding, (trx) => takeAccessRequests(trx, binding, now));
+    const due = await withTenant(db, binding, (trx) => takeAccessRequests(trx, binding, { now, repeat }));
     for (const { grant, dialUrl, token } of due) {
       const { id: grantId, kind, port } = grant;
       const maxSeconds = Math.ceil((grant.expiresAt.getTime() - now.getTime()) / 1000);
@@ -682,7 +683,8 @@ export class RuntimeConnection {
       resumeToken,
       agentBrowser,
     });
-    this.openAccess();
+    // Right after a pause the connection before this one was dead, and the page already had its machine back.
+    this.openAccess({ repeat: true });
     this.workOnRepository();
     this.askWorkspace();
     this.dispatch({ reconnected: true, awake: true });

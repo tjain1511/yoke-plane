@@ -318,6 +318,7 @@ export interface Database {
     ticket_used_at: Date | null;
     dial_url: string | null;
     machine_token_hash: string | null;
+    machine_token_hash_before: string | null;
     requested_at: Date | null;
     machine_token_used_at: Date | null;
     connected_at: Date | null;

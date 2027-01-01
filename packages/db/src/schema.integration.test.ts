@@ -252,6 +252,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     ticket_used_at: 'timestamptz?',
     dial_url: 'text?',
     machine_token_hash: 'text?',
+    machine_token_hash_before: 'text?',
     requested_at: 'timestamptz?',
     machine_token_used_at: 'timestamptz?',
     connected_at: 'timestamptz?',

@@ -23,7 +23,10 @@ export interface Timings {
   accessCheckMs: number;
   /** How long access stays open while it cannot be checked, for example because the database is away. */
   accessUnverifiedMs: number;
-  /** How long a browser waits for the machine to open its side. */
+  /**
+   * How long a browser waits for the machine to open its side. Longer than a runtime needs to notice without
+   * its clocks that its connection is dead, which is four heartbeats of five seconds, and to make another.
+   */
   accessConnectMs: number;
   /** The same once a machine said that it is still at work on its desktop, which may have to be installed. */
   accessPrepareMs: number;
@@ -49,7 +52,7 @@ export const DEFAULT_TIMINGS: Timings = {
   runtimeProbeMs: 30_000,
   accessCheckMs: 3_000,
   accessUnverifiedMs: 15_000,
-  accessConnectMs: 15_000,
+  accessConnectMs: 30_000,
   accessPrepareMs: 420_000,
   sshLoginMs: 20_000,
   accessProbeMs: 10_000,

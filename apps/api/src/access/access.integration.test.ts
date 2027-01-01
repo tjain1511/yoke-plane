@@ -403,6 +403,35 @@ describe('a terminal through the platform', () => {
     raw.drop();
   });
 
+  it.each(['the first token', 'the second token'])(
+    'is asked for again when the machine connects anew, and opens with %s',
+    async (which) => {
+      const { id: sessionId } = await api.createSession(member);
+      const { token } = await bootMachine(api, sessionId);
+      const before = await RawRuntime.connect(api, token, { access: ['terminal'] });
+      const { resumeToken } = await before.next('welcome');
+      const { body } = await request(member, sessionId);
+      const viewer = view(member, body);
+      // As right after a pause: the question goes into a connection that no longer leads anywhere.
+      const lost = await before.next('access.open');
+      const after = await RawRuntime.connect(api, resumeToken, { access: ['terminal'] });
+      const again = await after.next('access.open');
+      expect(again).toMatchObject({ grantId: body.grant.id, kind: 'terminal' });
+      expect(again.token).not.toBe(lost.token);
+
+      const [used, other] = which === 'the first token' ? [lost, again] : [again, lost];
+      const dial = (bearer: string) =>
+        new Viewer(`${api.url}/runtime/v1/access/${body.grant.id}`, { authorization: `Bearer ${bearer}` });
+      const machine = dial(used.token);
+      await once(machine.socket, 'open');
+      // One of them, once.
+      expect(await dial(other.token).refused()).toBe(404);
+      machine.socket.send('{"type":"opened"}');
+      await viewer.ready();
+      after.drop();
+    },
+  );
+
   it('is limited in number', async () => {
     const { sessionId } = await runningSession();
     const statuses = await Promise.all(
