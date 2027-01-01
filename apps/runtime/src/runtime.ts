@@ -105,6 +105,9 @@ const ARTIFACT_TIMEOUT_MS = 20_000;
 const AFTER_TURN_LIMIT_MS = 45_000;
 const SKILL_TIMEOUT_MS = 15_000;
 
+const BROWSER_NOTE =
+  '[Environment of this session, not written by the person: Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.]';
+
 /** The gateway's address carries a token in its query. */
 const queryValues = (url: string | null): string[] =>
   url === null ? [] : [...new URL(url).searchParams.values()];
@@ -145,6 +148,7 @@ export class Runtime {
   readonly #unsentResults: string[] = [];
   /** The last report about the workspace, and whether the control plane has it. */
   #overview: { text: string; sent: boolean } | undefined;
+  #toldOfBrowser = false;
   /** Its secrets stay known until the next turn, because files can have them. */
   #lastTurnId: string | undefined;
   #heartbeat: NodeJS.Timeout | undefined;
@@ -760,15 +764,18 @@ export class Runtime {
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
     const { start } = options;
     const secretEnv = { ...this.#options.desktop?.shellEnv, ...start.secretEnv };
-    const note = this.#options.desktop?.offersBrowser
-      ? [
-          options.note,
-          'Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.',
-        ]
-          .filter(Boolean)
-          .join('\n')
-      : options.note;
-    return { ...options, ...(note && { note }), start: { ...start, secretEnv } };
+    const note = [options.note, this.#browserNote(start)].filter(Boolean).join('\n\n');
+    return { ...options, ...(note !== '' && { note }), start: { ...start, secretEnv } };
+  }
+
+  /** Once in each session of the harness, like the note about repositories. */
+  #browserNote({ harnessSessionId, input }: TurnStart): string | undefined {
+    if (!this.#options.desktop?.offersBrowser) return undefined;
+    if (this.#toldOfBrowser && harnessSessionId !== null) return undefined;
+    // A harness only takes its own commands at the start of a message. The next one is as good.
+    if (input.startsWith('/')) return undefined;
+    this.#toldOfBrowser = true;
+    return BROWSER_NOTE;
   }
 
   /** `runTurn`, with an endpoint for credentials next to it when the session has any. */
