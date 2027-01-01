@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { MachineBrowser } from '@yoke/contracts';
 
-/** A command of the agent waits that long for a person. Harnesses give up on commands after two minutes. */
-const WAIT_MS = 90_000;
+/** A command of the agent waits no longer. Harnesses give up on commands after two minutes. */
+export const WAIT_MS = 90_000;
 const MAX_TEXT = 300;
 
 /** What a command hears after it waited: `free` to go on, `held` to come back later. */
