@@ -1,10 +1,11 @@
-import type { AgentQuestion, ModelUsage } from '@yoke/contracts';
+import type { AgentChoice, AgentQuestion, ModelUsage } from '@yoke/contracts';
 import { z } from 'zod';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { OutputBuffer } from '../cli/file-tail.ts';
 import { shownCommand } from '../cli/reading.ts';
 import { PAUSED, type TurnIo, type TurnProtocol } from '../cli/run-turn.ts';
 import type { ToolCall, ToolResult, Verdict } from '../cli/turn-output.ts';
+import { runsUnattended } from '../tool-rules.ts';
 import {
   CodexLimits,
   isLimitError,
@@ -130,20 +131,15 @@ export interface CodexTurn {
   hooksIn: string | null;
   /** The thread to continue, or null for a new one. */
   threadId: string | null;
-  /** Null: what Codex takes for a new thread. */
-  model: string | null;
-  effort: string | null;
-  /** Only reads, and proposes what to do. */
-  planning: boolean;
-  /** Asks about nothing. Otherwise about every command, change and connector. */
-  unattended: boolean;
+  /** Which also says whether it asks about nothing, or about every command, change and connector. */
+  choice: AgentChoice;
   /** Signed in with a plan, which has limits. A key has none that Codex could read. */
   subscribed: boolean;
 }
 
 /** JSON-RPC with `codex app-server`: one connection per turn. */
 export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
-  const { text, images, cwd, threadId, model, effort, planning, unattended, subscribed } = turn;
+  const { text, images, cwd, threadId, subscribed } = turn;
   const { output, activities } = io;
   const pending = new Map<
     RequestId,
@@ -156,6 +152,8 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
   let active: { threadId: string; turnId: string } | undefined;
   /** Whether the main agent is at work. */
   let working = true;
+  /** Whether the main thread is in the plan mode of Codex. */
+  let planning = false;
   let pausing = false;
   let begun: () => void = () => undefined;
   /** When the message of the turn is with the agent. */
@@ -208,7 +206,45 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     return list.data?.data.find(({ isDefault }) => isDefault)?.model ?? null;
   };
 
-  const say = (words: string): JsonObject[] => [{ type: 'text', text: words, text_elements: [] }];
+  const inputOf = (words: string, files: readonly string[] = []): JsonObject[] => [
+    ...(words === '' && files.length > 0 ? [] : [{ type: 'text', text: words, text_elements: [] }]),
+    // Codex reads the file itself. An image it cannot read is a sentence in the prompt, not an error.
+    ...files.map((path) => ({ type: 'localImage', path })),
+  ];
+
+  /** What a turn of the main thread is started with. It keeps to that until it is told otherwise. */
+  const usesOf = (
+    { reasoningEffort: effort, permissionMode }: AgentChoice,
+    /** `chosen`: null leaves it to the thread, which has `named` then. */
+    { chosen, named }: { chosen: string | null; named: string | null | undefined },
+  ): JsonObject => {
+    // A thread stays in its mode, too. The mode names the model and effort again.
+    const mode = permissionMode === 'plan' ? 'plan' : planning ? 'default' : null;
+    planning = mode === 'plan';
+    return {
+      ...(chosen !== null && { model: chosen }),
+      ...(effort !== null && { effort }),
+      ...(mode !== null &&
+        named != null && {
+          collaborationMode: {
+            mode,
+            settings: { model: named, reasoning_effort: effort, developer_instructions: null },
+          },
+        }),
+    };
+  };
+  const usesOfLate = async (choice: AgentChoice) => {
+    const chosen = choice.model ?? (await defaultModel());
+    if (chosen !== null && chosen !== mainModel) {
+      if (mainThread !== undefined) tokensOf(mainThread).changes(mainModel);
+      reportModel(chosen);
+    }
+    return { ...approvalsOf(choice), ...usesOf(choice, { chosen, named: chosen ?? mainModel }) };
+  };
+  /** `untrusted` asks before every command and change. The session's own machine is the sandbox. */
+  const approvalsOf = (choice: AgentChoice) => ({
+    approvalPolicy: runsUnattended(choice) ? 'never' : 'untrusted',
+  });
 
   io.background(async () => {
     await request('initialize', {
@@ -218,13 +254,12 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     });
     io.send({ jsonrpc: '2.0', method: 'initialized' });
     if (turn.hooksIn !== null) await trustHooks(request, cwd, turn.hooksIn);
-    const chosen = model ?? (threadId === null ? null : await defaultModel());
+    const chosen = turn.choice.model ?? (threadId === null ? null : await defaultModel());
     const settings = {
       cwd,
       // Naming a model here also takes the thread back to that model's own effort.
       ...(chosen !== null && { model: chosen }),
-      // `untrusted` asks before every command and change. The session's own machine is the sandbox.
-      approvalPolicy: unattended ? 'never' : 'untrusted',
+      ...approvalsOf(turn.choice),
       approvalsReviewer: 'user',
       sandbox: 'danger-full-access',
     };
@@ -235,25 +270,11 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     mainThread = thread.thread.id;
     output.session(mainThread);
     if (thread.model !== undefined) reportModel(thread.model);
-    // A thread stays in its mode until it is told otherwise. The mode names the model and effort again.
-    const mode = planning ? 'plan' : thread.collaborationMode?.mode === 'plan' ? 'default' : null;
-    const named = chosen ?? thread.model;
+    planning = thread.collaborationMode?.mode === 'plan';
     const started = await request('turn/start', {
       threadId: mainThread,
-      input: [
-        ...(text === '' && images.length > 0 ? [] : say(text)),
-        // Codex reads the file itself. An image it cannot read is a sentence in the prompt, not an error.
-        ...images.map((path) => ({ type: 'localImage', path })),
-      ],
-      ...(chosen !== null && { model: chosen }),
-      ...(effort !== null && { effort }),
-      ...(mode !== null &&
-        named !== undefined && {
-          collaborationMode: {
-            mode,
-            settings: { model: named, reasoning_effort: effort, developer_instructions: null },
-          },
-        }),
+      input: inputOf(text, images),
+      ...usesOf(turn.choice, { chosen, named: chosen ?? thread.model }),
     });
     active = { threadId: mainThread, turnId: TurnResult.parse(started).turn.id };
     begun();
@@ -526,7 +547,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         // It does not go on by itself when a subagent or a command ends.
         if (status === 'completed') activities.answered({ ok: true });
         else {
-          io.finish({
+          activities.failed({
             ok: false,
             error: error?.message ?? `Codex ended the turn as ${status}`,
             ...(isLimitError(error?.codexErrorInfo) && { limit: limits.hit() }),
@@ -557,20 +578,27 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       if (active) request('turn/interrupt', active).catch(() => undefined);
       else io.signal('SIGTERM');
     },
-    message: ({ text: words }, taken) => {
+    message: ({ text: words, images: files = [], choice }, taken) => {
       io.background(async () => {
         await begins;
-        const input = say(words);
+        const input = inputOf(
+          words,
+          files.map(({ path }) => path),
+        );
         const { threadId = mainThread, turnId } = active ?? {};
         const steered =
           working &&
+          choice === undefined &&
           turnId !== undefined &&
           // Refused when it has just ended.
           (await request('turn/steer', { threadId, expectedTurnId: turnId, input }).then(
             () => true,
             () => false,
           ));
-        if (!steered) await request('turn/start', { threadId, input });
+        if (!steered) {
+          const uses = choice && (await usesOfLate(choice));
+          await request('turn/start', { threadId, input, ...uses });
+        }
         taken();
       });
     },

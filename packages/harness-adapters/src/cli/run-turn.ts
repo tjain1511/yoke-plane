@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { promisify, stripVTControlCharacters } from 'node:util';
-import type { HarnessEvent } from '@yoke/contracts';
+import { isDeepStrictEqual, promisify, stripVTControlCharacters } from 'node:util';
+import type { AgentChoice, HarnessEvent } from '@yoke/contracts';
 import type { TurnInput } from '../adapter.ts';
 import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, type LateMessage, TurnInterruptedError, type TurnControl } from '../control.ts';
@@ -16,7 +16,7 @@ import { nativeEvents, usedCommand } from './plugins.ts';
 import { CliProcess, type CliExit } from './process.ts';
 import { SecretFilter, type LoginIdentifiers } from './redaction.ts';
 import { type SkillFormat, SkillReader } from './skills.ts';
-import { TurnOutput, type Outcome, type ToolCall } from './turn-output.ts';
+import { TurnOutput, type Outcome, type ToolCall, type Verdict } from './turn-output.ts';
 import { HarnessNotInstalledError, type CliName } from './version.ts';
 
 /** Events that may wait for the consumer before the CLI's output is no longer read. */
@@ -24,8 +24,6 @@ const MAX_WAITING_EVENTS = 500;
 const ERROR_DETAIL_CHARS = 500;
 const ASIDE_TIMEOUT_MS = 30_000;
 const execute = promisify(execFile);
-/** For a control plane that does not say how long commands may keep a turn open. */
-const BACKGROUND_LIMIT_MS = 30 * 60_000;
 
 /** What the main agent comes to when it alone was stopped. */
 export const PAUSED: Outcome = { ok: false, error: INTERRUPTED };
@@ -60,10 +58,15 @@ export interface TurnProtocol {
   onMessage(message: JsonObject): void;
   /** Asks the CLI to stop. If it does not confirm in time it is ended. */
   interrupt(): void;
-  /** Gives the main agent a message while the turn runs. Calls `taken` once the CLI has it. */
+  /**
+   * Gives the main agent a message while the turn runs. Calls `taken` once the CLI has it. With `choice` when
+   * that is another one than before.
+   */
   message?(message: LateMessage, taken: () => void): void;
   /** The same for one of the agents that were started with `takesMessages`. */
   messageActivity?(activityId: string, text: string): void;
+  /** Decides about a call before the CLI does, for a harness with `relayHook`. */
+  authorize?(input: JsonObject): Promise<Verdict>;
   /** Stops the main agent alone. Followed by `activities.answered` with `PAUSED`. */
   pause?(): void;
   /** The turn is over. For timers of its own. */
@@ -82,7 +85,15 @@ export interface CliHome {
   /** The variables that it has its login in. Hooks and servers of plugins do not get them. */
   loginVariables: readonly string[];
   /** For a harness whose hooks are commands: answers those of the turn's plugins. */
-  relayHook?: (event: string, input: JsonObject, hooks: PluginHooks) => Promise<JsonObject>;
+  relayHook?: (
+    event: string,
+    input: JsonObject,
+    hooks: PluginHooks,
+    /** Whether a call that no hook of a plugin holds back may run. */
+    authorize: (input: JsonObject) => Promise<Verdict>,
+  ) => Promise<JsonObject>;
+  /** It has a hook before each tool, also without a plugin. */
+  relaysCalls?: boolean;
 }
 
 /** What is known once the hooks before the message have run. */
@@ -132,7 +143,7 @@ export async function* runCliTurn(
   turn: TurnInput,
   control: TurnControl,
   options: CliHarnessOptions,
-  { kind, configFile, identifiers = {}, reads, skills, loginVariables, relayHook }: CliHome,
+  { kind, configFile, identifiers = {}, reads, skills, loginVariables, relayHook, relaysCalls }: CliHome,
   prepareTurn: (input: CliInput) => CliTurn | Promise<CliTurn>,
 ): AsyncGenerator<HarnessEvent> {
   const queue = new EventQueue();
@@ -149,7 +160,6 @@ export async function* runCliTurn(
   };
 
   const activities = new RunningActivities(output, finish, {
-    limitMs: turn.backgroundMs ?? BACKGROUND_LIMIT_MS,
     followUpMs: options.followUpMs ?? 3_000,
     outputMs: options.outputMs ?? 2_000,
   });
@@ -174,8 +184,10 @@ export async function* runCliTurn(
     const context = await hooks.beforeMessage(turn.input);
     const text = turnText({ ...turn, input: used?.text ?? turn.input }, context);
     const cli = await prepareTurn({ text, hooks });
-    if (relayHook && nativeEvents(turn).length > 0) {
-      relay = await HookRelay.start(home, (event, input) => relayHook(event, input, hooks));
+    if (relayHook && (relaysCalls || nativeEvents(turn).length > 0)) {
+      const authorize = (input: JsonObject): Promise<Verdict> =>
+        protocol?.authorize?.(input) ?? Promise.resolve({ allow: true });
+      relay = await HookRelay.start(home, (event, input) => relayHook(event, input, hooks, authorize));
     }
     files = cli.login.files;
     const { toolPath = [] } = turn;
@@ -227,8 +239,9 @@ export async function* runCliTurn(
 
     protocol = connected;
     control.onRequest(activities);
+    let chosen = agentChoice(turn);
     control.onMessage({
-      sendMessage: ({ id, text: body }) => {
+      sendMessage: ({ id, text: body, images = [], choice }) => {
         const key = `message ${id}`;
         // Whatever it is about to answer, this comes after it.
         activities.expectFollowUp(key);
@@ -244,7 +257,12 @@ export async function* runCliTurn(
           if (command) output.commandUsed(command.command);
           const text = [...extra, command?.text ?? body].join('\n\n');
           activities.working();
-          connected.message?.({ id, text }, () => {
+          const isNew = choice !== undefined && !isDeepStrictEqual(agentChoice(choice), chosen);
+          if (isNew) {
+            chosen = agentChoice(choice);
+            output.choose(chosen);
+          }
+          connected.message?.({ id, text, images, ...(isNew && { choice: chosen }) }, () => {
             output.messageTaken(id);
             // It may have answered what came before in the meantime.
             activities.working();
@@ -307,6 +325,11 @@ export async function* runCliTurn(
   yield* queue.drain();
   if (end.event) yield end.event;
 }
+
+/** Only that of all there is in `from`. */
+const agentChoice = ({ model, reasoningEffort, permissionMode, toolRules }: AgentChoice): AgentChoice => ({
+  ...{ model, reasoningEffort, permissionMode, toolRules },
+});
 
 const delay = (ms: number): Promise<void> =>
   new Promise((resolve) => {

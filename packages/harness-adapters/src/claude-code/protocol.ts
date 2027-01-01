@@ -1,12 +1,16 @@
 import {
   type ActivityKind,
+  type AgentChoice,
   type AgentQuestion,
   type ImageMediaType,
   type LimitHit,
   type ModelUsage,
+  type PermissionMode,
   type PluginHookEvent,
 } from '@yoke/contracts';
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import type { TurnImage } from '../adapter.ts';
 import { hookOutput, type PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { PAUSED, type TurnIo, type TurnProtocol } from '../cli/run-turn.ts';
@@ -114,6 +118,10 @@ const Message = z.discriminatedUnion('type', [
     }),
   }),
   z.object({
+    type: z.literal('control_response'),
+    response: z.object({ request_id: z.string(), subtype: z.string(), error: z.string().optional() }),
+  }),
+  z.object({
     type: z.literal('result'),
     subtype: z.string(),
     is_error: z.boolean().optional(),
@@ -159,6 +167,8 @@ const Questions = z.object({
     .min(1)
     .max(20),
 });
+/** In front of the IDs of requests that change the model or the permissions. */
+const CHOICE = 'yoke-choice-';
 const NO_ANSWER =
   'Nobody answered. Go on with what seems best to you and say what you assumed, or end your turn if you cannot go on.';
 
@@ -181,14 +191,36 @@ export type UserContent =
       | { type: 'image'; source: { type: 'base64'; media_type: ImageMediaType; data: string } }
     )[];
 
+/** Images go in front of the text, where the vendor advises to have them. The API takes no empty text. */
+export async function contentOf(images: readonly TurnImage[] = [], text: string): Promise<UserContent> {
+  if (images.length === 0) return text;
+  const blocks = await Promise.all(
+    images.map(async ({ path, mediaType }) => ({
+      type: 'image' as const,
+      source: { type: 'base64' as const, media_type: mediaType, data: await readFile(path, 'base64') },
+    })),
+  );
+  return [...blocks, ...(text === '' ? [] : [{ type: 'text' as const, text }])];
+}
+
+export interface ClaudeCodeTurn {
+  hooks: PluginHooks;
+  events: readonly PluginHookEvent[];
+  permissionMode: PermissionMode;
+  /** For the plan mode. */
+  savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean;
+  /** The control requests that make the process go on with another choice. */
+  change: (choice: AgentChoice) => JsonObject[];
+}
+
 /** The stream-json protocol of `claude -p`, including its permission requests. */
 export function connectClaudeCode(
   io: TurnIo,
   content: UserContent,
-  savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean,
-  { hooks, events }: { hooks: PluginHooks; events: readonly PluginHookEvent[] },
+  { hooks, events, permissionMode, savesPlan, change }: ClaudeCodeTurn,
 ): TurnProtocol {
   const { output, activities } = io;
+  let mode = permissionMode;
   // It then asks us at each of these events. The hooks of settings and repositories stay as they are.
   if (events.length > 0) {
     const asked = events.map((event) => [
@@ -214,7 +246,7 @@ export function connectClaudeCode(
     const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
     if (server && tool) return { callId, server, tool, args };
     const call = { callId, server: 'claude-code', tool: name, args };
-    return savesPlan(call) ? { ...call, shownAs: SAVE_PLAN } : call;
+    return mode === 'plan' && savesPlan(call) ? { ...call, shownAs: SAVE_PLAN } : call;
   };
   /** Whether the message of this turn has its answer. */
   let replied = false;
@@ -333,7 +365,7 @@ export function connectClaudeCode(
     if (result.subtype !== 'success' || result.is_error) {
       const error = result.result ?? result.errors?.join('; ') ?? '';
       const limited = result.api_error === 'usage_limit_reached' || result.api_error_status === 429;
-      io.finish({
+      activities.failed({
         ok: false,
         error: error || `Claude Code failed: ${result.subtype}`,
         ...(limited && { limit: hit }),
@@ -467,6 +499,14 @@ export function connectClaudeCode(
           late.get(message.command_uuid)?.();
           late.delete(message.command_uuid);
           break;
+        case 'control_response': {
+          const { request_id, subtype, error = subtype } = message.response;
+          // It would go on with what it may no longer do.
+          if (request_id.startsWith(CHOICE) && subtype === 'error') {
+            io.finish({ ok: false, error: `Claude Code did not take the new choice: ${error}` });
+          }
+          return;
+        }
         case 'result':
           onResult(message);
       }
@@ -476,9 +516,16 @@ export function connectClaudeCode(
       io.send({ type: 'control_request', request_id: 'yoke-interrupt', request });
     },
     // Read after the step that the agent is at, or at once when it has nothing to do.
-    message: ({ id, text }, taken) => {
+    message: ({ id, text, images, choice }, taken) => {
       late.set(id, taken);
-      io.send({ type: 'user', uuid: id, message: { role: 'user', content: text } });
+      io.background(async () => {
+        const message = { role: 'user', content: await contentOf(images, text) };
+        mode = choice?.permissionMode ?? mode;
+        for (const [index, request] of (choice ? change(choice) : []).entries()) {
+          io.send({ type: 'control_request', request_id: `${CHOICE}${id}-${String(index)}`, request });
+        }
+        io.send({ type: 'user', uuid: id, message });
+      });
     },
     pause: () => {
       pausing = true;

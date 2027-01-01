@@ -30,8 +30,6 @@ export interface Turn extends TurnChoice {
   pauseRequestedAt: Date | null;
   /** Since when its main agent does nothing because of that. */
   stoppedAt: Date | null;
-  /** The runtime was told that another message waits for its end. */
-  finishDeliveredAt: Date | null;
   /** The request that asked for it, which the logs of every service name. */
   requestId: string | null;
   /** The model that the harness says it used. */
@@ -58,7 +56,6 @@ const toTurn = (row: Selectable<Database['turns']>): Turn => ({
   joinDeliveredAt: row.join_delivered_at,
   pauseRequestedAt: row.pause_requested_at,
   stoppedAt: row.stopped_at,
-  finishDeliveredAt: row.finish_delivered_at,
   requestId: row.request_id,
   model: row.model,
   reasoningEffort: row.reasoning_effort,
@@ -209,19 +206,6 @@ export async function setTurnWaiting(
     .execute();
 }
 
-export async function markFinishDelivered(
-  trx: Trx,
-  tenant: TenantScope,
-  { turnId, now }: { turnId: string; now: Date },
-): Promise<void> {
-  await trx
-    .updateTable('turns')
-    .set({ finish_delivered_at: now })
-    .where('organization_id', '=', tenant.organizationId)
-    .where('id', '=', turnId)
-    .execute();
-}
-
 /** Records that a user wants an active turn to stop. The runtime ends it; its status changes then. */
 export async function requestTurnInterrupt(
   trx: Trx,
@@ -352,6 +336,30 @@ export async function hurryTurn(
     .where('id', '=', turnId)
     .where('status', '=', 'queued')
     .execute();
+}
+
+/** What the main agent of a turn uses since the last message that it was given there. Undefined: none was. */
+export async function getJoinedChoice(
+  trx: Trx,
+  tenant: TenantScope,
+  turnId: string,
+): Promise<TurnChoice | undefined> {
+  const row = await trx
+    .selectFrom('turns')
+    .select(['model', 'reasoning_effort', 'permission_mode'])
+    .where('organization_id', '=', tenant.organizationId)
+    .where('joined_turn_id', '=', turnId)
+    .orderBy('ended_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  return (
+    row && {
+      model: row.model,
+      reasoningEffort: row.reasoning_effort,
+      permissionMode: row.permission_mode,
+    }
+  );
 }
 
 export async function markJoinDelivered(

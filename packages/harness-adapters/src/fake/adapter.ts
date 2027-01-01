@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
 import type { HarnessAdapter, TurnInput } from '../adapter.ts';
 import { cleanEnv, pathWith } from '../clean-env.ts';
-import { INTERRUPTED, type TurnControl } from '../control.ts';
+import { INTERRUPTED, type LateMessage, type TurnControl } from '../control.ts';
 import { GATEWAY, NOT_IN_PLAN_MODE } from '../cli/turn-output.ts';
 import { EventQueue } from '../cli/event-queue.ts';
 import { harnessHome } from '../cli/home.ts';
@@ -100,11 +100,12 @@ async function* runScript(turn: TurnInput, control: TurnControl): AsyncGenerator
 }
 
 async function* followScript(
-  turn: TurnInput,
+  started: TurnInput,
   control: TurnControl,
   activities: FakeActivities,
   hooks: PluginHooks,
 ): AsyncGenerator<HarnessEvent> {
+  let turn = started;
   const sessionId = turn.harnessSessionId ?? `fake-${turn.turnId}`;
   const session = await FakeSession.open(
     turn.stateDir ?? turn.workdir,
@@ -123,8 +124,14 @@ async function* followScript(
   const usage = usageOf(turn);
   const used = { modelUsage: [usage] };
   // A message of images alone asks what the agent got.
-  const onlyImages = input.trim() === '' && (turn.images ?? []).length > 0;
-  const steps: Step[] = onlyImages ? [{ kind: 'images' }] : parseScript(input);
+  const stepsOf = (text: string): Step[] =>
+    text.trim() === '' && (turn.images ?? []).length > 0 ? [{ kind: 'images' }] : parseScript(text);
+  const steps = stepsOf(input);
+  /** What a message that came while the turn ran wants, with what it comes with. */
+  const take = ({ text, images = [], choice }: LateMessage): Step[] => {
+    turn = { ...turn, ...choice, images };
+    return stepsOf(text);
+  };
   for (let index = 0; ; index++) {
     if (activities.isPaused()) {
       const more = await activities.settled();
@@ -133,7 +140,7 @@ async function* followScript(
         return;
       }
       // What it was at is forgotten.
-      steps.splice(index, steps.length, ...parseScript(more.text));
+      steps.splice(index, steps.length, ...take(more));
       yield { type: 'message.taken', messageId: more.id };
       index--;
       continue;
@@ -198,14 +205,14 @@ async function* followScript(
     yield { type: 'message.completed', text: reply, final: isLast };
     if (late) {
       yield { type: 'message.taken', messageId: late.id };
-      steps.splice(index + 1, 0, ...parseScript(late.text));
+      steps.splice(index + 1, 0, ...take(late));
       continue;
     }
     if (!isLast || activities.isPaused()) continue;
     const more = await activities.settled();
     if ('ok' in more) break;
     yield { type: 'message.taken', messageId: more.id };
-    steps.push(...parseScript(more.text));
+    steps.push(...take(more));
   }
   for (;;) {
     const { block } = await hooks.ended('Stop', {});

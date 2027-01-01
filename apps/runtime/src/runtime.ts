@@ -20,6 +20,7 @@ import type {
 import { PullRequestAsk } from '@yoke/contracts';
 import {
   createTurnControl,
+  type LateMessage,
   INTERRUPTED,
   type HarnessAdapter,
   type TurnControl,
@@ -89,6 +90,31 @@ interface SessionTurn extends RunTurnOptions {
 /** For the turn, with variables for everything that runs in it. */
 type Introduced = Pick<RunTurnOptions, 'note' | 'toolPath'> & { env: Record<string, string> };
 
+type TurnMessage = Extract<ControlFrame, { type: 'turn.message' }>;
+
+interface ActiveTurn {
+  turnId: string;
+  control: TurnControl;
+  harness: HarnessKind;
+  log: Logger;
+  /** Messages on their way to the agent, and the IDs of all that came. */
+  messages: Promise<unknown>;
+  known: Set<string>;
+  /** The main agent has nothing to do. */
+  resting: boolean;
+  /** The subagents that run. */
+  agents: Set<string>;
+}
+
+const rests = (event: TurnEvent): boolean => event.type === 'agent.state' && event.state === 'waiting';
+function noteWork(active: ActiveTurn, event: TurnEvent): void {
+  if (event.type === 'agent.state') active.resting = event.state === 'waiting';
+  if (event.type === 'activity.started' && event.activity.kind === 'subagent') {
+    active.agents.add(event.activity.id);
+  }
+  if (event.type === 'activity.ended') active.agents.delete(event.activityId);
+}
+
 /** How many finished turns to recognise when the control plane repeats a `turn.start`. */
 const REMEMBERED_TURNS = 1_000;
 
@@ -129,7 +155,7 @@ export class Runtime {
   /** Turns with unacknowledged events, oldest first. */
   readonly #turns = new Map<string, Turn>();
   readonly #seenTurns = new Set<string>();
-  #active: { turnId: string; control: TurnControl } | undefined;
+  #active: ActiveTurn | undefined;
   /** Processes of the active turn that wait for credentials, by request. */
   readonly #asking = new Map<string, (answer: CredentialsAnswer) => void>();
   /** The same for git, which people at a terminal use between turns too. */
@@ -321,9 +347,6 @@ export class Runtime {
           this.#active.control.resolveApproval(frame.approvalId, frame.decision, frame.answers);
         }
         break;
-      case 'turn.finish':
-        if (this.#active?.turnId === frame.turnId) this.#active.control.finishSoon();
-        break;
       case 'activity.stop':
         if (this.#active?.turnId === frame.turnId) this.#active.control.stopActivity(frame.activityId);
         break;
@@ -333,9 +356,7 @@ export class Runtime {
         else this.#active.control.interrupt();
         break;
       case 'turn.message':
-        if (this.#active?.turnId === frame.turnId) {
-          this.#active.control.sendMessage({ id: frame.messageId, text: frame.text });
-        }
+        this.#sendMessage(frame);
         break;
       case 'activity.message':
         if (this.#active?.turnId === frame.turnId) {
@@ -376,6 +397,37 @@ export class Runtime {
     }
   }
 
+  /** To the agent of the turn that runs, in the order in which they came. */
+  #sendMessage({ turnId, messageId: id, text, images, choice }: TurnMessage): void {
+    const active = this.#active;
+    if (active?.turnId !== turnId || active.known.has(id)) return;
+    active.known.add(id);
+    const { control, harness, log } = active;
+    const read = async (): Promise<LateMessage> => {
+      if (!images || images.items.length === 0) return { id, text, choice };
+      const directory = join(this.#imagesDir, turnId, images.turnId);
+      const of = { turnId: images.turnId, harness };
+      try {
+        return {
+          id,
+          text,
+          choice,
+          images: await this.#fetchImages(of, images.items, directory, control.signal),
+        };
+      } catch (error) {
+        log.error({ err: error }, 'could not fetch the images of a message');
+        // The agent can say so. A turn of its own would have to wait for all that runs.
+        return { id, choice, text: `${text}\n\n(The images of this message could not be read.)`.trim() };
+      }
+    };
+    // A commit or a push that somebody asked for before comes first, as for a turn.
+    active.messages = Promise.all([active.messages, this.#repositoryWork])
+      .then(read)
+      .then((message) => {
+        control.sendMessage(message);
+      });
+  }
+
   #startTurn(start: TurnStart): void {
     const { turnId } = start;
     // Delivery is at least once: a repeat must not run the turn again.
@@ -409,6 +461,10 @@ export class Runtime {
     this.#lastTurnId = turnId;
     redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
     log.info('turn started');
+    let reporting = Promise.resolve();
+    const logged = (error: unknown) => {
+      log.error({ err: error }, 'could not tell how the workspace is');
+    };
     const env = {
       [WORKDIR_VARIABLE]: workdir,
       ...(start.workspace?.maxArtifactBytes && { [OUTPUTS_VARIABLE]: join(workdir, OUTPUTS_DIRECTORY) }),
@@ -424,9 +480,16 @@ export class Runtime {
       emit: async (event) => {
         // The control plane takes nothing for a turn after its closing event.
         if (start.workspace && (event.type === 'turn.completed' || event.type === 'turn.failed')) {
+          await reporting;
           await this.#reportWorkspace(turnId, start.workspace.maxArtifactBytes);
         }
         this.#emit(turn, event);
+        if (this.#active?.turnId === turnId) noteWork(this.#active, event);
+        // What runs on can take for ever, and people look at the files now.
+        if (start.workspace && rests(event)) {
+          const { maxArtifactBytes } = start.workspace;
+          reporting = reporting.then(() => this.#reportWorkspace(turnId, maxArtifactBytes)).catch(logged);
+        }
         // Backpressure: the harness is not read again until the control plane catches up.
         if (turn.spool.full) {
           await new Promise<void>((resolve) => {
@@ -448,7 +511,10 @@ export class Runtime {
         this.#report();
         this.#release(turn);
       });
-    this.#active = { turnId, control };
+    this.#active = {
+      ...{ turnId, control, harness: start.harness, log },
+      ...{ messages: Promise.resolve(), known: new Set(), resting: false, agents: new Set() },
+    };
     this.#sendHeartbeat();
   }
 
@@ -508,7 +574,6 @@ export class Runtime {
   async #runWithImages(options: SessionTurn): Promise<void> {
     const { start, control, emit, log } = options;
     const { turnId, images = [] } = start;
-    if (images.length === 0) return this.#runTurn(options);
     const directory = join(this.#imagesDir, turnId);
     const cleanUp = () =>
       removeImages(directory).catch((error: unknown) => {
@@ -520,6 +585,10 @@ export class Runtime {
       await emit(event);
     };
     try {
+      if (images.length === 0) {
+        await this.#runTurn({ ...options, emit: emitClean });
+        return;
+      }
       const files = await this.#fetchImages(start, images, directory, control.signal).catch(
         (error: unknown) => {
           if (control.signal.aborted) return INTERRUPTED;
@@ -537,7 +606,7 @@ export class Runtime {
   }
 
   async #fetchImages(
-    { turnId, harness }: TurnStart,
+    { turnId, harness }: Pick<TurnStart, 'turnId' | 'harness'>,
     images: readonly Attachment[],
     directory: string,
     signal: AbortSignal,
@@ -597,6 +666,7 @@ export class Runtime {
       },
     );
     const { env, ...told } = known;
+    let telling = Promise.resolve();
     await this.#runWithCredentials({
       ...options,
       ...told,
@@ -610,9 +680,19 @@ export class Runtime {
         // The control plane takes nothing for a turn after its closing event.
         if (event.type === 'turn.completed' || event.type === 'turn.failed') {
           this.#commandTurn = undefined;
+          await telling;
           for (const change of await this.#repositories.afterTurn()) await emit(change);
         }
         await emit(event);
+        if (rests(event)) {
+          telling = telling
+            .then(async () => {
+              for (const change of await this.#repositories.afterTurn()) await emit(change);
+            })
+            .catch((error: unknown) => {
+              log.error({ err: error }, 'could not tell what changed in the repositories');
+            });
+        }
       },
     });
   }
@@ -718,7 +798,8 @@ export class Runtime {
         return this.#repositories.forget(repositoryId ?? '', action.deleteFiles, signal);
       }
       const changesIt = action.kind === 'commit' || action.kind === 'push';
-      if (changesIt && this.#active) {
+      // A command that only runs on, such as a server, is no reason to wait.
+      if (changesIt && this.#active && !(this.#active.resting && this.#active.agents.size === 0)) {
         return {
           ok: false,
           problem: 'busy',

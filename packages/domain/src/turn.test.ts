@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isTurnActive, isTurnFinished, joinOf, nextTurnStatus } from './turn.ts';
 
 const choice = { model: 'small', reasoningEffort: null, permissionMode: 'ask' } as const;
-const message = { ...choice, hasImages: false, hurried: false };
+const message = { ...choice, hurried: false };
 const turn = { ...choice, status: 'running', waiting: false, stopping: false } as const;
 
 describe('a message while a turn runs', () => {
@@ -13,12 +13,16 @@ describe('a message while a turn runs', () => {
     expect(joinOf({ ...message, hurried: true }, { ...turn, status: 'awaiting_approval' })).toBe('later');
   });
 
-  it('has a turn of its own when it wants what that one cannot do', () => {
+  it('is not held up by what runs in the background, whatever it wants', () => {
     const waiting = { ...turn, waiting: true };
-    expect(joinOf({ ...message, model: 'large' }, waiting)).toBe('never');
-    expect(joinOf({ ...message, permissionMode: 'plan' }, waiting)).toBe('never');
-    expect(joinOf({ ...message, hasImages: true }, waiting)).toBe('never');
-    expect(joinOf(message, { ...waiting, stopping: true })).toBe('never');
+    expect(joinOf({ ...message, model: 'large' }, waiting)).toBe('now');
+    expect(joinOf({ ...message, permissionMode: 'plan' }, waiting)).toBe('now');
+    expect(joinOf(message, { ...waiting, status: 'awaiting_approval' })).toBe('now');
+    expect(joinOf(message, { ...waiting, stopping: true })).toBe('later');
+  });
+
+  it('waits with another model until the agent is done with its work', () => {
+    expect(joinOf({ ...message, model: 'large', hurried: true }, turn)).toBe('later');
   });
 
   it('is over as a turn when it joined another', () => {

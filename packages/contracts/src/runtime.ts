@@ -63,6 +63,14 @@ export const ToolRule = z.object({
 });
 export type ToolRule = z.infer<typeof ToolRule>;
 
+/** What an agent uses from one message on. */
+export const AgentChoice = z.object({
+  ...ModelChoice.shape,
+  permissionMode: PermissionMode,
+  toolRules: z.array(ToolRule),
+});
+export type AgentChoice = z.infer<typeof AgentChoice>;
+
 export const RestoreContext = z.object({
   /**
    * Retained conversation rendered as text: the newest messages within the budget, and before them a
@@ -119,11 +127,6 @@ export const TurnStart = z.object({
   skills: z.array(TurnSkill).max(MAX_SESSION_SKILLS).optional(),
   /** All plugins of this turn, by the same rules: fetched with `plugin.request`. */
   plugins: z.array(TurnPlugin).max(MAX_SESSION_PLUGINS).optional(),
-  /**
-   * How long commands may keep the turn open once nothing else in it runs. Missing: the runtime's own
-   * limit.
-   */
-  backgroundSeconds: z.number().int().nonnegative().optional(),
   /**
    * The control plane takes `workspace.report` after the turn, and files up to this size as artifacts. Null:
    * it keeps none. Only sent to a runtime with `workspace` in its hello.
@@ -322,7 +325,16 @@ export const ControlFrame = z.discriminatedUnion('type', [
    * then the message still waits for a turn of its own. May be sent again. Only sent to a runtime with
    * `messages` in its hello.
    */
-  z.object({ type: z.literal('turn.message'), turnId: Id, messageId: Id, text: z.string() }),
+  z.object({
+    type: z.literal('turn.message'),
+    turnId: Id,
+    messageId: Id,
+    text: z.string(),
+    /** To fetch with `image.request` for `turnId`, the turn that the message would have had for itself. */
+    images: z.object({ turnId: Id, items: z.array(Attachment) }).optional(),
+    /** What the main agent uses from this message on. */
+    choice: AgentChoice,
+  }),
   /** What a person writes to one agent of the turn. May be sent again. By the same rule. */
   z.object({
     type: z.literal('activity.message'),
@@ -331,11 +343,6 @@ export const ControlFrame = z.discriminatedUnion('type', [
     messageId: Id,
     text: z.string(),
   }),
-  /**
-   * Another message waits. The turn goes on until the main agent and its subagents are done, but then
-   * ends without waiting for commands. Only sent to a runtime with `activities` in its hello.
-   */
-  z.object({ type: z.literal('turn.finish'), turnId: Id }),
   /** Stops this one, and nothing else. Only sent to a runtime with `activities` in its hello. */
   z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
   CredentialsResult,

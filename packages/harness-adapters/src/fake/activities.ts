@@ -14,7 +14,6 @@ import { INTERRUPTED, type LateMessage, type TurnControl } from '../control.ts';
 
 const LINE_MS = 250;
 const OUTPUT_CHARS = 512 * 1024;
-const DEFAULT_LIMIT_MS = 30 * 60_000;
 /** The names of tools that change nothing. */
 const READING = /^(read|list|get|search)/;
 
@@ -83,7 +82,7 @@ export class FakeActivities {
   readonly #queue: EventQueue;
   readonly #output: TurnOutput;
   readonly #running: RunningActivities;
-  /** Resolves when nothing runs any more, or nothing that is worth waiting for. */
+  /** Resolves when nothing runs any more. */
   readonly #finished: Promise<Outcome>;
   #answered = false;
   #calls = 0;
@@ -106,7 +105,7 @@ export class FakeActivities {
       finish = resolve;
     });
     this.#running = new RunningActivities(this.#output, finish, {
-      ...{ limitMs: turn.backgroundMs ?? DEFAULT_LIMIT_MS, followUpMs: 3_000, outputMs: LINE_MS },
+      ...{ followUpMs: 3_000, outputMs: LINE_MS },
     });
     control.onRequest(this.#running);
     control.onMessage({
@@ -138,6 +137,7 @@ export class FakeActivities {
     if (!message) return undefined;
     this.#pause = new AbortController();
     this.#answered = false;
+    if (message.choice) this.#output.choose(message.choice);
     this.#running.working();
     this.#running.followedUp(message.id);
     return message;

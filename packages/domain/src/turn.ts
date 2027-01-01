@@ -56,12 +56,12 @@ export const isTurnFinished = (s: TurnStatus): boolean => FINISHED.has(s);
 /** A turn in one of these states means the agent is working, so the machine is not idle. */
 export const isTurnActive = (s: TurnStatus): boolean => !isTurnFinished(s) && s !== 'queued';
 
-/** A message that waits for a turn of its own. */
+/** A message that waits while a turn runs. */
 export interface WaitingMessage extends TurnChoice {
-  hasImages: boolean;
   /** A person does not want to wait until the agent is done. */
   hurried: boolean;
 }
+/** The turn that runs, with what its main agent uses now: that of the last message it was given. */
 export interface RunningTurn extends TurnChoice {
   status: TurnStatus;
   /** Its main agent has nothing to do, and something in the background still runs. */
@@ -69,16 +69,17 @@ export interface RunningTurn extends TurnChoice {
   stopping: boolean;
 }
 
+export const isSameChoice = (a: TurnChoice, b: TurnChoice): boolean =>
+  a.model === b.model && a.reasoningEffort === b.reasoningEffort && a.permissionMode === b.permissionMode;
+
 /**
- * Whether the message goes to the agent in the turn that runs. `later`: once its main agent is free. `never`:
- * only a turn of its own can do what it wants, so the one that runs should not stay open for its commands.
+ * Whether the message goes to the agent now, in the turn that runs, or once its main agent is free. What runs
+ * in the background never holds a message up, and no message ends it (ADR 0051).
  */
-export function joinOf(message: WaitingMessage, turn: RunningTurn): 'now' | 'later' | 'never' {
-  const sameChoice =
-    message.model === turn.model &&
-    message.reasoningEffort === turn.reasoningEffort &&
-    message.permissionMode === turn.permissionMode;
-  if (!sameChoice || message.hasImages || turn.stopping) return 'never';
-  // One that asks for a permission reads nothing else until it has the answer.
-  return turn.status === 'running' && (turn.waiting || message.hurried) ? 'now' : 'later';
+export function joinOf(message: WaitingMessage, turn: RunningTurn): 'now' | 'later' {
+  if (turn.stopping) return 'later';
+  // Only something in the background can be asking for a permission then.
+  if (turn.waiting) return 'now';
+  // One that asks for a permission reads nothing else until it has the answer, and one at work keeps its model.
+  return turn.status === 'running' && message.hurried && isSameChoice(message, turn) ? 'now' : 'later';
 }

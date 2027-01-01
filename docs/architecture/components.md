@@ -187,9 +187,11 @@ sequenceDiagram
         A->>D: stopping, event activity.updated
         A->>R: activity.stop
     end
-    opt another message is queued
-        A->>R: turn.finish
-        Note over R: subagents end by themselves, commands are ended
+    opt another message while that runs
+        A->>R: turn.message, with its images and its choice
+        R-->>A: message.taken, and the answer
+        A->>D: its turn is joined, event turn.joined
+        Note over R: what runs goes on
     end
     H-->>R: it ends
     R-->>A: activity.ended, turn.completed
@@ -217,7 +219,7 @@ sequenceDiagram
     R-->>A: approval.required
     A->>R: approval.resolve(approvalId, allow|deny)
     A->>R: turn.interrupt(turnId)
-    A->>R: activity.stop(turnId, activityId), turn.finish(turnId)
+    A->>R: activity.stop(turnId, activityId), turn.message(turnId, messageId)
     R-->>A: turn.completed
     R-->>A: heartbeat(working: true|false)
 ```

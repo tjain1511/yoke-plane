@@ -4,6 +4,7 @@ import {
   type ActivityStart,
   activityText,
   type AgentAnswers,
+  type AgentChoice,
   type AgentQuestion,
   type HarnessEvent,
   type HookRun,
@@ -63,7 +64,7 @@ const shown = ({ shownAs, ...call }: ToolCall): Omit<ToolCall, 'shownAs'> => ({
  * request and one completion per tool call, tool rules and approvals, and what was denied.
  */
 export class TurnOutput {
-  readonly #turn: TurnInput;
+  #turn: TurnInput;
   readonly #control: TurnControl;
   readonly #queue: EventQueue;
   readonly #secrets: SecretFilter;
@@ -105,6 +106,11 @@ export class TurnOutput {
     this.#secrets = secrets;
     this.#reads = reads;
     this.#skills = skills;
+  }
+
+  /** The mode and the rules count from now on, for everything that runs in the turn. */
+  choose(choice: AgentChoice): void {
+    this.#turn = { ...this.#turn, ...choice };
   }
 
   session(harnessSessionId: string): void {

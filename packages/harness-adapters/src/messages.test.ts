@@ -1,6 +1,6 @@
 import type { HarnessEvent } from '@yoke/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { TurnControl } from './control.ts';
+import type { LateMessage, TurnControl } from './control.ts';
 import { createAntigravityHarness, createClaudeCodeHarness, createCodexHarness } from './index.ts';
 import { FixtureRunner, rule, type CreateHarness, type FixtureOptions } from './testing/run-fixture.ts';
 
@@ -64,6 +64,22 @@ const message = { id: '00000000-0000-4000-8000-00000000000a', text: 'And the tes
 const send = (control: TurnControl) => {
   control.sendMessage(message);
   control.sendMessage(message);
+};
+
+const other: LateMessage & Required<Pick<LateMessage, 'choice'>> = {
+  ...message,
+  choice: {
+    ...{ model: 'large', reasoningEffort: 'high', permissionMode: 'plan' },
+    toolRules: [rule('*', '*', 'ask')],
+  },
+};
+const waitsOnce = () => {
+  let waited = false;
+  return (event: HarnessEvent) => {
+    const first = waits(event) && !waited;
+    waited ||= first;
+    return first;
+  };
 };
 
 describe('claude-code', () => {
@@ -168,6 +184,66 @@ describe('claude-code', () => {
     expect(story(events)).toContain(`took ${message.id}`);
     expect(story(events)).toContain('The tests too.');
     expect(events.at(-1)?.type).toBe('turn.completed');
+  });
+
+  const change = (subtype: string, more: object) => ({
+    in: { type: 'control_request', request: { subtype, ...more } },
+  });
+
+  it('goes on with another model and mode, next to the same command', async () => {
+    const call = { tool_name: 'Write', tool_use_id: 't2', input: { file_path: '/tmp/x' } };
+    const events = await run(createClaudeCodeHarness, {
+      permissionMode: 'auto',
+      transcript: [
+        { in: { type: 'user' } },
+        init,
+        ...server,
+        result('success', 'Started.'),
+        change('set_model', { model: 'large' }),
+        change('apply_flag_settings', { settings: { effortLevel: 'high', disableAllHooks: true } }),
+        change('set_permission_mode', { mode: 'plan' }),
+        { in: { type: 'user', uuid: message.id } },
+        lifecycle('started'),
+        {
+          out: {
+            ...{ type: 'control_request', request_id: 'r2' },
+            request: { subtype: 'can_use_tool', ...call },
+          },
+        },
+        // The rules of the turn allowed it.
+        { in: { type: 'control_response', response: { response: { behavior: 'deny' } } } },
+        result('success', 'Here is a plan.'),
+        serverEnds,
+      ],
+      onEvent: on(waitsOnce(), (control) => {
+        control.sendMessage(other);
+      }),
+    });
+    expect(story(events)).toContain('Here is a plan.');
+    expect(events.at(-1)?.type).toBe('turn.completed');
+  });
+
+  it('leaves the command alone when the agent cannot go on', async () => {
+    const events = await run(createClaudeCodeHarness, {
+      transcript: [
+        { in: { type: 'user' } },
+        init,
+        ...server,
+        result('success', 'Started.'),
+        { in: { type: 'user', uuid: message.id } },
+        lifecycle('started'),
+        result('error_during_execution', 'Overloaded'),
+        { quiet: 50 },
+        serverEnds,
+      ],
+      onEvent: on(waitsOnce(), send),
+    });
+    expect(story(events).slice(-4)).toEqual([
+      'The agent could not go on: Overloaded',
+      'waiting',
+      '- cancelled/stopped',
+      'turn.failed',
+    ]);
   });
 
   it('stops the main agent, and leaves what it started alone', async () => {
@@ -334,6 +410,35 @@ describe('codex', () => {
     expect(told.at(-1)).toBe('turn.completed');
   });
 
+  it('goes on with another model and mode, next to the same command', async () => {
+    const settings = { model: 'large', reasoning_effort: 'high', developer_instructions: null };
+    const params = {
+      ...{ threadId, input, model: 'large', effort: 'high', approvalPolicy: 'untrusted' },
+      collaborationMode: { mode: 'plan', settings },
+    };
+    const events = await run(createCodexHarness, {
+      permissionMode: 'auto',
+      transcript: [
+        ...begin,
+        item('started', { ...command, status: 'inProgress' }),
+        says('Started.'),
+        completed('turn-1'),
+        { in: { id: 4, method: 'turn/start', params } },
+        { out: { id: 4, result: { turn: turn('turn-2', 'inProgress') } } },
+        started('turn-2'),
+        says('Here is a plan.'),
+        completed('turn-2'),
+        serverEnds,
+      ],
+      onEvent: on(waitsOnce(), (control) => {
+        control.sendMessage(other);
+      }),
+    });
+    expect(story(events)).toContain('Here is a plan.');
+    expect(events).toContainEqual({ type: 'model.reported', model: 'large' });
+    expect(events.at(-1)?.type).toBe('turn.completed');
+  });
+
   it('asks without waiting for the answer', async () => {
     const questions = [{ title: 'Which colour?', options: ['Red', 'Blue'] }];
     const events = await run(createCodexHarness, {
@@ -421,6 +526,40 @@ describe('antigravity', () => {
     expect(lines).toContain(`took ${message.id}`);
     expect(lines.indexOf('The tests too.')).toBeGreaterThan(lines.indexOf(`took ${message.id}`));
     expect(lines.at(-1)).toBe('turn.completed');
+  });
+
+  it('goes on with another model next to a subagent, or with its own where the login has no such', async () => {
+    const models = {
+      currentModelId: 'small-low',
+      availableModels: ['small-low', 'large-high'].map((modelId) => ({ modelId, name: modelId })),
+    };
+    for (const model of ['large', 'unknown']) {
+      const events = await run(createAntigravityHarness, {
+        transcript: [
+          ...begin.slice(0, -2),
+          result(2, { sessionId: main, models }),
+          ...begin.slice(-1),
+          ...startsAgent,
+          ...says('Waiting for it.', 3),
+          ...(model === 'large'
+            ? [
+                { in: { id: 4, method: 'session/set_model', params: { modelId: 'large-high' } } },
+                result(4, {}),
+                prompted(5, message.text),
+              ]
+            : [prompted(4, message.text)]),
+          result(3, { stopReason: 'end_turn' }),
+          ...says('The tests too.', 5),
+          result(model === 'large' ? 5 : 4, { stopReason: 'end_turn' }),
+        ],
+        onEvent: on(waitsOnce(), (control) => {
+          control.sendMessage({ ...other, choice: { ...other.choice, model } });
+        }),
+      });
+      const lines = story(events);
+      expect(lines).toContain('The tests too.');
+      expect(lines.some((line) => line.startsWith('The model stays as it was.'))).toBe(model === 'unknown');
+    }
   });
 
   it('stops one subagent, and does not wait for what the main agent says about it', async () => {

@@ -13,6 +13,7 @@ import {
   expireTurnApprovals,
   getActivity,
   getCurrentMachine,
+  getJoinedChoice,
   getTurn,
   hurryTurn,
   listPendingApprovals,
@@ -24,7 +25,7 @@ import {
   touchSession,
   type Turn,
 } from '@yoke/db';
-import { isTurnActive, requestActivityStop, takeOverActivity } from '@yoke/domain';
+import { isSameChoice, isTurnActive, requestActivityStop, takeOverActivity } from '@yoke/domain';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -198,15 +199,14 @@ export function registerBackgroundControlRoutes(app: FastifyInstance, tenant: Te
         isTurnActive(one.status),
       );
       if (active) {
+        const choice = (await getJoinedChoice(trx, ctx, active.id)) ?? active;
         const reason = !supportOf(session).messages
           ? 'takes_no_messages'
-          : active.model !== turn.model ||
-              active.reasoningEffort !== turn.reasoningEffort ||
-              active.permissionMode !== turn.permissionMode
+          : active.waitingSince === null && !isSameChoice(turn, choice)
             ? 'other_choice'
             : undefined;
         if (reason) {
-          throw new ApiError('conflict', 'this message can only have a turn of its own', {
+          throw new ApiError('conflict', 'this message has to wait until the agent is done', {
             details: { reason },
           });
         }

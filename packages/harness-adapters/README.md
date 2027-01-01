@@ -90,9 +90,14 @@ Subagents and commands in the background are activities ([0031](../../docs/archi
 | Output | the end of the file named in `backgroundOutputPath` | `outputDelta` | the end of its log |
 | What an agent is and uses | `subagent_type`; the model of its messages; tokens of `task_progress` | the model of `subAgentActivity`; tokens of its thread | role, model and tokens of its record |
 | Second answer | by itself, for each task of the main agent that ended without being stopped | none | by itself, when a subagent or a command ends |
-| Stop one | `stop_task` | `thread/backgroundTerminals/terminate`; for a subagent `turn/interrupt` of its thread, and its commands with it | a command: its process group, on Linux. A subagent: cannot |
+| Stop one | `stop_task` | `thread/backgroundTerminals/terminate`; for a subagent `turn/interrupt` of its thread, and its commands with it | a command: its process group, on Linux; a subagent: `session/cancel` once its conversation was resumed |
+| Message meanwhile | another `user` message | `turn/start` | another `session/prompt` |
+| Another model or mode with it | `set_model`, `apply_flag_settings`, `set_permission_mode` | in `turn/start` | `session/set_model`; the platform answers by the new mode |
+| Stop the main agent alone | `interrupt` that spares the rest | `turn/interrupt` | cannot |
 
 - A subagent of Claude Code can be started again under its ID, when a command that it left running ends. The adapter waits for that.
+- No message ends any of it. `background.live.test.ts` shows that with the real CLIs.
+- Antigravity breaks a prompt off when its question is answered with no, so a hook before each tool decides first (`src/antigravity/plugins.ts`).
 - `followUpMs` (3 s) is how long the adapter waits for an answer that does not come.
 - Lists of tasks, plans and scheduled wake-ups are not reported to the platform.
 

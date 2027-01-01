@@ -54,7 +54,7 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     const adapter = getAdapter(start.harness);
     const { turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv, input, restore } = start;
     // Missing from a control plane that does not know of models and modes.
-    const { model = null, reasoningEffort = null, permissionMode = 'ask', backgroundSeconds } = start;
+    const { model = null, reasoningEffort = null, permissionMode = 'ask' } = start;
     const context = {
       ...{ turnId, harnessSessionId, toolRules, gatewayUrl, secretEnv },
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir },
@@ -66,7 +66,6 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     control.signal.throwIfAborted();
     const turn = {
       ...{ ...context, input, restore, ...(images && { images }), ...(note !== undefined && { note }) },
-      ...(backgroundSeconds !== undefined && { backgroundMs: backgroundSeconds * 1_000 }),
     };
     events = adapter.run(turn, control)[Symbol.asyncIterator]();
     for (;;) {

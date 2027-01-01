@@ -1,6 +1,7 @@
-import type { Message } from '@yoke/contracts';
+import type { ControlFrame, Message, TurnChoice } from '@yoke/contracts';
 import {
   getActivity,
+  getJoinedChoice,
   getSession,
   getTurnInput,
   listUnfinishedTurns,
@@ -11,10 +12,12 @@ import {
   type Trx,
   type Turn,
 } from '@yoke/db';
-import { isTurnActive, joinOf, messageAbout } from '@yoke/domain';
+import { isSameChoice, isTurnActive, joinOf, messageAbout } from '@yoke/domain';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
+import type { ApiConfig } from '../config.ts';
 import { refuseForCost } from '../cost-budgets.ts';
 import { loadSettings, type SettingsConfig } from '../settings.ts';
+import { choiceForAgent, GATEWAY_TOOL_RULE } from '../turn-choice.ts';
 import { failTurn } from '../turns.ts';
 
 /** What the agent is told of a message: what it is about comes first. */
@@ -31,67 +34,81 @@ export async function textOf(
   return messageAbout(activity, await readActivityTexts(trx, tenant, place), body);
 }
 
-export interface LateMessages {
-  /** For the agent of this turn, in order. `messageId` names the message, `turnId` the turn that it waits for. */
-  into: string;
-  messages: { turnId: string; messageId: string; text: string }[];
-  /** One that only a turn of its own can answer waits for the end of the turn that runs. */
-  finish: boolean;
+export interface DueMessage {
+  /** The turn that the message waits for. */
+  waitingTurnId: string;
+  frame: Extract<ControlFrame, { type: 'turn.message' }>;
 }
 
 /**
- * What becomes of the messages that wait while a turn runs (ADR 0051): the agent gets it in that turn, once it
- * has nothing to do or when a person does not want to wait, or the turn is to end soon. Undefined: no turn
- * runs, or nothing is due.
+ * The messages that the agent of the running turn is to get now, in order (ADR 0051): all that wait once it
+ * has nothing to do, and before that the ones for which a person does not want to wait. The others wait for
+ * the agent, and never for what runs in the background.
  */
 export async function lateMessages(
   trx: Trx,
   binding: RuntimeBinding,
   {
     config,
-    takesMessages,
     redeliver,
     now,
-  }: { config: SettingsConfig; takesMessages: boolean; redeliver: boolean; now: Date },
-): Promise<LateMessages | undefined> {
+  }: { config: SettingsConfig & Pick<ApiConfig, 'YOKE_DEV_TOOL_RULES'>; redeliver: boolean; now: Date },
+): Promise<DueMessage[]> {
   const { sessionId, generation } = binding;
   await lockSession(trx, binding, sessionId);
   const turns = await listUnfinishedTurns(trx, binding, sessionId);
   const active = turns.find((turn) => isTurnActive(turn.status) && turn.generation === generation);
   const queued = turns.filter(({ status }) => status === 'queued');
-  if (!active || queued.length === 0) return undefined;
+  if (!active || queued.length === 0) return [];
   const session = await getSession(trx, binding, sessionId);
-  if (!session) return undefined;
-  const supported = takesMessages && getHarnessAdapter(session.harness).capabilities().background.messages;
+  if (!session || !getHarnessAdapter(session.harness).capabilities().background.messages) return [];
+  const { status } = active;
   const running = {
-    ...active,
+    status,
     waiting: active.waitingSince !== null,
     stopping: active.interruptRequestedAt !== null,
   };
-  const due: LateMessages = { into: active.id, messages: [], finish: false };
+  let choice: TurnChoice = (await getJoinedChoice(trx, binding, active.id)) ?? active;
+  /** The agent was given one that it has not read yet. */
+  let unread = false;
+  /** One waits, which only those overtake for which a person wants it. */
+  let held = false;
+  const due: DueMessage[] = [];
   for (const turn of queued) {
-    const hurried = turn.sendNowAt !== null;
-    // Nothing overtakes one that waits for its own turn, unless a person wants it to.
-    if (due.finish && !hurried) continue;
-    if (turn.joinDeliveredAt !== null && !redeliver) continue;
-    const input = await getTurnInput(trx, binding, turn.id);
-    if (!input) continue;
-    const join = supported
-      ? joinOf({ ...turn, hurried, hasImages: (input.attachments ?? []).length > 0 }, running)
-      : 'never';
-    if (join === 'never') due.finish ||= redeliver || active.finishDeliveredAt === null;
-    if (join !== 'now') continue;
-    if (
-      turn.joinDeliveredAt === null &&
-      (await isRefused(trx, binding, { config, session, active, turn, now }))
-    ) {
+    const isGiven = turn.joinDeliveredAt !== null;
+    if (isGiven && !redeliver) {
+      choice = turn;
+      unread = true;
       continue;
     }
-    due.messages.push({
-      turnId: turn.id,
-      messageId: input.id,
-      text: await textOf(trx, binding, sessionId, input),
+    const hurried = turn.sendNowAt !== null;
+    const isDue =
+      (isGiven && !running.stopping) ||
+      (joinOf({ ...turn, hurried }, { ...running, ...choice }) === 'now' &&
+        (!held || hurried) &&
+        // What it chooses would count for the one before it, too.
+        (!unread || isSameChoice(turn, choice)));
+    const input = isDue ? await getTurnInput(trx, binding, turn.id) : undefined;
+    if (!input) {
+      held = true;
+      continue;
+    }
+    if (!isGiven && (await isRefused(trx, binding, { config, session, active, turn, now }))) continue;
+    const { attachments } = input;
+    const uses = choiceForAgent(config, session, turn);
+    due.push({
+      waitingTurnId: turn.id,
+      frame: {
+        type: 'turn.message',
+        turnId: active.id,
+        messageId: input.id,
+        text: await textOf(trx, binding, sessionId, input),
+        ...(attachments && { images: { turnId: turn.id, items: attachments } }),
+        choice: { ...uses, toolRules: [...uses.toolRules, GATEWAY_TOOL_RULE] },
+      },
     });
+    choice = turn;
+    unread = true;
   }
   return due;
 }

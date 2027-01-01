@@ -1,4 +1,5 @@
-import type { ActivityOutput, AgentAnswers } from '@yoke/contracts';
+import type { ActivityOutput, AgentAnswers, AgentChoice } from '@yoke/contracts';
+import type { TurnImage } from './adapter.ts';
 
 export type ApprovalDecision = 'allow' | 'deny';
 /** What became of something that a person was asked. `answers` when it was a question. */
@@ -11,6 +12,9 @@ export interface ApprovalAnswer {
 export interface LateMessage {
   id: string;
   text: string;
+  images?: readonly TurnImage[];
+  /** What the main agent uses from it on. Left out: as before. */
+  choice?: AgentChoice;
 }
 
 /** The error text of a turn that ended because it was interrupted. */
@@ -33,11 +37,6 @@ export interface TurnControl {
   stopActivity(activityId: string): void;
   /** Caller side. What an activity of the turn has written until now. Undefined: nothing is known of it. */
   readOutput(activityId: string, maxBytes: number): ActivityOutput | undefined;
-  /**
-   * Caller side. Another turn waits: this one ends as soon as its agents are done, whatever else runs.
-   * Safe to call more than once.
-   */
-  finishSoon(): void;
   /**
    * Caller side. The main agent reads it in this turn, which says so with `message.taken`. A repeat is
    * ignored. Nothing happens in a harness without `BackgroundSupport.messages`.
@@ -68,7 +67,6 @@ export interface MessageRequests {
 export interface ActivityRequests {
   stopActivity(activityId: string): void;
   readOutput(activityId: string, maxBytes: number): ActivityOutput | undefined;
-  finishSoon(): void;
 }
 
 export function createTurnControl(): TurnControl {
@@ -77,7 +75,6 @@ export function createTurnControl(): TurnControl {
   const waiting = new Map<string, (answer: ApprovalAnswer) => void>();
 
   let handler: ActivityRequests | undefined;
-  let finishing = false;
   const stops: string[] = [];
   let messages: MessageRequests | undefined;
   const early: ((handler: MessageRequests) => void)[] = [];
@@ -118,15 +115,9 @@ export function createTurnControl(): TurnControl {
       else stops.push(activityId);
     },
     readOutput: (activityId, maxBytes) => handler?.readOutput(activityId, maxBytes),
-    finishSoon: () => {
-      if (finishing) return;
-      finishing = true;
-      handler?.finishSoon();
-    },
     onRequest: (added) => {
       handler = added;
       for (const activityId of stops.splice(0)) added.stopActivity(activityId);
-      if (finishing) added.finishSoon();
     },
     sendMessage: (message) => {
       if (isNew(message)) {

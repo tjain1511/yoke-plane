@@ -35,7 +35,7 @@ const agent = (title: string, ...steps: unknown[]) => `/agent ${JSON.stringify({
 const command = (line: string) => `/background ${JSON.stringify({ command: line, seconds: 600 })}`;
 
 /** A session of the member with a runtime, and its first turn. */
-async function start(body: string) {
+async function start(body: string, change: object = {}) {
   const session = await api.createSession(member);
   const { machine, token } = await bootMachine(api, session.id);
   const { stop } = await startRuntime(api, token);
@@ -50,7 +50,7 @@ async function start(body: string) {
     await notifyMachine(api, machine);
     return accepted.turnId;
   };
-  const turnId = await send(body);
+  const turnId = await send(body, change);
   const events = async (): Promise<StoredSessionEvent[]> => {
     const rows = await api.db.owner
       .selectFrom('events')
@@ -97,10 +97,42 @@ describe('a message while the turn runs', () => {
     expect(await events()).toContainEqual({ v: 1, type: 'turn.joined', turnId: second, into: turnId });
     await until(async () => (await answers()).length === 2, 'the answer');
     expect((await activity('command-1'))?.status).toBe('running');
-    // One for another model waits until nothing runs, so the command ends.
-    const third = await send('Think harder', { model: 'fake-deep' });
-    await status(third, 'completed');
-    expect(await activity('command-1')).toMatchObject({ status: 'cancelled', ending: 'next_message' });
+    // Whatever it wants: the agent changes, and the command does not notice.
+    const third = await send('/model', { model: 'fake-deep' });
+    await status(third, 'joined');
+    await until(async () => (await answers()).at(-1)?.startsWith('Model: fake-deep') === true, 'the model');
+    const fourth = await send('/mode', { permissionMode: 'plan' });
+    await status(fourth, 'joined');
+    await until(async () => (await answers()).at(-1) === 'Mode: plan', 'the mode');
+    expect((await activity('command-1'))?.status).toBe('running');
+    expect((await turn(turnId)).status).toBe('running');
+  });
+
+  it('does not wait for a subagent, even for one that asks for something', async () => {
+    const { send, waiting, status, answers, activity, path } = await start(
+      agent('Look', { server: 'other', tool: 'write' }, 'done'),
+      { permissionMode: 'ask' },
+    );
+    await waiting();
+    const open = async () => (await member.get<{ items: Approval[] }>(path('approvals'))).body.items;
+    await until(async () => (await open()).length === 1, 'what it asks');
+    await status(await send('Hello'), 'joined');
+    await until(async () => (await answers()).some((text) => text === 'Echo: Hello'), 'the answer');
+    expect((await activity('agent-1'))?.status).toBe('running');
+    expect(await open()).toHaveLength(1);
+  });
+
+  it('gives the agent several at once, and one with another choice after those before it', async () => {
+    const { send, status, turnId, turn, answers, events } = await start(`${command('serve')}\n/slow 1`);
+    await until(async () => (await events()).some(({ type }) => type === 'message.delta'), 'its work');
+    const second = await send('/model', { model: 'fake-deep' });
+    const third = await send('/model', { model: 'fake-standard' });
+    await status(third, 'joined');
+    expect((await turn(second)).status).toBe('joined');
+    await until(async () => (await answers()).length >= 3, 'the answers');
+    const models = (await answers()).filter((text) => text.startsWith('Model:'));
+    expect(models.map((text) => text.split(',')[0])).toEqual(['Model: fake-deep', 'Model: fake-standard']);
+    expect((await turn(turnId)).status).toBe('running');
   });
 
   it('waits for the agent, unless a person wants it to be read after the step', async () => {

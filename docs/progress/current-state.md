@@ -6,9 +6,15 @@ _Last updated: 2027-01-01._
 
 A paused machine wakes from **Terminal**, **Desktop**, the status in the header, the panel, the conversation or the menu of a session. One that is gone is replaced after a question, and **Pause now** pauses early. **Clear conversation** (`/clear`) lets the agent start over on the same machine ([decision 0050](../architecture/decisions/0050-machines-without-messages.md)). Checked with the fake harness and the local provider: tests of the domain, the API, the worker and the web app, two end-to-end scenarios and a step of the browser walk-through. For Claude Code, Codex and Antigravity only what their adapters start after a clear is tested, not a real CLI. Not verified: any real provider. By their capabilities Daytona and AWS EC2 can wake, and Railway can only start a new machine. Not on the hosted installation.
 
+## Background work, second part (2027-01-01)
+
+A message goes to the main agent while subagents and commands run, whatever it contains, and ends none of them; Stop ends the main agent alone, except with Antigravity. The list has only what runs now. Migration: messages during turns. Checked with the real CLIs and a stand-in model (`background.live.test.ts`: a command goes on through four messages in three permission modes, for each harness) and with the scripted harness. Not verified: real models for this part.
+
+The first part was looked at on the hosted installation with real models: with Claude Code and with Codex a subagent and a command were listed, the output followed, a reload kept the view, Stop ended both and the process on the machine, and a process that an earlier turn left was shown and ended. Not with Antigravity, whose account had no quota left.
+
 ## Background work, first part (2027-01-01)
 
-The Overview of the session panel begins with **Background** while something runs: subagents and commands with what they do, and processes that an earlier turn left. Each agent and command has a view of its own. A command shows its output from the machine, up to 1 MiB, until its turn ends. See [decision 0051](../architecture/decisions/0051-background-work.md), which also has what each harness can do, found out with the real CLIs and a stand-in model. No migration. Not verified: real sessions with a real account, Safari, Firefox and a real phone. Not built yet: messages to the main agent while background work runs, and taking over a subagent.
+The Overview of the session panel begins with **Background** while something runs: subagents and commands with what they do, and processes that an earlier turn left. Each agent and command has a view of its own. A command shows its output from the machine, up to 1 MiB, until its turn ends. See [decision 0051](../architecture/decisions/0051-background-work.md), which also has what each harness can do, found out with the real CLIs and a stand-in model. No migration. Not verified: Safari, Firefox and a real phone.
 
 ## Review of the shared browser and the OAuth client secrets (2027-01-01)
 
@@ -367,7 +373,7 @@ On `feat/plugins` (M20, 2026-12-31): `plugins.live.test.ts` (21 tests) passes wi
 - An api outage longer than `YOKE_RUNTIME_SILENCE_SECONDS` (60 s) while the worker stays up looks like silent runtimes, so all running machines are given up. Sessions continue on new machines, but running turns fail.
 - A resume token lasts 24 hours at most. A runtime that stays connected or paused for longer cannot reconnect, and its machine is then given up.
 - The reconciler keeps provider credentials in memory for `YOKE_CREDENTIAL_CACHE_SECONDS` (300) and audits its use of each at most once an hour. The hour is counted by each worker process, so a restart writes one more entry.
-- A command that an agent detaches itself, with `&` or `nohup`, is not shown among what runs in a session and is not ended by the next message: no harness reports it. `gpt-6-luna` did that by itself when it was asked for something "in the background".
+- A command that an agent detaches itself, with `&` or `nohup`, is only shown as a process of the machine: no harness reports it. `gpt-6-luna` did that by itself when it was asked for something "in the background".
 - Commands that Codex runs on Daytona do not find `node` and `codex` by name (seen 2026-12-30): it runs them with `/bin/sh -lc`, and a login shell takes the `PATH` of the image. They are in `/opt/yoke/harness/bin` and `/opt/yoke/node-<version>/bin`. The terminal of a session had the same fault; that is corrected in `apps/runtime/src/terminal.ts`, not yet on the installation.
 - A session keeps its harness account. Once that is removed, its turns fail and the conversation needs a new session.
 - Harness accounts with API keys were tested with fakes only. Stored subscriptions of Claude Code and Codex ran for real.

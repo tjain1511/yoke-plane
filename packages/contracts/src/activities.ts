@@ -23,9 +23,8 @@ export const ActivityEnding = z.enum([
   'stopped_by_agent',
   /** A person stopped the turn, and everything in it. */
   'interrupted',
-  /** The next message came, for which the agent has to be free. */
+  /** Of before ADR 0051, when the next message and the idle time ended commands. Nothing does that any more. */
   'next_message',
-  /** Nothing but commands was left, for longer than the session lets them keep its machine awake. */
   'time_limit',
   /** The turn was over, and the harness does not say how the activity ended. */
   'turn_ended',

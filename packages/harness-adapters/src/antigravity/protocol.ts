@@ -1,18 +1,20 @@
-import type { AgentQuestion, ModelUsage, ReasoningEffort, ToolRule } from '@yoke/contracts';
+import type { AgentChoice, AgentQuestion, ModelUsage } from '@yoke/contracts';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import type { TurnImage } from '../adapter.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
 import type { ActivityEnd } from '../cli/running-activities.ts';
-import { DENIED_BY_POLICY, NOT_IN_PLAN_MODE, type ToolCall } from '../cli/turn-output.ts';
+import { DENIED_BY_POLICY, NOT_IN_PLAN_MODE, type ToolCall, type Verdict } from '../cli/turn-output.ts';
 import { TurnInterruptedError } from '../control.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { toolCall, type Args } from './calls.ts';
 import { toolsKnown } from './connectors.ts';
 import { byModel, commandEnd, Conversations, nothingUsed } from './conversations.ts';
 import { limitOf, parseUsage, planOf, USAGE_ARGS } from './limits.ts';
-import { chosenModel, offeredModels } from './models.ts';
+import { mayBeHeld } from './permissions.ts';
+import { chosenModel, type OfferedModels, offeredModels } from './models.ts';
 import { commandResult, readsOwnFile, savedResult, textArg } from './results.ts';
 
 /** How often its own records are read, for what the protocol does not say. */
@@ -23,6 +25,18 @@ const GO_ON = 'The last action was declined. Do not try it again. Go on without 
 const MOST_REFUSALS = 25;
 const MODEL_ERROR = /^\s*⚠ agent executor error:\s*/;
 
+/** What the CLI tells a hook before a tool. */
+const BeforeTool = z.object({
+  conversationId: z.string(),
+  rootConversationId: z.string(),
+  toolCall: z.object({
+    id: z.string(),
+    name: z.string(),
+    args: z.record(z.string(), z.unknown()).default({}),
+  }),
+});
+/** For the protocol to tell of a call that a hook asks about, which come on different ways. */
+const TOLD_MS = 1_000;
 const RequestId = z.union([z.string(), z.number()]);
 type RequestId = z.infer<typeof RequestId>;
 const Response = z.object({
@@ -90,9 +104,7 @@ export interface AntigravityTurn {
   home: string;
   /** The conversation to continue, or null for a new one. */
   sessionId: string | null;
-  model: string | null;
-  effort: ReasoningEffort | null;
-  rules: readonly ToolRule[];
+  choice: AgentChoice;
   /** The MCP servers whose tools the CLI has to know before the message. */
   servers: readonly string[];
   /** Signed in with a plan, which has limits. */
@@ -115,6 +127,8 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   const calls = new Map<string, OpenCall>();
   /** Calls whose refusal has its reason already. */
   const answered = new Set<string>();
+  /** Calls that were allowed before the CLI asked about them, by its own ID. */
+  const allowed = new Set<string>();
   /** Commands that a person stopped. */
   const stopped = new Set<string>();
   /** What the answers of the main agent used, in their order, and the last count of the CLI. */
@@ -123,6 +137,8 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   let message: { id: string | undefined; text: string } | undefined;
   let session: string | undefined;
   let defaultModel: string | null = null;
+  let offered: OfferedModels | undefined;
+  let rules = turn.choice.toolRules;
   let nextId = 0;
   /** The prompt that the CLI works on. It answers one at once when another comes. */
   let prompting = false;
@@ -166,6 +182,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   /** What the agent goes on about, once a prompt is over. */
   const goesOn = () => {
     idleSince = 0;
+    broken = false;
     for (const id of expected) activities.followedUp(id);
     expected.clear();
     activities.working();
@@ -240,7 +257,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
 
   const timer = setInterval(() => {
     readRecords();
-    if (!conversations.idle) idleSince = 0;
+    if (!conversations.idle || broken) idleSince = 0;
     // Its words may still be on their way when they are in the record.
     else if (++idleSince >= 2 && (prompting ? activities.any || abandoned : session !== undefined)) {
       settleMessage();
@@ -303,8 +320,8 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     if (id === null) throw new Error('Antigravity did not name its session');
     output.session(id);
     conversations.open(id, turn.sessionId !== null);
-    const offered = offeredModels(opened);
-    const modelId = chosenModel(turn.model, turn.effort, offered);
+    offered = offeredModels(opened);
+    const modelId = chosenModel(turn.choice.model, turn.choice.reasoningEffort, offered);
     if (modelId !== null) await request('session/set_model', { sessionId: id, modelId });
     defaultModel = modelId ?? offered?.models.currentModelId ?? null;
     await Promise.all(turn.servers.map((server) => toolsKnown(turn.home, server, closing.signal)));
@@ -316,29 +333,68 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
         })
         .catch(() => undefined);
     }
-    const images = turn.images.map(async ({ path, mediaType }) => ({
-      type: 'image',
-      mimeType: mediaType,
-      data: await readFile(path, 'base64'),
-    }));
-    const text = plainText(turn.text);
-    const parts = [...(await Promise.all(images)), ...(text === '' ? [] : [{ type: 'text', text }])];
-    const conversation = converse(parts);
+    const conversation = converse(await partsOf(turn.text, turn.images));
     begun();
     await conversation;
   };
 
+  /** The agent broke off, and does nothing until it gets another message. */
+  let broken = false;
   const working = async (work: Promise<void>) => {
+    broken = false;
     try {
       await work;
     } catch (error) {
       if (error instanceof TurnInterruptedError) throw error;
       const words = error instanceof Error ? error.message : 'unknown error';
       const limit = limitOf(words);
-      io.finish({ ok: false, error: reasonOf(words), ...(limit && { limit }) });
+      failure = undefined;
+      broken = true;
+      activities.failed({ ok: false, error: reasonOf(words), ...(limit && { limit }) });
     }
   };
   io.background(() => working(run()));
+
+  /** One that the login does not have is not worth the work in the background: it stays with its model. */
+  const choose = async ({ model, reasoningEffort, toolRules }: AgentChoice) => {
+    rules = toolRules;
+    try {
+      const modelId = chosenModel(model, reasoningEffort, offered) ?? offered?.models.currentModelId;
+      if (modelId !== undefined) await request('session/set_model', { sessionId: session, modelId });
+    } catch (error) {
+      const words = error instanceof Error ? error.message : 'unknown error';
+      output.message(`The model stays as it was. ${words}`);
+    }
+  };
+
+  const ownFile = ({ server, tool, args }: OpenCall['call']) =>
+    readsOwnFile(tool, args, turn.home) && toolEffect(rules, server, tool) !== 'deny';
+
+  /** The protocol names a call of a subagent after both. */
+  const callOf = (agent: string | undefined, id: string, known: OpenCall['call']): ToolCall =>
+    agent === undefined
+      ? known
+      : { ...known, callId: conversations.callOf(agent, `${agent}:${id}`, known), activityId: agent };
+
+  const authorize = async (input: JsonObject): Promise<Verdict> => {
+    const asked = BeforeTool.safeParse(input);
+    // The CLI then asks by itself, as it does when a hook fails.
+    if (!asked.success) return { allow: true };
+    const { conversationId, rootConversationId, toolCall: started } = asked.data;
+    const known = toolCall(started.id, started.name, started.args);
+    if (!mayBeHeld(known) || ownFile(known)) return { allow: true };
+    const agent = conversationId === rootConversationId ? undefined : conversationId;
+    if (agent === undefined) {
+      const until = Date.now() + TOLD_MS;
+      while (!calls.has(started.id) && Date.now() < until) await sleep(10);
+      settleMessage();
+    }
+    const call = callOf(agent, started.id, known);
+    const verdict = await output.authorize(call);
+    if (verdict.allow) allowed.add(started.id);
+    else answered.add(call.callId);
+    return verdict;
+  };
 
   const onPermission = (id: RequestId, params: unknown) => {
     const asked = Permission.safeParse(params);
@@ -354,18 +410,12 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     const own = from === undefined || from === session ? [] : [undefined, from, toolCallId];
     const [, agent, inner] = OF_AGENT.exec(toolCallId) ?? own;
     const known = toolCall(toolCallId, name, rawInput);
-    const call: ToolCall =
-      agent === undefined || inner === undefined
-        ? known
-        : { ...known, callId: conversations.callOf(agent, toolCallId, known), activityId: agent };
-    if (agent === undefined) settleMessage();
-    if (
-      readsOwnFile(known.tool, known.args, turn.home) &&
-      toolEffect(turn.rules, known.server, known.tool) !== 'deny'
-    ) {
+    if (allowed.delete(inner ?? toolCallId) || ownFile(known)) {
       respond({ outcome: 'selected', optionId: 'allow' });
       return;
     }
+    const call = callOf(agent, inner ?? toolCallId, known);
+    if (agent === undefined) settleMessage();
     io.background(async () => {
       try {
         const { allow } = await output.authorize(call);
@@ -419,7 +469,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       output.toolCompleted(id, { ok: true, ...full });
     } else {
       if (text?.startsWith('permission check failed') && !answered.has(id)) {
-        const denied = toolEffect(turn.rules, call.server, call.tool) === 'deny';
+        const denied = toolEffect(rules, call.server, call.tool) === 'deny';
         output.refuse(call, denied ? DENIED_BY_POLICY : NOT_IN_PLAN_MODE);
       }
       output.toolCompleted(id, { ok: false, error: notRun(text) });
@@ -509,15 +559,18 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       if (!prompting) io.finish({ ok: false, error: 'interrupted' });
     },
     // With a prompt open it is read after the step that the agent is at.
-    message: ({ text }, taken) => {
+    message: ({ text, images, choice }, taken) => {
       io.background(async () => {
         await begins;
+        const parts = await partsOf(text, images);
+        if (choice) await choose(choice);
         idleSince = 0;
-        const answer = working(converse([{ type: 'text', text: plainText(text) }]));
+        const answer = working(converse(parts));
         taken();
         await answer;
       });
     },
+    authorize,
     messageActivity: (id, text) => {
       toAgent(id, () => {
         // Its end is in the records too.
@@ -537,6 +590,16 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
  * the session or answer in place of the agent. Something that nobody sees in front of it prevents that.
  */
 export const plainText = (text: string): string => (/^\s*\//.test(text) ? `\u200b${text}` : text);
+
+async function partsOf(message: string, images: readonly TurnImage[] = []): Promise<object[]> {
+  const files = images.map(async ({ path, mediaType }) => ({
+    type: 'image',
+    mimeType: mediaType,
+    data: await readFile(path, 'base64'),
+  }));
+  const text = plainText(message);
+  return [...(await Promise.all(files)), ...(text === '' ? [] : [{ type: 'text', text }])];
+}
 
 /** Google refuses a login that was revoked, or not used for six months. Its own words do not say so. */
 const reasonOf = (error: string): string =>

@@ -1,9 +1,10 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { type Activity, ActivityOutput, BackgroundProcess, page, SessionListItem } from '@yoke/contracts';
 import { beforeAll, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 import { EventStream } from '../support/event-stream.ts';
-import { IDLE, PROMPT, START, until } from '../support/settings.ts';
+import { CLOCK_DELAY, IDLE, PROMPT, START, until } from '../support/settings.ts';
 
 let member: Browser;
 beforeAll(async () => {
@@ -59,7 +60,54 @@ it('shows what runs next to the agent, live and to whoever opens the session lat
   expect(conversation.stream.all('activity.output').at(-1)?.tail).toMatch(/line \d+\n$/);
 });
 
-it('stops one, ends a forgotten command after the idle time, and none outlives its machine', async () => {
+const isRunning = (conversation: Conversation) =>
+  [...newest(conversation).values()].filter(({ status }) => status === 'running').map(({ id }) => id);
+const joined = (conversation: Conversation, turnId: string) =>
+  conversation.stream.next('turn.joined', START, (event) => event.turnId === turnId);
+const says = (conversation: Conversation, text: string) =>
+  conversation.stream.next('message.completed', PROMPT, ({ message }) => message.body.includes(text));
+
+/** Three messages while a command and a subagent run, with a reload in between, and then both end by themselves. */
+async function talkMeanwhile(conversation: Conversation, turnId: string) {
+  const both = ['agent-1', 'command-2'];
+  for (const [index, change] of [{}, { model: 'fake-deep' }, { permissionMode: 'plan' } as const].entries()) {
+    const body = `meanwhile ${String(index)}`;
+    expect((await joined(conversation, await conversation.send(body, change))).into).toBe(turnId);
+    await says(conversation, `Echo: ${body}`);
+    expect(isRunning(conversation).sort()).toEqual(both);
+    if (index !== 1) continue;
+    const again = await opened(conversation);
+    expect(again.activities.map(({ status }) => status)).toEqual(['running', 'running']);
+    expect(again.activeTurn).toMatchObject({ id: turnId, status: 'running' });
+  }
+  await conversation.turnEnd(turnId, 40);
+  expect(newest(conversation).get('agent-1')).toMatchObject({ ending: 'finished', result: 'Seen' });
+  expect(newest(conversation).get('command-2')).toMatchObject({ ending: 'finished', exitCode: 0 });
+}
+const LONG = [agent('Look', { wait: 25 }, 'Seen'), command('pnpm test', 25)];
+
+it('answers messages while a command and a subagent run, which both go on and finish', async () => {
+  const conversation = await Conversation.start(member, LONG.join('\n'));
+  const turnId = await conversation.firstTurn();
+  await waits(conversation);
+  await talkMeanwhile(conversation, turnId);
+  const { activeTurn, activities } = await opened(conversation);
+  expect(activeTurn).toBeNull();
+  expect(activities.map(({ ending }) => ending)).toEqual(['finished', 'finished']);
+});
+
+it('stops the agent alone, after which the same is true', async () => {
+  const conversation = await Conversation.start(member, [...LONG, '/slow 60'].join('\n'));
+  const turnId = await conversation.firstTurn();
+  await until('both to run', START, () => isRunning(conversation).length === 2);
+  const stop = `${conversation.path}/turns/${turnId}/interrupt`;
+  expect(await member.refusal(stop, post({ keepBackground: true }))).toBe('ok');
+  const { stopped } = await waits(conversation);
+  expect(stopped).toBe(true);
+  await talkMeanwhile(conversation, turnId);
+});
+
+it('ends a command when a person says so, or with its machine, and not because nothing else happens', async () => {
   const conversation = await Conversation.start(
     member,
     [command('pnpm dev', 600), command('pnpm watch', 600)].join('\n'),
@@ -68,24 +116,19 @@ it('stops one, ends a forgotten command after the idle time, and none outlives i
   await waits(conversation);
   const stop = `${conversation.path}/turns/${turnId}/activities/command-1/stop`;
   expect(await member.refusal(stop, post())).toBe('ok');
-  await conversation.turnEnd(turnId, IDLE + START);
+  await until('the end of one', PROMPT, () => isRunning(conversation).length === 1);
   expect(newest(conversation).get('command-1')).toMatchObject({ ending: 'stopped_by_user' });
-  expect(newest(conversation).get('command-2')).toMatchObject({ ending: 'time_limit' });
   expect(await member.refusal(stop, post())).toBe('409 activity_not_stoppable');
 
-  // Another message ends a server, and waits for a subagent.
-  const second = await conversation.send([agent('Look', { wait: 1 }, 'Seen'), command('x', 600)].join('\n'));
-  await conversation.stream.next('activity.updated', PROMPT, (event) => event.turnId === second);
-  expect(await conversation.ask('next')).toBe('Echo: next');
-  expect(newest(conversation).get('agent-1')).toMatchObject({ status: 'completed', result: 'Seen' });
-  expect(newest(conversation).get('command-2')).toMatchObject({ turnId: second, ending: 'next_message' });
+  // A machine with nothing to do would be paused by then.
+  await sleep((IDLE + CLOCK_DELAY) * 1_000);
+  expect((await conversation.session()).machine).toMatchObject({ status: 'running', generation: 1 });
+  expect(isRunning(conversation)).toEqual(['command-2']);
 
-  const third = await conversation.send(command('pnpm dev', 600));
-  await conversation.stream.next('activity.updated', PROMPT, (event) => event.turnId === third);
   await conversation.end();
-  await conversation.turnEnd(third);
-  expect(newest(conversation).get('command-1')).toMatchObject({
-    ...{ turnId: third, status: 'cancelled', ending: 'machine_ended' },
+  await conversation.turnEnd(turnId);
+  expect(newest(conversation).get('command-2')).toMatchObject({
+    ...{ status: 'cancelled', ending: 'machine_ended' },
   });
 });
 

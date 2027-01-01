@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HarnessEvent } from '@yoke/contracts';
+import type { AgentChoice, HarnessEvent } from '@yoke/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeHarness, createTurnControl, type TurnControl, type TurnInput } from '../index.ts';
 
@@ -52,7 +52,7 @@ describe('progress', () => {
       agentState: () => undefined,
     };
     const running = new RunningActivities(output as never, () => undefined, {
-      ...{ followUpMs: 1, outputMs: 1, limitMs: 1_000_000 },
+      ...{ followUpMs: 1, outputMs: 1 },
     });
     running.started({
       ...{ id: 'a', kind: 'subagent', title: 'A', detail: null, callId: null, parentId: null },
@@ -134,6 +134,34 @@ describe('the scripted harness', () => {
     // In front of what was still to do.
     expect(typesOf(between).indexOf('took it')).toBe(1);
     expect(typesOf(between)).toHaveLength(4);
+  });
+
+  it('has a command and an agent that outlive every message', async () => {
+    const sent = ['one', '/model', '/mode'];
+    const choice: AgentChoice = {
+      ...{ model: 'fake-deep', reasoningEffort: null, permissionMode: 'plan' },
+      toolRules: [],
+    };
+    const events = await play(
+      [
+        line('background', { command: 'serve', seconds: 3 }),
+        line('agent', { title: 'Look', do: [{ wait: 2 }, 'found it'] }),
+      ].join('\n'),
+      (event, control) => {
+        if (event.type !== 'agent.state' || event.state !== 'waiting') return;
+        const text = sent.shift();
+        if (text !== undefined) control.sendMessage({ id: text, text, ...(text !== 'one' && { choice }) });
+      },
+    );
+    const ends = events.flatMap((event) => (event.type === 'activity.ended' ? [event.ending] : []));
+    expect(ends).toEqual(['finished', 'finished']);
+    const lastAnswer = events.findIndex(
+      (event) => event.type === 'message.completed' && event.text === 'Mode: plan',
+    );
+    expect(lastAnswer).toBeGreaterThan(0);
+    expect(events.findIndex((event) => event.type === 'activity.ended')).toBeGreaterThan(lastAnswer);
+    expect(typesOf(events).join()).toContain('Model: fake-deep');
+    expect(typesOf(events).at(-1)).toBe('Look is done: found it');
   });
 
   it('stops alone, while its agent goes on and hears what a person says', async () => {

@@ -1,10 +1,11 @@
-import { readFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
+import type { AgentChoice, PermissionMode } from '@yoke/contracts';
 import type { HarnessAdapter, TurnContext, TurnInput } from '../adapter.ts';
 import { harnessHome, writeHomeFiles } from '../cli/home.ts';
 import { filesShown, onlyReads } from '../cli/reading.ts';
 import { nativeEvents, pluginServers, writePlugins, writeServers } from '../cli/plugins.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
+import type { JsonObject } from '../cli/json-lines.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
 import { runsUnattended } from '../tool-rules.ts';
 import { fileLogin, missingLogin } from '../cli/login.ts';
@@ -14,7 +15,7 @@ import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
 import { cliVersion } from '../cli/version.ts';
 import { CLAUDE_CODE_MODELS } from './models.ts';
 import { HOOK_EVENTS, NATIVE_PLUGINS, writeNativePlugins } from './plugins.ts';
-import { connectClaudeCode, QUESTIONS, type UserContent } from './protocol.ts';
+import { connectClaudeCode, contentOf, QUESTIONS } from './protocol.ts';
 
 const KIND = 'claude-code';
 const NAME = { label: 'Claude Code', binary: 'claude' };
@@ -38,22 +39,35 @@ const askAboutAll = (turn: TurnContext) => ({
   disableSkillShellExecution: true,
 });
 
+/** For a mode in which the platform decides about everything. */
+const asking = (turn: TurnContext, permissionMode: PermissionMode): { mode: string; settings: JsonObject } =>
+  permissionMode === 'plan'
+    ? // Without it a model would decide what is safe while planning.
+      { mode: 'plan', settings: { ...askAboutAll(turn), useAutoModeDuringPlan: false } }
+    : { mode: 'manual', settings: askAboutAll(turn) };
+
 /** How a turn is told what it may do. Nothing asks in `bypassPermissions`, except where a repository says so. */
 function permissionArgs(turn: TurnInput): string[] {
-  const settings = (mode: string, value: object) => [
-    ...['--permission-mode', mode, '--settings', JSON.stringify(value)],
-  ];
-  if (turn.permissionMode === 'plan') {
-    return settings('plan', {
-      ...askAboutAll(turn),
-      // A model would decide what is safe while planning.
-      useAutoModeDuringPlan: false,
-    });
-  }
   // Claude Code refuses to start in this mode as root. It then asks, and the rules allow.
-  if (runsUnattended(turn) && process.getuid?.() !== 0) return settings('bypassPermissions', {});
-  return settings('manual', askAboutAll(turn));
+  const { mode, settings } =
+    runsUnattended(turn) && process.getuid?.() !== 0
+      ? { mode: 'bypassPermissions', settings: {} }
+      : asking(turn, turn.permissionMode);
+  return ['--permission-mode', mode, '--settings', JSON.stringify(settings)];
 }
+
+/** What tells a process that runs to go on with another choice. The next step is the first to have it. */
+const change =
+  (turn: TurnContext) =>
+  ({ model, reasoningEffort, permissionMode }: AgentChoice): JsonObject[] => {
+    // Never back to `bypassPermissions`: where nothing is held back, the rules answer with the same.
+    const { mode, settings } = asking(turn, permissionMode);
+    return [
+      { subtype: 'set_model', model: model ?? 'default' },
+      { subtype: 'apply_flag_settings', settings: { ...settings, effortLevel: reasoningEffort } },
+      { subtype: 'set_permission_mode', mode },
+    ];
+  };
 
 const textOf = (args: unknown, name: string): string => {
   const value: unknown = typeof args === 'object' && args !== null ? Reflect.get(args, name) : undefined;
@@ -64,7 +78,7 @@ const textOf = (args: unknown, name: string): string => {
 const savesPlan =
   (turn: TurnContext) =>
   ({ tool, args }: Pick<ToolCall, 'tool' | 'args'>): boolean => {
-    if (turn.permissionMode !== 'plan' || !['Write', 'Edit'].includes(tool)) return false;
+    if (!['Write', 'Edit'].includes(tool)) return false;
     const plans = join(harnessHome(turn, KIND), '.claude', 'plans');
     return dirname(normalize(textOf(args, 'file_path'))) === plans;
   };
@@ -147,7 +161,7 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
         },
         async ({ text, hooks }) => {
           if (!LOGIN_VARIABLES.some((name) => turn.secretEnv[name])) missingLogin(NAME, LOGIN_VARIABLES);
-          const content = await contentOf(turn, text);
+          const content = await contentOf(turn.images, text);
           return {
             name: NAME,
             args: args(turn),
@@ -156,23 +170,14 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
               {},
             ),
             connect: (io) =>
-              connectClaudeCode(io, content, savesPlan(turn), { hooks, events: nativeEvents(turn) }),
+              connectClaudeCode(io, content, {
+                ...{ hooks, events: nativeEvents(turn), permissionMode: turn.permissionMode },
+                ...{ savesPlan: savesPlan(turn), change: change(turn) },
+              }),
           };
         },
       ),
   };
-}
-
-/** Images go in front of the text, where the vendor advises to have them. The API takes no empty text. */
-async function contentOf({ images = [] }: TurnInput, text: string): Promise<UserContent> {
-  if (images.length === 0) return text;
-  const blocks = await Promise.all(
-    images.map(async ({ path, mediaType }) => ({
-      type: 'image' as const,
-      source: { type: 'base64' as const, media_type: mediaType, data: await readFile(path, 'base64') },
-    })),
-  );
-  return [...blocks, ...(text === '' ? [] : [{ type: 'text' as const, text }])];
 }
 
 const args = (turn: TurnInput): string[] => {
