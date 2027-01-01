@@ -133,7 +133,7 @@ export async function pauseMachine(call: Action, session: Session): Promise<Sess
   const profile = await getSessionProviderProfile(trx, ctx, sessionId);
   const plan = planPause({
     sessionStatus: session.status,
-    machine: machine && machine.supersededAt === null ? machine.status : null,
+    machine: machine?.supersededAt === null ? machine.status : null,
     working: machine?.working ?? false,
     turns: (await listUnfinishedTurns(trx, ctx, sessionId)).map(({ status }) => status),
     // When it is not known, a pause could destroy the machine.
