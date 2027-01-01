@@ -512,7 +512,10 @@ describe('antigravity', () => {
     const { events } = await run(agy, {
       ...{ transcript: 'antigravity-agents', toolRules: [rule('*', '*', 'ask')], decide: 'allow' },
     });
-    expect(story(events)).toMatchInlineSnapshot(`
+    // The subagent works while the main agent waits, so neither has a place in the order of the other.
+    const ofAgent = /^(?: {2}|[+-] )/;
+    const all = story(events);
+    expect(all.filter((line) => ofAgent.test(line))).toMatchInlineSnapshot(`
       [
         "+ subagent "Reader"",
         "  said Looking.",
@@ -521,7 +524,13 @@ describe('antigravity', () => {
         "  tool.requested antigravity/list_dir",
         "  said Child report.",
         "- completed/finished null Child report.",
-        "text Waiting for it.",
+      ]
+    `);
+    expect(all.filter((line) => !ofAgent.test(line))).toMatchInlineSnapshot(`
+      [
+        "answer Waiting for it.",
+        "waiting",
+        "working",
         "answer All done.",
         "turn.completed",
       ]
