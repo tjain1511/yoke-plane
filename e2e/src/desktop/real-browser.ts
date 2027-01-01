@@ -83,6 +83,7 @@ const browserProcess = () =>
   processes().find(
     ({ command }) => command.includes(`--user-data-dir=${PROFILE}`) && !command.includes('--type='),
   );
+const firefox = () => processes().find(({ command }) => /^(\S*\/)?firefox /.test(command));
 const controller = () => processes().filter(({ command }) => /^\S*\/agent-browser( |$)/.test(command));
 
 interface Beat {
@@ -253,7 +254,7 @@ async function main(): Promise<void> {
 
   console.log('two commands at once, after a crash');
   if (isChromium) process.kill(Number(browserProcess()?.pid), 'SIGKILL');
-  else process.kill(Number(processes().find(({ command }) => command.startsWith('firefox'))?.pid), 'SIGKILL');
+  else process.kill(Number(firefox()?.pid), 'SIGKILL');
   await eventually('the end of the browser', () => desktop.browserPort === undefined);
   const both = await Promise.all([agent('open', `${SITE}/after-crash`), agent('tab')]);
   assert.deepEqual(
@@ -288,14 +289,12 @@ async function main(): Promise<void> {
   console.log('a setting takes the browser from agents');
   desktop.endAgentRequests();
   desktop.letAgentBrowse(false);
-  if (isChromium) {
-    await eventually('a browser without a port', () => {
-      const command = browserProcess()?.command;
-      return desktop.browserPort === undefined && command !== undefined && !command.includes('debugging');
-    });
-    spawn('xdg-open', [`${SITE}/person`], { stdio: 'ignore' }).unref();
-    note(`navigator.webdriver without a port: ${String((await pageSays('/person')).webdriver)}`);
-  }
+  await eventually('a browser without a port', () => {
+    const command = isChromium ? browserProcess()?.command : firefox()?.command;
+    return desktop.browserPort === undefined && command !== undefined && !command.includes('debugging');
+  });
+  spawn('xdg-open', [`${SITE}/person`], { stdio: 'ignore' }).unref();
+  note(`navigator.webdriver without a port: ${String((await pageSays('/person')).webdriver)}`);
   assert.match((await agent('tab')).text, /do not let agents/);
 
   const memory = processes()

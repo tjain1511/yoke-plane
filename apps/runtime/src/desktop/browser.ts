@@ -123,15 +123,14 @@ export class SessionBrowser {
       const { env, ...program } = await prepare();
       const { port } = await this.#serially(() => this.#open(program, env, webAddress(request.text)));
       // The older browser opens links through the tool.
-      return program.kind === 'firefox' ? String(port) : 'opened';
+      return program.kind === 'firefox' && port !== undefined ? String(port) : 'opened';
     }
     if (!this.#mayUse) return 'off';
     const ready = async () => {
       const { env, ...program } = await prepare();
       return this.#serially(async () => {
         // It was started while the agent was not allowed to use it.
-        if (this.#running?.program.kind === 'chromium' && this.#running.port === undefined)
-          await this.#quit();
+        if (this.#running && this.#running.port === undefined) await this.#quit();
         return String((await this.#open(program, env)).port);
       });
     };
@@ -186,11 +185,13 @@ export class SessionBrowser {
 
   /** The browser that is there, or a new one, with one more tab where there is an address. */
   async #open(program: Program, env: Record<string, string>, url?: string): Promise<Running> {
+    // Firefox takes no links from outside here. Without its port it has to start again with the link.
+    if (url && this.#running?.program.kind === 'firefox' && !this.#running.port) await this.#quit();
     const running = this.#running;
     if (!running) {
       if (this.#closed) throw new Error('the desktop is closed');
       return program.kind === 'firefox'
-        ? this.#startFirefox(program, env)
+        ? this.#startFirefox(program, env, url)
         : this.#startChromium(program, env, url);
     }
     if (url && running.program.kind === 'chromium') {
@@ -236,7 +237,8 @@ export class SessionBrowser {
   }
 
   /** Machines that were made with it keep it, with its profile. It always says that it is automated. */
-  async #startFirefox(program: Program, env: Record<string, string>): Promise<Running> {
+  async #startFirefox(program: Program, env: Record<string, string>, url?: string): Promise<Running> {
+    if (!this.#mayUse) return this.#spawn(program, [url ?? 'about:blank'], env, undefined);
     const running = this.#spawn(program, ['--remote-debugging-port', '0', 'about:blank'], env, undefined);
     try {
       const port = await said(running.child, /^WebDriver BiDi listening on ws:\/\/127\.0\.0\.1:(\d+)$/);
@@ -277,13 +279,9 @@ export class SessionBrowser {
     clearTimeout(killer);
   }
 
-  /** Where the agent may not use the browser, nothing listens. The tabs come back. */
+  /** Where the agent may not use the browser, nothing listens. The tabs of Chromium come back. */
   #withoutPort(): void {
-    const isWanted = () =>
-      !this.#mayUse &&
-      !this.shared.state.held &&
-      this.#running?.program.kind === 'chromium' &&
-      this.#running.port !== undefined;
+    const isWanted = () => !this.#mayUse && !this.shared.state.held && this.#running?.port !== undefined;
     if (!isWanted()) return;
     this.#serially(async () => {
       const running = this.#running;

@@ -185,7 +185,7 @@ mozilla() {
 {"policies": {
   "DisableAppUpdate": true, "DisableTelemetry": true, "DisableFirefoxStudies": true,
   "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
-  "SkipTermsOfUse": true, "NoDefaultBookmarks": true,
+  "SkipTermsOfUse": true, "NoDefaultBookmarks": true, "Homepage": {"StartPage": "previous-session"},
   "UserMessaging": {"ExtensionRecommendations": false, "FeatureRecommendations": false, "SkipOnboarding": true}
 }}
 POLICIES
