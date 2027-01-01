@@ -202,7 +202,9 @@ describe('delivering events', () => {
   });
 
   it('does not reach the services next to it', async () => {
-    const s = await subscribed({ url: 'https://postgres:5432/' });
+    // The database has a name or an address of this network wherever these tests run.
+    const { hostname } = new URL(process.env['TEST_DATABASE_URL'] ?? '');
+    const s = await subscribed({ url: `https://${hostname}:5432/` });
     s.h.deps.sendEvent = createEventSender({ allowPrivate: false, timeoutMs: 2_000 });
     await oneDelivery(s);
     await s.deliver();
