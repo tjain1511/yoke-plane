@@ -131,6 +131,17 @@ People connect their own account of a git host, and their sessions work in one r
 - Tokens from an OAuth sign-in are one secret per person. A sign-in belongs to the browser that started it: another person who follows the link back is refused, so nobody can be made to use an account that is not theirs. The answer must come from the issuer that was asked.
 - Authorization servers are found through addresses that connectors give, so every request to one is limited to public addresses (checked again when connecting), without redirects, in size and in time.
 
+## MCP servers on the machine
+
+A person can add MCP servers to the harness in a terminal, and turns use them. [0053](decisions/0053-mcp-servers-of-the-harness.md) has the decision and what it does not protect from.
+
+- Their tools follow the permission mode, like commands of the agent. They do not pass the gateway: no rules for single tools, no check of the address, no audit row for a call.
+- The agent is the same user of the machine. It can read the sign-ins of these servers, and can add a server itself.
+- What a repository names is not started. The owner of the session enables it after seeing what it runs, for one session and one definition, by its hash. The files that it runs are not part of the hash.
+- Servers of the platform win when names are the same, and names that look like tools of the gateway are refused.
+- The harness's login is not in their environment. What the machine reports about them has no headers and no values of variables.
+- `harness.machineServers` and `harness.repositoryServers` can be locked by an organization.
+
 ## Skills
 
 A skill is text and files that somebody wrote, and it speaks to the agent. [0041](decisions/0041-skills.md) has the decision.

@@ -267,6 +267,8 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - review · The settings in one layout: five groups beside the page, a page of their own on a phone, a search over pages and rules, and the same header, lists, forms and danger zone everywhere; no change of what they do (owner's request of 2026-12-31) — [settings-layout.md](../product/settings-layout.md). Checked with component tests and the demo in Chromium at desktop and phone width. Missing: a look on the hosted installation and on a real phone
 - review · The actions of a session in one menu, in the sidebar, in All sessions and in the bar of a session, and several sessions at once in All sessions (owner's request of 2026-12-31) — [navigation.md](../product/navigation.md). Only routes that existed. Missing: a look on the hosted installation and on a real phone
 - review · Waking a paused machine, starting a new one and pausing without a message, from the status, **Terminal**, **Desktop**, the panel and the menu of a session; and **Clear conversation** (`/clear`) (owner's requests) — [0050](../architecture/decisions/0050-machines-without-messages.md). Missing: real providers, a real harness after a clear, and a look on the hosted installation
+- review · MCP servers that a person adds to Claude Code on the machine work in chats, those of a repository are offered (owner's request) — [0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md). Missing: Codex, Antigravity, a real model, and a look on the hosted installation
+- todo · MCP servers that the harness connects to itself, with one sign-in per person for all sessions (owner's request) — 0053
 
 ## M4 onwards
 

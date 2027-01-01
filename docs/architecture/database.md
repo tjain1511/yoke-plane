@@ -132,6 +132,8 @@ erDiagram
 
 `session_vms.browser` is what the machine last said about the browser of its desktop: who has it, what the agent asked for and which site a program opened. Null is none. Decision [0052](decisions/0052-taking-the-browser-of-a-session.md).
 
+`session_vms.mcp_servers` is the last report of the MCP servers that the harness has in its own configuration on the machine. Null is none. Decision [0053](decisions/0053-mcp-servers-of-the-harness.md).
+
 ### Connectors (M3)
 
 | Table | Purpose | Key columns |
@@ -144,6 +146,7 @@ erDiagram
 | `session_tool_grants` | Tools that the owner of a session allowed for the rest of it. Deleted when the rule changes | `session_id`, `connector_id`, `tool` |
 | `session_connectors` | The connectors chosen for a session. Those of its plugins are not here: they follow from `session_plugins` | `session_id`, `connector_id` |
 | `gateway_tokens` | The per-turn token in the gateway address | `session_id`, `token_hash`, `expires_at`, `revoked_at` |
+| `session_repository_servers` | MCP servers of a repository that the owner enabled for a session, by the hash of their definition | `session_id`, `digest`, `name` |
 | `connector_refreshes` | One-time permission for the gateway to refresh a tool list | `connector_id`, `token_hash` |
 
 ### Settings, audit, operations

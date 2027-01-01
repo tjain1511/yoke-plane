@@ -2,6 +2,12 @@
 
 _Last updated: 2027-01-01._
 
+## MCP servers added on the machine work in chats (2027-01-01)
+
+`claude mcp add` and `claude mcp login`, typed in a terminal of a session, are what the next chat turn uses. The panel lists them under **Connectors**, and a repository's own are offered with **Enable** ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md), [what people see](../product/machine-servers.md)). One migration: the last report of a machine, and what was enabled. Two settings: `harness.machineServers`, `harness.repositoryServers`.
+
+Checked with the real Claude Code 2.1.358 and a stand-in model (`machine-servers.live.test.ts`): a server added in a terminal, a sign-in with OAuth on a pseudo-terminal, a repository's server, a connector with the same name. The rest is tested with the fake harness, and the scenario is `machine-servers.e2e.ts`. Not verified: a real model, a real vendor's server, and the hosted installation. Codex and Antigravity do not have this yet. A machine that runs already keeps its old runtime, so a session needs a new machine for it.
+
 ## Connections that fail no longer stop chats (M18-07, 2027-01-01)
 
 A turn starts without a connection that cannot be used, and says so once in the conversation, to the agent, in the panel and to administrators. **Sessions need this connection** on its page, or the setting `connections.whenUnavailable`, keeps the old behaviour. Default connections can be left out for one session, before the first message and later. Skills, plugins, connectors and git accounts degrade in the same way ([decision 0042](../architecture/decisions/0042-connections.md), [what people see](../product/connections.md)). One migration adds the columns and the table `session_unavailable`.
