@@ -76,8 +76,9 @@ exec sleep 600
     );
     const made = desktop({ installerDir: root });
     await made.enableBrowser();
-    const ask = async () => {
+    const ask = async (request: object = { kind: 'use' }) => {
       const socket = connect(join(root, 'user/browser.sock'));
+      socket.write(`${JSON.stringify(request)}\n`);
       let result = '';
       for await (const bytes of socket) result += String(bytes);
       return result;
@@ -96,8 +97,21 @@ exec sleep 600
     await launch([url]);
     await expect(launch(['--help'])).rejects.toThrow();
     await until(
-      async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n1 tab\n3 tab new ${url}\n`,
+      async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 open-link\n2 open-link ${url}\n`,
     );
+    // A person has it: links still open, and the agent may not use it at all where a setting says so.
+    const person = made.holdBrowser();
+    person.hold(true);
+    expect(await ask({ kind: 'open', text: url })).toBe('44556');
+    expect(made.browserState).toMatchObject({ held: true, opened: { site: 'example.test' } });
+    const waiting = ask();
+    person.hold(false);
+    expect(await waiting).toBe('44556');
+    expect(await ask({ kind: 'anything else' })).toBe('');
+    made.letAgentBrowse(false);
+    expect(await ask()).toBe('off');
+    expect(await ask({ kind: 'ask', text: 'Sign in' })).toBe('off');
+    expect(await ask({ kind: 'open', text: '' })).toBe('44556');
     expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
   });
 
@@ -107,7 +121,7 @@ exec sleep 600
     await mkdir(join(root, 'user'));
     const made = desktop({ installerDir: root });
     await made.enableBrowser();
-    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nexit 69\n', { mode: 0o755 });
     await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$# $*" >>calls\n', { mode: 0o755 });
     const launch = (args: string[]) =>
       promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
@@ -137,8 +151,10 @@ rm ${root}/end
     const made = desktop({ installerDir: root });
     await made.enableBrowser();
     const ask = async () => {
+      const socket = connect(join(root, 'user/browser.sock'));
+      socket.write('{"kind":"use"}\n');
       let result = '';
-      for await (const bytes of connect(join(root, 'user/browser.sock'))) result += String(bytes);
+      for await (const bytes of socket) result += String(bytes);
       return result;
     };
     expect(await ask()).toBe('44551');
@@ -164,7 +180,7 @@ rm ${root}/end
     // What a shell would make something of stays one argument.
     const url = `https://a.test/$(touch ${root}/owned)\n; touch ${root}/owned?${'x'.repeat(20_000)}`;
     await launch(url);
-    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `tab|tab|new|${url}|`);
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `open-link|${url}|`);
     await expect(stat(join(root, 'owned'))).rejects.toThrow();
   });
 

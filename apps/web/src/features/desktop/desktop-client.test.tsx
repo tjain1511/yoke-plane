@@ -47,6 +47,8 @@ it.each([
         viewOnly={false}
         stalled={false}
         size="fit"
+        levels={{ quality: 6, compression: 2 }}
+        takesKeys
         onCopied={null}
         onActive={vi.fn()}
         onLeave={vi.fn()}

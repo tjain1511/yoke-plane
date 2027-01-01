@@ -69,6 +69,7 @@ function setUp({
   idleTimeoutMs = 60_000,
   check = () => Promise.resolve({ end: null, inputIsActivity: true }),
   parentGrantId = null,
+  viewOnly = false,
   record = () => Promise.resolve(),
 }: {
   kind?: 'terminal' | 'port' | 'desktop';
@@ -76,6 +77,7 @@ function setUp({
   idleTimeoutMs?: number;
   check?: () => Promise<Standing>;
   parentGrantId?: string | null;
+  viewOnly?: boolean;
   /** Writes the end into the audit log. */
   record?: () => Promise<void>;
 } = {}) {
@@ -87,7 +89,7 @@ function setUp({
   const relay = new AccessRelay({
     tenant: { organizationId: 'org' },
     grant: {
-      ...{ id: 'grant', kind, ...HOLDER, parentGrantId },
+      ...{ id: 'grant', kind, ...HOLDER, parentGrantId, viewOnly },
       expiresAt: new Date(START.getTime() + 3_600_000),
     } as StoredGrant,
     dependsOn: new Set(['grant']),
@@ -139,6 +141,21 @@ describe('AccessRelay', () => {
     expect(browser.text).toBe('file');
     expect([browser.readyState, machine.readyState]).toEqual([3, 3]);
     expect(ends).toEqual([{ reason: 'ended_by_admin', bytes: { toMachine: 2, fromMachine: 4 } }]);
+  });
+
+  it('lets only who uses a desktop take the browser of it', () => {
+    const hold = '{"type":"hold","held":true}';
+    for (const [options, passes] of [
+      [{ kind: 'desktop' }, true],
+      [{ kind: 'desktop', viewOnly: true }, false],
+      [{ kind: 'terminal' }, false],
+    ] as const) {
+      const { relay, browser, machine, join } = setUp(options);
+      join();
+      browser.receive(hold);
+      expect(machine.frames.some((frame) => (frame as { type: string }).type === 'hold')).toBe(passes);
+      relay.end('closed');
+    }
   });
 
   it('tells the browser of its end when that is written down', async () => {

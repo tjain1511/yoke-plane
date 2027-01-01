@@ -96,6 +96,12 @@ const portOpened: StoredSessionEvent = {
   listening: [{ port: 5173, process: 'node' }],
   opened: [{ port: 5173, process: 'node' }],
 };
+const browserAsked: Extract<StoredSessionEvent, { type: 'browser.changed' }> = {
+  v: 1,
+  type: 'browser.changed',
+  browser: { held: false, asked: { id: uuid(7), text: 'Sign in', at: '2026-12-29T12:00:00Z' }, opened: null },
+  news: 'asked',
+};
 const modelChanged: StoredSessionEvent = {
   v: 1,
   type: 'session.model_changed',
@@ -291,6 +297,7 @@ it('has a rule for every event type of the contract', () => {
     ...ANOTHER,
     artifactSaved,
     portOpened,
+    browserAsked,
     { v: 1, type: 'session.updated', session: { ...session, title: 'Renamed' } },
   ];
   let timeline = EMPTY_TIMELINE;
@@ -704,6 +711,8 @@ describe('live and after a reload', () => {
     portOpened,
     // It went away again, which is no news.
     { v: 1, type: 'ports.changed', listening: [], opened: [] },
+    browserAsked,
+    { ...browserAsked, browser: { ...browserAsked.browser, held: true, asked: null }, news: null },
     { v: 1, type: 'skill.used', turnId: TURN, skill: 'review-diff', callId: 'a' },
     { v: 1, type: 'command.used', turnId: TURN, command: 'demo:hello' },
     {

@@ -1,24 +1,15 @@
-import type { Session } from '@yoke/contracts';
+import type { MachineBrowser, Session } from '@yoke/contracts';
 import { BusyMark, Button, cn, IconButton, StatusGlyph, StatusText, toast } from '@yoke/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Camera,
-  Copy,
-  Expand,
-  Eye,
-  Maximize,
-  Minimize,
-  MousePointer2,
-  RotateCw,
-  Scan,
-  Shrink,
-  X,
-} from 'lucide-react';
+import { Camera, Copy, Hand, Maximize, Minimize, MousePointer2, RotateCw, Undo2, X } from 'lucide-react';
 import { lazy, type PointerEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { queryKeys } from '../../api/queries.ts';
 import { DesktopKeyBar } from './desktop-key-bar.tsx';
-import type { DesktopHandle, DesktopSize } from './desktop-screen.tsx';
+import { DesktopMenu } from './desktop-menu.tsx';
+import { distance, FAR_MS, pictureLevels, useDesktopPreferences } from './desktop-preferences.ts';
+import type { DesktopHandle } from './desktop-screen.tsx';
 import { STEP_TEXTS } from './desktop-texts.ts';
+import { PasteDialog } from './paste-dialog.tsx';
 import { type DesktopState, useDesktopConnection } from './use-desktop-connection.ts';
 import { useDesktopOffer } from './use-desktop-offer.ts';
 
@@ -27,8 +18,6 @@ const DesktopScreen = lazy(() => import('./desktop-screen.tsx'));
 /** Of the height that the page leaves for the conversation and the desktop, in percent. */
 const HEIGHT = { smallest: 25, usual: 60, largest: 85, step: 5 };
 const inRange = (height: number) => Math.min(HEIGHT.largest, Math.max(HEIGHT.smallest, height));
-/** From here on the pointer lags behind the hand. */
-const FAR_MS = 200;
 
 interface DesktopPanelProps {
   org: string;
@@ -36,6 +25,8 @@ interface DesktopPanelProps {
   onClose: () => void;
   /** Puts a picture into the next message. Null for people who cannot write one. */
   onPicture: ((picture: File) => void) | null;
+  /** Shows it in a window of its own instead. Null: it is in one, and takes all of it. */
+  onWindow: (() => void) | null;
 }
 
 /** The screen of the machine, under the conversation. On a phone it takes the place of it. */
@@ -50,6 +41,7 @@ function OpenDesktop({
   session,
   onClose,
   onPicture,
+  onWindow,
   mayDrive,
   watchFirst,
 }: DesktopPanelProps & { mayDrive: boolean; watchFirst: boolean }) {
@@ -58,21 +50,30 @@ function OpenDesktop({
   /** What the person chose. Before that, the setting decides. */
   const [watching, setWatching] = useState<boolean | null>(null);
   const viewOnly = !mayDrive || (watching ?? watchFirst);
-  const [size, setSize] = useState<DesktopSize>('match');
+  /** The person took the browser from the agent. */
+  const [holding, setHolding] = useState(false);
+  const [preferences, prefer] = useDesktopPreferences();
   const [copied, setCopied] = useState<string | null>(null);
-  const panel = useRef<HTMLElement>(null);
+  const [pasting, setPasting] = useState(false);
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
   const screen = useRef<DesktopHandle>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const isFull = useIsFullScreen(panel);
-  const { state, latency, grant, channel, active, reconnect } = useDesktopConnection(
+  const container = isFull && panel ? panel : undefined;
+  const { state, latency, grant, channel, active, hold, reconnect } = useDesktopConnection(
     org,
     session.id,
     viewOnly,
   );
   /** The connection whose first picture is there. */
   const [drawn, setDrawn] = useState<unknown>(null);
+  const isConnected = state.status === 'connected';
   const isShown = channel !== null && drawn === channel;
+  const canUse = !viewOnly && isShown;
   const hasClipboard = grant?.clipboard === true && !viewOnly;
+  /** Undefined where the agent has no browser to share, as on a machine from before there was one. */
+  const browser = session.machine?.browser;
+  const isFar = latency !== null && latency.totalMs >= FAR_MS;
 
   const ended = state.status === 'ended';
   useEffect(() => {
@@ -80,6 +81,16 @@ function OpenDesktop({
     if (ended) void queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
   }, [ended, org, queryClient, session.id]);
 
+  // The machine forgets it with the connection, so each new one says it again.
+  useEffect(() => {
+    if (holding && isConnected && channel && !viewOnly) hold(true);
+  }, [holding, isConnected, channel, viewOnly, hold]);
+  useKeyboardLock(isFull && preferences.keys && !viewOnly);
+
+  const handBack = () => {
+    setHolding(false);
+    hold(false);
+  };
   const takePicture = async () => {
     const picture = await screen.current?.picture();
     if (!picture || !onPicture) return;
@@ -99,50 +110,66 @@ function OpenDesktop({
     );
   };
   const paste = () => {
-    navigator.clipboard.readText().then(
-      (text) => screen.current?.paste(text),
-      () => {
-        toast({ variant: 'destructive', title: 'Your browser does not give away its clipboard' });
-      },
-    );
+    // Refused, or not possible at all, as in some browsers: then the person pastes into a field.
+    Promise.resolve()
+      .then(() => navigator.clipboard.readText())
+      .then(
+        (text) => screen.current?.paste(text),
+        () => {
+          setPasting(true);
+        },
+      );
   };
 
   return (
     <section
-      ref={panel}
+      ref={setPanel}
       aria-label="Desktop"
-      className="flex min-h-0 shrink-0 flex-col border-t border-border bg-background animate-rise-in max-md:animate-slide-in-bottom max-md:absolute max-md:inset-0 max-md:h-full! max-md:border-t-0 max-md:pb-safe-bottom"
-      style={{ height: `${String(height)}%` }}
+      className={cn(
+        'flex min-h-0 flex-col bg-background',
+        onWindow === null
+          ? 'flex-1 pb-safe-bottom'
+          : 'shrink-0 border-t border-border animate-rise-in max-md:animate-slide-in-bottom max-md:absolute max-md:inset-0 max-md:h-full! max-md:border-t-0 max-md:pb-safe-bottom',
+      )}
+      style={onWindow === null ? undefined : { height: `${String(height)}%` }}
     >
-      {!isFull && <ResizeHandle height={height} onChange={setHeight} />}
+      {!isFull && onWindow !== null && <ResizeHandle height={height} onChange={setHeight} />}
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-gutter py-1 max-md:px-3">
-        <h2 className="text-sm font-medium">Desktop</h2>
-        <Status state={state} viewOnly={viewOnly} />
-        {state.status === 'connected' && latency && (
+        <h2 className="text-sm font-medium max-sm:sr-only">Desktop</h2>
+        <Status state={state} viewOnly={viewOnly} holding={holding} browser={browser} />
+        {isConnected && latency && (
           <span
             title="A key or a click takes this long to the machine and back."
             className={cn(
-              'text-xs tabular-nums',
-              latency.totalMs >= FAR_MS ? 'text-warning' : 'text-muted-foreground',
+              'text-xs tabular-nums max-sm:sr-only',
+              isFar ? 'text-warning' : 'text-muted-foreground',
             )}
           >
-            {Math.round(latency.totalMs)} ms
+            {`${distance(latency.totalMs)} · ${String(Math.round(latency.totalMs))} ms`}
           </span>
         )}
         <p className="ml-auto text-xs text-muted-foreground max-lg:sr-only">
           <kbd className="font-mono">F6</kbd> leaves the desktop
         </p>
         <div className="flex items-center gap-1 max-lg:ml-auto">
-          {mayDrive && (
+          {mayDrive && holding && (
+            <Button size="sm" disabled={!isConnected} onClick={handBack}>
+              <Undo2 aria-hidden />
+              Hand back
+            </Button>
+          )}
+          {mayDrive && !holding && (viewOnly || browser) && (
             <Button
               variant="outline"
               size="sm"
+              title={browser && 'The agent waits with the browser until you hand it back.'}
               onClick={() => {
-                setWatching(!viewOnly);
+                setWatching(false);
+                if (browser) setHolding(true);
               }}
             >
-              {viewOnly ? <MousePointer2 aria-hidden /> : <Eye aria-hidden />}
-              {viewOnly ? 'Take control' : 'Only watch'}
+              <MousePointer2 aria-hidden />
+              Take control
             </Button>
           )}
           {copied !== null && (
@@ -169,21 +196,41 @@ function OpenDesktop({
               <Camera aria-hidden />
             </IconButton>
           )}
-          <Sizes size={size} canMatch={!viewOnly} onChange={setSize} />
           {document.fullscreenEnabled && (
             <IconButton
               label={isFull ? 'Leave full screen' : 'Full screen'}
               className="size-7 max-md:hidden"
               onClick={() => {
                 // Refused only where it is not possible, and then nothing changes.
-                (isFull ? document.exitFullscreen() : panel.current?.requestFullscreen())?.catch(
-                  () => undefined,
-                );
+                (isFull ? document.exitFullscreen() : panel?.requestFullscreen())?.catch(() => undefined);
               }}
             >
               {isFull ? <Minimize aria-hidden /> : <Maximize aria-hidden />}
             </IconButton>
           )}
+          <DesktopMenu
+            container={container}
+            preferences={preferences}
+            onPrefer={prefer}
+            viewOnly={viewOnly}
+            onWatch={
+              mayDrive && !viewOnly
+                ? () => {
+                    setHolding(false);
+                    setWatching(true);
+                  }
+                : null
+            }
+            onPress={canUse ? (key, held) => screen.current?.press(key, held) : null}
+            onPaste={
+              canUse && hasClipboard
+                ? () => {
+                    setPasting(true);
+                  }
+                : null
+            }
+            onWindow={onWindow}
+          />
           <IconButton ref={closeButton} label="Close the desktop" className="size-7" onClick={onClose}>
             <X aria-hidden />
           </IconButton>
@@ -194,7 +241,24 @@ function OpenDesktop({
           The agent shares this desktop and its browser, with every account that you sign in to here.
         </p>
       )}
-      {!viewOnly && isShown && <DesktopKeyBar screen={screen} onPaste={hasClipboard ? paste : null} />}
+      {browser?.asked && mayDrive && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-gutter py-1.5 text-sm max-md:px-3"
+        >
+          <Hand aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <p className="min-w-0 flex-1 wrap-anywhere">
+            <span className="font-medium">The agent asks: </span>
+            {browser.asked.text}
+          </p>
+          {canUse && !holding && (
+            <Button size="sm" variant="outline" disabled={!isConnected} onClick={handBack}>
+              Done
+            </Button>
+          )}
+        </div>
+      )}
+      {canUse && <DesktopKeyBar screen={screen} onPaste={hasClipboard ? paste : null} />}
       <div className="relative min-h-0 flex-1 bg-muted">
         {channel && (
           <Suspense fallback={null}>
@@ -202,8 +266,10 @@ function OpenDesktop({
               ref={screen}
               channel={channel}
               viewOnly={viewOnly}
-              stalled={state.status !== 'connected'}
-              size={size === 'match' && viewOnly ? 'fit' : size}
+              stalled={!isConnected}
+              size={preferences.size === 'match' && viewOnly ? 'fit' : preferences.size}
+              levels={pictureLevels(preferences.picture, isFar)}
+              takesKeys={preferences.keys}
               onCopied={hasClipboard ? copy : null}
               onActive={active}
               onLeave={() => closeButton.current?.focus()}
@@ -215,6 +281,15 @@ function OpenDesktop({
         )}
         {!isShown && <Waiting state={state} onReconnect={reconnect} />}
       </div>
+      {pasting && (
+        <PasteDialog
+          container={container}
+          onPaste={(text) => screen.current?.paste(text)}
+          onClose={() => {
+            setPasting(false);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -252,8 +327,28 @@ function Waiting({ state, onReconnect }: { state: DesktopState; onReconnect: () 
           <StatusText>{title}</StatusText>
         </p>
         {explanation !== null && <p className="text-muted-foreground">{explanation}</p>}
+        {isInstalling && <Elapsed />}
       </div>
     </Middle>
+  );
+}
+
+/** So that a wait of most of a minute does not look stuck. */
+function Elapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const since = performance.now();
+    const timer = setInterval(() => {
+      setSeconds(Math.round((performance.now() - since) / 1_000));
+    }, 1_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  return (
+    <p aria-hidden className="text-xs text-muted-foreground tabular-nums">
+      {`${String(seconds)} s`}
+    </p>
   );
 }
 
@@ -263,11 +358,27 @@ const Middle = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-function Status({ state, viewOnly }: { state: DesktopState; viewOnly: boolean }) {
+function Status({
+  state,
+  viewOnly,
+  holding,
+  browser,
+}: {
+  state: DesktopState;
+  viewOnly: boolean;
+  holding: boolean;
+  browser: MachineBrowser | undefined;
+}) {
   const text = {
     connecting: 'Connecting',
     preparing: 'Getting ready',
-    connected: viewOnly ? 'Watching' : 'Connected',
+    connected: holding
+      ? 'You have control'
+      : viewOnly
+        ? browser?.held
+          ? 'Watching, a person has control'
+          : 'Watching'
+        : 'Connected',
     reconnecting: 'Reconnecting…',
     ended: 'Ended',
   }[state.status];
@@ -290,48 +401,11 @@ function Status({ state, viewOnly }: { state: DesktopState; viewOnly: boolean })
   );
 }
 
-const SIZES: { size: DesktopSize; label: string; icon: ReactNode }[] = [
-  { size: 'match', label: 'Desktop as large as the panel', icon: <Expand aria-hidden /> },
-  { size: 'fit', label: 'Fit the picture to the panel', icon: <Shrink aria-hidden /> },
-  { size: 'actual', label: 'Actual size', icon: <Scan aria-hidden /> },
-];
-
-function Sizes({
-  size,
-  canMatch,
-  onChange,
-}: {
-  size: DesktopSize;
-  /** Who only watches does not change it for others. */
-  canMatch: boolean;
-  onChange: (size: DesktopSize) => void;
-}) {
-  const chosen = size === 'match' && !canMatch ? 'fit' : size;
-  return (
-    <div role="group" aria-label="Size" className="flex items-center max-md:hidden">
-      {SIZES.filter((option) => canMatch || option.size !== 'match').map((option) => (
-        <IconButton
-          key={option.size}
-          label={option.label}
-          variant={option.size === chosen ? 'secondary' : 'ghost'}
-          aria-pressed={option.size === chosen}
-          className="size-7"
-          onClick={() => {
-            onChange(option.size);
-          }}
-        >
-          {option.icon}
-        </IconButton>
-      ))}
-    </div>
-  );
-}
-
-function useIsFullScreen(element: { current: HTMLElement | null }): boolean {
+function useIsFullScreen(element: HTMLElement | null): boolean {
   const [isFull, setIsFull] = useState(false);
   useEffect(() => {
     const look = () => {
-      setIsFull(document.fullscreenElement !== null && document.fullscreenElement === element.current);
+      setIsFull(document.fullscreenElement !== null && document.fullscreenElement === element);
     };
     document.addEventListener('fullscreenchange', look);
     return () => {
@@ -339,6 +413,21 @@ function useIsFullScreen(element: { current: HTMLElement | null }): boolean {
     };
   }, [element]);
   return isFull;
+}
+
+/** `Keyboard` of the browsers that can give a page in full screen the keys that they keep otherwise. */
+interface LockableKeyboard {
+  lock?: () => Promise<void>;
+  unlock?: () => void;
+}
+/** Ctrl+W, Alt+Tab and the like reach the desktop then. Elsewhere the menu sends them. */
+function useKeyboardLock(wanted: boolean): void {
+  useEffect(() => {
+    const { keyboard } = navigator as Navigator & { keyboard?: LockableKeyboard };
+    if (!wanted || !keyboard?.lock) return;
+    keyboard.lock().catch(() => undefined);
+    return () => keyboard.unlock?.();
+  }, [wanted]);
 }
 
 /** Changes the height by dragging, or with the arrow keys. */

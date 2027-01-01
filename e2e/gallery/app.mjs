@@ -2433,6 +2433,51 @@ const PAGES = [
     },
   },
   {
+    name: 'desktop-asked',
+    milestone: 'm16',
+    path: `${chat(1)}?desktop=asked`,
+    mobile: true,
+    ready: async (page) => page.getByText('The agent needs you in the browser'),
+  },
+  {
+    name: 'desktop-held',
+    milestone: 'm16',
+    path: `${chat(1)}?desktop=asked`,
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Open desktop' }).click();
+      const desktop = page.getByRole('region', { name: 'Desktop' });
+      await desktop.getByRole('application').locator('canvas').waitFor();
+      await desktop.getByRole('button', { name: 'Take control' }).click();
+      return desktop.getByRole('button', { name: 'Hand back' });
+    },
+  },
+  {
+    name: 'desktop-menu',
+    milestone: 'm16',
+    path: chat(1),
+    scope: '[role=menu]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+      const desktop = page.getByRole('region', { name: 'Desktop' });
+      await desktop.getByRole('application').locator('canvas').waitFor();
+      await desktop.getByRole('button', { name: 'More for the desktop' }).click();
+      return page.getByRole('menuitem', { name: 'Open in new window' });
+    },
+  },
+  {
+    name: 'desktop-window',
+    milestone: 'm16',
+    path: `${chat(1)}/desktop`,
+    mobile: true,
+    ready: async (page) => {
+      const desktop = page.getByRole('region', { name: 'Desktop' });
+      await desktop.getByRole('application').locator('canvas').waitFor();
+      return desktop.getByText('Connected', { exact: true });
+    },
+  },
+  {
     name: 'desktop-installing',
     milestone: 'm16',
     path: `${chat(1)}?desktop=installing`,

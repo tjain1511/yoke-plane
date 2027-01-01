@@ -33,12 +33,15 @@ const triggerOf = (content: EventTarget | null) => {
   return id === null ? null : document.getElementById(id);
 };
 
+/** Something in full screen hides the rest of the page, so its menus have to be inside of it. */
+type Container = Pick<ComponentPropsWithoutRef<typeof RadixMenu.Portal>, 'container'>;
+
 export const DropdownMenuContent = forwardRef<
   ComponentRef<typeof RadixMenu.Content>,
-  ComponentPropsWithoutRef<typeof RadixMenu.Content>
->(function DropdownMenuContent({ className, onCloseAutoFocus, ...props }, ref) {
+  ComponentPropsWithoutRef<typeof RadixMenu.Content> & Container
+>(function DropdownMenuContent({ className, onCloseAutoFocus, container, ...props }, ref) {
   return (
-    <RadixMenu.Portal>
+    <RadixMenu.Portal container={container}>
       <RadixMenu.Content
         ref={ref}
         onCloseAutoFocus={(event) => {
@@ -142,10 +145,10 @@ export const DropdownMenuSubTrigger = forwardRef<
 
 export const DropdownMenuSubContent = forwardRef<
   ComponentRef<typeof RadixMenu.SubContent>,
-  ComponentPropsWithoutRef<typeof RadixMenu.SubContent>
->(function DropdownMenuSubContent({ className, ...props }, ref) {
+  ComponentPropsWithoutRef<typeof RadixMenu.SubContent> & Container
+>(function DropdownMenuSubContent({ className, container, ...props }, ref) {
   return (
-    <RadixMenu.Portal>
+    <RadixMenu.Portal container={container}>
       <RadixMenu.SubContent
         ref={ref}
         sideOffset={6}

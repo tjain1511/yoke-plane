@@ -14,14 +14,19 @@ export const MANAGED_BROWSER_SCRIPT = `#!/bin/sh
 if [ "$#" -eq 0 ]; then
   command -v firefox >/dev/null 2>&1 ||
     ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "The browser is being installed. It opens when it is ready."; sleep 6' &
-  agent-browser tab >/dev/null 2>&1 && exit 0
+  agent-browser open-link >/dev/null 2>&1 && exit 0
   if command -v firefox >/dev/null 2>&1; then exec firefox; fi
   exec ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "Could not start the session browser. Try again."; sleep 6'
 fi
 [ "$#" -eq 1 ] || exit 1
 case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
-# The first command says whether the controller works, so that no link is opened twice.
-{ if agent-browser tab; then agent-browser tab new "$1"; else firefox "$1"; fi; } </dev/null >/dev/null 2>&1 &
+# What prints a sign-in link and waits for its callback goes on meanwhile.
+{
+  agent-browser open-link "$1"
+  # Nothing was opened: the controller is not there.
+  case $? in 69|127) firefox "$1" ;; esac
+} </dev/null >/dev/null 2>&1 &
+echo 'Opening the page in the browser of this session. Look at Desktop.' >&2
 `;
 
 /** Starts whatever browser there is. One that is still being installed says so instead. */

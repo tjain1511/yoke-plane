@@ -9,6 +9,7 @@ import { accessOf, sessionAccess } from '../../lib/access.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useServices } from '../../services.tsx';
 import { DesktopPanel } from '../desktop/desktop-panel.tsx';
+import { useDesktopOffer } from '../desktop/use-desktop-offer.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { PanelToggle } from '../panel/panel-toggle.tsx';
 import { SessionPanel } from '../panel/session-panel.tsx';
@@ -132,11 +133,26 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
     [timeline.repositorySeq, timeline.artifactSeq, isBusy, machine?.generation, machine?.status].join(' '),
   );
   const terminal = useTerminalAccess(slug, session);
+  const desktopOffer = useDesktopOffer(slug, session);
   const canWrite = access === 'write' && session.status === 'open';
   /** Back to where the conversation is, which the panel can cover. */
   const toConversation = () => {
     if (wide) setWide(false);
   };
+
+  const showDesktop = (open: boolean) => {
+    setDesktopOpen(open);
+    if (!open) return;
+    terminals.show(false);
+    // It is beside the conversation, which a panel on the whole page would hide.
+    toConversation();
+  };
+  const openDesktop =
+    desktopOffer?.available === true && !desktopOpen
+      ? () => {
+          showDesktop(true);
+        }
+      : null;
 
   const stopActivity =
     access === 'write' && session.status !== 'archived'
@@ -144,7 +160,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
       : null;
 
   return (
-    <MachineContext value={mayReach ? { ports, connect: setSshTarget } : null}>
+    <MachineContext value={mayReach ? { ports, connect: setSshTarget, openDesktop } : null}>
       <StopActivityContext value={stopActivity}>
         <WorkspaceLinks org={slug} sessionId={session.id} go={go}>
           <SessionHeader
@@ -160,13 +176,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
               if (open) setDesktopOpen(false);
             }}
             desktopOpen={desktopOpen}
-            onDesktopOpenChange={(open) => {
-              setDesktopOpen(open);
-              if (!open) return;
-              terminals.show(false);
-              // It is beside the conversation, which a panel on the whole page would hide.
-              toConversation();
-            }}
+            onDesktopOpenChange={showDesktop}
             panelToggle={
               <PanelToggle {...{ org: slug, session, panel, panelId }} ref={panelToggle} timeline={shown} />
             }
@@ -223,6 +233,13 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                   session={session}
                   onClose={() => {
                     setDesktopOpen(false);
+                  }}
+                  onWindow={() => {
+                    const path = `/o/${slug}/sessions/${session.id}/desktop`;
+                    // A browser that blocks it leaves the desktop where it is.
+                    if (window.open(path, `desktop-${session.id}`, 'popup,width=1320,height=880')) {
+                      setDesktopOpen(false);
+                    }
                   }}
                   onPicture={
                     access === 'write' && session.status !== 'archived'

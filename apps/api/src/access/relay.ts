@@ -398,7 +398,11 @@ export class AccessRelay {
     else if (frame.type === 'close') this.end('closed');
     else if (frame.type === 'resize') machine.send(JSON.stringify(frame));
     else if (frame.type === 'active') this.#usedAt = performance.now();
-    else if (frame.type === 'eof') {
+    else if (frame.type === 'hold') {
+      if (this.#isDesktop && this.#connected && !this.#options.grant.viewOnly) {
+        machine.send(JSON.stringify(frame));
+      }
+    } else if (frame.type === 'eof') {
       // Everything else would not know what to do with it.
       if (this.#options.start) machine.send(JSON.stringify(frame));
     } else if (frame.type === 'ping') {

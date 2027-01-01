@@ -331,6 +331,7 @@ async function buildTurnStart(
     ...(plugins && { plugins }),
     // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.
     backgroundSeconds: session.effective.idleTimeoutSeconds,
+    agentBrowser: settings['access.agentBrowser'].value,
     ...(turn.requestId !== null && { requestId: turn.requestId }),
   };
   return { ok: true, frame };

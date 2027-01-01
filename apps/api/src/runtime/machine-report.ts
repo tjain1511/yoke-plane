@@ -1,10 +1,11 @@
-import type { RuntimeFrame } from '@yoke/contracts';
+import type { MachineBrowser, RuntimeFrame } from '@yoke/contracts';
 import {
   appendEvent,
   type Db,
   getMachine,
   lockSession,
   type RuntimeBinding,
+  type Trx,
   updateMachine,
   withTenant,
 } from '@yoke/db';
@@ -21,12 +22,13 @@ type MachineReport = Extract<RuntimeFrame, { type: 'machine.report' }>;
 export async function ingestMachineReport(
   db: Db,
   binding: RuntimeBinding,
-  { listening, directory }: MachineReport,
+  { listening, directory, browser }: MachineReport,
 ): Promise<void> {
   await withTenant(db, binding, async (trx) => {
     await lockSession(trx, binding, binding.sessionId);
     const machine = await getMachine(trx, binding, binding.machineId);
     if (!machine) throw new Error('a connected runtime has no machine');
+    if (browser) await noteBrowser(trx, binding, machine.browser, browser);
     const sameDirectory = machine.directory === directory;
     if (sameDirectory && JSON.stringify(ordered(machine.listening)) === JSON.stringify(ordered(listening))) {
       return;
@@ -44,6 +46,29 @@ export async function ingestMachineReport(
       sessionId: binding.sessionId,
       event: { v: 1, type: 'ports.changed', listening, opened },
     });
+  });
+}
+
+/** What is said in the conversation is said once: a report comes again after each connection. */
+async function noteBrowser(
+  trx: Trx,
+  binding: RuntimeBinding,
+  before: MachineBrowser | null,
+  browser: MachineBrowser,
+): Promise<void> {
+  const isAsked = browser.asked !== null && browser.asked.id !== before?.asked?.id;
+  const isOpened = browser.opened !== null && browser.opened.id !== before?.opened?.id;
+  const isSame =
+    before?.held === browser.held &&
+    before.asked?.id === browser.asked?.id &&
+    before.opened?.id === browser.opened?.id;
+  if (isSame) return;
+  await updateMachine(trx, binding, binding.machineId, { browser });
+  // The first report of a machine whose browser nobody has used yet.
+  if (before === null && !browser.held && !isAsked && !isOpened) return;
+  await appendEvent(trx, binding, {
+    sessionId: binding.sessionId,
+    event: { v: 1, type: 'browser.changed', browser, news: isAsked ? 'asked' : isOpened ? 'opened' : null },
   });
 }
 

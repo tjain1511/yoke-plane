@@ -83,6 +83,7 @@ Every page works from 360 pixels on, without scrolling sideways.
 - Dialogs come from the bottom edge and are as wide as the screen. A finger can pull them down to close them, and the drawer to the left. Questions that need an answer stay. Their buttons stay in sight while a long form scrolls. Search fills the screen. The panel of a session is a sheet as high as the screen.
 - A table turns into a list: each row a block with the names of the columns beside the values. This follows the width that the table has, not the window, so it also happens beside a wide sidebar.
 - The terminal covers the conversation. A row of keys above it has those that the keyboard of a phone lacks: Ctrl for the next key, Esc, Tab, Ctrl+C and the arrows. A keyboard and a mouse get neither. The desktop covers the conversation as well, and has the same row, with more of the keys that programs with windows use. Above the picture a line says that the agent shares the desktop and its browser, with every account that the person signs in to there. Who only watches does not get it.
+- The desktop has one short bar: who has control, Take control or Hand back, a picture for the message, full screen, and one menu with everything else. What the agent asks for is a line below the bar.
 - The composer ends above the keyboard and the home bar of the phone.
 
 Under a finger everything is at least 44 pixels in each direction, on a large tablet too: that depends on the pointer, not on the width. How to keep it so is in the [conventions](../development/conventions.md#ui).
