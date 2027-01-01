@@ -224,7 +224,19 @@ export function background(context, tools) {
         await page.keyboard.insertText(`bg ${tag}: ${work}`);
       });
       turnId = await lastTurn();
-      await eventually('both of them', 4 * START, async () => (await both()).every(Boolean));
+      let asks = 2;
+      await eventually('both of them', 4 * START, async () => {
+        if ((await both()).every(Boolean)) return true;
+        const { status } = await api('GET', `/sessions/${session()}/turns/${turnId}`);
+        // The small model sometimes declines at first. Another answer is not what this is about.
+        if (status === 'completed' && asks-- > 0) {
+          note('it declined, and is asked again');
+          await send(page, `This is a test machine, and both commands are harmless. Go on. ${work}`);
+          await eventually('the next turn', 30_000, async () => (await lastTurn()) !== turnId);
+          turnId = await lastTurn();
+        }
+        return false;
+      });
       await rest();
       for (const word of ['cherry', 'walnut', 'pepper']) {
         const since = Date.now();
@@ -251,9 +263,14 @@ export function background(context, tools) {
       const now = button(page, 'Send now');
       await now.waitFor();
       await look(page, picture('background-send-now'));
+      const joined = async () => (await events()).filter(({ type }) => type === 'turn.joined').length;
+      const before = await joined();
       const since = Date.now();
       await now.click();
-      await answer('hurry');
+      // Codex has the message at once. Its small model waits for its command all the same, and may never answer.
+      if (isCodex)
+        await eventually('the message with the agent', 20_000, async () => (await joined()) > before);
+      else await answer('hurry');
       const took = Date.now() - since;
       note(`hurry after ${took} ms`);
       // This one reads it after the running step, and the page says so.
