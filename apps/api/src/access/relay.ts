@@ -74,6 +74,7 @@ export interface RelayOptions {
   check: () => Promise<Standing>;
   /** Somebody typed, or had the desktop open, last at this time. */
   onActivity: (at: Date) => Promise<void>;
+  /** Writes down that both ends are there, before either hears of it. */
   onConnected: () => Promise<void>;
   /** Nothing passes any more. Called once, to write it down before the browser hears of it. */
   onEnded: (reason: AccessEndReason, bytes: { toMachine: number; fromMachine: number }) => Promise<void>;
@@ -115,6 +116,10 @@ export class AccessRelay {
   #machinePingAt: number | undefined;
   #machineMs: number | null = null;
   #connected = false;
+  /** What the machine says while it is written down that it is there. It is not read then, so this is little. */
+  #early: { data: Buffer; isBinary: boolean }[] | undefined;
+  /** How it hung up meanwhile. */
+  #leftEarly: number | undefined;
   #reason: AccessEndReason | undefined;
   #toMachine = 0;
   #fromMachine = 0;
@@ -301,13 +306,46 @@ export class AccessRelay {
     this.#machine = machine;
     // The machine closes normally when the shell or the connection to the port ended.
     this.#watch(machine, (code) => {
-      this.end(code === 1000 && this.#connected ? 'closed' : 'machine_unreachable');
+      if (this.#early) this.#leftEarly = code;
+      else this.#machineLeft(code);
     });
     const { start } = this.#options;
     if (start) machine.send(JSON.stringify(start satisfies AccessMachineCommand));
     machine.on('message', (data, isBinary) => {
       if (this.#reason === undefined) this.#fromMachineSide(data as Buffer, isBinary);
     });
+  }
+
+  #machineLeft(code: number): void {
+    this.end(code === 1000 && this.#connected ? 'closed' : 'machine_unreachable');
+  }
+
+  /**
+   * Nothing passes before the connection is in the audit log, so that whoever uses it, or looks for it, finds
+   * the entry. Access that cannot be recorded is not given.
+   */
+  async #join(machine: WebSocket, flows: boolean): Promise<void> {
+    const { onConnected, log } = this.#options;
+    const early: { data: Buffer; isBinary: boolean }[] = (this.#early = []);
+    machine.pause();
+    try {
+      await onConnected();
+    } catch (error) {
+      log.error({ err: error }, 'could not record an access connection');
+      this.end('platform_unavailable');
+    }
+    this.#early = undefined;
+    if (!this.#isOpen()) return;
+    this.#connected = true;
+    this.#machineFlows = flows;
+    this.#movedAt = performance.now();
+    this.#usedAt = performance.now();
+    this.#sayReady();
+    this.#browser?.resume();
+    machine.resume();
+    this.#pingMachine();
+    for (const { data, isBinary } of early) if (this.#isOpen()) this.#fromMachineSide(data, isBinary);
+    if (this.#leftEarly !== undefined) this.#machineLeft(this.#leftEarly);
   }
 
   /** Something it depends on may have changed. */
@@ -412,9 +450,12 @@ export class AccessRelay {
   }
 
   #fromMachineSide(data: Buffer, isBinary: boolean): void {
-    const { onConnected, log } = this.#options;
     const machine = this.#machine;
     if (!machine) return;
+    if (this.#early) {
+      this.#early.push({ data, isBinary });
+      return;
+    }
     if (isBinary && this.#connected) {
       this.#fromMachine += data.length;
       if (this.#flow) this.#keepAndPass(data, machine, this.#flow);
@@ -433,18 +474,7 @@ export class AccessRelay {
       this.#tell(frame);
       this.#browser?.resume();
     } else if (frame?.type === 'opened' && !this.#connected) {
-      this.#connected = true;
-      this.#machineFlows = frame.flow ?? false;
-      this.#movedAt = performance.now();
-      this.#usedAt = performance.now();
-      this.#sayReady();
-      this.#browser?.resume();
-      this.#pingMachine();
-      onConnected().catch((error: unknown) => {
-        // Access that cannot be recorded is not given.
-        log.error({ err: error }, 'could not record an access connection');
-        this.end('platform_unavailable');
-      });
+      void this.#join(machine, frame.flow ?? false);
     } else {
       this.end('machine_unreachable');
     }
