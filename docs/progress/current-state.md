@@ -6,6 +6,12 @@ _Last updated: 2027-01-01._
 
 Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). The parts of the gate passed in Podman, each run on its own (2913 unit and component tests, the integration tests, builds). Not verified: a sign-in at Google with a valid client, and the hosted installation, which does not have this yet.
 
+## Taking the browser, and the desktop view (M16-07, M16-08, 2027-01-01)
+
+**Take control** makes the agent's browser commands wait, **Hand back** lets them go on, and `agent-browser ask-person` asks for somebody in the conversation ([decision 0052](../architecture/decisions/0052-taking-the-browser-of-a-session.md)). `xdg-open` and the like exist on every machine with the installer. The bar of the desktop is shorter and has one menu.
+
+Verified with stand-ins for Firefox: the whole way from the command on the machine through the real runtime and api and back (integration test), the web app (component tests), and every launcher with a login that waits for its callback, as an unprivileged user in a Debian 13 container. Measured there on 2 CPUs and 1.9 GB (arm64), without a harness beside it: Firefox ready in 0.4 to 0.6 s, 537 to 635 MB with an empty page, 849 to 873 MB with three pages. Not verified: a real provider, the three harnesses, amd64, a real phone, and the keys of the browser in full screen.
+
 ## Shared Firefox (M16-06, 2027-01-01)
 
 On isolated machines with the desktop installer, `agent-browser` starts the desktop on demand and attaches to the same Firefox as the Browser button and OAuth launcher. Sign-ins are visible to the agent. See [decision 0049](../architecture/decisions/0049-shared-session-browser.md). The shared-host local image keeps its browser-free offline path.

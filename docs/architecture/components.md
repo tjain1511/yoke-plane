@@ -546,7 +546,28 @@ sequenceDiagram
 - `hello.access` has `desktop` when the programs are there, or an installer that can get them.
 - `Desktop` in the runtime starts one display for all who look, and keeps it until the machine ends. When it dies, the next one who opens it starts another.
 - [Agent browser control](decisions/0049-shared-session-browser.md) can request the same display before a viewer connects. The first command waits for Firefox and the controller. A closed Firefox restarts on the next request.
+- `SharedBrowser` (`apps/runtime/src/desktop/shared-browser.ts`) knows who has that browser ([ADR 0052](decisions/0052-taking-the-browser-of-a-session.md)). `BROWSER`, `xdg-open` and the like are one script there, which opens links in it and returns at once.
 - From the next turn on, the harness has `DISPLAY`, so that what the agent starts is on the desktop.
+- In the web app `desktop-panel.tsx` is the bar and the connection, `desktop-screen.tsx` the VNC client, `desktop-menu.tsx` what is not needed all the time, and `desktop-page.tsx` the desktop in a window of its own.
+
+A sign-in that the agent needs:
+
+```mermaid
+sequenceDiagram
+    participant C as agent-browser
+    participant R as runtime
+    participant A as api
+    participant W as web app
+    C->>R: ask "Please sign in"
+    R->>A: machine.report(browser.asked)
+    A->>W: browser.changed, shown with Open desktop
+    W->>R: hold(true) on the desktop connection
+    R->>A: machine.report(browser.held)
+    Note over C,R: other commands of the agent wait, at most 90 s each
+    W->>R: hold(false), or the connection ends
+    R-->>C: done
+```
+
 - The stand-ins for tests without these programs are `vnc-server.ts` and `rfb-client.ts` in `packages/testing`.
 
 ## Skills of a turn
