@@ -394,17 +394,21 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     commands.delete(id);
   };
 
-  const agentEnded = (thread: string, { status, error }: z.infer<typeof TurnEvent>['turn']) => {
-    const cancelled = stopped.delete(thread) || status === 'interrupted';
-    // Codex says nothing more about the commands of an agent that was stopped. They go with it.
-    for (const [id, command] of cancelled ? commands : []) {
-      if (command.thread !== thread) continue;
+  /** Codex says nothing more about the commands of an agent that was stopped. */
+  const endCommands = (thread: string, { keepBackground = false } = {}) => {
+    for (const [id, command] of commands) {
+      if (command.thread !== thread || (keepBackground && activities.has(id))) continue;
       commands.delete(id);
       const { processId } = command.item;
       if (processId) terminate(thread, processId);
       output.toolCompleted(id, { ok: false, error: 'stopped' });
       activities.ended(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
     }
+  };
+
+  const agentEnded = (thread: string, { status, error }: z.infer<typeof TurnEvent>['turn']) => {
+    const cancelled = stopped.delete(thread) || status === 'interrupted';
+    if (cancelled) endCommands(thread);
     const result = error?.message ?? agents.get(thread)?.said ?? null;
     activities.ended(
       thread,
@@ -540,6 +544,8 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         working = false;
         if (pausing && status === 'interrupted') {
           pausing = false;
+          // What the agent waited for was its own work. Codex would leave it running.
+          endCommands(mainThread, { keepBackground: true });
           activities.answered(PAUSED);
           return;
         }

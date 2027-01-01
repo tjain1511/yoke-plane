@@ -410,6 +410,38 @@ describe('codex', () => {
     expect(told.at(-1)).toBe('turn.completed');
   });
 
+  it('ends with a stop what the agent waited for, and only that', async () => {
+    const build = { ...command, id: 'exec-2', command: 'make', processId: '8' };
+    const ends = { in: { method: 'thread/backgroundTerminals/terminate', params: { processId: '8' } } };
+    const events = await run(createCodexHarness, {
+      transcript: [
+        ...begin,
+        item('started', { ...command, status: 'inProgress' }),
+        says('The server runs.'),
+        item('started', { ...build, status: 'inProgress' }),
+        { in: { id: 4, method: 'turn/interrupt', params: { threadId, turnId: 'turn-1' } } },
+        { out: { id: 4, result: {} } },
+        completed('turn-1', 'interrupted'),
+        ends,
+        { quiet: 50 },
+        serverEnds,
+      ],
+      onEvent: on(
+        (event) => event.type === 'tool.requested' && event.callId === 'exec-2',
+        (control) => {
+          control.pause();
+        },
+      ),
+    });
+    expect(events).toContainEqual({
+      type: 'tool.completed',
+      callId: 'exec-2',
+      ok: false,
+      error: 'stopped',
+    });
+    expect(story(events).slice(-3)).toEqual(['waiting, stopped', '- completed/finished', 'turn.failed']);
+  });
+
   it('goes on with another model and mode, next to the same command', async () => {
     const settings = { model: 'large', reasoning_effort: 'high', developer_instructions: null };
     const params = {
