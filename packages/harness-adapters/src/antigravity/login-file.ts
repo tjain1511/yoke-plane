@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+/** The content of the token file that `agy login` writes. The CLI renews it by itself, each hour. */
+export const TOKEN = 'YOKE_AGY_TOKEN';
+export const API_KEY = 'GEMINI_API_KEY';
+export const LOGIN_VARIABLES = [TOKEN, API_KEY];
+
 /** What `agy login` writes. Relative to the CLI's home. */
 export const TOKEN_FILE = '.gemini/antigravity-cli/antigravity-oauth-token-unified';
 

@@ -44,6 +44,8 @@ export interface FoundServer {
   name: string;
   origin: ServerOrigin;
   definition: unknown;
+  /** Why the harness could not use it. */
+  refusal?: string | undefined;
 }
 
 /** One that a turn uses. */
@@ -112,7 +114,7 @@ function targetOf(definition: ServerDefinition, origin: ServerOrigin): string {
 }
 
 /** Why no turn can use it, or null. */
-function refusalOf({ name, definition }: FoundServer): string | null {
+function refusalOf({ name, definition, refusal }: FoundServer): string | null {
   if (!MachineServerName.safeParse(name).success) {
     return 'its name may only have letters, digits, hyphens and underscores';
   }
@@ -122,7 +124,7 @@ function refusalOf({ name, definition }: FoundServer): string | null {
   if (typeof definition === 'object' && definition !== null && 'headersHelper' in definition) {
     return 'a command that makes its headers is not supported';
   }
-  return null;
+  return refusal ?? null;
 }
 
 /** Names that the rules for tools use for something else. */

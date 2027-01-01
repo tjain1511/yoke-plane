@@ -22,7 +22,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setInterval, setTimeout } from 'node:timers';
 
@@ -49,6 +49,9 @@ const record = {
   pid: process.pid,
   args,
   cwd: process.cwd(),
+  repository: files(process.cwd())
+    .map((path) => relative(process.cwd(), path))
+    .filter((path) => !path.startsWith('.yoke')),
   path: process.env.PATH ?? '',
   // Names only, as a real secret would be here. `__CF…` is added by macOS.
   envNames: Object.keys(process.env)

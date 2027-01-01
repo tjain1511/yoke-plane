@@ -19,6 +19,8 @@ export interface CliRecord {
   pid: number;
   args: string[];
   cwd: string;
+  /** What it found in its working directory. */
+  repository: string[];
   path: string;
   envNames: string[];
   files: Record<string, { mode: string; content: string }>;

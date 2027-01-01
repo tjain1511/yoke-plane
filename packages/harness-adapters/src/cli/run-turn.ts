@@ -334,8 +334,9 @@ export async function* runCliTurn(
       await child?.stop(exitGraceMs, options.killGraceMs ?? 1_000);
     } finally {
       await relay?.stop();
-      await cleanUp?.();
+      // Whatever happens, no login is left behind.
       await removeHomeFiles(home, [{ path: configFile }, ...files]);
+      await cleanUp?.();
     }
   }
   // Anything still queued when preparing the turn failed.

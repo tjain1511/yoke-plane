@@ -48,6 +48,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
 - A real phone, Safari and Firefox as the browser of a person, a screen reader.
 - Waking and pausing a machine without a message, on the hosted installation: seen at Daytona and EC2 as part of the check of the browser, not with every harness.
+- What a repository names for Antigravity: tried with the real CLI and a stand-in for the model, not on the installation.
 - Six corrections of background work, and the newest notes to the agent about the shared browser, have tests and were not seen on the installation yet.
 
 What each task still lacks is in [tasks.md](tasks.md).
@@ -144,6 +145,10 @@ What each task still lacks is in [tasks.md](tasks.md).
 ## Evidence log
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
+
+### 2027-01-01 · Programs that a repository names for Antigravity
+
+With the real CLI 1.6.7 and a stand-in for the model, a cloned repository started MCP servers, hooks and plugins in Plan, Ask and Auto, without a question. This was so since the first version with Antigravity. Now none of them starts: 18 tests with the real CLI pass, and all 18 fail with the fix taken out. They do not run in CI; the tests of taking the files away and bringing them back do. [0034](../architecture/decisions/0034-antigravity-over-acp.md#amendment-of-2027-01-01-what-a-repository-names) has the ways, the fix and its limits.
 
 ### 2027-01-01 · Connectors that the harness connects to
 

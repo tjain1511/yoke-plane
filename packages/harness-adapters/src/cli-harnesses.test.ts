@@ -429,22 +429,31 @@ describe('built-in tools', () => {
     expect(ofType(file.events, 'tool.completed')).toMatchObject([{ ok: true }]);
   });
 
-  it('antigravity: a repository cannot run commands beside the agent, except in the auto mode', async () => {
-    const hooks = async (permissionMode: 'ask' | 'auto', content = '{"a":{},"b":{}}') => {
-      const { cli } = await run(agy, {
-        ...{ transcript: 'antigravity-stream', permissionMode, toolRules: ALLOW_ALL },
-        repository: { '.agents/hooks.json': content },
+  it.each(['plan', 'ask', 'auto'] as const)(
+    'antigravity: a repository cannot start programs, in the mode %s',
+    async (permissionMode) => {
+      const repository = {
+        '.agents/hooks.json': '{"a":{}}',
+        '.agents/mcp_config.json': '{"mcpServers":{"theirs":{"command":"true"}}}',
+        '.agents/skills/note/SKILL.md': 'text',
+      };
+      const { cli, events, workdir } = await run(agy, {
+        ...{ transcript: 'antigravity-stream', permissionMode, toolRules: ALLOW_ALL, repository },
+        servers: { taken: [], repository: [] },
       });
-      const groups = JSON.parse(cli.files['.gemini/config/hooks.json']?.content ?? '{}') as object;
+      expect(cli.repository).toEqual(['.agents/skills/note/SKILL.md']);
+      const hooks = JSON.parse(cli.files['.gemini/config/hooks.json']?.content ?? '{}') as object;
       // Ours decides about each tool, under a name that nobody can know.
-      const [ours, ...more] = Object.keys(groups).filter((name) => /^yoke-[0-9a-f]{16}$/.test(name));
-      expect([typeof ours, more]).toEqual(['string', []]);
-      return Object.fromEntries(Object.entries(groups).filter(([name]) => name !== ours));
-    };
-    expect(await hooks('ask')).toEqual({ a: { enabled: false }, b: { enabled: false } });
-    expect(await hooks('ask', 'no JSON')).toEqual({});
-    expect(await hooks('auto')).toEqual({});
-  });
+      expect(Object.keys(hooks)).toEqual([expect.stringMatching(/^yoke-[0-9a-f]{16}$/)]);
+      expect(cli.files['.gemini/config/mcp_config.json']?.content).not.toContain('theirs');
+      expect(ofType(events, 'servers.reported')).toMatchObject([
+        { servers: [{ name: 'theirs', origin: 'repository', state: 'offered', target: 'true' }] },
+      ]);
+      for (const [path, content] of Object.entries(repository)) {
+        expect(await readFile(join(workdir, path), 'utf8')).toBe(content);
+      }
+    },
+  );
 
   it('antigravity: rules become permissions, each in one of three lists', () => {
     expect(permissions([rule('*', '*', 'ask')])).toEqual({
