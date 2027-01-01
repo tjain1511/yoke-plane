@@ -998,6 +998,7 @@ const PAGES = [
   {
     name: 'chat-paused-menu',
     path: chat(4),
+    scope: '[role=menu]',
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: /^Status: Paused/ }).click();
@@ -2601,8 +2602,9 @@ const PAGES = [
     path: chat(4),
     mobile: true,
     ready: async (page) => {
+      await hold(page, 300);
       await page.getByRole('button', { name: 'Terminal', exact: true }).click();
-      return page.getByText(/^The machine is not running\. Send a message to start or wake it, and/);
+      return page.getByText('The machine is waking up. The terminal opens as soon as it runs.');
     },
   },
   {
