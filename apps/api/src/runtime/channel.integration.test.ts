@@ -82,7 +82,12 @@ async function send(sessionId: string, body: string): Promise<string> {
 describe('handshake', () => {
   it('binds the connection to its machine and refuses the old token once the next one was used', async () => {
     const { sessionId, machine, token, client, resumeToken } = await runningRaw();
-    expect(client.received[0]).toMatchObject({ type: 'welcome', sessionId, generation: 1 });
+    expect(client.received[0]).toMatchObject({
+      type: 'welcome',
+      sessionId,
+      generation: 1,
+      agentBrowser: true,
+    });
     expect((await currentMachine(api, sessionId)).status).toBe('running');
 
     client.drop();

@@ -14,14 +14,19 @@ const SCREEN_PACKAGES = 'tigervnc-standalone-server tigervnc-common jwm xterm fo
 
 /**
  * Arguments: the directory, `on_demand` or `always`, and the version, the address and the checksums of
- * Firefox. `state` is one line: `waiting`, `installing`, `ready`, or `failed` with a `DesktopProblem`.
+ * Firefox and then of Chrome. `state` is one line: `waiting`, `installing`, `ready`, or `failed` with a
+ * `DesktopProblem`. `browser` says `ready` with the kind of the browser and its program.
  */
 export const DESKTOP_INSTALLER = `#!/bin/sh
 set -u
 umask 022
 dir=$1 mode=$2 version=$3 url=$4 sum_x64=$5 sum_arm64=$6
+chrome_version=$7 chrome_url=$8 chrome_x64=$9
+shift 9
+chrome_arm64=$1
 home=\${YOKE_DESKTOP_HOME:-/opt/yoke/desktop}
 links=\${YOKE_DESKTOP_LINKS:-/usr/local/bin}
+settings=\${YOKE_DESKTOP_SETTINGS:-/etc}
 now() { date +%s%3N; }
 say() { echo "$*" >"$dir/state.new"; mv "$dir/state.new" "$dir/state"; }
 timing() { echo "timing $1 $(($(now) - $2))"; }
@@ -72,8 +77,84 @@ screen() {
   timing screen "$since"
 }
 
-# The same Firefox everywhere: Ubuntu has browsers only as snaps, which containers cannot run.
+# Starts it once as the user of the session, with its sandbox, which not every kernel allows.
+works() {
+  trial=$(mktemp -d)
+  as=
+  if [ "$(id -u)" = 0 ]; then chown yoke "$trial"; as='runuser -u yoke --'; fi
+  page=$(cd "$trial" && timeout 60 $as env -i PATH="$PATH" HOME="$trial" "$1" --headless \
+    --user-data-dir="$trial/profile" --incognito --no-first-run --disable-dev-shm-usage --dump-dom \
+    'data:text/html,<p>it-works</p>' 2>"$trial/log")
+  case "$page" in
+    *it-works*) rm -rf "$trial"; return 0 ;;
+  esac
+  echo "$1 does not start with its sandbox:"
+  tail -n 5 "$trial/log"
+  rm -rf "$trial"
+  return 1
+}
+
+# Ubuntu has Chromium only as a snap, which containers cannot run, so Google's package takes its place there.
+chromium_family() {
+  for directory in chromium opt/chrome; do
+    mkdir -p "$settings/$directory/policies/recommended"
+    # The tabs and the sign-ins of before come back, and nothing runs on without a window.
+    echo '{"RestoreOnStartup": 1, "BackgroundModeEnabled": false, "MetricsReportingEnabled": false}' \
+      >"$settings/$directory/policies/recommended/yoke.json"
+  done
+  for name in chromium google-chrome-stable; do
+    if have "$name" && works "$name"; then program=$(command -v "$name"); return 0; fi
+  done
+  if [ "$(df -Pk / | awk 'NR == 2 {print $4}')" -lt 900000 ]; then return 1; fi
+  since=$(now)
+  # For the controller too.
+  get_packages ca-certificates $(have curl || have wget || echo curl) || return 1
+  if apt-cache show chromium 2>/dev/null | grep -q '^Version:' \
+    && ! apt-cache show chromium | grep -qi snap; then
+    name=chromium
+    get_packages chromium || return 1
+  else
+    name=google-chrome-stable
+    chrome || return 1
+  fi
+  if works "$name"; then program=$(command -v "$name"); timing browser "$since"; return 0; fi
+  # Never without the sandbox: a page that breaks out would have all that the session has.
+  apt-get purge -y "$name"
+  return 1
+}
+
+chrome() {
+  case $(uname -m) in
+    x86_64) arch=amd64 sum=$chrome_x64 ;;
+    aarch64) arch=arm64 sum=$chrome_arm64 ;;
+    *) return 1 ;;
+  esac
+  mkdir -p "$home" "$settings/default"
+  # Its package would otherwise add a source of packages to the machine.
+  echo 'repo_add_once="false"' >"$settings/default/google-chrome"
+  rm -rf "$home"/.chrome.*
+  work=$(mktemp -d "$home/.chrome.XXXXXX")
+  file="$chrome_url/google-chrome-stable_\${chrome_version}_$arch.deb"
+  why=
+  if ! download "$work/chrome.deb" "$file"; then why="could not download $file"
+  elif ! echo "$sum  $work/chrome.deb" | sha256sum -c - >/dev/null; then
+    why='the Chrome download has the wrong checksum'
+  elif ! get_packages "$work/chrome.deb"; then why='could not install Chrome'
+  fi
+  rm -rf "$work"
+  [ -z "$why" ] || { echo "$why"; return 1; }
+}
+
 browser() {
+  # A machine that has our Firefox keeps it, with the sign-ins in its profile.
+  kind=chromium
+  if [ ! -x "$home/firefox/firefox" ] && chromium_family; then return 0; fi
+  kind=firefox program=firefox
+  mozilla
+}
+
+# The same everywhere, for where the others do not work.
+mozilla() {
   if have firefox && firefox --version 2>/dev/null | grep -Eq "Firefox (1[5-9][0-9]|[2-9][0-9]{2})"; then return 0; fi
   if ldd --version 2>&1 | grep -qi musl; then return 1; fi
   case $(uname -m) in
@@ -126,7 +207,7 @@ while :; do
     # The desktop opens now. The browser follows a little later.
     echo installing >"$dir/browser"
     say ready
-    if browser && controller; then echo ready >"$dir/browser"; exit 0; fi
+    if browser && controller; then echo "ready $kind $program" >"$dir/browser"; exit 0; fi
     echo failed >"$dir/browser"
     echo 'there is no browser; the next one who opens the desktop tries again'
   else
@@ -139,10 +220,10 @@ done
 const LINK_OPENERS = 'xdg-open sensible-browser x-www-browser www-browser';
 
 /**
- * `agent-browser` on the machine: the CLI, attached to the Firefox that people see. The runtime starts that
+ * `agent-browser` on the machine: the CLI, attached to the browser that people see. The runtime starts that
  * with a clean environment, and says when a person has it. Two commands are ours: `ask-person` asks for one,
  * and `open-link` is for links of other programs, which wait for nobody (ADR 0052). 69 says that nothing was
- * opened, so that people can get Firefox without it. Who waits hears why: some agents look at a command
+ * opened, so that people can get the browser without it. Who waits hears why: some agents look at a command
  * before it ends, and take one that says nothing for a broken one.
  */
 export const AGENT_BROWSER_COMMAND = `#!/bin/sh
@@ -164,11 +245,11 @@ answer=$(/opt/yoke/desktop/node -e '
     ask: "Waiting for the person.",
   }[kind];
   if (waiting) setTimeout(() => console.error(waiting + " This command is not stuck: let it run."), 2000).unref();
-  // Enough to name the site of a link.
-  socket.write(JSON.stringify({ kind, text: text.slice(0, 4096) }) + "\\n");
+  socket.write(JSON.stringify({ kind, text: text.slice(0, 65536) }) + "\\n");
   socket.pipe(process.stdout);
 ' "$kind" "$text") || answer=
 case "$answer" in
+  opened) exit 0 ;;
   done) echo "The person is done. Take a new snapshot before you go on."; exit 0 ;;
   held)
     if [ "$kind" = ask ]; then echo "The person is not done yet. Run the same command again to go on waiting." >&2
@@ -181,7 +262,9 @@ esac
 sockets=/run/yoke-desktop/user/controller
 mkdir -p "$sockets"
 # The daemon lives beyond a turn. Give it neither turn credentials nor a repository's configuration.
+# The browser comes from the packages of the machine, so nothing should tell the agent to install another.
 exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 AGENT_BROWSER_SOCKET_DIR="$sockets" \\
+  AGENT_BROWSER_NO_VERSION_CHECK=1 \\
   /opt/yoke/desktop/agent-browser --config /opt/yoke/desktop/browser.json --cdp "$answer" "$@"
 `;
 
@@ -224,7 +307,8 @@ ${AGENT_BROWSER_COMMAND}COMMAND
   done
   setsid env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \\
     sh /opt/yoke/desktop/install.sh "$DESKTOP_DIR" "$desktop" "$FIREFOX_VERSION" "$FIREFOX_URL" \\
-    "$FIREFOX_SHA_X64" "$FIREFOX_SHA_ARM64" </dev/null >>"$DESKTOP_DIR/log" 2>&1 9>&- &
+    "$FIREFOX_SHA_X64" "$FIREFOX_SHA_ARM64" "$CHROME_VERSION" "$CHROME_URL" \\
+    "$CHROME_SHA_X64" "$CHROME_SHA_ARM64" </dev/null >>"$DESKTOP_DIR/log" 2>&1 9>&- &
 }
 `;
 
@@ -236,6 +320,10 @@ export const desktopEnv = ({ desktop }: Pick<MachineSettings, 'desktop'>): Recor
   FIREFOX_URL: FIREFOX.downloadUrl,
   FIREFOX_SHA_X64: FIREFOX.sha256.x64,
   FIREFOX_SHA_ARM64: FIREFOX.sha256.arm64,
+  CHROME_VERSION: CHROME.version,
+  CHROME_URL: CHROME.downloadUrl,
+  CHROME_SHA_X64: CHROME.sha256.x64,
+  CHROME_SHA_ARM64: CHROME.sha256.arm64,
 });
 
 /** From `SHA256SUMS` of the release. Mozilla keeps every release at its address. */
@@ -245,5 +333,15 @@ const FIREFOX = {
   sha256: {
     x64: '59d3245692ab4522bac50a8fe06d55e5783f95fe0bae9416bc93b113d3d8bc99',
     arm64: '87a3d06b0737258f1722ec0453897a5a375ecd69f76aa0cee119e49b400dfdc4',
+  },
+} as const;
+
+/** From the signed index of Google's packages, which keeps earlier versions for a while. */
+const CHROME = {
+  version: '159.0.8154.112-1',
+  downloadUrl: 'https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable',
+  sha256: {
+    x64: '41145cd1d7b45a1e6138cb5dd57af3ceadd500693c011638c9befc8be8cede84',
+    arm64: '532edb79c34742f2c1a474581ac519c0bcb9fa0a9428e69aa581334e52646d5b',
   },
 } as const;

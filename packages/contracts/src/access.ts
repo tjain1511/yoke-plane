@@ -41,6 +41,8 @@ export type ListeningPort = z.infer<typeof ListeningPort>;
 export const MachineBrowser = z.object({
   /** A person has it. What the agent asks of it waits. */
   held: z.boolean(),
+  /** The agent uses it in this turn. Missing on a machine from before it was said. */
+  driving: z.boolean().optional(),
   /** What the agent wants a person to do there. Null once it is done, or nobody waits for it any more. */
   asked: z.object({ id: Id, text: z.string().min(1).max(300), at: Timestamp }).nullable(),
   /** The last link that a program opened there. Only its host: the rest of a sign-in link is a secret. */

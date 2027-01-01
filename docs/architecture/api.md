@@ -164,7 +164,7 @@ While somebody uses a desktop, `{ "type": "hold", "held": true }` takes its brow
 
 A server that starts on the machine is the event `ports.changed` with `listening` (all of them) and `opened` (those that are new to this machine).
 
-`browser.changed` has `browser` (`held`, `asked` and `opened`) and `news`: `opened` when a program opened a link, `asked` when the agent wants a person, or null. The same is in `machine.browser` of a session, which is missing where the agent shares no browser.
+`browser.changed` has `browser` (`held`, `driving` while the agent uses it, `asked` and `opened`) and `news`: `opened` when a program opened a link, `asked` when the agent wants a person, or null. The same is in `machine.browser` of a session, which is missing where the agent shares no browser.
 
 **SSH** ([ADR 0039](decisions/0039-ssh-through-the-control-plane.md)): `POST …/sessions/:id/ssh` answers 201 with `{ grant, server: { host, port, hostKey }, username, directory }`. The user name is all it takes to log in, so treat it as a password; it is shown once. `GET` and `POST /api/v1/me/ssh-keys` list and add public keys of the person, `DELETE …/ssh-keys/:id` removes one and cuts who uses it. With a key, the user name is the ID of a session.
 

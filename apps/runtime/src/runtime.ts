@@ -140,7 +140,7 @@ const SKILL_TIMEOUT_MS = 15_000;
 /** The same for every harness: a command that is on the PATH of its shell. */
 const BROWSER_NOTE = `[${[
   'Environment of this session, not written by the person: Use agent-browser for browser tasks.',
-  'It controls the Firefox visible in Desktop, including signed-in tabs. agent-browser snapshot reads the page, with -i only',
+  'It controls the browser visible in Desktop, including signed-in tabs. agent-browser snapshot reads the page, with -i only',
   'what can be clicked or filled in. agent-browser tab new <url> opens a tab, agent-browser tab t2 goes to the tab t2.',
   'The first command installs the browser, which can take some minutes: let it run, and run it again when it says so.',
   'Never type passwords or codes, and do not try to solve a captcha: run agent-browser ask-person "what you need",',
@@ -255,7 +255,8 @@ export class Runtime {
       access: options.access,
       log: options.log,
       backoff: options.backoff ?? { minMs: 250, maxMs: 10_000 },
-      onReady: () => {
+      onReady: ({ agentBrowser }) => {
+        this.#options.desktop?.letAgentBrowse(agentBrowser !== false);
         // The previous connection may have lost anything that was not acknowledged.
         for (const turn of this.#turns.values()) turn.sentSeq = turn.spool.ackedSeq;
         for (const resolve of this.#imageAsking.values()) resolve(null);

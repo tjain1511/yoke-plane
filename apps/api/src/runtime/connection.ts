@@ -21,6 +21,7 @@ import {
   describeRuntimeToken,
   endAccessGrant,
   getAccessGrant,
+  getSession,
   lockSession,
   mintRuntimeToken,
   type RuntimeBinding,
@@ -40,6 +41,7 @@ import type { GitAccounts } from '../git-accounts.ts';
 import { dueRequests, finishOperation, noteProgress, refreshPullRequest } from '../session-repository.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import type { SourceReader } from '../source-reader.ts';
+import { loadSettings } from '../settings.ts';
 import { secondsToAnswer } from '../workspace.ts';
 import { ArtifactReceiver } from './artifacts.ts';
 import { answerConnectorRequest } from './connector-access.ts';
@@ -603,7 +605,7 @@ export class RuntimeConnection {
   }
 
   async #accept(hello: Hello): Promise<void> {
-    const { db, clock } = this.#deps;
+    const { db, clock, config } = this.#deps;
     const now = clock.now();
     // One transaction: if any of it fails, the token is still good for another try.
     const accepted = await db.transaction().execute(async (trx) => {
@@ -640,7 +642,11 @@ export class RuntimeConnection {
         },
       });
       const order = await announceRuntimeConnection(trx, machine.id);
-      return { binding, resumeToken, order };
+      const session = await getSession(trx, binding, binding.sessionId);
+      const whose = { projectId: session?.projectId, userId: session?.ownerUserId };
+      const settings = await loadSettings(trx, binding, config, whose);
+      const agentBrowser = settings['access.agentBrowser'].value;
+      return { binding, resumeToken, order, agentBrowser };
     });
     if (!accepted) {
       const known = await describeRuntimeToken(db, hello.token);
@@ -649,7 +655,7 @@ export class RuntimeConnection {
       return;
     }
 
-    const { binding, resumeToken, order } = accepted;
+    const { binding, resumeToken, order, agentBrowser } = accepted;
     clearTimeout(this.#handshakeTimer);
     this.#binding = binding;
     this.#takesImages = hello.images ?? false;
@@ -674,6 +680,7 @@ export class RuntimeConnection {
       sessionId: binding.sessionId,
       generation: binding.generation,
       resumeToken,
+      agentBrowser,
     });
     this.openAccess();
     this.workOnRepository();

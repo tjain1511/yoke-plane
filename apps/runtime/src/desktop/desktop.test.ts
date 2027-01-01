@@ -115,19 +115,21 @@ exec sleep 600
     expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
   });
 
-  it('opens Firefox for people when the controller of the agent is missing', async () => {
+  it('opens the browser for people when the controller of the agent is missing', async () => {
     const bin = join(root, 'bin');
     await installFakeDesktop(bin);
     await mkdir(join(root, 'user'));
     const made = desktop({ installerDir: root });
     await made.enableBrowser();
     await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nexit 69\n', { mode: 0o755 });
-    await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$# $*" >>calls\n', { mode: 0o755 });
+    await writeFile(join(bin, 'chromium'), '#!/bin/sh\necho "$# $*" >>calls\n', { mode: 0o755 });
     const launch = (args: string[]) =>
-      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
+      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin, HOME: root } });
     await launch([]);
     await launch(['https://example.test/a']);
-    const calls = '0 \n1 https://example.test/a\n';
+    // With the profile of the session, so that the agent does not get a second one later.
+    const own = `--user-data-dir=${root}/.config/session-browser --no-first-run`;
+    const calls = `2 ${own}\n3 ${own} https://example.test/a\n`;
     await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === calls);
   });
 

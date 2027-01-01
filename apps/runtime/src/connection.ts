@@ -18,7 +18,7 @@ export interface ConnectionOptions {
   log: Logger;
   /** Reconnect delays double from `minMs` to `maxMs`, with jitter. */
   backoff: { minMs: number; maxMs: number };
-  onReady: () => void;
+  onReady: (welcome: Extract<ControlFrame, { type: 'welcome' }>) => void;
   onFrame: (frame: Exclude<ControlFrame, { type: 'welcome' | 'rejected' }>) => void;
   /** The control plane refused this runtime for good; it must stop, not retry. */
   onRejected: (reason: string) => void;
@@ -110,7 +110,7 @@ export class Connection {
         this.#welcomed = true;
         this.#attempt = 0;
         log.info({ sessionId: frame.sessionId, generation: frame.generation }, 'connected');
-        this.#options.onReady();
+        this.#options.onReady(frame);
       } else if (this.#welcomed) {
         this.#options.onFrame(frame);
       }
