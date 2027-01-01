@@ -1,6 +1,6 @@
 # MCP servers on the machine
 
-You can add MCP servers to the agent's own program, the way its vendor documents it, and use them in the chat. This works with Claude Code.
+You can add MCP servers to the agent's own program, the way its vendor documents it, and use them in the chat. This works with Claude Code. Servers that a repository names can be used with Antigravity too.
 
 Open **Terminal** in a session and type, for example:
 
@@ -19,6 +19,8 @@ For the sign-in, open the address that the command prints, and paste the address
 ## Servers of a repository
 
 A repository can name servers in its file `.mcp.json`. They can start programs, so they are only offered: the chat and the panel show what each would run, and **Enable** uses it in this session. If the repository changes one, you are asked again. Look at it first, as at any program from somebody else.
+
+With Antigravity the same holds for the servers in `.agents/mcp_config.json` and in plugins of the repository. Hooks, plugins, agents and workflows of a repository are never used there. The files that name them are away while the agent works, and back afterwards.
 
 ## For administrators
 

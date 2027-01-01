@@ -1,4 +1,4 @@
-import { access, rm } from 'node:fs/promises';
+import { access, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { HomeFile } from '../cli/home.ts';
@@ -18,10 +18,15 @@ const LOOK_MS = 50;
 export const connectorConfig = (
   gatewayUrl: string | null,
   servers: readonly StartedServer[] = [],
+  /** Of the repository. */
+  own: Readonly<Record<string, object>> = {},
 ): HomeFile => ({
   path: CONFIG_FILE,
   content: JSON.stringify({
     mcpServers: {
+      ...Object.fromEntries(
+        Object.entries(own).map(([name, server]) => [name, { ...server, timeoutSeconds: CALL_SECONDS }]),
+      ),
       ...Object.fromEntries(
         servers.map(({ key, command, args }) => [key, { command, args, timeoutSeconds: CALL_SECONDS }]),
       ),
@@ -51,3 +56,10 @@ export async function toolsKnown(home: string, server: string, signal: AbortSign
     }
   }
 }
+
+/** How many tools it has. Undefined: it did not start, or not in time. */
+export const toolsOf = (home: string, server: string): Promise<number | undefined> =>
+  readdir(join(home, TOOLS, server)).then(
+    (files) => files.filter((file) => file.endsWith('.json')).length,
+    () => undefined,
+  );

@@ -113,7 +113,7 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
             : call('call_mcp_tool', {
                 ...('stamp' in planned
                   ? {
-                      ...{ ServerName: 'plugin_demo_srv', ToolName: 'stamp' },
+                      ...{ ServerName: planned.server ?? 'plugin_demo_srv', ToolName: 'stamp' },
                       Arguments: { text: planned.stamp },
                     }
                   : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),

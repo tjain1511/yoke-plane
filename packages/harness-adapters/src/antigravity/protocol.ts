@@ -1,4 +1,4 @@
-import type { AgentChoice, AgentQuestion, ModelUsage } from '@yoke/contracts';
+import type { AgentChoice, AgentQuestion, MachineServer, ModelUsage } from '@yoke/contracts';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
@@ -10,7 +10,7 @@ import { DENIED_BY_POLICY, NOT_IN_PLAN_MODE, type ToolCall, type Verdict } from 
 import { TurnInterruptedError } from '../control.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { toolCall, type Args } from './calls.ts';
-import { toolsKnown } from './connectors.ts';
+import { toolsKnown, toolsOf } from './connectors.ts';
 import { byModel, commandEnd, Conversations, nothingUsed } from './conversations.ts';
 import { limitOf, parseUsage, planOf, USAGE_ARGS } from './limits.ts';
 import { mayBeHeld } from './permissions.ts';
@@ -107,6 +107,9 @@ export interface AntigravityTurn {
   choice: AgentChoice;
   /** The MCP servers whose tools the CLI has to know before the message. */
   servers: readonly string[];
+  /** The servers that the repository names. Those that are `new` are used. */
+  own: readonly MachineServer[];
+  report: (servers: MachineServer[]) => Promise<void>;
   /** Signed in with a plan, which has limits. */
   subscribed: boolean;
 }
@@ -334,7 +337,21 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     const modelId = chosenModel(turn.choice.model, turn.choice.reasoningEffort, offered);
     if (modelId !== null) await request('session/set_model', { sessionId: id, modelId });
     defaultModel = modelId ?? offered?.models.currentModelId ?? null;
-    await Promise.all(turn.servers.map((server) => toolsKnown(turn.home, server, closing.signal)));
+    const own = turn.own.filter(({ state }) => state === 'new').map(({ name }) => name);
+    await Promise.all(
+      [...turn.servers, ...own].map((server) => toolsKnown(turn.home, server, closing.signal)),
+    );
+    await turn.report(
+      await Promise.all(
+        turn.own.map(async (server): Promise<MachineServer> => {
+          if (server.state !== 'new') return server;
+          const tools = await toolsOf(turn.home, server.name);
+          return tools === undefined
+            ? { ...server, state: 'failed', problem: 'it did not answer in time, or needs a sign-in' }
+            : { ...server, state: 'connected', tools };
+        }),
+      ),
+    );
     session = id;
     if (turn.subscribed) {
       io.ask(USAGE_ARGS)
