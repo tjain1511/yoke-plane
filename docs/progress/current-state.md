@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-01._
 
+## Waking a machine without a message, and clearing a conversation (2027-01-01)
+
+A paused machine wakes from **Terminal**, **Desktop**, the status in the header, the panel, the conversation or the menu of a session. One that is gone is replaced after a question, and **Pause now** pauses early. **Clear conversation** (`/clear`) lets the agent start over on the same machine ([decision 0050](../architecture/decisions/0050-machines-without-messages.md)). Checked with the fake harness and the local provider: tests of the domain, the API, the worker and the web app, two end-to-end scenarios and a step of the browser walk-through. For Claude Code, Codex and Antigravity only what their adapters start after a clear is tested, not a real CLI. Not verified: any real provider. By their capabilities Daytona and AWS EC2 can wake, and Railway can only start a new machine. Not on the hosted installation.
+
 ## Secrets of entered OAuth clients (2027-01-01)
 
 Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). The parts of the gate passed in Podman, each run on its own (2913 unit and component tests, the integration tests, builds). Not verified: a sign-in at Google with a valid client, and the hosted installation, which does not have this yet.

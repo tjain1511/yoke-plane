@@ -52,3 +52,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0047](0047-plugins.md) | Plugins are copied, shown and agreed to; one hook runner on the machine, which can refuse but never allow |
 | [0048](0048-previews-and-vendor-artifacts.md) | Previews of files run apart from the product; the product hosts no artifacts and has no public links |
 | [0049](0049-shared-session-browser.md) | One visible Firefox shared by the agent and Desktop |
+| [0050](0050-machines-without-messages.md) | People wake, start and pause a machine without a message; clearing starts a new conversation of the harness and deletes nothing |
