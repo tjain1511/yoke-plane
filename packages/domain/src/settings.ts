@@ -9,6 +9,7 @@ import {
   PreviewNetwork,
   ReasoningEffort,
   RepositoryAccess,
+  RepositoryServers,
   type ResolvedSetting,
   SETTING_VALUES,
   type SettingCap,
@@ -378,6 +379,26 @@ export const SETTINGS: SettingRegistry = {
     default: 8 * 1024 * 1024,
     scopes: DOWN_TO_ORGANIZATION,
     timing: 'next_action',
+  },
+  'harness.machineServers': {
+    ...access,
+    title: 'MCP servers added on the machine',
+    description:
+      'Whether the agent also uses MCP servers that somebody added to its own program on the machine of a session, for example with “claude mcp add” in a terminal. They follow the permission mode, like the other tools of the harness, and do not pass the connector gateway.',
+    default: true,
+    scopes: DOWN_TO_PROJECT,
+  },
+  'harness.repositoryServers': {
+    ...access,
+    narrows: false,
+    title: 'MCP servers of repositories',
+    description:
+      'What happens to MCP servers that a file of a repository names, such as .mcp.json. They can start programs on the machine: they are ignored, offered in the session until its owner enables them, or used without asking.',
+    type: 'choice',
+    options: RepositoryServers.options,
+    default: 'offer',
+    scopes: DOWN_TO_PROJECT,
+    capKind: 'choices',
   },
   'tools.builtinEffect': {
     ...effect,

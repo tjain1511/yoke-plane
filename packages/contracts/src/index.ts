@@ -13,6 +13,7 @@ export * from './fold-events.ts';
 export * from './git.ts';
 export * from './health.ts';
 export * from './identity.ts';
+export * from './machine-servers.ts';
 export * from './members.ts';
 export * from './models.ts';
 export * from './modes.ts';

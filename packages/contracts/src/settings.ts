@@ -3,6 +3,7 @@ import { PortRange } from './access.ts';
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from './attachments.ts';
 import { GitHostKind, GitOwner, GitRef, RepositoryAccess } from './git.ts';
 import { HarnessKind, Id, PageQuery, Timestamp, ToolEffect, UserRef } from './common.ts';
+import { RepositoryServers } from './machine-servers.ts';
 import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
 import { MAX_PLUGIN_BYTES, PluginSourceKind } from './plugins.ts';
@@ -122,6 +123,8 @@ export const SETTING_VALUES = {
   /** Owners of repositories, such as `acme` or `gitlab.example.test/group`. Empty: all. */
   'plugin.allowedOwners': z.array(GitOwner).max(100).refine(unique, TWICE),
   'plugin.maxBytes': z.number().int().min(1024).max(MAX_PLUGIN_BYTES),
+  'harness.machineServers': z.boolean(),
+  'harness.repositoryServers': RepositoryServers,
   'tools.builtinEffect': ToolEffect,
   'quota.maxConcurrentSessionsPerUser': z.number().int().min(0).max(100_000).nullable(),
   'quota.maxConcurrentSessionsPerOrganization': z.number().int().min(0).max(100_000).nullable(),

@@ -17,6 +17,7 @@ import {
   SessionRepository,
 } from './git.ts';
 import { ModelChoice, TurnChoice } from './models.ts';
+import { MachineServer, ServersReported } from './machine-servers.ts';
 import { AgentQuestions } from './questions.ts';
 import { PermissionMode } from './modes.ts';
 import {
@@ -137,6 +138,7 @@ export const HarnessEvent = z.discriminatedUnion('type', [
   }),
   /** The harness has the message of a `turn.message`, and answers it in this turn. */
   z.object({ type: z.literal('message.taken'), messageId: Id }),
+  ServersReported,
   ...ActivityHarnessEvent.options,
   z.object({
     type: z.literal('turn.completed'),
@@ -319,6 +321,14 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     resource: ResourceRef,
     /** Null: it works again. `reason` goes after a colon, without a full stop. */
     problem: z.object({ code: UnavailableCode, reason: z.string() }).nullable(),
+  }),
+  /** The MCP servers that the harness has in its own configuration on this machine, when they changed. */
+  z.object({
+    ...turn,
+    type: z.literal('servers.changed'),
+    servers: z.array(MachineServer),
+    /** Names of those that the conversation has not told about yet as they are now. */
+    news: z.array(z.string()),
   }),
   /** What happens to a repository of the session. `repository` is how it is afterwards. */
   /** A person changed which repositories the session has while it was open. */

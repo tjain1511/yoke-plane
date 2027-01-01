@@ -24,6 +24,7 @@ import {
   TurnGitHost,
   TurnRepository,
 } from './git.ts';
+import { ServerUse } from './machine-servers.ts';
 import { ModelChoice } from './models.ts';
 import { PermissionMode } from './modes.ts';
 import {
@@ -142,6 +143,11 @@ export const TurnStart = z.object({
   reportPackages: z.boolean().optional(),
   /** The names of what was missing in the turn before and is there again. */
   availableAgain: z.array(z.string()).optional(),
+  /**
+   * The harness also uses the MCP servers of its own configuration on the machine, as this says. Missing: it
+   * uses none, because the settings say so or the control plane does not know of them.
+   */
+  servers: ServerUse.optional(),
   /** Whether the agent may use the browser of the desktop. Missing: yes. */
   agentBrowser: z.boolean().optional(),
   /** The request that asked for the turn. The runtime only writes it in its log. */
