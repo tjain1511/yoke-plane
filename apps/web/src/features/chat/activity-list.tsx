@@ -168,7 +168,7 @@ export function ActivityIndicator({ timeline, sessionId }: { timeline: Timeline;
       {/* Stays while it is open, so that nobody loses what they are reading. */}
       {(running.length > 0 || open) && (
         <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger className="arrive inline-flex min-h-8 max-w-full items-center gap-2 justify-self-start rounded-full border border-border bg-card px-3 py-1 text-xs transition-colors hover:bg-muted/50 pointer-coarse:min-h-11">
+          <PopoverTrigger className="arrive inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 justify-self-start rounded-full border border-border bg-card px-3 py-1 text-xs transition-colors hover:bg-muted/50 pointer-coarse:min-h-11">
             {running.length > 0 && <StatusGlyph state="working" className="shrink-0" />}
             <span className="shrink-0">{summary === '' ? 'Nothing runs any more' : summary}</span>
             {/* Changes all the time. The list says the same to who cannot see it. */}
