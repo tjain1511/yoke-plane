@@ -91,6 +91,19 @@ export async function signIn(browser, user) {
 export async function look(page, name, scope = 'html', ignored = []) {
   await page.evaluate(() => globalThis.document.fonts.ready);
   await page.waitForTimeout(400);
+  // What is half faded in or out has too little contrast. What moves for ever is not waited for.
+  await page
+    .waitForFunction(
+      () =>
+        globalThis.document
+          .getAnimations()
+          .every(
+            (one) => one.playState !== 'running' || one.effect?.getComputedTiming().endTime === Infinity,
+          ),
+      undefined,
+      { timeout: 5_000 },
+    )
+    .catch(() => undefined);
   // Not as a script tag, which the policy of a page may forbid.
   await page.evaluate(AXE);
   const violations = await page.evaluate(

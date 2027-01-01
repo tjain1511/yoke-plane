@@ -152,6 +152,24 @@ describe('a message while the turn runs', () => {
     await status(last, 'completed');
   });
 
+  it('can be sent so that it is read after the step, as the answer to a question is', async () => {
+    const { send, status, turnId, path, events } = await start('/slow 2\n/slow 600');
+    await until(async () => (await events()).some(({ type }) => type === 'message.delta'), 'its work');
+    const answer = await send('/slow 1', { sendNow: true });
+    await status(answer, 'joined');
+    // Another model would change the work at hand.
+    const other = await send('/model', { model: 'fake-deep', sendNow: true });
+    expect((await member.get<{ status: string }>(path(`turns/${other}`))).body.status).toBe('queued');
+    const hurried = (await events()).flatMap((event) => (event.type === 'turn.hurried' ? event.turnId : []));
+    expect(hurried).toEqual([answer]);
+    await member.post(path(`turns/${other}/interrupt`));
+    await member.post(path(`turns/${turnId}/interrupt`));
+    await status(turnId, 'interrupted');
+    // Nothing runs, so there is nothing to hurry for.
+    await status(await send('bye', { sendNow: true }), 'completed');
+    expect((await events()).filter(({ type }) => type === 'turn.hurried')).toHaveLength(1);
+  });
+
   it('tells the agent what it is about', async () => {
     const { send, path, turnId, waiting, answers, status } = await start(
       [agent('Look', 'Found the cause'), command('serve')].join('\n'),

@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type AgentChoice, HarnessEvent } from '@yoke/contracts';
 import { expect, it } from 'vitest';
-import { createTurnControl } from './index.ts';
-import { type Call, STANDS } from './testing/cli-stands.ts';
+import { createAntigravityHarness, createTurnControl } from './index.ts';
+import { type Call, KEY, STANDS } from './testing/cli-stands.ts';
+import { GeminiStub } from './testing/gemini-stub.ts';
 import { rule } from './testing/run-fixture.ts';
 
 const choice = (permissionMode: AgentChoice['permissionMode']): AgentChoice => ({
@@ -85,3 +86,129 @@ it.each(Object.keys(STANDS))('%s: no message ends a command, whatever mode it wa
     await rm(workdir, { recursive: true, force: true });
   }
 });
+
+it.each(['claude-code', 'codex'])(
+  '%s: a message that cannot wait is read beside what the agent waits for, and a stop ends that',
+  async (kind) => {
+    const stand = await STANDS[kind]?.();
+    if (!stand) throw new Error(kind);
+    const workdir = await mkdtemp(join(homedir(), 'background-'));
+    const input = {
+      ...{ turnId: 'turn', input: 'go', restore: null, harnessSessionId: null, gatewayUrl: null },
+      ...{ ...choice('auto'), secretEnv: stand.secretEnv, workdir },
+    };
+    const made = (name: string) => existsSync(join(workdir, name));
+    const until = async (name: string) => {
+      for (let tries = 0; tries < 150 && !made(name); tries++) await sleep(100);
+      expect(made(name), name).toBe(true);
+    };
+    const events: HarnessEvent[] = [];
+    /** When the agent had the message, whether what it waited for was still running. */
+    let tookEarly = false;
+    let stops = 0;
+    try {
+      await stand.adapter.prepare(input);
+      stand.plan({ run: 'touch first-began; sleep 6; touch first-done' });
+      const control = createTurnControl();
+      AbortSignal.timeout(60_000).addEventListener('abort', () => {
+        control.interrupt();
+      });
+      for await (const event of stand.adapter.run(input, control)) {
+        events.push(HarnessEvent.parse(event));
+        if (event.type === 'tool.requested' && JSON.stringify(event.args).includes('first-began')) {
+          void until('first-began').then(() => {
+            control.sendMessage({ id: crypto.randomUUID(), text: 'now' });
+          });
+        }
+        if (event.type === 'message.taken' && stops === 0) tookEarly = !made('first-done');
+        if (event.type === 'tool.requested' && JSON.stringify(event.args).includes('second-began')) {
+          void until('second-began').then(() => {
+            control.pause();
+          });
+        }
+        if (event.type !== 'agent.state' || event.state !== 'waiting' || stops > 0) continue;
+        if (!made('first-done')) {
+          stops++;
+          stand.plan({ run: 'touch second-began; sleep 6; touch second-done' });
+          control.sendMessage({ id: crypto.randomUUID(), text: 'again', choice: choice('auto') });
+        }
+      }
+      const story = JSON.stringify(events.filter(({ type }) => type !== 'usage.reported'));
+      expect(tookEarly, story).toBe(true);
+      // The one went on, and the other did not.
+      await until('first-done');
+      await sleep(7_000);
+      expect(made('second-began'), story).toBe(true);
+      expect(made('second-done'), story).toBe(false);
+    } finally {
+      stand.stop();
+      await rm(workdir, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(['background_command', 'subagent'] as const)(
+  'antigravity: a subagent goes on as long as the command that it waits for, and a stop of the %s ends both',
+  async (stopped) => {
+    const model = new GeminiStub();
+    const call = (name: string, args: object) => [{ functionCall: { name, args } }];
+    const agent = { TypeName: 'self', Role: 'Reader', Prompt: 'Run it.', Workspace: 'inherit' };
+    const question = { question: 'Which colour?', options: ['Red', 'Blue'], is_multi_select: false };
+    model.replies = [
+      call('invoke_subagent', agent),
+      [{ text: 'started' }],
+      // It ends its prompt with a question, whatever still runs.
+      call('ask_question', { questions: [question] }),
+    ];
+    model.agentReplies = [
+      call('run_command', { CommandLine: 'sleep 97', WaitMsBeforeAsync: 500, toolSummary: 'test' }),
+      [{ text: 'Waiting for it.' }],
+    ];
+    const secretEnv = { GEMINI_API_KEY: KEY, GOOGLE_GEMINI_BASE_URL: await model.start() };
+    const workdir = await mkdtemp(join(homedir(), 'background-'));
+    const input = {
+      ...{ turnId: 'turn', input: 'go', restore: null, harnessSessionId: null, gatewayUrl: null },
+      ...{ ...choice('auto'), secretEnv, workdir },
+    };
+    const adapter = createAntigravityHarness();
+    const told: string[] = [];
+    const ids: Partial<Record<string, string>> = {};
+    try {
+      await adapter.prepare(input);
+      const control = createTurnControl();
+      AbortSignal.timeout(60_000).addEventListener('abort', () => {
+        control.interrupt();
+      });
+      for await (const event of adapter.run(input, control)) {
+        if (event.type === 'activity.started') {
+          told.push(`+ ${event.activity.kind}`);
+          ids[event.activity.kind] = event.activity.id;
+          if (event.activity.kind === 'background_command') {
+            void sleep(2_000).then(() => {
+              control.sendMessage({ id: crypto.randomUUID(), text: 'ask me' });
+            });
+          }
+        }
+        if (event.type === 'question.asked') {
+          void sleep(4_000).then(() => {
+            told.push('stop');
+            control.stopActivity(ids[stopped] ?? '');
+          });
+        }
+        if (event.type === 'activity.ended') told.push(`- ${event.status}/${event.ending}`);
+        if (event.type === 'turn.completed' || event.type === 'turn.failed') told.push(event.type);
+      }
+      expect(told).toEqual([
+        '+ subagent',
+        '+ background_command',
+        'stop',
+        '- cancelled/stopped',
+        stopped === 'subagent' ? '- cancelled/stopped' : '- completed/finished',
+        'turn.completed',
+      ]);
+    } finally {
+      model.stop();
+      await rm(workdir, { recursive: true, force: true });
+    }
+  },
+);

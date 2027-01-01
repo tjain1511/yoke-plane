@@ -53,9 +53,20 @@ A paused machine wakes from **Terminal**, **Desktop**, the status in the header,
 
 ## Background work, second part (2027-01-01)
 
-A message goes to the main agent while subagents and commands run, whatever it contains, and ends none of them; Stop ends the main agent alone, except with Antigravity. The list has only what runs now. Migration: messages during turns. Checked with the real CLIs and a stand-in model (`background.live.test.ts`: a command goes on through four messages in three permission modes, for each harness) and with the scripted harness. Not verified: real models for this part.
+A message goes to the main agent while subagents and commands run, whatever it contains, and ends none of them; Stop ends the main agent alone, except with Antigravity. The list has only what runs now. Migration: messages during turns. Checked with the real CLIs and a stand-in model (`background.live.test.ts`: a command goes on through four messages in three permission modes, for each harness) and with the scripted harness.
 
-The first part was looked at on the hosted installation with real models: with Claude Code and with Codex a subagent and a command were listed, the output followed, a reload kept the view, Stop ended both and the process on the machine, and a process that an earlier turn left was shown and ended. Not with Antigravity, whose account had no quota left.
+With real models on the hosted installation, Claude Code, Codex and Antigravity each answered three messages in one to four seconds while a subagent and a command ran on, also across a reload, and the list had only what ran. Bringing one into the conversation worked with all three. Writing to a subagent of Antigravity was answered, and its Stop said first that everything ends, and then did that. Those runs, and a closer look at the CLIs, found six faults, which are fixed and not yet seen fixed there:
+
+- "Send now" waited 50 seconds for the command that Claude Code was at.
+- Stop left the command running that Codex waited for.
+- The answer to a question of Codex could wait for the agent that waited for it.
+- A subagent of Antigravity that waited for its own command was shown as finished, and stopping that command left the turn open.
+- The end of a command at the time limit of Claude Code (30 minutes, two hours at most) was shown as a stop by the agent.
+- After a Stop of everything with Antigravity, a subagent was called done and a command failed.
+
+Each has a test with the real CLI or of the API, except the last two, which have one with a recording.
+
+The first part was looked at on the hosted installation with real models: with Claude Code and with Codex a subagent and a command were listed, the output followed, a reload kept the view, Stop ended both and the process on the machine, and a process that an earlier turn left was shown and ended. With Antigravity the same was seen with a second account, except what an earlier turn left: its turn did not end, which is one of the faults above.
 
 ## Background work, first part (2027-01-01)
 

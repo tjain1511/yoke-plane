@@ -145,29 +145,39 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   let latest = 0;
   /** Subagents whose own session is open. */
   const opened = new Map<string, Promise<unknown>>();
-  /** One was stopped, of which the CLI tells the main agent nothing: it would wait for ever. */
+  /** One, or a command of one, was stopped, of which the CLI tells the main agent nothing: it would wait for ever. */
   let abandoned = false;
   let declined = false;
   let failure: string | undefined;
   let idleSince = 0;
   const closing = new AbortController();
 
+  /** A person stopped the turn, and with it all that runs. */
+  let interrupting = false;
   const ended = (id: string, end: ActivityEnd) => {
+    if (interrupting) {
+      activities.ended(id, commandEnd(null, true));
+      return;
+    }
     // The agent hears of it, and goes on by itself: in this prompt, or without one.
     if (prompting) activities.working();
     else activities.expectFollowUp(id);
+    activities.ended(id, end);
+  };
+  const endedUnheard = (id: string, end: ActivityEnd) => {
+    abandoned = true;
     activities.ended(id, end);
   };
   const conversations = new Conversations(turn.home, {
     output,
     activities,
     ended,
+    endedUnheard,
     findCommand: (line) => io.findCommand(line),
     stopAgent: (id) => {
       toAgent(id, () => {
         io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: id } });
-        abandoned = true;
-        activities.ended(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
+        conversations.agentStopped(id);
       });
     },
   });
@@ -553,6 +563,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       if (update.success) onUpdate(update.data);
     },
     interrupt: () => {
+      interrupting = true;
       if (session === undefined) io.finish({ ok: false, error: 'interrupted' });
       else io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: session } });
       // Between two prompts there is nothing that would confirm it.

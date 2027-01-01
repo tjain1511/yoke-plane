@@ -60,7 +60,7 @@ const Task = z.object({
   parent_task_id: z.string().nullish(),
   status: z.string().optional(),
   summary: z.string().optional(),
-  patch: z.object({ status: z.string().optional() }).optional(),
+  patch: z.object({ status: z.string().optional(), is_backgrounded: z.boolean().optional() }).optional(),
 });
 type Task = z.infer<typeof Task>;
 const BackgroundOutput = z.object({ backgroundTaskId: z.string(), backgroundOutputPath: z.string() });
@@ -169,6 +169,8 @@ const Questions = z.object({
 });
 /** In front of the IDs of requests that change the model or the permissions. */
 const CHOICE = 'yoke-choice-';
+/** How long the reason for the end of a task may take after the end itself. */
+const REASON_MS = 250;
 const NO_ANSWER =
   'Nobody answered. Go on with what seems best to you and say what you assumed, or end your turn if you cannot go on.';
 
@@ -252,7 +254,10 @@ export function connectClaudeCode(
   let replied = false;
   /** Messages that came later, until the agent has them. */
   const late = new Map<string, () => void>();
+  /** Those of them that are for the work at hand. */
+  const hurried = new Set<string>();
   let pausing = false;
+  let interrupting = false;
   /** Set when the vendor refuses a request because a limit is reached. */
   let hit: LimitHit = { window: null, minutes: null, resetsAt: null };
 
@@ -389,8 +394,25 @@ export function connectClaudeCode(
   const commands = new Set<string>();
   /** Tasks that a subagent does not wait for, with that subagent. */
   const owners = new Map<string, string>();
-  /** Commands that their agent waits for, with what to do when it no longer does. */
+  /** Tasks that their agent waits for, with what to do when it no longer does. */
   const waitedFor = new Map<string, () => void>();
+  /** The calls of those that the main agent waits for. */
+  const awaited = new Map<string, string>();
+  /** Lets the main agent go on beside what it waits for, which keeps running. */
+  const release = () => {
+    for (const [id, callId] of awaited) {
+      const request = { subtype: 'background_tasks', tool_use_id: callId };
+      io.send({ type: 'control_request', request_id: `yoke-release-${id}`, request });
+    }
+    awaited.clear();
+  };
+  const released = (id: string) => {
+    awaited.delete(id);
+    waitedFor.get(id)?.();
+    waitedFor.delete(id);
+  };
+  /** What a person asked to stop. */
+  const stops = new Set<string>();
   const onTask = (subtype: string, task: Task) => {
     const { task_id: id, tool_use_id: callId } = task;
     if (subtype === 'task_started') {
@@ -407,30 +429,50 @@ export function connectClaudeCode(
         reports: 'progress' as const,
         ...(task.subagent_type !== undefined && { role: task.subagent_type }),
       };
-      const begin = (isBackgrounded: boolean) => {
+      const begin = () => {
         if (kind === 'background_command') commands.add(id);
-        if (isBackgrounded && parentId === null) background.add(id);
-        if (isBackgrounded && parentId !== null) owners.set(id, parentId);
         activities.started(start, () => {
+          stops.add(id);
           const request = { subtype: 'stop_task', task_id: id };
           io.send({ type: 'control_request', request_id: `yoke-stop-${id}`, request });
         });
       };
-      // An agent waits for this command, so it is a call like any other that takes some seconds.
-      if (kind === 'background_command' && task.is_backgrounded === false) {
-        waitedFor.set(id, () => {
-          begin(true);
-        });
-      } else begin(task.is_backgrounded ?? false);
+      const detach = () => {
+        if (parentId === null) background.add(id);
+        else owners.set(id, parentId);
+        begin();
+      };
+      if (task.is_backgrounded === true) {
+        detach();
+        return;
+      }
+      // A command that an agent waits for is a call like any other that takes some seconds.
+      if (kind !== 'background_command' || task.is_backgrounded === undefined) begin();
+      waitedFor.set(id, detach);
+      if (parentId === null && callId !== undefined) awaited.set(id, callId);
+      if (hurried.size > 0) release();
       return;
     }
+    if (subtype === 'task_updated' && task.patch?.is_backgrounded) released(id);
+    if (subtype === 'task_notification') awaited.delete(id);
     if (!activities.has(id)) return;
     if (task.usage) activities.progress(id, { tokens: task.usage.total_tokens });
     const stopped = { status: 'cancelled', ending: 'stopped', exitCode: null, result: null } as const;
-    if (subtype === 'task_updated' && task.patch?.status === 'killed') activities.ended(id, stopped);
+    if (subtype === 'task_updated' && task.patch?.status === 'killed') {
+      if (interrupting || stops.has(id)) activities.ended(id, stopped);
+      // The reason comes with the notification, if there is one.
+      else {
+        setTimeout(() => {
+          activities.ended(id, stopped);
+        }, REASON_MS).unref();
+      }
+    }
     if (subtype !== 'task_notification') return;
     if (task.status === 'stopped') {
-      activities.ended(id, stopped);
+      const isLimit = !stops.has(id) && (task.summary ?? '').includes('time limit');
+      // The agent is told, and goes on.
+      if (isLimit && background.has(id) && task.run_id !== undefined) activities.expectFollowUp(task.run_id);
+      activities.ended(id, isLimit ? { ...stopped, ending: 'time_limit' } : stopped);
       return;
     }
     // The main agent hears of what it started itself, and then goes on.
@@ -483,8 +525,7 @@ export function connectClaudeCode(
             const written = BackgroundOutput.safeParse(message.tool_use_result);
             if (!written.success) break;
             const { backgroundTaskId, backgroundOutputPath } = written.data;
-            waitedFor.get(backgroundTaskId)?.();
-            waitedFor.delete(backgroundTaskId);
+            released(backgroundTaskId);
             activities.reportOutput(backgroundTaskId, readFileTail(backgroundOutputPath));
           }
           break;
@@ -498,6 +539,7 @@ export function connectClaudeCode(
           if (message.state === 'queued') break;
           late.get(message.command_uuid)?.();
           late.delete(message.command_uuid);
+          hurried.delete(message.command_uuid);
           break;
         case 'control_response': {
           const { request_id, subtype, error = subtype } = message.response;
@@ -512,10 +554,12 @@ export function connectClaudeCode(
       }
     },
     interrupt: () => {
+      interrupting = true;
       const request = { subtype: 'interrupt' };
       io.send({ type: 'control_request', request_id: 'yoke-interrupt', request });
     },
-    // Read after the step that the agent is at, or at once when it has nothing to do.
+    // Read after the running call, or at once when the agent has nothing to do. Its priority `now` would be
+    // sooner, but breaks off what the model is writing and every question that is open.
     message: ({ id, text, images, choice }, taken) => {
       late.set(id, taken);
       io.background(async () => {
@@ -525,6 +569,10 @@ export function connectClaudeCode(
           io.send({ type: 'control_request', request_id: `${CHOICE}${id}-${String(index)}`, request });
         }
         io.send({ type: 'user', uuid: id, message });
+        // Without a choice it is for the work at hand, and does not wait for a long command or a subagent.
+        if (choice !== undefined) return;
+        hurried.add(id);
+        release();
       });
     },
     pause: () => {

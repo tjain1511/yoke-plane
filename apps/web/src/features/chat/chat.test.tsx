@@ -2465,6 +2465,21 @@ describe('questions of an agent', () => {
     expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
   });
 
+  it('are answered with a message that does not wait for the agent, which may wait for it', async () => {
+    const { server, user } = await openChat({
+      events: [
+        started,
+        { v: 1, type: 'question.asked', turnId: TURN, callId: 'q1', questions: questions.slice(0, 1) },
+      ],
+      activeTurn: { id: TURN, status: 'running' },
+    });
+    server.on(MESSAGES, () => Response.json({ messageId: uuid(120), turnId: uuid(2) }, { status: 202 }));
+    const form = within(screen.getByRole('group', { name: 'The agent asks you' }));
+    await user.click(form.getByRole('radio', { name: 'SQLite' }));
+    await user.click(form.getByRole('button', { name: 'Answer' }));
+    expect(server.callsTo(MESSAGES)[0]?.body).toEqual({ body: 'SQLite', sendNow: true });
+  });
+
   it('can be left without an answer', async () => {
     const { server, user } = await open();
     server.on(APPROVE, () => Response.json(asked));

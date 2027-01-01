@@ -329,6 +329,12 @@ export const PostMessage = z
     body: z.string().max(100_000),
     attachmentIds: AttachmentIds.optional(),
     about: MessageAbout.omit({ title: true }).optional(),
+    /**
+     * The agent reads it in the turn that runs, after its step, and not only once it is done: for the answer to
+     * a question of the agent, which may be all that it waits for. Without effect when nothing runs, or with
+     * another model, effort or mode.
+     */
+    sendNow: z.boolean().optional(),
     /** Changes the choice of the session, from this message on. */
     ...TurnChange.shape,
   })

@@ -1170,6 +1170,10 @@ async function costs(admin, member) {
   done('a member saw how full the plan is, in the chat and with the account, and that it was used up');
 
   await start('subscription_stored', 'Walk-through live plan', 'Hello\n/limits 12 5', 'synthetic-live-91-33');
+  // What the turn reports counts as newer when it comes after the answer of the vendor.
+  await log(member)
+    .getByText(/tokens$/)
+    .waitFor({ timeout: START });
   await button(member, 'Usage limits').click();
   await limits.getByText('Updated just now').waitFor();
   await limits.getByText('91% used').waitFor();
@@ -1513,6 +1517,7 @@ async function wakeAndClear(page) {
   const dialog = page.getByRole('alertdialog', { name: 'Clear the conversation?' });
   // Half faded out it has too little contrast.
   await page.getByText('The machine is pausing', { exact: true }).waitFor({ state: 'detached' });
+  await dialog.waitFor();
   await look(page, 'm1-real-clear-dialog');
   await dialog.getByRole('button', { name: 'Clear conversation' }).click();
   await log(page).getByRole('separator', { name: 'Conversation cleared' }).waitFor();
