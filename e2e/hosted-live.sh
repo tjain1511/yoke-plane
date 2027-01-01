@@ -27,6 +27,9 @@
 #                       its name HOSTED_CONNECTOR, with the sign-in that the person has stored. Calls its tool
 #                       HOSTED_TOOL once, which has to change nothing, and tells nothing of the answer (one
 #                       turn). Makes the profile HOSTED_PROFILE and deletes it
+#   HOSTED_CHECK=own-profile  instead: makes the profile HOSTED_PROFILE and a harness account of the same name,
+#                       for `experience`. With HOSTED_DROP=1 it ends the sessions of that profile, waits until
+#                       their machines are destroyed, deletes both and looks that they are gone
 #   HOSTED_CHECK=experience  instead: what a person sees, in a real browser: pictures for the model, the effort,
 #                       the sidebar, the details and changes of a session, the brand and a budget. Uses a
 #                       profile (HOSTED_PROFILE, default `features <provider> <harness>`) and an account
@@ -40,7 +43,9 @@
 #                       `terminal-tabs`, `ports-auto`, `ports-private` and `ssh-endpoint` use the ways to the
 #                       machine (one turn to begin with; the last needs port 2222 of the installation).
 #                       `desktop-open` opens the desktop of a new session (three turns) and `desktop-cutoff`,
-#                       after it in the same session, takes the access away. See e2e/gallery/hosted-desktop.mjs.
+#                       after it in the same session, takes the access away. `desktop-form` lets a
+#                       person finish a form that the agent began (two turns), and `desktop-kept`, after it in
+#                       the same session, looks for its cookies after a pause. See e2e/gallery/hosted-desktop.mjs.
 #                       `skill`, `skill-pause` and `connector` (two turns each, the last with
 #                       HOSTED_CONNECTOR_URL) are the same for every harness, each in its own session.
 #                       `plugin` (five turns) adds two public plugin repositories and a small one of its
@@ -148,7 +153,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
 fi
 
 case ${HOSTED_CHECK:-cloud} in
-  cloud | features | machine-servers | harness-connector | latency) github= ;;
+  cloud | features | machine-servers | harness-connector | latency | own-profile) github= ;;
   private-repository)
     : "${HOSTED_REPOSITORY:?}" "${HOSTED_REPOSITORY_REF:?}"
     github=GITHUB_ACCESS_TOKEN
@@ -191,7 +196,7 @@ exec podman run --rm --init "$@" -e HOSTED_PASSWORD \
   -e "E2E_WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_PROVIDER=$provider" -e "HOSTED_HARNESS=$harness" \
   -e "HOSTED_IDLE=${HOSTED_IDLE:-}" -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
   -e "HOSTED_PORT=${HOSTED_PORT:-0}" -e "HOSTED_UPGRADE=${HOSTED_UPGRADE:-0}" \
-  -e "HOSTED_ACCOUNT=${HOSTED_ACCOUNT:-}" \
+  -e "HOSTED_ACCOUNT=${HOSTED_ACCOUNT:-}" -e "HOSTED_DROP=${HOSTED_DROP:-}" \
   -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" -e "HOSTED_PROFILE=${HOSTED_PROFILE:-machine-servers check}" \
   -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" -e "HOSTED_REPOSITORY_REF=${HOSTED_REPOSITORY_REF:-}" \
   -e "HOSTED_CONNECTOR=${HOSTED_CONNECTOR:-}" -e "HOSTED_TOOL=${HOSTED_TOOL:-}" \

@@ -20,12 +20,36 @@ field.oninput = () => {
   if (colour) document.body.style.background = colour;
 };
 </script>`;
+const FORM_URL = 'http://127.0.0.1:8124';
+/** A page with a form, which writes down what it knows of itself, and the page that follows it. */
+const FORM = `const { appendFileSync } = require('node:fs');
+const { readdirSync, readFileSync } = require('node:fs');
+const hex = (n) => ':' + n.toString(16).toUpperCase().padStart(4, '0');
+const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
+// Open connections to the port of the browser, and how many ports there are at all.
+const attached = () => {
+  const ports = new Set(readdirSync('/proc').map((pid) => /--remote-debugging-port=([0-9]+)/.exec(read('/proc/' + pid + '/cmdline'))?.[1]).filter(Boolean));
+  const open = read('/proc/net/tcp').split('\\n').map((line) => line.trim().split(' '));
+  return open.filter(([, here, , state]) => state === '01' && [...ports].some((port) => here.endsWith(hex(Number(port))))).length + ' p=' + ports.size;
+};
+const any = () => Math.random().toString(36).slice(2, 8);
+const says = \`<script>const load=Math.random().toString(36).slice(2,8);document.onclick=()=>document.querySelector('input')?.focus();
+const of=(n)=>(document.cookie.match(n+'=([a-z0-9]*)')||[])[1]||'';
+setInterval(()=>fetch('/says',{method:'POST',body:'w='+navigator.webdriver+' l='+load+' t='+(document.querySelector('input')?.value??'')+' v='+of('visit')+' k='+of('kept')}),500)</script>\`;
+require('node:http').createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => {
+  if (q.url === '/says') { appendFileSync('/tmp/form-says', b + ' a=' + attached() + '\\n'); return r.end(); }
+  const html = (colour, text, more) => { r.writeHead(200, { 'content-type': 'text/html', ...more }); r.end('<!doctype html><title>Form</title><body style="margin:0;height:100vh;background:' + colour + '">' + text + says); };
+  if (q.url === '/form') return html('${COLOURS.opened}', '<form method=post action=/sent><input name=text autofocus></form>', { 'set-cookie': ['visit=' + any(), 'kept=' + any() + '; max-age=86400'] });
+  if (q.url === '/sent') return html('${COLOURS.pasted}', '<h1>Welcome ' + new URLSearchParams(b).get('text').replace(/[^\\w-]/g, '') + '</h1>');
+  html('#fff', '<h1>Look</h1>');
+}); }).listen(8124, '127.0.0.1');`;
 
 export function desktop(context, tools) {
   const { page, api, check, eventually, picture } = context;
   const { start, note, messages, lastTurn, session, openTerminal } = tools;
   const panel = page.getByRole('region', { name: 'Desktop' });
   const screen = panel.getByRole('application');
+  const machine = async () => (await api('GET', `/sessions/${session()}`)).machine;
   const seconds = (since) => ((Date.now() - since) / 1000).toFixed(1);
 
   async function answered(turnId, what) {
@@ -200,10 +224,9 @@ export function desktop(context, tools) {
 
   /** One turn. The message does not say how the browser is used. */
   async function browser() {
-    const machine = async () => (await api('GET', `/sessions/${session()}`)).machine;
     await check('the agent finds the browser by itself, and asks for a person', async () => {
       const wish =
-        'Open https://example.com in the browser of this session and tell me its heading. Then you need me to ' +
+        'Open https://example.com in the browser of this session and tell me its title. Then you need me to ' +
         'type a code into that page: ask me for it, wait until I am done, and answer with the heading and the word finished.';
       await start(() => page.keyboard.type(wish));
       const since = Date.now();
@@ -250,7 +273,7 @@ export function desktop(context, tools) {
       },
     );
     await check('links open from a terminal tab, and a waiting sign-in hears back', async () => {
-      await button(panel, 'Close the desktop').click();
+      if ((await panel.count()) > 0) await button(panel, 'Close the desktop').click();
       const { printed, enter, close } = await openTerminal();
       const openedBy = async (command, site) => {
         const before = (await machine()).browser?.opened?.id;
@@ -309,23 +332,151 @@ export function desktop(context, tools) {
     });
   }
 
+  async function paused() {
+    const lines = log(page).getByText(/^The machine is paused/);
+    // One of an earlier pause says nothing about this one.
+    const before = await lines.count();
+    await content(page)
+      .getByRole('button', { name: /^Status: / })
+      .click();
+    await page.getByRole('menuitem', { name: /^Pause now/ }).click();
+    await eventually('the machine to be paused', 120_000, async () => (await lines.count()) > before);
+  }
+
+  /** What a command of a terminal prints, up to a mark that only the shell can write. */
+  async function terminalSays(command, limit = 60_000) {
+    const { printed, close } = await openTerminal();
+    // Pasted: letter by letter a program would take a minute.
+    await page.evaluate((text) => {
+      const { document, ClipboardEvent, DataTransfer } = globalThis;
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+      document.querySelector('.xterm-helper-textarea').dispatchEvent(paste);
+    }, `clear; ${command}; echo "said-$((40+2))"`);
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Enter');
+    await printed.getByText('said-42').last().waitFor({ timeout: limit });
+    const text = await printed.innerText();
+    await close();
+    return text;
+  }
+  const serveForm = () =>
+    terminalSays(
+      `echo ${globalThis.btoa(FORM)} | base64 -d >/tmp/form.js; export PATH="$PATH:$(dirname "$(readlink -f /opt/yoke/desktop/node)")"; ` +
+        '(setsid node /tmp/form.js >/tmp/form.log 2>&1 </dev/null &); sleep 2',
+    );
+  /** What the page said of itself first or last, with that text in its field. Short, because a terminal breaks long lines. */
+  const pageSaid = async (typed = '', which = 'tail') => {
+    const text = await terminalSays(`grep -F 't=${typed} ' /tmp/form-says | ${which} -n 1`);
+    const [, webdriver, load, field, visit, cookie, tools, ports] =
+      /w=(\w+) l=(\w+) t=(\S*) v=(\w*) k=(\w*) a=(\d+) p=(\d+)/.exec(text) ??
+      assert.fail(`the page did not say "${typed}": ${text}`);
+    return {
+      webdriver,
+      load,
+      typed: field,
+      visit,
+      kept: cookie,
+      attached: Number(tools),
+      ports: Number(ports),
+    };
+  };
+
+  /** The agent fills in half a form, and a person the rest (one turn). Alone it begins a session. */
+  async function form() {
+    await check('a person finishes the form that the agent began, in the same page', async () => {
+      if (!session()) {
+        await start(() => page.keyboard.type('Answer with the word ready only.'));
+        await answered(await lastTurn(), 'ready');
+      }
+      await serveForm();
+      const before = (await machine()).browser?.asked?.id;
+      await send(
+        page,
+        `Open ${FORM_URL}/form in the browser of this session. Type the one word "half" into its only field, and do not ` +
+          'send the form. Then ask me with agent-browser ask-person to finish and send it, and answer with the heading of ' +
+          'the page that is open then. Do not open any page yourself after that.',
+      );
+      const turnId = await lastTurn();
+      await eventually('the request of the agent', INSTALL, async () => {
+        const { asked } = (await machine()).browser ?? {};
+        return asked && asked.id !== before;
+      });
+      if ((await panel.count()) === 0) await openPanel();
+      const since = Date.now();
+      await button(panel, 'Take control').click();
+      await eventually('the person to have it', 15_000, async () => {
+        const { held, driving } = (await machine()).browser;
+        return held && !driving;
+      });
+      note(`the person has it after ${Date.now() - since} ms, as the api sees it`);
+      const canvas = screen.locator('canvas').first();
+      const { width, height } = await canvas.boundingBox();
+      await canvas.click({ position: { x: width / 2, y: height * 0.6 } });
+      await page.waitForTimeout(1_000);
+      await page.keyboard.type('-done', { delay: 40 });
+      await page.waitForTimeout(1_500);
+      await look(page, picture('form-person'));
+      await canvas.click({ position: { x: width / 2, y: height * 0.6 } });
+      await page.waitForTimeout(500);
+      await page.keyboard.press('Enter');
+      await shows(COLOURS.pasted);
+      await look(page, picture('form-sent'));
+      // A large site, in a tab of its own, which the person closes again. Nobody signs in.
+      await page.keyboard.press('Control+t');
+      await page.waitForTimeout(1_500);
+      await page.keyboard.type('https://accounts.google.com/', { delay: 30 });
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(12_000);
+      await look(page, picture('form-large-site'));
+      await page.keyboard.press('Control+w');
+      await shows(COLOURS.pasted);
+      await button(panel, 'Hand back').click();
+      const answer = await answered(turnId, 'form');
+      await noteTools(turnId);
+      note(`the agent: ${answer.slice(-300)}`);
+      assert.match(answer, /Welcome half-done/i);
+      await button(panel, 'Close the desktop').click();
+      const agents = await pageSaid('half', 'head');
+      const persons = await pageSaid('half-done');
+      note(`with the agent ${JSON.stringify(agents)}, with the person ${JSON.stringify(persons)}`);
+      assert.equal(persons.load, agents.load, 'the page was loaded again');
+      // The count must be able to see the tool, or 0 would mean nothing.
+      assert.ok(agents.attached > 0 && persons.ports === 1, 'the count does not see the tool');
+      assert.equal(persons.attached, 0, 'the tool of the agent was still attached');
+    });
+  }
+
+  /** After `desktop-form`, in the same session: a sign-in over a pause. */
+  async function kept() {
+    await check('cookies come back after a pause', async () => {
+      await terminalSays(`agent-browser open ${FORM_URL}/form >/dev/null`, 120_000);
+      const before = await pageSaid();
+      // As a person who pauses by hand some time after a sign-in.
+      await page.waitForTimeout(35_000);
+      if ((await panel.count()) > 0) await button(panel, 'Close the desktop').click();
+      await paused();
+      // Long enough for the connection from before the pause to be given up. `desktop-wake` does not wait.
+      await page.waitForTimeout(45_000);
+      await serveForm();
+      await terminalSays(`agent-browser open ${FORM_URL}/look >/dev/null`, 120_000);
+      const after = await pageSaid();
+      note(`before the pause ${JSON.stringify(before)}, after it ${JSON.stringify(after)}`);
+      assert.ok(before.kept && before.visit, 'there were no cookies');
+      assert.equal(after.kept, before.kept, 'the cookie with a date is lost');
+      assert.equal(after.visit, before.visit, 'the cookie until the browser is closed is lost');
+    });
+  }
+
   /** After another step, in the same session. Paused by hand, and woken by what somebody wants to open. */
   async function wake() {
-    const paused = async () => {
-      await content(page)
-        .getByRole('button', { name: /^Status: / })
-        .click();
-      await page.getByRole('menuitem', { name: /^Pause now/ }).click();
-      await log(page)
-        .getByText(/^The machine is paused/)
-        .last()
-        .waitFor({ timeout: 120_000 });
-    };
     const is = (name) => async () => {
       const region = page.getByRole('region', { name });
       const since = Date.now();
       await button(page, name).click();
-      await region.getByText('Connected', { exact: true }).waitFor({ timeout: INSTALL });
+      // A tool that a command outside a turn has left attached is named instead.
+      await region.getByText(/^(Connected|The agent uses the browser)$/).waitFor({ timeout: INSTALL });
       note(`${name}: connected ${seconds(since)} s after the click`);
       await look(page, picture(`woken-by-${name.toLowerCase()}`));
       await button(region, `Close the ${name.toLowerCase()}`).click();
@@ -384,5 +535,5 @@ while sleep 2; do echo "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminf
     });
   }
 
-  return { open, cutoff, openPanel, browser, compact, wake, memory };
+  return { open, cutoff, openPanel, browser, compact, wake, memory, form, kept };
 }
