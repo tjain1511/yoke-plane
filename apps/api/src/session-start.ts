@@ -205,8 +205,10 @@ export async function startSession(
   else if (input.skillIds.length > 0) await grantSkills(call, settings, session, input.skillIds);
   if (input.pluginIds === undefined) await grantDefaultPlugins(call, settings, session);
   else if (input.pluginIds.length > 0) await grantPlugins(call, settings, session, input.pluginIds);
-  const bindingIds = input.secretBindingIds ?? [];
-  if (bindingIds.length > 0) await chooseSecretBindings(call, session, bindingIds);
+  const { secretBindingIds: bindingIds = [], leftOutSecretBindingIds: leftOutBindingIds = [] } = input;
+  if (bindingIds.length + leftOutBindingIds.length > 0) {
+    await chooseSecretBindings(call, session, { bindingIds, leftOutBindingIds });
+  }
   const message = first && (await getTurnInput(trx, ctx, first.turnId));
   if (message) {
     const event = { v: 1, type: 'message.created', message } as const;

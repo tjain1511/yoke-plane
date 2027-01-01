@@ -4,6 +4,7 @@ import {
   type SecretBindingMode,
   type SecretDelivery,
   type SecretSourceKind,
+  type UnavailableCode,
 } from '@yoke/contracts';
 import type { ResolvedSettings } from './settings.ts';
 
@@ -62,20 +63,46 @@ export function privateNetworks(bindings: readonly BindingRule[]): Map<string, {
   return networks;
 }
 
+/** Whether turns start only with the connection of this binding. */
+export function sessionsNeed(
+  { required, delivery }: { required: boolean; delivery?: SecretDelivery },
+  settings: Pick<ResolvedSettings, 'connections.whenUnavailable'>,
+): boolean {
+  const policy = settings['connections.whenUnavailable'].value;
+  if (policy !== 'as_set') return policy === 'refuse';
+  return required || (delivery?.type === 'private_network' && delivery.required);
+}
+
+/**
+ * Whether a session may go without something that every session of its project gets. What administrators
+ * set up as needed stays, and so does a choice of the session itself, which it takes back instead.
+ */
+export const mayLeaveOut = (
+  { mode, ownerUserId, delivery }: Pick<BindingRule, 'mode' | 'ownerUserId' | 'delivery'>,
+  required: boolean,
+): boolean =>
+  mode === 'always' &&
+  (ownerUserId !== null || !(required || (delivery.type === 'private_network' && delivery.required)));
+
 type ConnectionSettings = Pick<ResolvedSettings, 'connections.allowPersonal' | 'connections.enabledKinds'>;
+
+export interface Problem {
+  code: UnavailableCode;
+  reason: string;
+}
 
 /** Why a connection gives nothing now, whatever the other side would say, or null. */
 export function connectionProblem(
   { kind, disabled, personal }: { kind: SecretSourceKind; disabled: boolean; personal: boolean },
   settings: ConnectionSettings,
-): string | null {
-  if (disabled) return 'it is disabled';
+): Problem | null {
+  if (disabled) return { code: 'disabled', reason: 'it is disabled' };
   if (personal && !settings['connections.allowPersonal'].value) {
-    return 'the settings do not allow personal connections';
+    return { code: 'not_allowed', reason: 'the settings do not allow personal connections' };
   }
   const enabled: readonly ConnectionKind[] = settings['connections.enabledKinds'].value;
   if (kind === 'static' || enabled.includes(kind)) return null;
-  return 'the settings do not allow connections of its kind';
+  return { code: 'not_allowed', reason: 'the settings do not allow connections of its kind' };
 }
 
 /**

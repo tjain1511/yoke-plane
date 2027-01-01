@@ -2,6 +2,7 @@ import {
   type ActivityHarnessEvent,
   type AgentQuestion,
   type LimitHit,
+  type PackagesReported,
   type PlanLimits,
   type RepositoryEvent,
   type StoredSessionEvent,
@@ -25,6 +26,8 @@ export type Translation =
   | { kind: 'limits'; limits: PlanLimits }
   /** Remember what became of the session's repository. */
   | { kind: 'repository'; event: RepositoryEvent }
+  /** Remember which skills and plugins the machine could not get. */
+  | { kind: 'packages'; missing: PackagesReported['missing'] }
   /** An activity started, got on or ended. What it is now depends on what it was. */
   | {
       kind: 'activity';
@@ -85,6 +88,8 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
     case 'repository.moved':
     case 'repository.changes':
       return { kind: 'repository', event };
+    case 'packages.reported':
+      return { kind: 'packages', missing: event.missing };
     case 'activity.started':
     case 'activity.progress':
     case 'activity.ended':

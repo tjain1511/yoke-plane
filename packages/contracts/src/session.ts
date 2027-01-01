@@ -217,6 +217,8 @@ export const CreateSession = z.object({
   pluginIds: PluginIds.optional(),
   /** Optional secret bindings for its turns. They can be changed later. */
   secretBindingIds: SecretBindingIds.optional(),
+  /** Those that every session of the project gets, and this one goes without. */
+  leftOutSecretBindingIds: SecretBindingIds.optional(),
   /** Cloned into its machine before the first turn, where the agent then works. Short for one of the next. */
   repository: SessionRepositoryInput.optional(),
   /** Cloned side by side. The agent starts in the first. Not together with `repository`. */

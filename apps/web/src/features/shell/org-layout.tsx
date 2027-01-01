@@ -9,6 +9,8 @@ import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { NoOrganization } from '../auth/no-organization.tsx';
 import { SignedIn } from '../auth/signed-in.tsx';
 import { useNewChatShortcut } from '../new-chat/shortcut.ts';
+import { SignInProvider } from '../secrets/sign-in-again.tsx';
+import { SignInBanner } from '../secrets/sign-in-banner.tsx';
 import { SettingsBack } from '../settings/settings-layout.tsx';
 import { settingsParent } from '../settings/settings-pages.ts';
 import { FullPage } from './full-page.tsx';
@@ -79,48 +81,53 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
 
   return (
     <OrgContext value={{ me, organization }}>
-      <AppShell
-        fill={inChat}
-        collapsed={preferences.collapsed}
-        drawerOpen={drawerOpen}
-        onDrawerOpenChange={setDrawerOpen}
-        sidebar={
-          <AppSidebar preferences={preferences} onPreferencesChange={changePreferences} onSearch={search} />
-        }
-        topBar={
-          // A session has a header of its own, and a phone no room for two.
-          !inSession && (
-            <TopBar
-              narrowOnly
-              back={inSettings && <SettingsBack className="pointer-coarse:px-2" />}
-              actions={
-                access.createSessions && (
-                  <Button asChild variant="ghost" size="icon">
-                    <Link to="/o/$orgSlug/new" params={params} aria-label="New chat">
-                      <SquarePen aria-hidden />
-                    </Link>
-                  </Button>
-                )
-              }
-            >
-              {!inSettings && <span className="block truncate text-sm font-medium">{organization.name}</span>}
-            </TopBar>
-          )
-        }
-      >
-        {/* The same elements for every page: another tree would mount the chat, and its stream, twice. */}
-        <div
-          className={
-            inChat
-              ? 'flex min-h-0 flex-1 flex-col'
-              : cn('pages mx-auto w-full', inSettings === undefined ? 'max-w-5xl' : 'max-w-6xl')
+      <SignInProvider>
+        <AppShell
+          fill={inChat}
+          collapsed={preferences.collapsed}
+          drawerOpen={drawerOpen}
+          onDrawerOpenChange={setDrawerOpen}
+          sidebar={
+            <AppSidebar preferences={preferences} onPreferencesChange={changePreferences} onSearch={search} />
+          }
+          topBar={
+            // A session has a header of its own, and a phone no room for two.
+            !inSession && (
+              <TopBar
+                narrowOnly
+                back={inSettings && <SettingsBack className="pointer-coarse:px-2" />}
+                actions={
+                  access.createSessions && (
+                    <Button asChild variant="ghost" size="icon">
+                      <Link to="/o/$orgSlug/new" params={params} aria-label="New chat">
+                        <SquarePen aria-hidden />
+                      </Link>
+                    </Button>
+                  )
+                }
+              >
+                {!inSettings && (
+                  <span className="block truncate text-sm font-medium">{organization.name}</span>
+                )}
+              </TopBar>
+            )
           }
         >
-          <Suspense fallback={<PageSkeleton />}>
-            <Outlet />
-          </Suspense>
-        </div>
-      </AppShell>
+          <SignInBanner inChat={inChat} />
+          {/* The same elements for every page: another tree would mount the chat, and its stream, twice. */}
+          <div
+            className={
+              inChat
+                ? 'flex min-h-0 flex-1 flex-col'
+                : cn('pages mx-auto w-full', inSettings === undefined ? 'max-w-5xl' : 'max-w-6xl')
+            }
+          >
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </div>
+        </AppShell>
+      </SignInProvider>
       <PageProgress />
       <OfflineNote />
       {searchOpen && (

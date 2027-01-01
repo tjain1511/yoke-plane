@@ -415,6 +415,12 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
     { ...turn, type: 'turn.started' },
     {
       ...turn,
+      type: 'resource.changed',
+      resource: { kind: 'connection', id: id('020', 8), name: 'Sandbox account' },
+      problem: { code: 'sign_in_required', reason: 'its AWS sign-in has expired' },
+    },
+    {
+      ...turn,
       type: 'connector.denied',
       connector: 'crm',
       tool: 'search_customers',

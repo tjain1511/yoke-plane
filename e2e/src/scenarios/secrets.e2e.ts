@@ -47,7 +47,8 @@ it('gives a machine that slept the new value of a secret (R22)', async () => {
   expect((await conversation.machine()).id).toBe(id);
 
   const reads = await query<{ outcome: string }>(
-    "select outcome from audit_log where action = 'secret_source.resolve' order by id",
+    "select outcome from audit_log where action = 'secret_source.resolve' and target_id = $1 order by id",
+    [source.id],
   );
   expect(reads.length).toBeGreaterThanOrEqual(3);
   expect(reads.every(({ outcome }) => outcome === 'ok')).toBe(true);

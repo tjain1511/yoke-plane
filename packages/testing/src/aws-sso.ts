@@ -22,13 +22,15 @@ export interface FakeAwsSso {
   issued: string[];
   /** Ends every login at once, as an administrator of AWS can. */
   signOutEverybody: () => void;
+  /** Whether logins come with a token to renew them. Without, they end after an hour. */
+  renews: boolean;
+  /** What every renewal is refused with, while it is set. */
+  refusal: string | null;
   /** Answers with 503 while it is set. */
   down: boolean;
   now: () => Date;
   close: () => Promise<void>;
 }
-
-const secret = (kind: string): string => `synthetic-sso-${kind}-${randomBytes(16).toString('hex')}`;
 
 async function bodyOf(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -37,7 +39,13 @@ async function bodyOf(request: IncomingMessage): Promise<Record<string, unknown>
   return text === '' ? {} : (JSON.parse(text) as Record<string, unknown>);
 }
 
-export async function startFakeAwsSso(): Promise<FakeAwsSso> {
+/** `mark` is in everything that it gives out, for a search of what was kept or logged. */
+export async function startFakeAwsSso({
+  host = '127.0.0.1',
+  port = 0,
+  mark = '',
+}: { host?: string; port?: number; mark?: string } = {}): Promise<FakeAwsSso> {
+  const secret = (kind: string): string => `synthetic-sso-${mark}-${kind}-${randomBytes(16).toString('hex')}`;
   const clients = new Map<string, string>();
   const codes = new Set<string>();
   /** The time at which each access token ends. */
@@ -48,9 +56,11 @@ export async function startFakeAwsSso(): Promise<FakeAwsSso> {
   const tokens = () => {
     const [accessToken, refreshToken] = [secret('access'), secret('refresh')];
     accessTokens.set(accessToken, sso.now().getTime() + HOUR_MS);
-    refreshTokens.add(refreshToken);
     sso.issued.push(accessToken, refreshToken);
-    return { accessToken, refreshToken, tokenType: 'Bearer', expiresIn: HOUR_MS / 1000 };
+    const answer = { accessToken, tokenType: 'Bearer', expiresIn: HOUR_MS / 1000 };
+    if (!sso.renews) return answer;
+    refreshTokens.add(refreshToken);
+    return { ...answer, refreshToken };
   };
   type Answer = [status: number, body: object];
   const refuse = (error: string, status = 400): Answer => [status, { error, error_description: 'synthetic' }];
@@ -78,6 +88,7 @@ export async function startFakeAwsSso(): Promise<FakeAwsSso> {
       ];
     }
     if (body['grantType'] === 'refresh_token') {
+      if (sso.refusal !== null) return refuse(sso.refusal);
       return refreshTokens.delete(String(body['refreshToken'])) ? [200, tokens()] : refuse('invalid_grant');
     }
     const code = String(body['deviceCode']);
@@ -141,7 +152,7 @@ export async function startFakeAwsSso(): Promise<FakeAwsSso> {
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
     })();
   });
-  server.listen(0, '127.0.0.1');
+  server.listen(port, host);
   await once(server, 'listening');
   const sso: FakeAwsSso = {
     url: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`,
@@ -158,6 +169,8 @@ export async function startFakeAwsSso(): Promise<FakeAwsSso> {
       accessTokens.clear();
       refreshTokens.clear();
     },
+    renews: true,
+    refusal: null,
     down: false,
     now: () => new Date(),
     close: async () => {

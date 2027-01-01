@@ -19,6 +19,8 @@ export interface AwsSignIn {
   pollSeconds: number;
   problem: string | null;
   signedInAt: Date | null;
+  /** When somebody has to sign in again. Null when AWS does not say. */
+  endsAt: Date | null;
 }
 
 const toSignIn = (row: Selectable<Database['aws_sign_ins']>): AwsSignIn => ({
@@ -33,6 +35,7 @@ const toSignIn = (row: Selectable<Database['aws_sign_ins']>): AwsSignIn => ({
   pollSeconds: row.poll_seconds,
   problem: row.problem,
   signedInAt: row.signed_in_at,
+  endsAt: row.ends_at,
 });
 
 export async function listAwsSignIns(
@@ -113,6 +116,7 @@ export async function updateAwsSignIn(
     problem?: string | null;
     expiresAt?: Date;
     signedInAt?: Date;
+    endsAt?: Date | null;
     nextAskAt: Date;
   },
 ): Promise<boolean> {
@@ -125,6 +129,7 @@ export async function updateAwsSignIn(
       ...(change.pollSeconds !== undefined && { poll_seconds: change.pollSeconds }),
       ...(change.expiresAt && { expires_at: change.expiresAt }),
       ...(change.signedInAt && { signed_in_at: change.signedInAt }),
+      ...(change.endsAt !== undefined && { ends_at: change.endsAt }),
       ...(change.status !== 'pending' && { user_code: null, verification_uri: null }),
     })
     .where('organization_id', '=', tenant.organizationId)

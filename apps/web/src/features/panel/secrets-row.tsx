@@ -1,5 +1,5 @@
 import type { SecretBindingView, Session } from '@yoke/contracts';
-import { Alert, LoadingRows } from '@yoke/ui';
+import { Alert, cn, LoadingRows } from '@yoke/ui';
 import { Plug } from 'lucide-react';
 import { errorMessage } from '../../api/api-error.ts';
 import {
@@ -9,9 +9,11 @@ import {
 } from '../../api/secrets-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { sentence } from '../../lib/format.ts';
+import { useNow } from '../../lib/use-now.ts';
 import { Delivered } from '../secrets/binding-list.tsx';
+import { ConnectionAction } from '../secrets/connection-action.tsx';
 import { SecretChoices } from '../secrets/secret-choices.tsx';
-import { bindingProblem, deliveryText, EXPOSURE } from '../secrets/secrets.ts';
+import { bindingProblem, connectionTrouble, deliveryText, EXPOSURE, signInEnd } from '../secrets/secrets.ts';
 import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
 interface SecretsRowProps extends RowState {
@@ -25,8 +27,7 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
   const bindings = useSessionSecretBindings(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const offered = useSecretBindings(org, { projectId: session.projectId, enabled: canChange });
-  const given = bindings.data?.items;
-  if (!given) {
+  if (!bindings.data) {
     if (!canChange && !bindings.isError) return null;
     return (
       <ExpandableRow
@@ -46,9 +47,14 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       </ExpandableRow>
     );
   }
+  const { items: given, leftOut } = bindings.data;
   if (given.length === 0 && !canChange) return null;
   const always = given.filter(({ mode }) => mode === 'always');
   const optional = given.filter(({ mode }) => mode === 'optional');
+  // Each where it was before somebody left it out.
+  const defaults = [...always, ...leftOut].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
   // What can be chosen may not have loaded. What the session has can be taken away all the same.
   const choices = offered.data?.items.filter(({ mode }) => mode === 'optional') ?? optional;
   const cannotOffer = canChange && offered.isError && !offered.data;
@@ -59,14 +65,14 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       label="Connections"
       summary={namesOf(given.map(({ delivery }) => deliveryText(delivery)))}
       count={given.length}
-      problem={
-        given.some((one) => bindingProblem(one) !== null) ? 'A source is disabled, so turns fail' : null
-      }
+      problem={connectionTrouble(given)}
     >
-      {always.length > 0 && <Names label="Given to every session here" bindings={always} />}
+      {!canChange && always.length > 0 && (
+        <Names label="Given to every session here" bindings={always} access={access} />
+      )}
       {given.length === 0 &&
         !cannotOffer &&
-        choices.length === 0 &&
+        defaults.length + choices.length === 0 &&
         (offered.isPending ? (
           <LoadingRows label="Loading the connections" rows={2} />
         ) : (
@@ -78,33 +84,64 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
         </Alert>
       )}
       {canChange
-        ? choices.length > 0 && (
+        ? defaults.length + choices.length > 0 && (
             <Choose
               org={org}
               sessionId={session.id}
+              access={access}
+              defaults={defaults}
+              leftOut={leftOut.map(({ id }) => id)}
               choices={choices}
               chosen={optional.map(({ id }) => id)}
             />
           )
-        : optional.length > 0 && <Names label="Chosen for this session" bindings={optional} />}
+        : optional.length > 0 && (
+            <Names label="Chosen for this session" bindings={optional} access={access} />
+          )}
+      {!canChange && leftOut.length > 0 && (
+        <p className="text-xs text-muted-foreground wrap-anywhere">
+          Left out of this session: {leftOut.map(({ delivery }) => deliveryText(delivery)).join(', ')}.
+        </p>
+      )}
       {given.length > 0 && <p className="text-xs text-muted-foreground">{EXPOSURE}</p>}
     </ExpandableRow>
   );
 }
 
-function Names({ label, bindings }: { label: string; bindings: SecretBindingView[] }) {
+function Names({
+  label,
+  bindings,
+  access,
+}: {
+  label: string;
+  bindings: SecretBindingView[];
+  access: SessionAccess;
+}) {
+  const now = useNow();
   return (
     <div className="grid grid-cols-1 gap-2">
       <h5 className="text-xs text-muted-foreground">{label}</h5>
       <ul aria-label={label} className="grid grid-cols-1 gap-3">
         {bindings.map((binding) => {
-          const problem = bindingProblem(binding);
+          const { source } = binding;
+          const state = bindingProblem(binding) ?? signInEnd(source.signIn, now)?.text;
           return (
             <li key={binding.id} className="grid gap-1">
               <Delivered delivery={binding.delivery} />
               <span className="text-xs text-muted-foreground wrap-anywhere">
-                From {binding.source.name}
-                {problem && `, ${problem}: turns fail until it is enabled`}
+                From {source.name}
+                {state !== undefined && (
+                  <>
+                    {', '}
+                    <span className={cn(source.problem && 'text-warning')}>{state}</span>
+                  </>
+                )}
+                {source.problem && (
+                  <>
+                    {'. '}
+                    <ConnectionAction source={source} access={access} />
+                  </>
+                )}
               </span>
             </li>
           );
@@ -117,27 +154,60 @@ function Names({ label, bindings }: { label: string; bindings: SecretBindingView
 function Choose({
   org,
   sessionId,
+  access,
+  defaults,
+  leftOut,
   choices,
   chosen,
 }: {
   org: string;
   sessionId: string;
+  access: SessionAccess;
+  /** Given without being chosen, also those that were left out. */
+  defaults: SecretBindingView[];
+  leftOut: string[];
   choices: SecretBindingView[];
   chosen: string[];
 }) {
   const put = usePutSessionSecretBindings(org, sessionId);
+  const shared = {
+    busy: put.isPending,
+    actionFor: ({ source }: SecretBindingView) => <ConnectionAction source={source} access={access} />,
+  };
   return (
     <div className="grid grid-cols-1 gap-2">
-      <h5 className="text-xs text-muted-foreground">You can choose</h5>
-      <SecretChoices
-        label="Optional connections"
-        bindings={choices}
-        selected={chosen}
-        busy={put.isPending}
-        onChange={(selected) => {
-          put.mutate(selected);
-        }}
-      />
+      {defaults.length > 0 && (
+        <>
+          <h5 className="text-xs text-muted-foreground">Given to every session here</h5>
+          <SecretChoices
+            {...shared}
+            label="Given to every session here"
+            byDefault
+            bindings={defaults}
+            selected={defaults.flatMap(({ id }) => (leftOut.includes(id) ? [] : id))}
+            onChange={(kept) => {
+              put.mutate({
+                bindingIds: chosen,
+                leftOutBindingIds: defaults.flatMap(({ id }) => (kept.includes(id) ? [] : id)),
+              });
+            }}
+          />
+        </>
+      )}
+      {choices.length > 0 && (
+        <>
+          <h5 className="text-xs text-muted-foreground">You can choose</h5>
+          <SecretChoices
+            {...shared}
+            label="Optional connections"
+            bindings={choices}
+            selected={chosen}
+            onChange={(selected) => {
+              put.mutate({ bindingIds: selected, leftOutBindingIds: leftOut });
+            }}
+          />
+        </>
+      )}
       <p className="text-xs text-muted-foreground">A change counts from the next turn on.</p>
       {put.isError && (
         <Alert variant="destructive" title="The secrets were not changed">

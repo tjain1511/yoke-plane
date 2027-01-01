@@ -1,5 +1,5 @@
 import { createOutboundFetch, type OutboundFetch } from '@yoke/config/outbound';
-import { SecretSourceCredential } from '@yoke/contracts';
+import { SecretSourceCredential, type UnavailableCode } from '@yoke/contracts';
 import type { SecretSourceRecord } from '@yoke/db';
 import type { Clock } from '@yoke/domain';
 import type { IdentityIssuer } from '@yoke/secrets';
@@ -17,7 +17,7 @@ import type { ApiConfig } from './config.ts';
 export type SourceReading =
   | ({ ok: true } & SourceValues)
   /** Follows the name of the source in a sentence, without its full stop. */
-  | { ok: false; error: string };
+  | { ok: false; error: string; code: UnavailableCode };
 
 /** What one turn wants of one source. */
 export interface SourceRequest {
@@ -135,7 +135,9 @@ export class SourceReader {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof SourceError) return { ok: false, error: error.message };
+      if (error instanceof SourceError) {
+        return { ok: false, error: error.message, code: error.code };
+      }
       throw error;
     }
   }

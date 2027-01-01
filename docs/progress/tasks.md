@@ -234,6 +234,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 - M18-04 · review · Private networks over WireGuard, joined when a machine starts and left when it sleeps. Decision 0043. After M18-01 — against the WireGuard of a real kernel in containers, and on the hosted installation with a machine of AWS EC2, the only provider whose machines can join. Missing: joining again after a pause
 - M18-05 · review · AWS IAM Identity Center: a person signs in from the app with a code, chooses an account and a permission set, and sessions get new keys for every turn. After M18-02 — against a stand-in that follows the documented API only. No real Identity Center has been tried; the steps for it are in `docs/development/setup.md`, "AWS through the Identity Center"
 - M18-06 · review · Connections of one person, for their own sessions only: a fixed value, an AWS role or AWS Identity Center. After M18-01 — in tests and the demo, not on the hosted installation
+- M18-07 · review · A connection that fails does not stop a turn unless sessions need it; the conversation, the agent, the panel and administrators are told; expiry where AWS says it; leaving one out of a session; the same for skills, plugins, connectors and git accounts. Decision 0042, points 12 to 16. After M18-05 — tests, and the offline stack with a stand-in for the Identity Center. Missing: a real Identity Center, and a real machine without its private network
 
 ## M19 · Harness versions and provider profiles
 

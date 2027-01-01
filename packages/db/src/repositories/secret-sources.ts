@@ -1,5 +1,5 @@
 import type { SecretBindingMode, SecretDelivery, SecretSourceConfig } from '@yoke/contracts';
-import { type BindingRule, err, ok, type Result } from '@yoke/domain';
+import { type BindingRule, err, mayLeaveOut, ok, type Problem, type Result } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Database } from '../schema.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
@@ -24,6 +24,10 @@ export interface SecretSourceRecord {
   disabledAt: Date | null;
   /** When a turn read it for the last time. */
   lastUsedAt: Date | null;
+  /** Whether turns refuse to start without it, unless the settings say otherwise. */
+  required: boolean;
+  /** Since when turns do not get it. Null when the last one did. */
+  failure: (Problem & { since: Date }) | null;
 }
 
 const toSource = (row: Selectable<Database['secret_sources']>): SecretSourceRecord => ({
@@ -39,6 +43,11 @@ const toSource = (row: Selectable<Database['secret_sources']>): SecretSourceReco
   createdAt: row.created_at,
   disabledAt: row.disabled_at,
   lastUsedAt: row.last_used_at,
+  required: row.required,
+  failure:
+    row.failing_since && row.failing_code && row.failing_problem !== null
+      ? { since: row.failing_since, code: row.failing_code, reason: row.failing_problem }
+      : null,
 });
 
 /** Sources and bindings of one organization change one at a time, so that checks between them hold. */
@@ -58,6 +67,7 @@ export async function createSecretSource(
     name: string;
     config: SecretSourceConfig;
     credentialSecretId: string | null;
+    required?: boolean;
     now: Date;
   },
 ): Promise<Result<string, 'name_taken'>> {
@@ -72,6 +82,7 @@ export async function createSecretSource(
       kind: input.config.kind,
       config: toJson(input.config),
       credential_secret_id: input.credentialSecretId,
+      required: input.required ?? false,
       created_by: ctx.userId,
       created_at: input.now,
     })
@@ -110,7 +121,15 @@ export async function updateSecretSource(
   trx: Trx,
   tenant: TenantScope,
   source: Pick<SecretSourceRecord, 'id' | 'projectId' | 'ownerUserId'>,
-  { name, disabledAt }: { name?: string | undefined; disabledAt?: Date | null | undefined },
+  {
+    name,
+    disabledAt,
+    required,
+  }: {
+    name?: string | undefined;
+    disabledAt?: Date | null | undefined;
+    required?: boolean | undefined;
+  },
 ): Promise<Result<undefined, 'name_taken'>> {
   if (name !== undefined) {
     const taken = await trx
@@ -125,12 +144,13 @@ export async function updateSecretSource(
       .executeTakeFirst();
     if (taken) return err('name_taken');
   }
-  if (name !== undefined || disabledAt !== undefined) {
+  if (name !== undefined || disabledAt !== undefined || required !== undefined) {
     await trx
       .updateTable('secret_sources')
       .set({
         ...(name !== undefined && { name: storableText(name) }),
         ...(disabledAt !== undefined && { disabled_at: disabledAt }),
+        ...(required !== undefined && { required }),
       })
       .where('organization_id', '=', tenant.organizationId)
       .where('id', '=', source.id)
@@ -183,9 +203,51 @@ export async function recordSecretSourceUse(
   if (ids.length === 0) return;
   await trx
     .updateTable('secret_sources')
-    .set({ last_used_at: now })
+    .set({ last_used_at: now, failing_since: null, failing_code: null, failing_problem: null })
     .where('organization_id', '=', tenant.organizationId)
     .where('id', 'in', ids)
+    .execute();
+}
+
+/** Turns did not get it, since `now` unless it was known already. */
+export async function recordSecretSourceFailure(
+  trx: Trx,
+  tenant: TenantScope,
+  { id, code, reason, now }: Problem & { id: string; now: Date },
+): Promise<void> {
+  const problem = storableText(reason);
+  await trx
+    .updateTable('secret_sources')
+    .set((eb) => ({
+      failing_since: eb.fn.coalesce('failing_since', eb.val(now)),
+      failing_code: code,
+      failing_problem: problem,
+    }))
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', id)
+    // Most turns find what the one before found, and then there is no row to lock.
+    .where((eb) =>
+      eb.or([
+        eb('failing_code', 'is distinct from', code),
+        eb('failing_problem', 'is distinct from', problem),
+      ]),
+    )
+    .execute();
+}
+
+/** They work again, or something changed about them so that nobody knows before the next turn. */
+export async function clearSecretSourceFailures(
+  trx: Trx,
+  tenant: TenantScope,
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  await trx
+    .updateTable('secret_sources')
+    .set({ failing_since: null, failing_code: null, failing_problem: null })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', 'in', ids)
+    .where('failing_since', 'is not', null)
     .execute();
 }
 
@@ -315,49 +377,78 @@ export async function removeSecretBinding(
   return row !== undefined;
 }
 
+export interface SessionSecretBinding extends SecretBinding {
+  /** An optional one that the session has. */
+  chosen: boolean;
+}
+
 /**
  * The bindings that count for a session now: all of its scope, and the optional ones that it chose. Personal
  * ones only if they are of the owner of the session.
  */
-export async function listSessionSecretBindings(
+export const listSessionSecretBindings = async (
   trx: Trx,
   tenant: TenantScope,
   session: BindingSession,
-): Promise<(SecretBinding & { chosen: boolean })[]> {
+): Promise<SessionSecretBinding[]> => (await splitSessionSecretBindings(trx, tenant, session)).counting;
+
+/** As above, and those that the session left out. One that sessions need counts again. */
+export async function splitSessionSecretBindings(
+  trx: Trx,
+  tenant: TenantScope,
+  session: BindingSession,
+): Promise<{ counting: SessionSecretBinding[]; leftOut: SecretBinding[] }> {
   const { projectId, ownerUserId: userId } = session;
   const bindings = await listSecretBindings(trx, tenant, { projectId, userId });
-  if (bindings.length === 0) return [];
+  if (bindings.length === 0) return { counting: [], leftOut: [] };
   const rows = await trx
     .selectFrom('session_secret_bindings')
-    .select('binding_id')
+    .select(['binding_id', 'left_out'])
     .where('organization_id', '=', tenant.organizationId)
     .where('session_id', '=', session.id)
     .execute();
-  const chosen = new Set(rows.map(({ binding_id }) => binding_id));
-  return bindings
-    .filter(({ id, mode }) => mode === 'always' || chosen.has(id))
-    .map((binding) => ({ ...binding, chosen: chosen.has(binding.id) }));
+  const idsOf = (leftOut: boolean) =>
+    new Set(rows.flatMap((row) => (row.left_out === leftOut ? row.binding_id : [])));
+  const [chosen, without] = [idsOf(false), idsOf(true)];
+  const isLeftOut = (binding: SecretBinding) =>
+    without.has(binding.id) && mayLeaveOut(binding, binding.source.required);
+  return {
+    counting: bindings
+      .filter((binding) => (binding.mode === 'always' ? !isLeftOut(binding) : chosen.has(binding.id)))
+      .map((binding) => ({ ...binding, chosen: chosen.has(binding.id) })),
+    leftOut: bindings.filter(isLeftOut),
+  };
 }
 
-/** Replaces what the session chose. Lock the session, and check that it may choose every one. */
+/** Replaces what the session chose and left out. Lock the session, and check that it may do so. */
 export async function setSessionSecretBindings(
   trx: Trx,
   ctx: TenantContext,
-  input: { sessionId: string; bindingIds: readonly string[]; now: Date },
+  input: {
+    sessionId: string;
+    bindingIds: readonly string[];
+    leftOutBindingIds: readonly string[];
+    now: Date;
+  },
 ): Promise<void> {
   await trx
     .deleteFrom('session_secret_bindings')
     .where('organization_id', '=', ctx.organizationId)
     .where('session_id', '=', input.sessionId)
     .execute();
-  if (input.bindingIds.length === 0) return;
+  const rows = [
+    ...input.bindingIds.map((id) => ({ id, leftOut: false })),
+    ...input.leftOutBindingIds.map((id) => ({ id, leftOut: true })),
+  ];
+  if (rows.length === 0) return;
   await trx
     .insertInto('session_secret_bindings')
     .values(
-      input.bindingIds.map((bindingId) => ({
+      rows.map(({ id, leftOut }) => ({
         organization_id: ctx.organizationId,
         session_id: input.sessionId,
-        binding_id: bindingId,
+        binding_id: id,
+        left_out: leftOut,
         chosen_by: ctx.userId,
         chosen_at: input.now,
       })),

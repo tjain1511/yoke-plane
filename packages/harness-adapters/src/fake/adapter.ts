@@ -303,6 +303,7 @@ async function answer(
         | 'remember'
         | 'recall'
         | 'restored'
+        | 'note'
         | 'model'
         | 'mode'
         | 'usage'
@@ -332,6 +333,8 @@ async function answer(
       return session.recall(step.key) ?? 'UNKNOWN';
     case 'restored':
       return turn.restore?.text ?? 'nothing restored';
+    case 'note':
+      return turn.note ?? 'no note';
     case 'model':
       return `Model: ${turn.model ?? 'default'}, effort: ${turn.reasoningEffort ?? 'default'}`;
     case 'mode':

@@ -1,7 +1,7 @@
 import type { CredentialsKind, CredentialsResult } from '@yoke/contracts';
 import { getSession, listUnfinishedTurns, type RuntimeBinding, withTenant } from '@yoke/db';
 import { isTurnActive } from '@yoke/domain';
-import { planSecrets, readSecrets } from '../session-secrets.ts';
+import { connectionError, planSecrets, readSecrets } from '../session-secrets.ts';
 import { loadSettings } from '../settings.ts';
 import type { RuntimeDeps } from './connection.ts';
 
@@ -30,6 +30,11 @@ export async function answerCredentialsRequest(
   const read = await readSecrets(deps, binding, plan);
   if (!read.ok) return { ok: false, error: read.error };
   const values = kind === 'aws' ? read.aws : read.environment;
+  const [lost] = read.missing;
+  // Some of them are better than none, and an empty answer would say that there is nothing to have.
+  if (lost && (!values || Object.keys(values).length === 0)) {
+    return { ok: false, error: connectionError(lost.name, lost.reason) };
+  }
   if (!values) return { ok: false, error: 'the session has no keys for AWS any more' };
   return { ok: true, values, expiresAt: read.expiresAt?.toISOString() ?? null };
 }

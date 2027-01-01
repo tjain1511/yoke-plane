@@ -7,6 +7,7 @@ import {
   ACTIVITY_OUTPUT_CHARS,
 } from './activities.ts';
 import { ListeningPort, MachineBrowser } from './access.ts';
+import { ResourceRef, UnavailableCode } from './availability.ts';
 import { Id, Timestamp } from './common.ts';
 import {
   CloneProgress,
@@ -307,6 +308,17 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     reason: z.string(),
     /** Missing in events stored before this field existed. */
     code: ConnectorDenialCode.optional(),
+  }),
+  /**
+   * The turn started without something that the session has, or with it again. Once when it happens and
+   * once when it is over, not for every turn.
+   */
+  z.object({
+    ...turn,
+    type: z.literal('resource.changed'),
+    resource: ResourceRef,
+    /** Null: it works again. `reason` goes after a colon, without a full stop. */
+    problem: z.object({ code: UnavailableCode, reason: z.string() }).nullable(),
   }),
   /** What happens to a repository of the session. `repository` is how it is afterwards. */
   /** A person changed which repositories the session has while it was open. */

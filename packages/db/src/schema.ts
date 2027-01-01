@@ -49,6 +49,7 @@ import type {
   SecretBindingMode,
   SecretDelivery,
   SecretSourceConfig,
+  ResourceKind,
   SecretSourceKind,
   SessionRepository,
   SessionRepositoryInput,
@@ -62,6 +63,7 @@ import type {
   InvitationStatus,
   ToolEffect,
   TurnStatus,
+  UnavailableCode,
   StoredSessionEvent,
   FileKind,
   WorkspaceOverview,
@@ -678,6 +680,10 @@ export interface Database {
     disabled_at: Date | null;
     removed_at: Date | null;
     last_used_at: Date | null;
+    required: Generated<boolean>;
+    failing_since: Date | null;
+    failing_code: UnavailableCode | null;
+    failing_problem: string | null;
   };
   aws_sign_ins: {
     id: string;
@@ -694,6 +700,7 @@ export interface Database {
     problem: string | null;
     created_at: Date;
     signed_in_at: Date | null;
+    ends_at: Date | null;
   };
   secret_leases: {
     id: string;
@@ -756,6 +763,17 @@ export interface Database {
     binding_id: string;
     chosen_by: string;
     chosen_at: Date;
+    left_out: Generated<boolean>;
+  };
+  session_unavailable: {
+    organization_id: string;
+    session_id: string;
+    kind: ResourceKind;
+    resource_id: string;
+    name: string;
+    code: UnavailableCode;
+    reason: string;
+    since: Date;
   };
   connector_tool_rules: {
     id: string;

@@ -36,13 +36,14 @@ import { type CredentialsAnswer, openCredentialEndpoint } from './credential-end
 import { watchForFreeze } from './freeze-watch.ts';
 import type { Desktop } from './desktop/desktop.ts';
 import type { GitAsk, GitCredentialsAnswer } from './git-credentials.ts';
-import { fetchPlugins, fetchSkills, type SkillAnswer, SkillFetchError } from './skills.ts';
+import { fetchPlugins, fetchSkills, type SkillAnswer } from './skills.ts';
 import { fetchImages, type ImageAnswer, ImageFetchError, removeImages } from './images.ts';
 import { PortWatch } from './listening-ports.ts';
 import { commandFor, repositoryNamed, runPullRequestCommand } from './pull-request-command.ts';
 import { AgentProcesses, WORKDIR_VARIABLE } from './processes.ts';
 import type { Redactor } from './redactor.ts';
 import { CloneFailedError, SessionRepositories, untilAborted } from './repository.ts';
+import { unavailableNote } from './unavailable-note.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
 import { runTurn, type RunTurnOptions } from './turn-runner.ts';
 import { Workspace } from './workspace.ts';
@@ -520,12 +521,12 @@ export class Runtime {
     this.#sendHeartbeat();
   }
 
-  /** The turn, with the skills and plugins that the session has now. */
+  /** The turn, with the skills and plugins that the session has now, as far as the machine can get them. */
   async #runWithSkills(options: SessionTurn): Promise<void> {
     const { start, control, emit, log } = options;
     const { turnId } = start;
     const directory = join(this.#options.workdir, '.yoke');
-    const common = { signal: control.signal, log };
+    const common = { signal: control.signal, log, silence: { over: false } };
     const fetched = await (async () => ({
       skills: await fetchSkills({
         skills: start.skills ?? [],
@@ -543,12 +544,31 @@ export class Runtime {
       }),
     }))().catch((error: unknown) => {
       if (control.signal.aborted) return INTERRUPTED;
-      log.error({ err: error }, 'could not fetch the skills and plugins of the turn');
-      if (error instanceof SkillFetchError) return error.message;
-      return 'the skills and plugins of the session could not be stored on the machine';
+      throw error;
     });
     if (typeof fetched === 'string') return emit({ type: 'turn.failed', error: fetched });
-    return this.#runWithImages({ ...options, ...fetched });
+    const { skills, plugins } = fetched;
+    const missing = [
+      ...skills.missing.map((one) => ({ kind: 'skill' as const, ...one })),
+      ...plugins.missing.map((one) => ({ kind: 'plugin' as const, ...one })),
+    ];
+    // An older control plane would not understand it.
+    if (start.unavailable && (missing.length > 0 || start.reportPackages)) {
+      const named = missing.map(({ kind, name, reason }) => ({ kind, name, reason }));
+      await emit({ type: 'packages.reported', missing: named });
+    }
+    return this.#runWithImages({
+      ...options,
+      start: {
+        ...start,
+        unavailable: [
+          ...(start.unavailable ?? []),
+          ...missing.map((one) => ({ ...one, code: 'unavailable' as const })),
+        ],
+      },
+      skills: skills.packages,
+      plugins: plugins.packages,
+    });
   }
 
   async #askForSkill(
@@ -875,7 +895,8 @@ export class Runtime {
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
     this.#options.desktop?.letAgentBrowse(options.start.agentBrowser !== false);
     const env = { ...this.#options.desktop?.shellEnv, ...options.env };
-    const note = [options.note, this.#browserNote(options.start)].filter(Boolean).join('\n\n');
+    const notes = [options.note, unavailableNote(options.start), this.#browserNote(options.start)];
+    const note = notes.filter(Boolean).join('\n\n');
     return { ...options, env, ...(note !== '' && { note }) };
   }
 

@@ -7,11 +7,13 @@ import {
   EmptyState,
   type Fact,
   Facts,
+  Field,
   LoadingLine,
   PageHeader,
   Panel,
   RelativeTime,
   Section,
+  Switch,
   toast,
 } from '@yoke/ui';
 import { LockKeyhole } from 'lucide-react';
@@ -144,11 +146,10 @@ function Source({ source }: { source: SecretSourceView }) {
           <Alert variant="warning" title="This connection is disabled">
             {source.bindings === 0
               ? 'No session gets anything from it.'
-              : isNetwork
-                ? 'Machines have left it. Turns of sessions that need it fail before the agent starts.'
-                : 'Turns of sessions that need it fail before the agent starts.'}
+              : `${isNetwork ? 'Machines have left it. ' : ''}${WITHOUT(source.required)}`}
           </Alert>
         )}
+        {status === 'active' && source.failure && <Failing source={source} failure={source.failure} />}
         {replacing ? (
           <Replace
             source={source}
@@ -168,11 +169,14 @@ function Source({ source }: { source: SecretSourceView }) {
             <IdentitySetup source={source} />
             {source.config.kind === 'vpn_wireguard' && <NetworkSetup source={source} />}
             <GivenTo source={source} />
+            <WhenItFails source={source} />
             <EndingActions
               what="this connection"
               disable={
                 status === 'active' && {
-                  description: 'Turns of sessions that need it fail until it is enabled again.',
+                  description: source.required
+                    ? 'Turns do not start until it is enabled again.'
+                    : 'Sessions go on without it until it is enabled again.',
                   onClick: () => {
                     setOpen('disable');
                   },
@@ -200,13 +204,65 @@ function Source({ source }: { source: SecretSourceView }) {
             update.mutate({ status: 'disabled' }, { onSuccess: close });
           }}
         >
-          {isNetwork
-            ? 'Every machine leaves it now. Turns that need it fail until you enable it again.'
-            : 'The next turn of every session that gets something from it fails until you enable it again. To let them go on without it, remove what it gives them instead.'}
+          {`${isNetwork ? 'Every machine leaves it now. ' : ''}${WITHOUT(source.required)} You can enable it again.`}
         </ConfirmDialog>
       )}
       {open === 'delete' && <DeleteDialog source={source} onClose={close} />}
     </>
+  );
+}
+
+const WITHOUT = (required: boolean) =>
+  required
+    ? 'Turns of sessions that get something from it do not start.'
+    : 'Turns of sessions that get something from it start without it, and say so.';
+
+function Failing({
+  source,
+  failure: { since, problem, sessions },
+}: {
+  source: SecretSourceView;
+  failure: NonNullable<SecretSourceView['failure']>;
+}) {
+  const affected = sessions === 1 ? '1 open session goes' : `${String(sessions)} open sessions go`;
+  return (
+    <Alert
+      variant="warning"
+      title={
+        <>
+          Failing since <RelativeTime value={since} />
+        </>
+      }
+    >
+      <span className="wrap-anywhere">
+        {sentence(problem)}{' '}
+        {source.required ? 'Turns do not start until it works again.' : `${affected} on without it.`}
+      </span>
+    </Alert>
+  );
+}
+
+/** Whether a turn waits for it, or goes on and says what is missing. */
+function WhenItFails({ source }: { source: SecretSourceView }) {
+  const { slug } = useOrg();
+  const update = useUpdateSecretSource(slug, source.id);
+  return (
+    <Section title="When it does not work">
+      <Panel>
+        <Field
+          label="Sessions need this connection"
+          hint="Off: turns start without it, and the conversation and the agent are told why. On: turns do not start until it works again, and nobody can leave it out. Rules can decide this for all connections."
+          error={update.isError ? sentence(errorMessage(update.error)) : undefined}
+        >
+          <Switch
+            checked={source.required}
+            onCheckedChange={(required) => {
+              if (!update.isPending) update.mutate({ required });
+            }}
+          />
+        </Field>
+      </Panel>
+    </Section>
   );
 }
 
@@ -358,6 +414,8 @@ function Check({ source, onReplace }: { source: SecretSourceView; onReplace: () 
         </LoadingLine>
       ) : (
         checkedAt !== null &&
+        // Turns found out since that it does not.
+        !(problem === null && source.failure) &&
         (problem === null ? (
           <Alert variant="success" title="The connection works">
             {isNetwork

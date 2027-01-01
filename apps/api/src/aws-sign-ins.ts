@@ -4,6 +4,7 @@ import type { AwsSignInView, SecretSourceConfig } from '@yoke/contracts';
 import {
   type AwsSignIn,
   claimAwsSignIn,
+  clearSecretSourceFailures,
   createAwsSignIn,
   type Db,
   listAwsSignIns,
@@ -18,11 +19,11 @@ import {
 import { afterAwsAnswer, awsTokenIsDue, type Clock } from '@yoke/domain';
 import { type SecretStore, SecretUnavailableError } from '@yoke/secrets';
 import {
-  AWS_SIGNED_OUT,
   type AwsDeviceCode,
   AwsLogin,
   AwsSignedOutError,
   type AwsSso,
+  type AwsTokens,
   createAwsSso,
   PendingAwsLogin,
   type SecretSource,
@@ -159,12 +160,14 @@ export class AwsSignIns {
         {
           ...next,
           nextAskAt: new Date(now.getTime() + (tokens ? 0 : next.pollSeconds * 1000)),
-          ...(tokens && { signedInAt: now, expiresAt: endOf(now, tokens.expiresInSeconds) }),
+          ...(tokens && { signedInAt: now, ...endsOf(now, tokens) }),
         },
       );
       if (!stored) return 'pending';
-      if (tokens) await this.#secrets.rotate(trx, ctx, signIn.secretId, JSON.stringify(tokens.login));
-      else if (next.status === 'ended') await this.#secrets.revoke(trx, ctx, signIn.secretId);
+      if (tokens) {
+        await this.#secrets.rotate(trx, ctx, signIn.secretId, JSON.stringify(tokens.login));
+        await clearSecretSourceFailures(trx, ctx, [sourceId]);
+      } else if (next.status === 'ended') await this.#secrets.revoke(trx, ctx, signIn.secretId);
       return next.status;
     });
   }
@@ -260,11 +263,11 @@ export class AwsSignIns {
       const found = await withTenant(this.#db, tenant, async (trx) => {
         const [signIn] = await listAwsSignIns(trx, tenant, { sourceId });
         if (!signIn || signIn.status === 'pending')
-          throw new SourceError('nobody has signed in to AWS for it yet');
+          throw new SourceError('nobody has signed in to AWS for it yet', 'sign_in_required');
         if (onlyUserId !== undefined && signIn.userId !== onlyUserId) {
           throw new SourceError('only whoever signed in to AWS can choose from their accounts');
         }
-        if (signIn.status === 'ended') throw new SourceError(AWS_SIGNED_OUT);
+        if (signIn.status === 'ended') throw new AwsSignedOutError();
         const value = await this.#secrets
           .resolve(trx, tenant, signIn.secretId, {
             purpose: sessionId === undefined ? 'aws.accounts' : 'aws.keys',
@@ -272,7 +275,7 @@ export class AwsSignIns {
           })
           .catch((error: unknown) => {
             if (!(error instanceof SecretUnavailableError)) throw error;
-            throw new SourceError('its stored sign-in cannot be read');
+            throw new SourceError('its stored sign-in cannot be read', 'sign_in_required');
           });
         const login = AwsLogin.parse(JSON.parse(value));
         const now = this.#clock.now();
@@ -311,8 +314,7 @@ export class AwsSignIns {
     }
     await withTenant(this.#db, tenant, async (trx) => {
       const now = this.#clock.now();
-      const expiresAt = endOf(now, tokens.expiresInSeconds);
-      const change = { status: 'signed_in', expiresAt, nextAskAt: now } as const;
+      const change = { status: 'signed_in', ...endsOf(now, tokens), nextAskAt: now } as const;
       const signIn = await this.#find(trx, tenant, id);
       if (!signIn || !(await updateAwsSignIn(trx, tenant, { id, from: 'signed_in' }, change))) return;
       await this.#secrets.rotate(trx, tenant, signIn.secretId, JSON.stringify(tokens.login));
@@ -345,13 +347,29 @@ export class AwsSignIns {
 
 const endOf = (now: Date, seconds: number): Date => new Date(now.getTime() + seconds * 1000);
 
+/** AWS renews a login with a refresh token until the session of the person ends, and says that to nobody. */
+const endsOf = (now: Date, { login, expiresInSeconds }: AwsTokens) => {
+  const expiresAt = endOf(now, expiresInSeconds);
+  return { expiresAt, endsAt: login.refreshToken === undefined ? expiresAt : null };
+};
+
+/** A login whose time is up has ended, also when nobody has asked AWS since. */
+export function awsSignInState(
+  { status, endsAt }: Pick<AwsSignIn, 'status' | 'endsAt'>,
+  now: Date,
+): AwsSignIn['status'] {
+  return status === 'signed_in' && endsAt !== null && endsAt <= now ? 'ended' : status;
+}
+
 /** The code is shown to nobody but the one who asked for it: whoever confirms it lends their rights. */
 export function awsSignInView(
   signIn: AwsSignIn,
   user: AwsSignInView['user'],
   viewerId: string,
+  now: Date,
 ): AwsSignInView {
-  const { status, pollSeconds, problem } = signIn;
+  const { pollSeconds } = signIn;
+  const status = awsSignInState(signIn, now);
   const own = status === 'pending' && signIn.userId === viewerId;
   return {
     status,
@@ -361,6 +379,7 @@ export function awsSignInView(
     codeExpiresAt: status === 'pending' ? signIn.expiresAt.toISOString() : null,
     pollSeconds,
     signedInAt: signIn.signedInAt?.toISOString() ?? null,
-    problem,
+    endsAt: signIn.endsAt?.toISOString() ?? null,
+    problem: signIn.problem ?? (status === 'ended' ? 'AWS ended the sign-in' : null),
   };
 }

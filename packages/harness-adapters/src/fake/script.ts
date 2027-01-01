@@ -10,6 +10,7 @@ export type Step =
   | { kind: 'remember'; key: string; value: string }
   | { kind: 'recall'; key: string }
   | { kind: 'restored' }
+  | { kind: 'note' }
   | { kind: 'model' }
   | { kind: 'mode' }
   /** `soFar`: also says it at once, as the CLIs do that count while they work. */
@@ -79,6 +80,7 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
     return key && value ? { kind: 'remember', key, value } : undefined;
   },
   recall: (rest) => (new RegExp(`^${KEY}$`).test(rest) ? { kind: 'recall', key: rest } : undefined),
+  note: (rest) => (rest === '' ? { kind: 'note' } : undefined),
   restored: (rest) => (rest === '' ? { kind: 'restored' } : undefined),
   mode: (rest) => (rest === '' ? { kind: 'mode' } : undefined),
   model: (rest) => (rest === '' ? { kind: 'model' } : undefined),

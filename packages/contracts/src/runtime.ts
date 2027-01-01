@@ -8,6 +8,7 @@ import {
   MAX_LISTENING_PORTS,
 } from './access.ts';
 import { Attachment } from './attachments.ts';
+import { PackagesReported, UnavailableResource } from './availability.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
 import {
@@ -132,6 +133,15 @@ export const TurnStart = z.object({
    * it keeps none. Only sent to a runtime with `workspace` in its hello.
    */
   workspace: z.object({ maxArtifactBytes: z.number().int().positive().nullable() }).optional(),
+  /**
+   * What the turn starts without, for the agent to know. A control plane that sends this understands
+   * `packages.reported`.
+   */
+  unavailable: z.array(UnavailableResource).optional(),
+  /** Skills or plugins were missing the last time: also say when all of them are there. */
+  reportPackages: z.boolean().optional(),
+  /** The names of what was missing in the turn before and is there again. */
+  availableAgain: z.array(z.string()).optional(),
   /** Whether the agent may use the browser of the desktop. Missing: yes. */
   agentBrowser: z.boolean().optional(),
   /** The request that asked for the turn. The runtime only writes it in its log. */
@@ -392,7 +402,11 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     type: z.literal('turn.event'),
     turnId: Id,
     seq: z.number().int().positive(),
-    event: z.discriminatedUnion('type', [...HarnessEvent.options, ...RepositoryEvent.options]),
+    event: z.discriminatedUnion('type', [
+      ...HarnessEvent.options,
+      ...RepositoryEvent.options,
+      PackagesReported,
+    ]),
   }),
   /** A process of the running turn wants values that are current. Sent at most once a second or so. */
   z.object({

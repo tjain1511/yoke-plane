@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AwsAccountId, AwsSignInView } from './aws-sign-ins.ts';
+import { UnavailableCode } from './availability.ts';
+import { AwsAccountId, AwsSignInStatus, AwsSignInView } from './aws-sign-ins.ts';
 import { Id, Timestamp } from './common.ts';
 import { WireGuardConfig, WireGuardKey } from './private-networks.ts';
 import { CredentialView } from './providers.ts';
@@ -227,11 +228,17 @@ export const PutSecretSourceConfiguration = Configuration.refine(fits, FITS);
 export type PutSecretSourceConfiguration = z.infer<typeof PutSecretSourceConfiguration>;
 
 const SourceName = line(100);
+/**
+ * Whether sessions need it. A turn starts without a connection that does not work, and says so, unless it
+ * is one that they need. The setting `connections.whenUnavailable` can decide for all of them.
+ */
+const Required = z.boolean();
 export const CreateSecretSource = Configuration.extend({
   name: SourceName,
   scope: ConnectionScope.default('organization'),
   /** Leave it out for one that every project of the organization can use, and for a personal one. */
   projectId: Id.optional(),
+  required: Required.default(false),
 })
   .refine(fits, FITS)
   .refine(({ scope, projectId }) => scope !== 'personal' || projectId === undefined, {
@@ -246,8 +253,9 @@ export type CreateSecretSource = z.infer<typeof CreateSecretSource>;
 
 export const UpdateSecretSource = z.strictObject({
   name: SourceName.optional(),
-  /** Turns that need a disabled source fail before the harness starts. */
+  /** Turns start without a disabled source, or not at all when sessions need it. */
   status: z.enum(['active', 'disabled']).optional(),
+  required: Required.optional(),
 });
 export type UpdateSecretSource = z.infer<typeof UpdateSecretSource>;
 
@@ -269,6 +277,7 @@ export const SecretSourceView = z.object({
   scope: ConnectionScope,
   projectId: Id.nullable(),
   status: z.enum(['active', 'disabled']),
+  required: Required,
   config: SecretSourceConfig,
   /** Grows with every new configuration. */
   version: z.number().int().positive(),
@@ -281,6 +290,17 @@ export const SecretSourceView = z.object({
   lastUsedAt: Timestamp.nullable(),
   /** The last check of the current version. `checkedAt` is null when there was none. */
   validation: z.object({ checkedAt: Timestamp.nullable(), problem: z.string().nullable() }),
+  /** Since when turns do not get it, and why. Null when the last one did. */
+  failure: z
+    .object({
+      since: Timestamp,
+      code: UnavailableCode,
+      /** Without a full stop. */
+      problem: z.string(),
+      /** How many open sessions go on without it. */
+      sessions: z.number().int().nonnegative(),
+    })
+    .nullable(),
   bindings: z.number().int().nonnegative(),
   createdAt: Timestamp,
 });
@@ -326,7 +346,7 @@ export const SecretDelivery = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('vault_token') }),
   /**
    * Only for a private network: the machine joins it when it starts or wakes, and leaves when it sleeps.
-   * Turns do not start without a `required` one.
+   * Turns do not start without a `required` one, as if sessions needed the connection itself.
    */
   z.strictObject({ type: z.literal('private_network'), required: z.boolean().default(false) }),
 ]);
@@ -375,6 +395,11 @@ export const SecretBindingView = z.object({
     kind: SecretSourceKind,
     status: z.enum(['active', 'disabled']),
     scope: ConnectionScope,
+    required: Required,
+    /** Why turns do not get it now, as far as is known. */
+    problem: z.object({ code: UnavailableCode, reason: z.string(), since: Timestamp }).nullable(),
+    /** Only of `aws_sso`, once somebody has signed in. `own`: the one who asks may sign in again. */
+    signIn: z.object({ status: AwsSignInStatus, endsAt: Timestamp.nullable(), own: z.boolean() }).nullable(),
   }),
   projectId: Id.nullable(),
   mode: SecretBindingMode,
@@ -392,12 +417,18 @@ export const SecretBindingIds = z
   .max(50)
   .refine((ids) => new Set(ids).size === ids.length, { error: 'names a binding twice' });
 /** Replaces the optional bindings that the session chose. Counts from its next turn. */
-export const PutSessionSecretBindings = z.strictObject({ bindingIds: SecretBindingIds });
+export const PutSessionSecretBindings = z.strictObject({
+  bindingIds: SecretBindingIds,
+  /** Those with the mode `always` that the session goes without. Missing: as before. */
+  leftOutBindingIds: SecretBindingIds.optional(),
+});
 export type PutSessionSecretBindings = z.infer<typeof PutSessionSecretBindings>;
 
 /** Every binding that counts for the next turn of a session, the chosen ones marked. */
 export const SessionSecretBindingList = z.object({
   items: z.array(SecretBindingView.extend({ chosen: z.boolean() })),
+  /** Those that would count, had the session not left them out. */
+  leftOut: z.array(SecretBindingView).default([]),
   nextCursor: z.null(),
 });
 export type SessionSecretBindingList = z.infer<typeof SessionSecretBindingList>;

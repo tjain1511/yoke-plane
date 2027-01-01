@@ -11,14 +11,22 @@ import {
   listSessionSecretBindings,
   type Machine,
   newId,
+  recordSecretSourceFailure,
   removeNetworkPeers,
   type SecretSourceRecord,
   type TenantScope,
   type Trx,
 } from '@yoke/db';
-import { privateNetworks } from '@yoke/domain';
+import {
+  type Availability,
+  connectionProblem,
+  privateNetworks,
+  type ResolvedSettings,
+  sessionsNeed,
+} from '@yoke/domain';
 import type { SecretStore } from '@yoke/secrets';
 import { createWireGuardKeyPair } from '@yoke/secrets/sources';
+import { connectionError } from './session-secrets.ts';
 
 /** In which the networks of a machine mean something. */
 const AWAKE: readonly Machine['status'][] = ['booting', 'resuming', 'running'];
@@ -94,45 +102,67 @@ export async function sessionNetworks(
 ): Promise<MachineNetworkList> {
   const machine = await getCurrentMachine(trx, tenant, session.id);
   if (!machine || !AWAKE.includes(machine.status)) return { items: [], nextCursor: null };
-  const wanted = privateNetworks(await listSessionSecretBindings(trx, tenant, session));
+  const bindings = await listSessionSecretBindings(trx, tenant, session);
+  const wanted = privateNetworks(bindings);
+  const needed = new Set(bindings.flatMap(({ source }) => (source.required ? source.id : [])));
   const items = (await listMachineNetworks(trx, tenant, machine.id)).map(({ changedAt, ...network }) => ({
     ...network,
-    required: wanted.get(network.sourceId)?.required ?? false,
+    required: needed.has(network.sourceId) || (wanted.get(network.sourceId)?.required ?? false),
     changedAt: changedAt.toISOString(),
   }));
   return { items, nextCursor: null };
 }
 
 /**
- * Whether a turn can start as far as the networks go that it needs. `wait` when the worker is on it, and
- * tells the runtime's api when it is done. One that failed is tried again for the next turn.
+ * Whether a turn can start as far as the networks go, and without which. `wait` when the worker is on one that
+ * sessions need, and tells the runtime's api when it is done. One that failed is tried again for the next turn.
  */
 export async function networksForTurn(
   trx: Trx,
   tenant: TenantScope,
   session: BindingSession,
-  machineId: string,
-  now: Date,
-): Promise<{ ok: true } | { ok: false; error: string } | { wait: true }> {
+  { machineId, settings, now }: { machineId: string; settings: ResolvedSettings; now: Date },
+): Promise<{ ok: true; found: Required<Availability> } | { ok: false; error: string } | { wait: true }> {
+  const found: Required<Availability> = { missing: [], working: [], unknown: [] };
   const bindings = await listSessionSecretBindings(trx, tenant, session);
-  const required = [...privateNetworks(bindings)].flatMap(([id, network]) => (network.required ? id : []));
-  if (required.length === 0) return { ok: true };
+  const networks = [...privateNetworks(bindings).keys()].flatMap((id) => {
+    const own = bindings.filter(({ sourceId }) => sourceId === id);
+    const source = own[0]?.source;
+    const required = own.some(({ delivery }) =>
+      sessionsNeed({ required: source?.required ?? false, delivery }, settings),
+    );
+    return source ? { source, required } : [];
+  });
+  if (networks.length === 0) return { ok: true, found };
   const states = new Map(
     (await listMachineNetworks(trx, tenant, machineId)).map((network) => [network.sourceId, network]),
   );
-  // Its binding is newer than the start of the machine.
-  if (required.some((id) => !states.has(id))) {
-    await updateMachine(trx, tenant, machineId, now);
-    return { wait: true };
+  let refused: string | undefined;
+  let [again, wait] = [false, false];
+  for (const { source, required } of networks) {
+    const { id, name, config, disabledAt, ownerUserId } = source;
+    const resource = { kind: 'connection', id, name } as const;
+    const network = states.get(id);
+    if (network?.state === 'connected') found.working.push(resource);
+    else if (network?.state !== 'failed') {
+      // Without a state its binding is newer than the start of the machine.
+      if (!network) again ||= required;
+      wait ||= required;
+      found.unknown.push(resource);
+    } else {
+      again = true;
+      const reason = network.problem ?? 'the machine could not join it';
+      const off = connectionProblem(
+        { kind: config.kind, disabled: disabledAt !== null, personal: ownerUserId !== null },
+        settings,
+      );
+      const problem = { code: off?.code ?? 'unavailable', reason } as const;
+      if (!off) await recordSecretSourceFailure(trx, tenant, { id, ...problem, now });
+      if (required) refused ??= `${connectionError(name, reason)} The machine tries again now.`;
+      else found.missing.push({ ...resource, ...problem });
+    }
   }
-  const failed = required.flatMap((id) => states.get(id) ?? []).filter(({ state }) => state === 'failed');
-  const [first] = failed;
-  if (first) {
-    await updateMachine(trx, tenant, machineId, now);
-    return {
-      ok: false,
-      error: `The connection "${first.name}" cannot be used: ${first.problem ?? ''}. The machine tries again now.`,
-    };
-  }
-  return required.some((id) => states.get(id)?.state === 'joining') ? { wait: true } : { ok: true };
+  if (again) await updateMachine(trx, tenant, machineId, now);
+  if (refused !== undefined) return { ok: false, error: refused };
+  return wait ? { wait: true } : { ok: true, found };
 }

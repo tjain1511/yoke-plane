@@ -445,7 +445,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     connectors.grant(session.id, input.connectorIds ?? []);
     skills.grant(session.id, input.skillIds);
     plugins.grant(session.id, input.pluginIds);
-    secrets.choose(session.id, input.secretBindingIds ?? []);
+    secrets.choose(session.id, input.secretBindingIds ?? [], input.leftOutSecretBindingIds);
     if (input.firstMessage || input.attachmentIds) {
       post(created, input.firstMessage ?? '', input.attachmentIds);
     }

@@ -5,7 +5,7 @@ import { useProjects } from '../../api/queries.ts';
 import { useRemoveSecretBinding } from '../../api/secrets-queries.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { bindingProblem, deliveryText, SOURCE_NAMES, variablesOf } from './secrets.ts';
+import { deliveryText, SOURCE_NAMES, variablesOf } from './secrets.ts';
 
 /** The names of variables, which are safe to show to everybody who may start a session. */
 export function Delivered({ delivery }: Pick<SecretBindingView, 'delivery'>) {
@@ -63,7 +63,11 @@ export function BindingList({
                 <>
                   <Badge variant="outline">{mode === 'always' ? 'Always' : 'Optional'}</Badge>
                   {personal && <Badge variant="outline">Only yours</Badge>}
-                  {bindingProblem(binding) !== null && <Badge variant="warning">Source disabled</Badge>}
+                  {source.problem && (
+                    <Badge variant="warning">
+                      {source.status === 'disabled' ? 'Source disabled' : 'Does not work'}
+                    </Badge>
+                  )}
                 </>
               }
               meta={[

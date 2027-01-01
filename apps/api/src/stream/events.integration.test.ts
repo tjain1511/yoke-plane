@@ -158,6 +158,12 @@ describe('session event stream', () => {
         to: { id: crypto.randomUUID(), kind: 'aws-ec2', name: 'b' },
       },
       { v: 1, type: 'session.cleared', throughSeq: 1 },
+      {
+        ...turn,
+        type: 'resource.changed',
+        resource: { kind: 'skill', id: crypto.randomUUID(), name: 'a' },
+        problem: null,
+      },
       { ...turn, type: 'repository.changes', counts },
       { v: 1, type: 'repository.added', repository },
       {
