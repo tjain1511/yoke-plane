@@ -1,6 +1,7 @@
 export * from './access.ts';
 export * from './activity.ts';
 export * from './account-pools.ts';
+export * from './availability.ts';
 export * from './aws-sign-ins.ts';
 export * from './clear.ts';
 export * from './clocks.ts';

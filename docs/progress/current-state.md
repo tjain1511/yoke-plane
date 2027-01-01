@@ -2,6 +2,12 @@
 
 _Last updated: 2027-01-01._
 
+## Connections that fail no longer stop chats (M18-07, 2027-01-01)
+
+A turn starts without a connection that cannot be used, and says so once in the conversation, to the agent, in the panel and to administrators. **Sessions need this connection** on its page, or the setting `connections.whenUnavailable`, keeps the old behaviour. Default connections can be left out for one session, before the first message and later. Skills, plugins, connectors and git accounts degrade in the same way ([decision 0042](../architecture/decisions/0042-connections.md), [what people see](../product/connections.md)). One migration adds the columns and the table `session_unavailable`.
+
+Checked with the fake harness, the local provider and a stand-in for AWS IAM Identity Center: tests of the domain, the api, the worker, the runtime and the web app, and the scenario `connections.e2e.ts`. Not verified: a real Identity Center, whether the three real harnesses tell people what the note says, and a real machine whose optional private network is down. Known limits: AWS does not say when a login ends that renews itself, so nothing warns before that; and a source that does not answer delays each turn by up to ten seconds.
+
 ## Connectors ask in Auto mode too (2027-01-01)
 
 **Release note.** A connector whose tools are set to **Ask** now asks in the permission mode Auto as well. Until now Auto ran such tools without a question when only the default of the connector said "Ask", which the page did not make clear. You will see questions in Auto sessions, also in open ones. To be asked less: answer with **Allow this tool for this session** or **Always allow this tool**, or open **Settings → Connectors**, choose the connector, and set a tool or **Default for tools** to **Allow**, or turn on **Allow read-only tools**. Sessions from webhooks and the API have nobody to answer: set the tools that they use to **Allow**. No stored rule was changed.

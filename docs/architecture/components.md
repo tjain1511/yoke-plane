@@ -234,6 +234,8 @@ Messages are defined in `packages/contracts/runtime.ts`. Rules:
 
 ### Secrets for a turn
 
+What a turn starts without is worked out in one place for all kinds, `apps/api/src/availability.ts`: it compares what is missing now with `session_unavailable` (`availabilityChange` in `packages/domain`) and writes the events. `unavailable` in `turn.start` becomes the note for the agent (`apps/runtime/src/unavailable-note.ts`). Skills and plugins that the runtime could not fetch come back as `packages.reported`.
+
 A private network is a source without values: the worker joins it with `ComputeAdapter.joinNetworks` before the runtime starts, and again in the job `vm.networks` when something changes (`apps/worker/src/controller/networks.ts`, [ADR 0043](decisions/0043-private-networks.md)).
 
 Bindings give a session the values of secret sources ([ADR 0017](decisions/0017-dynamic-secret-sources.md)). Everything that is special about a kind of source is behind `SecretSource` in `packages/secrets/src/sources`: `resolve()` gives named values, their end and what can end them before that ([ADR 0042](decisions/0042-connections.md)), `check()` finds out whether that would work. The login of a connection to AWS IAM Identity Center is kept, renewed and ended by `apps/api/src/aws-sign-ins.ts`.
@@ -251,10 +253,13 @@ sequenceDiagram
     A->>S: read, at most 10 s, no transaction open
     S-->>A: values and when they end
     A->>DB: audit; same bindings? mark the turn as dispatched
-    alt a source cannot be read
+    opt a source cannot be read and is not needed
+        A->>DB: event resource.changed, once; audit
+    end
+    alt a source that sessions need cannot be read
         A->>DB: the turn fails and names the source
     else
-        A->>R: turn.start(secretEnv, credentials)
+        A->>R: turn.start(secretEnv, credentials, unavailable)
         R->>R: open 127.0.0.1 with a random port and token
         R->>H: start with the values, the address and the token
     end

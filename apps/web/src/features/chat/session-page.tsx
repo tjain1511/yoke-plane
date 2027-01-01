@@ -14,6 +14,7 @@ import { useOrg } from '../shell/org-context.ts';
 import { PanelToggle } from '../panel/panel-toggle.tsx';
 import { SessionPanel } from '../panel/session-panel.tsx';
 import { usePanel } from '../panel/use-panel.ts';
+import { useFreshConnections } from '../../api/secrets-queries.ts';
 import { useFreshWorkspace } from '../../api/workspace-queries.ts';
 import { MachineContext, type SshTarget } from '../connect/machine-context.ts';
 import { SshDialog } from '../connect/ssh-dialog.tsx';
@@ -142,6 +143,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
     session.id,
     [timeline.repositorySeq, timeline.artifactSeq, isBusy, machine?.generation, machine?.status].join(' '),
   );
+  useFreshConnections(slug, session.id, timeline.resourceSeq);
   const terminal = useTerminalAccess(slug, session);
   const desktopOffer = useDesktopOffer(slug, session);
   const canWrite = access === 'write' && session.status === 'open';

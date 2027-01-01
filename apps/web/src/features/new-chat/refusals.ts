@@ -34,6 +34,7 @@ const CHOICE_OF_FIELD: Record<string, ChoiceName> = {
   skillIds: 'skills',
   pluginIds: 'plugins',
   secretBindingIds: 'secrets',
+  leftOutSecretBindingIds: 'secrets',
 };
 
 export interface Refusal {

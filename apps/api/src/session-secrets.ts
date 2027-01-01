@@ -1,9 +1,10 @@
-import type { CredentialsKind } from '@yoke/contracts';
+import type { CredentialsKind, ResourceRef, UnavailableResource } from '@yoke/contracts';
 import {
   appendAudit,
   createSecretLease,
   type Db,
   listSessionSecretBindings,
+  recordSecretSourceFailure,
   recordSecretSourceUse,
   type SecretSourceRecord,
   type TenantScope,
@@ -15,7 +16,9 @@ import {
   connectionProblem,
   effectiveSecrets,
   type EffectiveSecrets,
+  type Problem,
   type ResolvedSettings,
+  sessionsNeed,
 } from '@yoke/domain';
 import { type SecretStore, SecretUnavailableError } from '@yoke/secrets';
 import { AWS_FIELDS } from '@yoke/secrets/sources';
@@ -31,6 +34,8 @@ interface SecretsDeps {
 interface PlannedSource extends SourceRequest {
   /** Known already, so nobody has to ask the source. */
   reading?: SourceReading;
+  /** Without it the turn does not start. */
+  required: boolean;
   /** Null when the source needs none. */
   credential?: string | null;
 }
@@ -56,8 +61,11 @@ export type SecretsRead = { key: string } & (
       awsRegion: string | null;
       /** When the first of them ends. */
       expiresAt: Date | null;
+      /** Connections that do not work, and give nothing. */
+      missing: UnavailableResource[];
+      working: ResourceRef[];
     }
-  /** A sentence that names the source. */
+  /** A sentence that names the connection that sessions need. */
   | { ok: false; error: string }
 );
 
@@ -109,17 +117,24 @@ export async function planSecrets(
     maxSeconds,
     settings['connections.enabledKinds'].value,
     settings['connections.allowPersonal'].value,
+    settings['connections.whenUnavailable'].value,
     bindings.map(({ id }) => id),
-    requests.map(({ source: { id, version, disabledAt } }) => [id, version, disabledAt !== null]),
+    requests.map(({ source: { id, version, disabledAt, required } }) => [
+      id,
+      version,
+      disabledAt !== null,
+      required,
+    ]),
   ]);
   const { id: sessionId, projectId, ownerUserId: userId } = session;
   const use = { projectId, sessionId, userId };
   const plan: SecretsPlan = { key, purpose, use, turnId, effective, sources: [] };
   if (read?.key === key) return plan;
-  for (const request of requests) {
+  for (const asked of requests) {
+    const request = { ...asked, required: sessionsNeed(asked.source, settings) };
     const problem = unavailable(request.source, settings);
     const known: SourceReading | undefined =
-      problem === null ? sources.recent(request) : { ok: false, error: problem };
+      problem === null ? sources.recent(request) : { ok: false, error: problem.reason, code: problem.code };
     plan.sources.push(
       known ? { ...request, reading: known } : await openCredential(trx, tenant, secrets, plan, request),
     );
@@ -135,7 +150,7 @@ export function unavailable(
     ownerUserId,
   }: Pick<SecretSourceRecord, 'config' | 'disabledAt' | 'ownerUserId'>,
   settings: ResolvedSettings,
-): string | null {
+): Problem | null {
   return connectionProblem({ kind, disabled: disabledAt !== null, personal: ownerUserId !== null }, settings);
 }
 
@@ -144,7 +159,7 @@ async function openCredential(
   tenant: TenantScope,
   secrets: SecretStore,
   { turnId, purpose, use }: SecretsPlan,
-  request: SourceRequest,
+  request: SourceRequest & { required: boolean },
 ): Promise<PlannedSource> {
   const { source } = request;
   if (source.credentialSecretId === null) return { ...request, credential: null };
@@ -156,11 +171,18 @@ async function openCredential(
     return { ...request, credential };
   } catch (error) {
     if (!(error instanceof SecretUnavailableError)) throw error;
-    return { ...request, reading: { ok: false, error: 'its stored credential cannot be read' } };
+    return {
+      ...request,
+      reading: { ok: false, error: 'its stored credential cannot be read', code: 'unavailable' },
+    };
   }
 }
 
-/** Asks the sources of a plan, all at once. Call it with no transaction open. */
+/**
+ * Asks the sources of a plan, all at once. One that does not work gives nothing at all, not even those of its
+ * variables that another connection has too: a program must not take one thing for the other. Call it with no
+ * transaction open.
+ */
 export async function readSecrets(
   { db, clock, secrets, sources: reader }: SecretsDeps,
   tenant: TenantScope,
@@ -168,21 +190,46 @@ export async function readSecrets(
 ): Promise<SecretsRead> {
   const { organizationId } = tenant;
   const readings = await Promise.all(
-    sources.map(async ({ credential = null, reading, ...request }) => ({
+    sources.map(async ({ credential = null, reading, required, ...request }) => ({
       source: request.source,
+      fields: request.fields,
+      required,
       asked: reading === undefined,
       reading:
         reading ??
         (await reader.read(request, credential, { ...use, organizationId, sourceId: request.source.id })),
     })),
   );
-  const asked = readings.filter((entry) => entry.asked);
-  if (asked.length > 0) {
+  const problems = new Map<string, Problem>();
+  for (const { source, reading, fields } of readings) {
+    if (!reading.ok) problems.set(source.id, { code: reading.code, reason: reading.error });
+    else {
+      const absent = [...effective.environment.values()].find(
+        ({ sourceId, field }) =>
+          sourceId === source.id && fields.has(field) && !Object.hasOwn(reading.values, field),
+      )?.field;
+      if (absent === undefined) continue;
+      problems.set(source.id, { code: 'unavailable', reason: `it has no field "${absent}"` });
+    }
+  }
+  /** What somebody turned off does not fail. */
+  const failureOf = ({ source }: (typeof readings)[number]) => {
+    const problem = problems.get(source.id);
+    return problem?.code === 'unavailable' || problem?.code === 'sign_in_required' ? problem : undefined;
+  };
+  // In one order, so that two turns never wait for each other.
+  const noted = readings
+    .filter((entry) => entry.asked || failureOf(entry))
+    .sort((a, b) => (a.source.id < b.source.id ? -1 : 1));
+  if (noted.length > 0) {
     await withTenant(db, tenant, async (trx) => {
       const now = clock.now();
-      const worked = asked.flatMap(({ source, reading }) => (reading.ok ? source.id : []));
-      await recordSecretSourceUse(trx, tenant, { ids: worked, now });
-      for (const { source, reading } of asked) {
+      for (const entry of noted) {
+        const { source, reading } = entry;
+        const problem = failureOf(entry);
+        if (problem) await recordSecretSourceFailure(trx, tenant, { id: source.id, ...problem, now });
+        if (!entry.asked) continue;
+        if (!problem) await recordSecretSourceUse(trx, tenant, { ids: [source.id], now });
         await appendAudit(trx, tenant, {
           at: now,
           actorUserId: null,
@@ -222,30 +269,34 @@ export async function readSecrets(
   }
 
   const found = new Map<string, Extract<SourceReading, { ok: true }>>();
+  const missing: UnavailableResource[] = [];
+  const working: ResourceRef[] = [];
   let expiresAt: Date | null = null;
-  for (const { source, reading } of readings) {
-    if (!reading.ok) return { key, ok: false, error: unusable(source, reading.error) };
+  for (const { source, reading, required } of readings) {
+    const problem = problems.get(source.id);
+    const resource = { kind: 'connection', id: source.id, name: source.name } as const;
+    if (problem && required) return { key, ok: false, error: connectionError(source.name, problem.reason) };
+    if (problem) missing.push({ ...resource, ...problem });
+    if (problem || !reading.ok) continue;
+    working.push(resource);
     found.set(source.id, reading);
     if (reading.expiresAt && (!expiresAt || reading.expiresAt < expiresAt)) expiresAt = reading.expiresAt;
   }
-  const sourceOf = (id: string) => sources.find((planned) => planned.source.id === id)?.source;
   const environment: Record<string, string> = {};
   for (const [variable, { sourceId, field }] of effective.environment) {
     const reading = found.get(sourceId);
-    // Left out by `only`.
-    if (!reading) continue;
-    const value = Object.hasOwn(reading.values, field) ? reading.values[field] : undefined;
-    if (value === undefined) {
-      return { key, ok: false, error: unusable(sourceOf(sourceId), `it has no field "${field}"`) };
-    }
-    environment[variable] = value;
+    // Left out by `only`, or missing.
+    const value = reading?.values[field];
+    if (value !== undefined) environment[variable] = value;
   }
   const { awsSourceId } = effective;
   const aws = awsSourceId === null ? null : (found.get(awsSourceId)?.values ?? null);
-  const awsConfig = awsSourceId === null ? undefined : sourceOf(awsSourceId)?.config;
+  const awsConfig =
+    aws === null ? undefined : sources.find(({ source }) => source.id === awsSourceId)?.source.config;
   const awsRegion = awsConfig?.kind === 'aws_role' || awsConfig?.kind === 'aws_sso' ? awsConfig.region : null;
-  return { key, ok: true, environment, aws, awsRegion, expiresAt };
+  return { key, ok: true, environment, aws, awsRegion, expiresAt, missing, working };
 }
 
-const unusable = (source: SecretSourceRecord | undefined, why: string): string =>
-  `The connection "${source?.name ?? ''}" cannot be used: ${why}.`;
+/** The web app finds the name in it, to lead there. */
+export const connectionError = (name: string, why: string): string =>
+  `The connection "${name}" cannot be used: ${why}.`;

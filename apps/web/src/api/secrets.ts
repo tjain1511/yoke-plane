@@ -6,6 +6,7 @@ import {
   MachineNetworkList,
   NetworkPeerList,
   type PutSecretSourceConfiguration,
+  type PutSessionSecretBindings,
   SecretBindingList,
   SecretBindingView,
   SecretSourceList,
@@ -17,6 +18,9 @@ import { z } from 'zod';
 import type { Send } from './client.ts';
 
 const Ignored = z.unknown();
+
+/** What is left out has its default. */
+export type NewSecretSource = z.input<typeof CreateSecretSource>;
 
 /** Secret sources and what sessions get from them. Part of the client in `client.ts`. */
 export function secretsApi(send: Send) {
@@ -33,7 +37,7 @@ export function secretsApi(send: Send) {
       send('GET', sources(org), { schema: SecretSourceList, signal }),
     secretSource: (org: string, sourceId: string, signal?: AbortSignal) =>
       send('GET', source(org, sourceId), { schema: SecretSourceView, signal }),
-    createSecretSource: (org: string, body: CreateSecretSource) =>
+    createSecretSource: (org: string, body: NewSecretSource) =>
       send('POST', sources(org), { schema: SecretSourceView, body }),
     updateSecretSource: (org: string, sourceId: string, body: UpdateSecretSource) =>
       send('PATCH', source(org, sourceId), { schema: SecretSourceView, body }),
@@ -82,7 +86,7 @@ export function secretsApi(send: Send) {
 
     sessionSecretBindings: (org: string, sessionId: string, signal?: AbortSignal) =>
       send('GET', ofSession(org, sessionId), { schema: SessionSecretBindingList, signal }),
-    putSessionSecretBindings: (org: string, sessionId: string, bindingIds: string[]) =>
-      send('PUT', ofSession(org, sessionId), { schema: SessionSecretBindingList, body: { bindingIds } }),
+    putSessionSecretBindings: (org: string, sessionId: string, body: PutSessionSecretBindings) =>
+      send('PUT', ofSession(org, sessionId), { schema: SessionSecretBindingList, body }),
   };
 }

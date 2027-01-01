@@ -147,7 +147,7 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 - **AWS programs** in the machine find the region and the keys by themselves when the connection is given as "Fetched by AWS programs", also as the profile `yoke`: `aws --profile yoke s3 ls`.
 - **A Vault with a certificate of your own authority:** paste the certificate of that authority into **CA certificate**. Then only it counts, and sessions that get a token find it in `VAULT_CACERT_BYTES`.
 - **A token for Vault** is given as `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` and `VAULT_CACERT_BYTES`, and revoked when the turn ends. With AppRole or the identity of the installation the login has to be as short as the setting `connections.maxCredentialSeconds` allows (one hour by default) and have no policies but those that the connection names, or be allowed to create tokens.
-- **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns fail until you enter another one. Every turn that reads a dynamic path makes new credentials, which are revoked after it. A token that you entered needs `update` on `sys/leases/revoke` for that.
+- **Vault.** Allow the role or token only `read` on the one path. A token is not renewed; when it ends, turns go on without the connection until you enter another one. Every turn that reads a dynamic path makes new credentials, which are revoked after it. A token that you entered needs `update` on `sys/leases/revoke` for that.
 - **AWS.** Make an IAM user that can do nothing but `sts:AssumeRole` on this role. `durationSeconds` must not be more than the role allows. With `aws_container` AWS SDKs and the AWS CLI get new keys during long turns. Keys that are bound as variables end while the turn runs.
 - **In the machine** a program can read the current values during a turn:
 
@@ -157,7 +157,7 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 
   The answer is `{ "values": { "DB_PASSWORD": "…" }, "expiresAt": "…" }`. More than 20 requests at once are answered with 429, then one more each second.
 
-`YOKE_ALLOW_PRIVATE_SECRET_SOURCES` on the api lets sources use `http://` and private addresses, which a Vault in your own network needs. It is on in development and off elsewhere. `YOKE_STS_ENDPOINT` replaces the public address of AWS STS, for example with an endpoint in your VPC. `YOKE_AWS_SSO_ENDPOINT` does the same for AWS IAM Identity Center; tests point it at a stand-in.
+`YOKE_ALLOW_PRIVATE_SECRET_SOURCES` on the api lets sources use `http://` and private addresses, which a Vault in your own network needs. It is on in development and off elsewhere. `YOKE_STS_ENDPOINT` replaces the public address of AWS STS, for example with an endpoint in your VPC. `YOKE_AWS_SSO_ENDPOINT` does the same for AWS IAM Identity Center; tests point it at a stand-in, which the end-to-end stack has as the service `aws-sso`.
 
 Members can add connections of their own in the same place, for their own sessions only: a fixed value, an AWS role or AWS Identity Center. The setting `connections.allowPersonal` turns that off.
 
@@ -208,7 +208,7 @@ For people who open AWS through an access portal. Sessions act in AWS **as the p
 4. **Choose the account and the permission set,** then press **Check**. It asks for keys once, which nobody gets.
 5. **Give it to sessions,** best as "Fetched by AWS programs". In a session, `aws sts get-caller-identity` names the permission set and the person.
 
-The login is renewed by itself until the session in the access portal ends, which its administrator sets. Then turns fail with "somebody has to sign in again".
+The login is renewed by itself until the session in the access portal ends, which its administrator sets. Then turns start without the connection and say so, until somebody signs in again. With **Sessions need this connection** they do not start.
 
 ### A private network
 
@@ -217,7 +217,7 @@ Machines of sessions can join a WireGuard server ([decision 0043](../architectur
 1. Add a connection of the kind **Private network**: the public address and UDP port of the server, its public key (`wg show wg0 public-key`), the private ranges that machines may reach, and the first of the addresses that they get.
 2. Copy the block of `[Peer]` entries from the page of the connection into the configuration of the server, and reload it: `wg syncconf wg0 <(wg-quick strip wg0)`. The server has to forward the ranges, and its firewall has to let UDP through to the port.
 3. Press **Check**. It says whether the server answers a machine's key. Whether the ranges are reached shows only from a machine.
-4. **Give it to sessions**, for all of them or for those that choose it. With **Do not run turns without it** a turn fails with the reason when the machine could not join.
+4. **Give it to sessions**, for all of them or for those that choose it. With **Do not run turns without it**, or **Sessions need this connection** on its page, a turn fails with the reason when the machine could not join.
 
 The details of a session show the state under **Private networks**, and **Try again** when it failed.
 

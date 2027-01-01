@@ -26,9 +26,11 @@ import {
   useStartAwsSignIn,
 } from '../../api/secrets-queries.ts';
 import { sentence } from '../../lib/format.ts';
+import { useNow } from '../../lib/use-now.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
+import { signInEnd } from './secrets.ts';
 
 type AwsSsoConfig = Extract<SecretSourceConfig, { kind: 'aws_sso' }>;
 
@@ -97,7 +99,10 @@ function SignedOut({ source }: { source: SecretSourceView }) {
     <>
       {problem != null ? (
         <Alert variant="warning" title="Nobody is signed in any more">
-          {sentence(problem)} Turns that need this connection fail until somebody signs in again.
+          {sentence(problem)}{' '}
+          {source.required
+            ? 'Turns do not start until somebody signs in again.'
+            : 'Turns start without this connection until somebody signs in again.'}
         </Alert>
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -130,16 +135,18 @@ function Pending({ source, signIn }: { source: SecretSourceView; signIn: AwsSign
   );
 }
 
-function Code({
+export function Code({
   source,
   signIn,
   userCode,
   verificationUri,
+  onCancelled,
 }: {
   source: SecretSourceView;
   signIn: AwsSignInView;
   userCode: string;
   verificationUri: string;
+  onCancelled?: () => void;
 }) {
   const { slug } = useOrg();
   const end = useEndAwsSignIn(slug, source.id);
@@ -163,7 +170,7 @@ function Code({
           variant="outline"
           loading={end.isPending}
           onClick={() => {
-            end.mutate();
+            end.mutate(undefined, { onSuccess: () => onCancelled?.() });
           }}
         >
           Cancel
@@ -190,11 +197,13 @@ function SignedIn({
   signIn: AwsSignInView;
 }) {
   const { slug, me } = useOrg();
-  const end = useEndAwsSignIn(slug, source.id);
+  const now = useNow();
+  const end = signInEnd(signIn, now);
+  const signOut = useEndAwsSignIn(slug, source.id);
   const [ending, setEnding] = useState(false);
   const own = signIn.user?.id === me.user.id;
   const close = () => {
-    end.reset();
+    signOut.reset();
     setEnding(false);
   };
   return (
@@ -207,7 +216,10 @@ function SignedIn({
             <RelativeTime value={signIn.signedInAt} />
           </>
         )}
-        . It is renewed by itself for as long as the session in your access portal lasts.
+        .{' '}
+        {end === null
+          ? 'It is renewed by itself for as long as the session in the access portal lasts.'
+          : `${sentence(end.text)} AWS does not renew it.`}
       </p>
       {own ? (
         <ChooseAccount source={source} config={config} signIn={signIn} />
@@ -233,15 +245,17 @@ function SignedIn({
         <ConfirmDialog
           title="Sign out of AWS?"
           action="Sign out"
-          isPending={end.isPending}
-          error={end.error}
+          isPending={signOut.isPending}
+          error={signOut.error}
           onClose={close}
           onConfirm={() => {
-            end.mutate(undefined, { onSuccess: close });
+            signOut.mutate(undefined, { onSuccess: close });
           }}
         >
-          Turns that need this connection fail until somebody signs in again. Keys that sessions have already
-          work until they end.
+          {source.required
+            ? 'Turns do not start until somebody signs in again.'
+            : 'Turns start without this connection until somebody signs in again.'}{' '}
+          Keys that sessions have already work until they end.
         </ConfirmDialog>
       )}
     </>

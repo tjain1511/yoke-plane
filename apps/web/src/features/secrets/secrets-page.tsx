@@ -16,14 +16,16 @@ import { LockKeyhole, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useProjects } from '../../api/queries.ts';
 import { useSecretBindings, useSecretSources } from '../../api/secrets-queries.ts';
+import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { useNow } from '../../lib/use-now.ts';
 import { EnabledBadge } from '../settings/provider-status.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
-import { awaitsSignIn, EXPOSURE, SOURCE_NAMES, sourcePlace } from './secrets.ts';
+import { awaitsSignIn, EXPOSURE, signInEnd, SOURCE_NAMES, sourcePlace } from './secrets.ts';
 
 export function SecretsPage() {
   useDocumentTitle('Connections');
@@ -147,11 +149,12 @@ function Given({ sources }: { sources: SecretSourceView[] }) {
 }
 
 function CheckBadge({ source }: { source: SecretSourceView }) {
-  const { validation } = source;
+  const { validation, failure } = source;
   const missing = awaitsSignIn(source);
   if (missing !== null) {
     return <Badge variant="warning">{missing === 'sign_in' ? 'Needs a sign-in' : 'Needs an account'}</Badge>;
   }
+  if (failure !== null) return <Badge variant="warning">Failing</Badge>;
   if (validation.checkedAt === null) return <Badge variant="outline">Not checked</Badge>;
   return validation.problem === null ? (
     <Badge variant="success">Works</Badge>
@@ -163,7 +166,8 @@ function CheckBadge({ source }: { source: SecretSourceView }) {
 function SourceRow({ source }: { source: SecretSourceView }) {
   const { slug } = useOrg();
   const projects = useProjects(slug);
-  const { id, name, scope, config, projectId, status, validation, bindings } = source;
+  const { id, name, scope, config, projectId, status, validation, bindings, failure } = source;
+  const end = signInEnd(source.signIn, useNow());
   const place = sourcePlace(source);
   return (
     <ListRow
@@ -195,6 +199,15 @@ function SourceRow({ source }: { source: SecretSourceView }) {
         bindings === 0
           ? 'Not given to sessions yet'
           : `Given to sessions in ${bindings === 1 ? 'one way' : `${String(bindings)} ways`}`,
+        failure !== null && (
+          <>
+            Failing since <RelativeTime value={failure.since} />
+            {source.required
+              ? ', so turns do not start'
+              : `, affecting ${failure.sessions === 1 ? '1 session' : `${String(failure.sessions)} sessions`}`}
+          </>
+        ),
+        end !== null && !end.ended && sentence(end.text).slice(0, -1),
         validation.checkedAt !== null && (
           <>
             Checked <RelativeTime value={validation.checkedAt} />

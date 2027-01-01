@@ -238,7 +238,8 @@ export class SessionRepositories {
   /**
    * Clones what is not there yet, and chooses where the harness works. Rejects with a `CloneFailedError`
    * for the person when that cannot be cloned, after the event about it. The turn goes on without any other
-   * one, which is in the answer. The next turn tries again.
+   * one, and without the first when only the git account is missing: that is in the answer. The next turn
+   * tries again.
    */
   async prepare(
     repositories: readonly TurnRepository[],
@@ -251,8 +252,12 @@ export class SessionRepositories {
       try {
         await this.#prepareOne(repository, emit, signal);
       } catch (error) {
-        const isHome = home === undefined ? index === 0 : !existsSync(this.directory);
-        if (isHome || !(error instanceof CloneFailedError)) throw error;
+        if (!(error instanceof CloneFailedError)) throw error;
+        const isHome =
+          home === undefined
+            ? index === 0 && error.problem !== 'account_unavailable'
+            : !existsSync(this.directory);
+        if (isHome) throw error;
         missing.push({ fullName: repository.fullName, why: error.why });
       }
     }

@@ -66,6 +66,8 @@ export interface Timeline {
   repositorySeq: number;
   /** The last event about an artifact. */
   artifactSeq: number;
+  /** The last event about something that did not work, or works again. */
+  resourceSeq: number;
   /** The last event about what listens on the machine. */
   portsSeq: number;
   /** The newest event seen. An event at or below it is a repeat. */
@@ -218,6 +220,8 @@ export type Notice =
       seconds: number | null;
       missingRef: string | null;
     }
+  /** Something that the agent starts without, or has again when there is no problem. */
+  | ({ type: 'resource' } & Pick<Extract<SessionEvent, { type: 'resource.changed' }>, 'resource' | 'problem'>)
   | { type: 'repository_added'; fullName: string }
   | { type: 'repository_removed'; fullName: string; deleteFiles: boolean }
   | { type: 'committed'; subject: string; branch: string | null }
@@ -262,6 +266,7 @@ export const EMPTY_TIMELINE: Timeline = {
   limitsSeq: 0,
   repositorySeq: 0,
   artifactSeq: 0,
+  resourceSeq: 0,
   portsSeq: 0,
   lastSeq: 0,
 };
@@ -520,6 +525,11 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
     }
     case 'session.cleared':
       return addNotice(timeline, `cleared:${String(seq)}`, { type: 'cleared' });
+    case 'resource.changed': {
+      const { resource, problem } = event;
+      const notice = { type: 'resource', resource, problem } as const;
+      return addNotice({ ...timeline, resourceSeq: seq }, `resource:${String(seq)}`, notice);
+    }
     case 'budget.warning': {
       const { scope, level, percent, resetsAt } = event;
       const notice = { type: 'budget', scope, level, percent, resetsAt } as const;

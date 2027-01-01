@@ -295,6 +295,23 @@ describe('a session on a private repository', () => {
     expect(await repositoryOf(sessionId)).toMatchObject({ status: 'ready', problem: null });
   });
 
+  it('does not stop the agent when the git account is gone, which is said once', async () => {
+    const { sessionId } = await running();
+    await disconnect();
+    const first = await run(sessionId, 'hello');
+    expect(first).toMatchObject({ status: 'completed', said: 'Echo: hello' });
+    const news = ({ events }: typeof first) =>
+      events.flatMap(({ type, payload }) => (type === 'resource.changed' ? [payload] : []));
+    expect(news(first)).toMatchObject([
+      {
+        resource: { kind: 'git_account', name: 'acme/web' },
+        problem: { code: 'sign_in_required', reason: 'it was disconnected' },
+      },
+    ]);
+    expect(first.repository.at(-1)).toMatchObject({ repository: { problem: 'account_unavailable' } });
+    expect(news(await run(sessionId, 'again'))).toEqual([]);
+  });
+
   it('is cloned again on a new machine, at the branch where the session was', async () => {
     const { sessionId, stop } = await running({ fullName: 'acme/web', ref: 'feature/cart' });
     expect((await run(sessionId, '/read BRANCH')).said).toBe('feature/cart');

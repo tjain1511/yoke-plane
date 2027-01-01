@@ -1,8 +1,8 @@
-import type { SecretSourceConfig } from '@yoke/contracts';
+import type { SecretBindingView, SecretSourceConfig } from '@yoke/contracts';
 import { describe, expect, it } from 'vitest';
 import { checkSource, NEW_SOURCE, NO_CREDENTIAL, type SourceValues, sourceValues } from './source-values.ts';
 import { setupSteps } from './identity-steps.ts';
-import { bindingProblem, failedSource } from './secrets.ts';
+import { bindingProblem, connectionTrouble, mayLeaveOut, signInEnd, failedSource } from './secrets.ts';
 
 const vault: SourceValues = {
   ...NEW_SOURCE,
@@ -187,8 +187,45 @@ it('recognises a turn that failed because of a source', () => {
   expect(failedSource('The harness stopped.')).toBeNull();
 });
 
-it('knows which bindings make a turn fail', () => {
-  const source = { id: '1', name: 'A', kind: 'static', status: 'disabled', scope: 'personal' } as const;
-  expect(bindingProblem({ source })).toBe('the source is disabled');
-  expect(bindingProblem({ source: { ...source, status: 'active' } })).toBeNull();
+describe('what is known about a connection', () => {
+  const since = '2026-01-01T00:00:00.000Z';
+  const source: SecretBindingView['source'] = {
+    ...{ id: '1', name: 'A', kind: 'static', status: 'active', scope: 'organization' },
+    ...{ required: false, problem: null, signIn: null },
+  };
+  const problem = { code: 'unavailable', reason: 'Vault did not answer', since } as const;
+  const broken = { ...source, problem };
+
+  it('says why turns do not get it', () => {
+    expect(bindingProblem({ source: broken })).toBe('Vault did not answer');
+    expect(connectionTrouble([{ source }])).toBeNull();
+    // Given twice, it is still one.
+    expect(connectionTrouble([{ source }, { source: broken }, { source: broken }])).toBe(
+      'Connection “A” does not work: Vault did not answer',
+    );
+    expect(connectionTrouble([{ source: broken }, { source: { ...broken, id: '2' } }])).toBe(
+      '2 connections do not work',
+    );
+  });
+
+  it('lets a session leave it out unless sessions need it', () => {
+    expect(mayLeaveOut({ source })).toBe(true);
+    expect(mayLeaveOut({ source: { ...source, required: true } })).toBe(false);
+    // Nobody is held to their own.
+    expect(mayLeaveOut({ source: { ...source, required: true, scope: 'personal' } })).toBe(true);
+  });
+
+  it('says when a sign-in ends, where that is known', () => {
+    const now = Date.parse(since);
+    const at = (ms: number) => new Date(now + ms).toISOString();
+    const end = (status: 'pending' | 'signed_in' | 'ended', endsAt: string | null) =>
+      signInEnd({ status, endsAt }, now);
+    expect(signInEnd(null, now)).toBeNull();
+    expect(end('pending', null)).toBeNull();
+    expect(end('signed_in', null)).toBeNull();
+    expect(end('signed_in', at(2 * 3_600_000))).toEqual({ ended: false, text: 'sign-in expires in 2 hours' });
+    expect(end('signed_in', at(30_000))?.text).toBe('sign-in expires within a minute');
+    expect(end('signed_in', at(0))).toEqual({ ended: true, text: 'sign-in expired' });
+    expect(end('ended', null)?.ended).toBe(true);
+  });
 });

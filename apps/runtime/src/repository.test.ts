@@ -719,6 +719,22 @@ it('clones several repositories side by side, and keeps apart what is done in ea
   expect(reply(await run('/shell pwd', [second, first], null))[0]).toBe(`${work}/open`);
 });
 
+it('starts without the first repository when its git account is gone, and says so', async () => {
+  let answer: Answer = {
+    ok: false,
+    problem: 'account_unavailable',
+    error: 'the git account was disconnected',
+  };
+  const { run, workdir } = await start(() => answer);
+  const first = await run('hello\n/note', web());
+  expect(kinds(first)).toContain('repository.clone_failed');
+  expect(kinds(first)).not.toContain('turn.failed');
+  expect(JSON.stringify(first)).toContain('acme/web could not be cloned: the git account was disconnected.');
+  answer = good(host.addPersonalToken({ login: 'ada' }));
+  expect(kinds(await run('hello', web()))).toContain('repository.cloned');
+  expect(existsSync(join(workdir, 'web'))).toBe(true);
+});
+
 it('goes on without a repository that is not the first, and says so', async () => {
   const token = host.addPersonalToken({ login: 'ada' });
   const notes: (string | undefined)[] = [];

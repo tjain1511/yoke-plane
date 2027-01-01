@@ -31,6 +31,9 @@ export interface ChoiceRowProps {
   onPluginsChange: (pluginIds: string[]) => void;
   secretBindingIds: string[];
   onSecretsChange: (secretBindingIds: string[]) => void;
+  /** Those given by default that the session goes without. */
+  leftOutSecretBindingIds: string[];
+  onLeaveSecretsOut: (secretBindingIds: string[]) => void;
   /** The choice that was refused. */
   refused: ChoiceName | null;
   /** Absent for people who cannot create a project. */
@@ -55,6 +58,8 @@ export function ChoiceRow({
   onPluginsChange,
   secretBindingIds,
   onSecretsChange,
+  leftOutSecretBindingIds,
+  onLeaveSecretsOut,
   refused,
   onCreateProject,
 }: ChoiceRowProps) {
@@ -149,6 +154,8 @@ export function ChoiceRow({
           projectId={project?.id}
           selected={secretBindingIds}
           onChange={onSecretsChange}
+          leftOut={leftOutSecretBindingIds}
+          onLeaveOut={onLeaveSecretsOut}
           invalid={refused === 'secrets'}
           className={countClassName}
         />

@@ -64,7 +64,7 @@ describe('the overview', () => {
         /^DEPLOY_TOKENAlwaysFrom Deploy token \(Fixed value\).*Every project: all sessions/,
       ),
       expect.stringMatching(
-        /^PGPASSWORDPGUSEROptionalFrom Production database.*Every project: sessions that choose it/,
+        /^PGPASSWORDPGUSEROptionalDoes not workFrom Production database.*Every project: sessions that choose it/,
       ),
       expect.stringMatching(/^Keys for AWS programsOptionalFrom Reports bucket.*Platform: sessions/),
       expect.stringMatching(/^REGISTRY_KEY.*Source disabled/),
@@ -74,7 +74,7 @@ describe('the overview', () => {
     expect(items('Connections')).toEqual([
       expect.stringMatching(/^Deploy tokenEnabledWorksFixed value/),
       expect.stringMatching(
-        /^Production databaseEnabledCheck failedHashiCorp Vault.*database\/creds\/readonly/,
+        /^Production databaseEnabledFailingHashiCorp Vault.*Failing since 2 hours ago, so turns do not start/,
       ),
       expect.stringMatching(/^Reports bucketEnabledNot checkedAWS role/),
       expect.stringMatching(/^Old registry keyDisabled/),
@@ -385,6 +385,71 @@ describe('a sign-in to AWS', () => {
     });
   });
 
+  it('that ends says when, on the page and in the list', async () => {
+    const endsAt = new Date(Date.now() + 2.5 * 3_600_000).toISOString();
+    const ending = { ...portal, signIn: { ...signIn, endsAt } };
+    const { server, unmount } = open(`/${portal.id}`, { sources: [ending] });
+    server.on(`GET ${SOURCES}/${portal.id}/aws-accounts`, () => page([]));
+    expect(await screen.findByText(/Sign-in expires in 2 hours\. AWS does not renew it\./)).toBeVisible();
+    unmount();
+    open('', { sources: [ending] });
+    await screen.findByRole('list', { name: 'Connections' });
+    expect(items('Connections')[0]).toContain('Sign-in expires in 2 hours');
+  });
+
+  it('that ended is offered again on every page to whoever signed in, until they say not now', async () => {
+    const ended = { ...portal, bindings: 1, signIn: { ...signIn, status: 'ended' as const } };
+    const { user, unmount, container } = open('', { sources: [ended] });
+    const banner = await screen.findByRole('region', { name: 'Sign-in to AWS' });
+    expect(banner).toHaveTextContent('Your AWS sign-in for Sandbox account has expired.');
+    expect(within(banner).getByRole('button', { name: 'Sign in again' })).toBeVisible();
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(within(banner).getByRole('button', { name: 'Not now' }));
+    expect(banner).not.toBeInTheDocument();
+    unmount();
+    const other = { id: portal.id, displayName: 'Grace', email: 'grace@example.test' };
+    for (const source of [
+      ended,
+      { ...ended, signIn: { ...ended.signIn, signedInAt: null, user: other } },
+      // Nobody gets anything from it.
+      { ...ended, signIn: { ...ended.signIn, signedInAt: null }, bindings: 0 },
+    ]) {
+      const app = open('', { sources: [source] });
+      await screen.findByRole('list', { name: 'Connections' });
+      expect(screen.queryByRole('region', { name: 'Sign-in to AWS' })).toBeNull();
+      app.unmount();
+    }
+    const soon = { ...signIn, endsAt: new Date(Date.now() + 5 * 60_000).toISOString() };
+    open('', { sources: [{ ...portal, bindings: 1, signIn: soon }] });
+    expect(await screen.findByText('Your AWS sign-in for Sandbox account expires soon.')).toBeVisible();
+  });
+
+  it('is done again from the banner, which may go away meanwhile', async () => {
+    let stored: SecretSourceView = { ...portal, bindings: 1, signIn: { ...signIn, status: 'ended' } };
+    const { server, user } = open('', { sources: [stored] });
+    server
+      .on(`GET ${SOURCES}`, () => page([stored]))
+      .on(`GET ${SOURCES}/${portal.id}`, () => Response.json(stored))
+      .on(`POST ${SIGN_IN}`, () => {
+        stored = { ...pending, bindings: 1 };
+        return Response.json(stored, { status: 201 });
+      })
+      .on(`POST ${SIGN_IN}/check`, () => Response.json(stored));
+    const banner = await screen.findByRole('region', { name: 'Sign-in to AWS' });
+    await user.click(within(banner).getByRole('button', { name: 'Sign in again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in to AWS again' });
+    expect(await within(dialog).findByText('ABCD-EFGH')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(banner).not.toBeInTheDocument();
+    });
+    expect(dialog).toBeInTheDocument();
+    stored = { ...portal, bindings: 1 };
+    expect(
+      await screen.findByText('You are signed in to AWS', undefined, { timeout: 4_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('of somebody else is not to choose from, and an ended one says so', async () => {
     const other = {
       id: '01900000-0000-7000-8000-000000000999',
@@ -503,6 +568,29 @@ describe('a source', () => {
     await screen.findByRole('list', { name: 'Connections' });
     expect(router.state.location.pathname).toBe(PAGES);
     expect(server.callsTo(DELETE)).toHaveLength(1);
+  });
+
+  it('says since when it fails and for how many, and whether sessions need it', async () => {
+    const since = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    const failure = { since, code: 'unavailable', problem: 'Vault did not answer', sessions: 3 } as const;
+    const validation = { checkedAt: since, problem: null };
+    const failing = { ...database, required: false, failure, validation };
+    const { server, user, container } = open(`/${database.id}`, { sources: [failing] });
+    const alert = (await screen.findByText(/^Failing since/)).closest('[role=alert], [role=status], div');
+    expect(alert).toHaveTextContent('Failing since 2 hours ago');
+    expect(screen.getByText('Vault did not answer. 3 open sessions go on without it.')).toBeVisible();
+    expect(screen.queryByText('The connection works')).toBeNull();
+    const needed = screen.getByRole('switch', { name: 'Sessions need this connection' });
+    expect(needed).not.toBeChecked();
+    const PATCH = `PATCH ${SOURCES}/${database.id}`;
+    server.on(PATCH, () => Response.json({ ...failing, required: true }));
+    await user.click(needed);
+    await waitFor(() => {
+      expect(needed).toBeChecked();
+    });
+    expect(server.callsTo(PATCH)[0]?.body).toEqual({ required: true });
+    expect(screen.getByText(/Turns do not start until it works again\./)).toBeVisible();
+    expect(await axeViolations(container)).toEqual([]);
   });
 
   it('that is gone is not found', async () => {

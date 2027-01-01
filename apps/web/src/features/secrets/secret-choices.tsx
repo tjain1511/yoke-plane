@@ -1,15 +1,18 @@
 import type { SecretBindingView } from '@yoke/contracts';
 import { Checkbox, cn } from '@yoke/ui';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
+import { useNow } from '../../lib/use-now.ts';
 import { Delivered } from './binding-list.tsx';
-import { bindingProblem, deliveryText } from './secrets.ts';
+import { bindingProblem, deliveryText, mayLeaveOut, signInEnd } from './secrets.ts';
 
-/** Optional bindings to choose from. What cannot be used cannot be chosen, only taken away. */
+/** Bindings to choose from. What is turned off cannot be chosen, only taken away. */
 export function SecretChoices({
   label,
   bindings,
   selected,
   busy = false,
+  byDefault = false,
+  actionFor,
   onChange,
   className,
 }: {
@@ -18,6 +21,10 @@ export function SecretChoices({
   selected: readonly string[];
   /** While a change is on its way. */
   busy?: boolean;
+  /** They are given unless somebody leaves them out, which is not possible for all. */
+  byDefault?: boolean;
+  /** What can be done about one that does not work. */
+  actionFor?: (binding: SecretBindingView) => ReactNode;
   onChange: (selected: string[]) => void;
   className?: string;
 }) {
@@ -29,6 +36,8 @@ export function SecretChoices({
           binding={binding}
           checked={selected.includes(binding.id)}
           busy={busy}
+          byDefault={byDefault}
+          action={actionFor?.(binding)}
           onCheckedChange={(checked) => {
             onChange(checked ? [...selected, binding.id] : selected.filter((id) => id !== binding.id));
           }}
@@ -42,15 +51,23 @@ function Choice({
   binding,
   checked,
   busy,
+  byDefault,
+  action,
   onCheckedChange,
 }: {
   binding: SecretBindingView;
   checked: boolean;
   busy: boolean;
+  byDefault: boolean;
+  action: ReactNode;
   onCheckedChange: (checked: boolean) => void;
 }) {
   const id = useId();
-  const problem = bindingProblem(binding);
+  const now = useNow();
+  const { source } = binding;
+  const isOff = source.problem?.code === 'disabled' || source.problem?.code === 'not_allowed';
+  const needed = byDefault && !mayLeaveOut(binding);
+  const state = bindingProblem(binding) ?? signInEnd(source.signIn, now)?.text;
   return (
     <li className="flex items-start gap-2">
       <Checkbox
@@ -60,18 +77,27 @@ function Choice({
         checked={checked}
         // Not `disabled` while busy: that would take the focus away.
         aria-disabled={busy}
-        disabled={problem !== null && !checked}
+        disabled={needed || (!byDefault && isOff && !checked)}
         onCheckedChange={(next) => {
           if (!busy) onCheckedChange(next === true);
         }}
       />
-      <label htmlFor={id} className="grid min-w-0 gap-1 text-sm">
-        <Delivered delivery={binding.delivery} />
-        <span id={`${id}-hint`} className="text-xs text-muted-foreground wrap-anywhere">
-          From {binding.source.name}
-          {problem && `, ${problem}`}
-        </span>
-      </label>
+      <div className="grid min-w-0 gap-1">
+        <label htmlFor={id} className="grid min-w-0 gap-1 text-sm">
+          <Delivered delivery={binding.delivery} />
+          <span id={`${id}-hint`} className="text-xs text-muted-foreground wrap-anywhere">
+            From {source.name}
+            {needed && ', needed by every session here'}
+            {state !== undefined && (
+              <>
+                {', '}
+                <span className={cn(source.problem && 'text-warning')}>{state}</span>
+              </>
+            )}
+          </span>
+        </label>
+        {action != null && source.problem && <span className="text-xs text-muted-foreground">{action}</span>}
+      </div>
     </li>
   );
 }

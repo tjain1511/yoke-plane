@@ -105,8 +105,8 @@ function NewSource() {
             required
             hint={
               personal
-                ? 'It is in the message of a turn that failed because of it.'
-                : 'Members see it, and it is in the message of a turn that failed because of it.'
+                ? 'Conversations name it when it does not work.'
+                : 'Members see it, and conversations name it when it does not work.'
             }
             error={nameProblem ?? taken}
           >

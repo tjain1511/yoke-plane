@@ -56,6 +56,7 @@ function NewChat() {
   const [skillIds, setSkillIds] = useState<string[] | null>(null);
   const [pluginIds, setPluginIds] = useState<string[] | null>(null);
   const [secretBindingIds, setSecretBindingIds] = useState<string[]>([]);
+  const [leftOutSecretBindingIds, setLeftOutSecretBindingIds] = useState<string[]>([]);
   const [repositories, setRepositories] = useState<SessionRepositoryInput[]>([]);
   const [sending, setSending] = useState<Outgoing | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -105,7 +106,12 @@ function NewChat() {
       session = await create.mutateAsync({ input, idempotencyKey: idempotencyKey(input) });
     } catch (error) {
       if (onPage.current) {
-        setRefusal(explainRefusal(error, input.secretBindingIds ?? []));
+        setRefusal(
+          explainRefusal(error, [
+            ...(input.secretBindingIds ?? []),
+            ...(input.leftOutSecretBindingIds ?? []),
+          ]),
+        );
         giveBack(message);
       } else {
         if (readDraft(draftKey) === '') writeDraft(draftKey, message.body);
@@ -139,7 +145,10 @@ function NewChat() {
             sending,
             choices,
             { project, harness, provider },
-            { connectorIds, skillIds, pluginIds, secretBindingIds, repositories },
+            {
+              ...{ connectorIds, skillIds, pluginIds, repositories },
+              ...{ secretBindingIds, leftOutSecretBindingIds },
+            },
           ),
         );
       } else {
@@ -158,6 +167,7 @@ function NewChat() {
       // Other secrets, skills and plugins are offered in another project.
       if (change.projectId) {
         setSecretBindingIds([]);
+        setLeftOutSecretBindingIds([]);
         setSkillIds(null);
         setPluginIds(null);
       }
@@ -287,6 +297,11 @@ function NewChat() {
                   setRefusal(null);
                   setSecretBindingIds(chosen);
                 }}
+                leftOutSecretBindingIds={leftOutSecretBindingIds}
+                onLeaveSecretsOut={(leftOut) => {
+                  setRefusal(null);
+                  setLeftOutSecretBindingIds(leftOut);
+                }}
                 refused={refused}
                 onCreateProject={
                   access.manageProjects
@@ -371,12 +386,14 @@ function toInput(
     skillIds,
     pluginIds,
     secretBindingIds,
+    leftOutSecretBindingIds,
     repositories,
   }: {
     connectorIds: string[];
     skillIds: string[] | null;
     pluginIds: string[] | null;
     secretBindingIds: string[];
+    leftOutSecretBindingIds: string[];
     repositories: SessionRepositoryInput[];
   },
 ): CreateSession {
@@ -393,6 +410,7 @@ function toInput(
     ...(skillIds !== null && { skillIds }),
     ...(pluginIds !== null && { pluginIds }),
     ...(secretBindingIds.length > 0 && { secretBindingIds }),
+    ...(leftOutSecretBindingIds.length > 0 && { leftOutSecretBindingIds }),
     ...(body !== '' && { firstMessage: body }),
     ...(attachments.length > 0 && { attachmentIds: attachments.map(({ id }) => id) }),
   };

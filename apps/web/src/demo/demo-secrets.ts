@@ -29,6 +29,8 @@ export const SOURCE_IDS = {
   own: demoId('020', 7),
   portal: demoId('020', 8),
 } as const;
+/** Set in the storage of the tab: the sign-in to AWS has ended, which the whole app then offers to do again. */
+const AWS_ENDED_KEY = 'yoke-demo-aws-ended';
 export const BINDING_IDS = {
   deploy: demoId('021', 1),
   database: demoId('021', 2),
@@ -36,6 +38,7 @@ export const BINDING_IDS = {
   registry: demoId('021', 4),
   office: demoId('021', 5),
   own: demoId('021', 6),
+  portal: demoId('021', 7),
 } as const;
 
 const CLOUD: SecretSourceConfig = {
@@ -71,7 +74,10 @@ const ACCOUNTS: Record<string, { name: string; roles: string[] }> = {
   '444455556666': { name: 'Production', roles: ['ReadOnly'] },
   '111122223333': { name: 'Sandbox', roles: ['Developer', 'ReadOnly'] },
 };
-const signedOut = { userCode: null, verificationUri: null, codeExpiresAt: null, problem: null };
+const signedOut = {
+  ...{ userCode: null, verificationUri: null, codeExpiresAt: null },
+  ...{ endsAt: null, problem: null },
+};
 
 /** Made up: no private key belongs to them. */
 const peersOf = (config: SecretSourceConfig) =>
@@ -104,6 +110,8 @@ export function secretSources(now: number): SecretSourceView[] {
     scope: 'organization',
     projectId: null,
     status: 'active',
+    required: false,
+    failure: null,
     version: 1,
     validation: { checkedAt: at(-50 * MINUTE), problem: null },
     bindings: 0,
@@ -142,6 +150,8 @@ export function secretSources(now: number): SecretSourceView[] {
           tokenPolicies: [],
           tokenSeconds: 3600,
         },
+        required: true,
+        failure: { since: at(-2 * 60 * MINUTE), code: 'unavailable', problem: VAULT_PROBLEM, sessions: 1 },
         validation: { checkedAt: at(-20 * MINUTE), problem: VAULT_PROBLEM },
       },
       'b90e77f1',
@@ -206,13 +216,37 @@ export function secretSources(now: number): SecretSourceView[] {
   ];
 }
 
-const refOf = ({ id, name, config, status, scope }: SecretSourceView): SecretBindingView['source'] => ({
-  id,
-  name,
-  kind: config.kind,
-  status,
-  scope,
-});
+/** As after a night: AWS renews the sign-in no more. */
+const withEndedSignIn = (now: number) => (source: SecretSourceView) =>
+  source.id === SOURCE_IDS.portal && source.signIn
+    ? {
+        ...source,
+        signIn: { ...source.signIn, status: 'ended' as const, problem: 'AWS ended the sign-in' },
+        failure: {
+          since: timestamps(now)(-90 * MINUTE),
+          code: 'sign_in_required' as const,
+          problem: 'its AWS sign-in has expired',
+          sessions: 3,
+        },
+      }
+    : source;
+
+const problemOf = ({ status, failure, createdAt }: SecretSourceView) =>
+  status === 'disabled'
+    ? { code: 'disabled' as const, reason: 'it is disabled', since: createdAt }
+    : failure && { code: failure.code, reason: failure.problem, since: failure.since };
+const refOf = (source: SecretSourceView): SecretBindingView['source'] => {
+  const { id, name, config, status, scope, required, signIn } = source;
+  return {
+    ...{ id, name, kind: config.kind, status, scope, required },
+    problem: problemOf(source),
+    signIn: signIn && {
+      status: signIn.status,
+      endsAt: signIn.endsAt,
+      own: signIn.user?.id === ME.user.id,
+    },
+  };
+};
 
 export function secretBindings(now: number): SecretBindingView[] {
   const sources = new Map(secretSources(now).map((source) => [source.id, source]));
@@ -261,8 +295,20 @@ const gone = () => new Response(null, { status: 204 });
 
 /** The part of the demo backend behind the secrets. Credentials go nowhere. */
 export function createDemoSecrets(now: number) {
-  let sources = secretSources(now);
+  const awsEnded = sessionStorage.getItem(AWS_ENDED_KEY) !== null;
+  let sources = awsEnded ? secretSources(now).map(withEndedSignIn(now)) : secretSources(now);
   let bindings = secretBindings(now);
+  const portal = sources.find(({ id }) => id === SOURCE_IDS.portal);
+  if (awsEnded && portal) {
+    bindings = [
+      ...bindings,
+      {
+        ...{ id: BINDING_IDS.portal, source: refOf(portal), projectId: null, mode: 'always' },
+        ...{ delivery: { type: 'aws_container' }, createdAt: timestamps(now)(-2 * DAY) },
+      },
+    ];
+  }
+  const leftOut = new Map<string, string[]>();
   const chosen = new Map<string, string[]>([
     [SESSION_IDS.secrets, [BINDING_IDS.database]],
     [SESSION_IDS.approval, [BINDING_IDS.office]],
@@ -290,7 +336,7 @@ export function createDemoSecrets(now: number) {
   });
 
   function createSource(body: unknown) {
-    const { name, scope, projectId, config } = CreateSecretSource.parse(body);
+    const { name, scope, projectId, config, required } = CreateSecretSource.parse(body);
     const id = crypto.randomUUID();
     const identity = identityOf(id, config);
     if (sources.some((source) => source.name === name && source.scope === scope)) {
@@ -310,6 +356,7 @@ export function createDemoSecrets(now: number) {
         signIn: null,
         lastUsedAt: null,
         validation: { checkedAt: null, problem: null },
+        ...{ required, failure: null },
         bindings: 0,
         createdAt: new Date().toISOString(),
       },
@@ -335,7 +382,8 @@ export function createDemoSecrets(now: number) {
       if (method === 'DELETE') return save({ ...source, signIn: null });
       // Confirmed a while after somebody began.
       const began = source.signIn?.status === 'pending' ? source.signIn.codeExpiresAt : null;
-      const done = began !== null && Date.parse(began) - Date.now() < 10 * MINUTE - 8_000;
+      // Nobody does in the state for pictures, which take longer.
+      const done = !awsEnded && began !== null && Date.parse(began) - Date.now() < 10 * MINUTE - 8_000;
       const signIn: AwsSignInView = done
         ? {
             ...signedOut,
@@ -346,11 +394,11 @@ export function createDemoSecrets(now: number) {
           }
         : {
             ...{ status: 'pending', user: ME.user, userCode: 'ABCD-EFGH', pollSeconds: 2 },
-            ...{ signedInAt: null, problem: null },
+            ...{ signedInAt: null, endsAt: null, problem: null },
             verificationUri: 'https://device.example.test/?user_code=ABCD-EFGH',
             codeExpiresAt: began ?? new Date(Date.now() + 10 * MINUTE).toISOString(),
           };
-      return save({ ...source, signIn });
+      return save({ ...source, signIn, failure: done ? null : source.failure });
     }
     if (action === 'validate') {
       const { problem } = source.validation;
@@ -361,8 +409,8 @@ export function createDemoSecrets(now: number) {
       bindings = bindings.filter((binding) => binding.source.id !== source.id);
       return gone();
     }
-    const { name, status } = UpdateSecretSource.parse(body);
-    return save({ ...source, ...(name && { name }), ...(status && { status }) });
+    const { name, status, required = source.required } = UpdateSecretSource.parse(body);
+    return save({ ...source, required, ...(name && { name }), ...(status && { status }) });
   }
 
   function createBinding(body: unknown) {
@@ -424,17 +472,25 @@ export function createDemoSecrets(now: number) {
     return method === 'GET' ? json(viewOf(source)) : changeSource(source, method, action, body);
   }
 
-  const choose = (sessionId: string, bindingIds: string[]) => {
+  const choose = (sessionId: string, bindingIds: string[], leftOutIds?: string[]) => {
     chosen.set(sessionId, bindingIds);
+    if (leftOutIds) leftOut.set(sessionId, leftOutIds);
   };
   function sessionRoute(session: { id: string; projectId: string }, method: string, body: unknown) {
-    if (method === 'PUT') choose(session.id, PutSessionSecretBindings.parse(body).bindingIds);
+    if (method === 'PUT') {
+      const { bindingIds, leftOutBindingIds } = PutSessionSecretBindings.parse(body);
+      choose(session.id, bindingIds, leftOutBindingIds);
+    }
     const ids = chosen.get(session.id) ?? [];
-    return page(
-      inProject(session.projectId)
-        .filter(({ id, mode }) => mode === 'always' || ids.includes(id))
+    const without = leftOut.get(session.id) ?? [];
+    const all = inProject(session.projectId);
+    return json({
+      items: all
+        .filter(({ id, mode }) => (mode === 'always' ? !without.includes(id) : ids.includes(id)))
         .map((binding) => ({ ...binding, chosen: ids.includes(binding.id) })),
-    );
+      leftOut: all.filter(({ id }) => without.includes(id)),
+      nextCursor: null,
+    });
   }
   /** They answer at once, those of a source that is disabled too. */
   function networksRoute(session: { id: string }) {

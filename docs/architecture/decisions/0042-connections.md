@@ -1,6 +1,6 @@
 # 0042 · Connections: the identity of the installation, and credentials that end with their turn
 
-**Status:** accepted · 2026-12-30 · extends [0017](0017-dynamic-secret-sources.md)
+**Status:** accepted · 2026-12-30 · extends [0017](0017-dynamic-secret-sources.md) · amended 2027-01-01 (points 12 to 16)
 
 **Context.** People want to set up AWS, Vault and private networks once, and have every allowed session reach them. Secret sources already did a part of it, but needed a long-lived key for AWS and for Vault, left what they made at Vault to end by itself, and gave AWS programs no region and no profile.
 
@@ -13,10 +13,18 @@
 5. **AWS programs get a profile for one turn.** `AWS_CONFIG_FILE` names a file with the region, the default profile and a profile called `yoke`. Their `credential_process` asks the endpoint in the machine, whose address and token are only in the environment of the turn. No file ever holds a key, and the files are removed with the turn and when the runtime starts.
 6. **A token of Vault is a delivery of its own** (`vault_token`): `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE`. A token that an admin entered is never handed out: sessions get a new one below it.
 7. **What a source made for a turn is written down as a lease**, with what it takes to end it in the secret store. The api ends leases when their turn is over or an admin disabled or removed the source. It finds them in the database, so it does not matter which process ran the turn. After ten failed attempts, or a refusal, the credential is left to end by itself, and the audit log says so.
-8. **`connections.enabledKinds`** turns kinds off for the platform, an organization or a project, and can be locked. Turns that need such a connection fail with the reason.
+8. **`connections.enabledKinds`** turns kinds off for the platform, an organization or a project, and can be locked. Turns go on without such a connection, or do not start (point 12).
 9. **A connection can belong to one person** (`scope: personal`). Only they see and change it, and only their own sessions get it. It ends with their membership. When two connections give the same variable, the one of an administrator wins, so nobody can replace what the organization has set. Members may only make kinds whose address is fixed by AWS or that have none (`PERSONAL_KINDS`): a member must not make the api call an address of their choice. `connections.allowPersonal` turns them off.
 10. **AWS IAM Identity Center is signed in to with a device code.** One person confirms a code on a page of AWS and chooses one of their accounts and permission sets; the connection keeps the login in the secret store and asks for keys at every turn. There is one login for each connection, and only the person who made it can use it to look at accounts or to choose another one. Sessions act in AWS as that person, which the page says. A login is renewed by one process at a time, because AWS may take each refresh token only once. It ends when they sign out, when the portal changes, when the connection is removed, or when they leave the organization.
 11. **Keys of the Identity Center cannot be shortened or tagged.** The permission set fixes how long they work. When that is longer than `connections.maxCredentialSeconds`, the connection gives none and says why.
+
+**Amendment of 2027-01-01: a connection that fails does not take the chats with it.** An expired sign-in of one connection, given to every session by default, had stopped every turn of a project before the agent started.
+
+12. **Connections are optional unless they are marked.** When one cannot be used, for whatever reason, the turn starts without it. `secret_sources.required` ("Sessions need this connection", off for every kind) makes the turn fail instead, with the same reason. The setting `connections.whenUnavailable` can overrule it: `as_set`, `continue` or `refuse`, down to a project, and lockable. Private networks follow the same rule. A machine that is silently outside its network would be worse than no turn, but it is not silent any more; the older `required` of a binding stays and has the same effect for that binding.
+13. **All or nothing, and no stand-in.** A connection that fails gives none of its variables, and no other connection takes over a variable that it would have set: a program that gets the key of another account without a word is worse than one that gets none. A field that the source does not have counts as failing.
+14. **Everybody who can act is told, once.** `session_unavailable` keeps what a session goes without. An event `resource.changed` is written only when something begins to be missing, is missing for another kind of reason, or is back. The agent gets the reason in a note with every message in between, because it cannot be relied on to remember one. Entries of the audit log follow the events, and `secret_sources.failing_since` is what administrators see with the number of open sessions. Reasons never have a value in them.
+15. **A session can leave out what it is given by default,** as a mark on its row in `session_secret_bindings`. Not a connection of the organization that is required: that one counts again as soon as it is marked. Personal ones always.
+16. **Skills, plugins, connectors and git accounts are treated the same way,** without a mark for "required": none of them stops a turn. The machine reports the skills and plugins that it could not put in place (`packages.reported`); the api knows the rest before the turn starts.
 
 **Alternatives.** _An access key for every role_ stays possible, for installations that AWS cannot reach. _Keys in `~/.aws/credentials`:_ outlive the turn. _Revoking in the worker:_ it has no code that talks to sources, and the api hears first that a turn ended.
 
@@ -25,5 +33,6 @@
 - The public address of the installation is a part of every trust policy. Changing it breaks them.
 - Vault needs the right `update` on `sys/leases/revoke` to end credentials of a dynamic path early when a token was entered. With AppRole or the identity of the installation it ends the login, which takes everything with it.
 - A credential that was made just before the api died, and not yet written down, ends by itself.
-- A login to the Identity Center lasts as long as the session in the access portal, which its administrator sets. After that somebody has to sign in again: for work without people, an AWS role is the better kind.
+- A login to the Identity Center lasts as long as the session in the access portal, which its administrator sets. After that somebody has to sign in again: for work without people, an AWS role is the better kind. AWS tells the end only for a login that it does not renew. For one that renews itself nothing can be said in advance, and the next turn finds out.
+- A source that does not answer holds up the start of each turn by up to ten seconds, now that the turn goes on. Leaving it out or disabling it ends that.
 - Members cannot connect a Vault or a private network of their own.
