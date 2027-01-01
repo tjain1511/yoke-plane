@@ -130,15 +130,16 @@ const describe = ({ date, total, parts }: Column) =>
   ].join(', ');
 
 function DayDetails({ day, left, position }: { day: Column; left: boolean; position: number }) {
+  const beside = left ? position : 1 - position;
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute top-1 z-10 grid w-max max-w-56 gap-1 rounded-md border border-border bg-popover px-2.5 py-2 text-xs text-popover-foreground shadow-md"
-      style={
-        left
-          ? { left: `calc(${String(position * 100)}% + 0.75rem)` }
-          : { right: `calc(${String((1 - position) * 100)}% + 0.75rem)` }
-      }
+      className="pointer-events-none absolute top-1 z-10 grid w-max grid-cols-1 gap-1 rounded-md border border-border bg-popover px-2.5 py-2 text-xs text-popover-foreground shadow-md"
+      style={{
+        [left ? 'left' : 'right']: `calc(${String(beside * 100)}% + 0.75rem)`,
+        // Not past the edge of the chart: on a phone, less than half of it is beside a day in the middle.
+        maxWidth: `min(14rem, ${String((1 - beside) * 100)}% - 0.75rem)`,
+      }}
     >
       <span className="flex justify-between gap-4 font-medium">
         <span>{formatDay(day.date)}</span>
