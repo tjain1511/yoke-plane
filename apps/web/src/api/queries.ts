@@ -754,6 +754,8 @@ export function useUpdateConnector(org: string, connectorId: string) {
   const { api } = useServices();
   return useMutation({
     mutationFn: (change: UpdateConnector) => api.updateConnector(org, connectorId, change),
+    // One after the other, so that the last choice is the one that stays.
+    scope: { id: `connector-${connectorId}` },
     onSuccess: useStoreConnector(org),
   });
 }
@@ -815,6 +817,8 @@ export function usePutConnectorToolRule(org: string, connectorId: string) {
   const { api } = useServices();
   return useMutation({
     mutationFn: (rule: PutConnectorToolRule) => api.putConnectorToolRule(org, connectorId, rule),
+    // One after the other, so that the last choice is the one that stays.
+    scope: { id: `connector-${connectorId}` },
     onSuccess: useStoreConnector(org),
   });
 }
