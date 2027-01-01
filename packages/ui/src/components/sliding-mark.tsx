@@ -3,13 +3,15 @@ import { useLayoutEffect, useRef } from 'react';
 export interface SlidingMarkProps {
   /** Finds the chosen one among what is beside the mark. */
   of: string;
+  /** A line below the chosen one, instead of a surface that it lies on. */
+  line?: boolean;
 }
 
 /**
  * What the chosen one of a row lies on. It slides there when another one is chosen, and is simply there when the
  * row appears or gets another size. Put it first into the row, which needs `relative isolate`.
  */
-export function SlidingMark({ of }: SlidingMarkProps) {
+export function SlidingMark({ of, line = false }: SlidingMarkProps) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const mark = ref.current;
@@ -58,5 +60,7 @@ export function SlidingMark({ of }: SlidingMarkProps) {
       sizes.disconnect();
     };
   }, [of]);
-  return <span ref={ref} aria-hidden hidden className="sliding-mark" />;
+  return (
+    <span ref={ref} aria-hidden hidden className={line ? 'sliding-mark sliding-mark-line' : 'sliding-mark'} />
+  );
 }

@@ -3,7 +3,7 @@ import { useOutputs } from '../../api/workspace-queries.ts';
 import { ChangesView } from './changes-view.tsx';
 import { FilesView, type Opened } from './files-view.tsx';
 import { HistoryView } from './history-view.tsx';
-import { ArtifactView } from './artifact-view.tsx';
+import { OutputsView } from './outputs-view.tsx';
 import { Failed, LoadingRows } from './parts.tsx';
 import { WorkspaceContext, type WorkspaceContextValue } from './workspace-context.ts';
 
@@ -30,12 +30,7 @@ export default function WorkspaceViews({ opened, onOpened, ...context }: Workspa
       {view === 'files' && <FilesView opened={opened} onOpened={onOpened} />}
       {view === 'changes' && <ChangesView />}
       {view === 'history' && <HistoryView />}
-      {view === 'outputs' && place.artifact && (
-        <ArtifactView
-          id={place.artifact}
-          artifact={outputs.data.artifacts.find(({ id }) => id === place.artifact)}
-        />
-      )}
+      {view === 'outputs' && <OutputsView />}
     </WorkspaceContext>
   );
 }
