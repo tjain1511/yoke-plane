@@ -2228,3 +2228,98 @@ describe('what runs next to the agent', () => {
     expect(screen.queryByRole('button', { name: 'Stop pnpm dev' })).toBeNull();
   });
 });
+
+describe('a message that waits for the agent', () => {
+  const waiting = uuid(2);
+  const open = async () => {
+    const opened = await openChat({
+      messages: [message(1, 'user', 'Hi')],
+      activeTurn: { id: TURN, status: 'running' },
+    });
+    opened.stream.send({
+      ...{ v: 1, type: 'message.created' },
+      message: { ...message(2, 'user', 'Look at the tests too'), turnId: waiting },
+    });
+    return opened;
+  };
+
+  it('can be given to it now', async () => {
+    const { server, stream, user } = await open();
+    const now = `POST ${path}/turns/${waiting}/send-now`;
+    server.on(now, () => Response.json({}, { status: 202 }));
+    await user.click(await screen.findByRole('button', { name: 'Send now' }));
+    expect(server.callsTo(now)).toHaveLength(1);
+    stream.send({ v: 1, type: 'turn.hurried', turnId: waiting });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull();
+    });
+  });
+
+  it('can be taken back', async () => {
+    const { server, user } = await open();
+    const back = `POST ${path}/turns/${waiting}/interrupt`;
+    server.on(back, () => Response.json({}, { status: 202 }));
+    await user.click(await screen.findByRole('button', { name: 'Take back' }));
+    expect(server.callsTo(back)).toHaveLength(1);
+  });
+});
+
+describe('questions of an agent', () => {
+  const questions = [
+    {
+      ...{ id: 'db', header: 'Store', question: 'Which database?', multiple: false },
+      options: [
+        { label: 'PostgreSQL', description: 'Runs already' },
+        { label: 'SQLite', description: null },
+      ],
+    },
+    {
+      ...{ id: 'os', header: null, question: 'Which systems?', multiple: true },
+      options: [
+        { label: 'Linux', description: null },
+        { label: 'macOS', description: null },
+      ],
+    },
+  ];
+  const asked: Approval = { ...approval, source: 'harness', tool: 'ask', arguments: {}, questions };
+  const ask: StoredSessionEvent = { v: 1, type: 'approval.required', turnId: TURN, approval: asked };
+  const open = (role: Role = 'member') =>
+    openChat({
+      role,
+      events: [started, ask],
+      pendingApprovals: [asked],
+      activeTurn: { id: TURN, status: 'awaiting_approval' },
+    });
+
+  it('are a form with the answers to choose, and room for another', async () => {
+    const { server, stream, user } = await open();
+    server.on(APPROVE, () => Response.json(asked));
+    const card = screen.getByRole('group', { name: 'The agent asks you' });
+    const form = within(card);
+    expect(form.getByRole('button', { name: 'Answer' })).toBeDisabled();
+    expect(await axeViolations(card)).toEqual([]);
+    await user.click(form.getByRole('radio', { name: 'SQLite' }));
+    await user.click(form.getByRole('checkbox', { name: 'Linux' }));
+    await user.type(form.getAllByRole('textbox', { name: 'Your own answer' })[1] ?? card, 'BSD');
+    await user.click(form.getByRole('button', { name: 'Answer' }));
+    const answers = { db: ['SQLite'], os: ['Linux', 'BSD'] };
+    expect(server.callsTo(APPROVE).map(({ body }) => body)).toEqual([{ decision: 'allow', answers }]);
+    const resolved: Approval = { ...asked, status: 'allowed', answers, answeredAt: asked.expiresAt };
+    stream.send({ v: 1, type: 'approval.resolved', turnId: TURN, approval: resolved });
+    expect(await screen.findByText('Linux, BSD')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
+  });
+
+  it('can be left without an answer', async () => {
+    const { server, user } = await open();
+    server.on(APPROVE, () => Response.json(asked));
+    await user.click(screen.getByRole('button', { name: 'Go on without an answer' }));
+    expect(server.callsTo(APPROVE).map(({ body }) => body)).toEqual([{ decision: 'deny' }]);
+  });
+
+  it('are only shown to somebody who reads', async () => {
+    await open('viewer');
+    expect(screen.getByText('Which database?')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
+  });
+});

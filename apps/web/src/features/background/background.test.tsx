@@ -184,4 +184,64 @@ describe('the background of a session', () => {
     stream.send({ v: 1, type: 'activity.message', turnId: TURN_ID, activityId: 'a', text: 'Looking' });
     expect(strip).toHaveTextContent('Find callers: Looking');
   });
+
+  it('stops everything after one question, and the main agent goes on', async () => {
+    const { server, user } = await open([agent(), command()]);
+    const all = `POST ${path}/turns/${TURN_ID}/activities/stop`;
+    server.on(all, () => new Response(null, { status: 202 }));
+    await user.click(await screen.findByRole('button', { name: '1 subagent · 1 background task' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Activity in this session' }));
+    await user.click(panel.getByRole('button', { name: 'Stop all' }));
+    const question = screen.getByRole('alertdialog', { name: 'Stop everything in the background?' });
+    expect(question).toHaveTextContent('1 subagent, 1 background task. What they have not finished is lost.');
+    expect(server.callsTo(all)).toHaveLength(0);
+    await user.click(within(question).getByRole('button', { name: 'Stop all' }));
+    await waitFor(() => {
+      expect(server.callsTo(all)).toHaveLength(1);
+    });
+  });
+
+  it('writes to an agent whose harness allows it, and keeps the text when that fails', async () => {
+    const search = `?view=overview&turn=${TURN_ID}&activity=a`;
+    const { server, user } = await open([agent({ takesMessages: true })], { search });
+    const write = `POST ${path}/turns/${TURN_ID}/activities/a/messages`;
+    server.on(write, () => apiError(409, 'conflict'));
+    const panel = within(await sessionPanel());
+    const box = await panel.findByRole('textbox', { name: 'Write to Find callers' });
+    expect(box).toHaveAccessibleDescription(/^Takes over this subagent/);
+    await user.type(box, 'Only the tests{Enter}');
+    expect(await screen.findByText('The subagent did not get it')).toBeInTheDocument();
+    expect(box).toHaveValue('Only the tests');
+    server.on(write, () => new Response(null, { status: 202 }));
+    await user.click(panel.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(box).toHaveValue('');
+    });
+    expect(server.callsTo(write).map(({ body }) => body)).toEqual([
+      { body: 'Only the tests' },
+      { body: 'Only the tests' },
+    ]);
+    expect(await axeViolations(await sessionPanel())).toEqual([]);
+  });
+
+  it('brings one into the conversation where nobody can write to it, and says why', async () => {
+    const search = `?view=overview&turn=${TURN_ID}&activity=a`;
+    const { server, user } = await open([agent()], { search });
+    const panel = within(await sessionPanel());
+    await panel.findByText(/lets only its main agent write to a subagent/);
+    expect(panel.queryByRole('textbox')).toBeNull();
+    await user.click(panel.getByRole('button', { name: 'Bring into the conversation' }));
+    expect(screen.getByText('About: Find callers')).toBeInTheDocument();
+    const send = `POST ${path}/messages`;
+    const ids = { messageId: crypto.randomUUID(), turnId: crypto.randomUUID() };
+    server.on(send, () => Response.json(ids, { status: 202 }));
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Use it{Enter}');
+    expect(server.callsTo(send)[0]?.body).toMatchObject({
+      body: 'Use it',
+      about: { turnId: TURN_ID, activityId: 'a' },
+    });
+    // The sent message says so now, and the next one is about nothing.
+    expect(screen.queryByRole('button', { name: 'Not about it' })).toBeNull();
+    expect(screen.getByText('About: Find callers')).toBeInTheDocument();
+  });
 });
