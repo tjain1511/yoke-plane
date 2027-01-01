@@ -25,6 +25,7 @@ import {
 } from '../http/tenant.ts';
 import { parse } from '../http/validation.ts';
 import { applyChoice, chooseForTurns } from '../turn-choice.ts';
+import { clearSession } from '../session-clear.ts';
 import { endSession, raiseSessionEnded } from '../session-end.ts';
 import { pauseMachine, wakeMachine } from '../session-machine.ts';
 import { moveSession } from '../session-move.ts';
@@ -183,6 +184,14 @@ export function registerSessionRoutes(
       const session = await writableSession(call, sessionIdOf(call.request), 'session.message');
       call.reply.code(202);
       return pauseMachine(call, session);
+    }),
+  );
+
+  app.post(
+    '/sessions/:sessionId/clear',
+    tenant(async (call) => {
+      const session = await writableSession(call, sessionIdOf(call.request), 'session.message');
+      return idempotent(call, null, () => clearSession(call, session));
     }),
   );
 }

@@ -286,6 +286,7 @@ it('has a rule for every event type of the contract', () => {
     modelChanged,
     modeChanged,
     moved,
+    { v: 1, type: 'session.cleared', throughSeq: 2 },
     repositoryStatus('cloning'),
     ...WORK,
     ...ANOTHER,

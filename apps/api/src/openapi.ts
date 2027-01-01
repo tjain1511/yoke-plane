@@ -165,6 +165,14 @@ export const OPERATIONS: readonly Operation[] = [
     status: 202,
   },
   {
+    method: 'post',
+    path: `${SESSION}/clear`,
+    summary: 'Let the agent start over without what was said. Files and messages stay',
+    scope: 'session.message',
+    answer: c.ConversationCleared,
+    idempotencyKey: 'required',
+  },
+  {
     method: 'get',
     path: `${SESSION}/messages`,
     summary: 'Read the conversation, oldest first',

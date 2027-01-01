@@ -258,6 +258,7 @@ const CASES: Record<string, Case> = {
   ],
   'POST /sessions/:sessionId/machine/wake': () => [{ body: {} }, { body: { startNew: true } }],
   'POST /sessions/:sessionId/machine/pause': plain,
+  'POST /sessions/:sessionId/clear': plain,
   'GET /session-defaults': (them) => [{ query: `projectId=${them.projectId}` }],
   'GET /sessions/:sessionId/messages': plain,
   'POST /sessions/:sessionId/messages': (them, us) => [

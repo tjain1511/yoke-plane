@@ -249,6 +249,10 @@ export type MoveSession = z.infer<typeof MoveSession>;
 export const WakeMachine = z.object({ startNew: z.boolean().default(false) });
 export type WakeMachine = z.infer<typeof WakeMachine>;
 
+/** What came of clearing a conversation. Not `cleared`: nothing was said since it began or was last cleared. */
+export const ConversationCleared = z.object({ cleared: z.boolean() });
+export type ConversationCleared = z.infer<typeof ConversationCleared>;
+
 /** `owner=all` needs the `session.read_all` permission. */
 export const SessionListQuery = PageQuery.extend({
   owner: z.enum(['me', 'all']).default('me'),
