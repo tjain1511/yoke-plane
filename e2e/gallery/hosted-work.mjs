@@ -52,8 +52,16 @@ export async function steps(names, context) {
   const input = () => page.getByRole('textbox', { name: 'Message' });
   const url = new globalThis.URL(page.url()).origin;
   let id;
-  const events = async () =>
-    (await api('GET', `/sessions/${id}/timeline?limit=200`)).items.map(({ event }) => event);
+  const events = async () => {
+    const found = [];
+    let before = '';
+    do {
+      const { items, nextCursor } = await api('GET', `/sessions/${id}/timeline?limit=200${before}`);
+      found.unshift(...items);
+      before = nextCursor === null ? null : `&before=${nextCursor}`;
+    } while (before !== null);
+    return found.map(({ event }) => event);
+  };
   const messages = async () => (await api('GET', `/sessions/${id}/messages?limit=100`)).items;
   const lastTurn = async () => (await messages()).findLast(({ role }) => role === 'user').turnId;
   /** What the product wrote down about everything that ran next to the agent, the newest state of each. */

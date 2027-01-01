@@ -5,20 +5,19 @@ import { button, look, send } from './real-browser.mjs';
 import { openTab, sessionPanel } from './session-panel.mjs';
 
 const START = 90_000;
+// Long enough for every check, and short enough that no model refuses to start them.
 const COMMAND = 'i=0; while [ $i -lt 400 ]; do echo tick-$i; i=$((i+1)); sleep 2; done';
 
 export function background(context, tools) {
   const { page, api, check, eventually, picture, tag, kind } = context;
-  const { start, note, ended, lastTurn, session, activities, tell } = tools;
+  const { start, note, ended, events, lastTurn, session, activities, tell } = tools;
   const panel = () => sessionPanel(page);
   const isCodex = kind === 'codex';
-  // Here a subagent ends only with its turn or by itself.
-  const agentStops = kind !== 'antigravity';
   const open =
     'with your command tool and a yield time of one second, so that it returns while the command runs, no `&`';
   const work =
     `${isCodex ? 'Spawn one agent that runs' : 'In one step: start one subagent in the background that runs'} ` +
-    `\`sleep ${agentStops ? 400 : 75}; echo alpha\` and reports the word. Then run ` +
+    '`sleep 400; echo alpha`, waits for it and reports the word. Then run ' +
     `${isCodex ? 'this yourself' : 'this as a background command of your own'}, exactly as it is: \`${COMMAND}\`` +
     `${isCodex ? `, ${open}` : ''}. Do not wait for either of them: reply "started" at once.`;
   const overview = async () =>
@@ -84,15 +83,16 @@ export function background(context, tools) {
       await heading.waitFor({ timeout: START });
       await look(page, picture('background-agent'));
       note(`agent: ${JSON.stringify((await panel().innerText()).slice(0, 600))}`);
-      assert.equal(await button(panel(), `Stop ${agent.title}`).count(), agentStops ? 1 : 0);
+      assert.equal(await button(panel(), `Stop ${agent.title}`).count(), 1);
     });
     await check('the machine knows the process of the command, and Stop ends it there', async () => {
       await button(panel(), 'Back to the overview').click();
       const mine = async () => (await processes()).filter(({ command: text }) => text.includes('tick-'));
       await eventually('the process', 60_000, async () => (await mine()).length > 0);
       for (const one of await processes()) note(`process: ${JSON.stringify(one).slice(0, 300)}`);
-      for (const one of agentStops ? [agent, command] : [command]) {
+      for (const one of [agent, command]) {
         await (await overview()).getByRole('button', { name: `Stop ${one.title}`, exact: true }).click();
+        if (one === agent) await button(page.getByRole('alertdialog'), 'Stop it').click();
         await eventually(`the end of ${one.title}`, START, async () =>
           (await activities(turnId)).some(({ id, ending }) => id === one.id && ending === 'stopped_by_user'),
         );
@@ -101,6 +101,39 @@ export function background(context, tools) {
       await look(page, picture('background-stopped'));
       await ended(turnId, 'with background work');
       for (const one of await activities(turnId)) note(`end: ${tell(one)}`);
+    });
+  }
+
+  /** A harness that cannot stop its main agent alone says so first. */
+  async function stopEverything() {
+    await check('an agent is written to, and Stop ends everything after it said so', async () => {
+      await start(async () => {
+        await withoutConnections();
+        await page.getByRole('textbox', { name: 'Message' }).focus();
+        await page.keyboard.insertText(`bg ${tag}: ${work}`);
+      });
+      const turnId = await lastTurn();
+      const agent = await eventually('the subagent', 4 * START, () => running(turnId, 'subagent'));
+      await eventually('the command', START, () => running(turnId, 'background_command'));
+      await (await overview()).getByRole('button', { name: agent.title }).first().click();
+      const field = panel().getByRole('textbox', { name: `Write to ${agent.title}` });
+      await field.fill('Say "bravo" only, now. Leave your command as it is.');
+      await field.press('Enter');
+      await eventually('what it says', 2 * START, async () =>
+        (await events()).some(
+          ({ type, from, text }) => type === 'activity.message' && from === undefined && /bravo/i.test(text),
+        ),
+      );
+      await look(page, picture('background-write-to-agent'));
+      assert.ok(await running(turnId, 'background_command'));
+      await button(page, 'Stop').click();
+      const question = page.getByRole('alertdialog');
+      note(`asked: ${JSON.stringify(await question.innerText())}`);
+      await button(question, 'Stop everything').click();
+      await ended(turnId, 'after Stop');
+      for (const one of await activities(turnId)) note(`end: ${tell(one)}`);
+      await eventually('no process', START, async () => (await processes()).length === 0);
+      await look(page, picture('background-stopped-everything'));
     });
   }
 
@@ -127,36 +160,173 @@ export function background(context, tools) {
     });
   }
 
-  /** Needs a command and an agent that are still there after three answers of a real model. */
+  /** One session, in which a command and an agent go on through all that a person does beside them. */
   async function talkMeanwhile() {
+    let turnId;
+    const answers = async () =>
+      (await api('GET', `/sessions/${session()}/messages?limit=100`)).items.filter(
+        ({ role }) => role === 'assistant',
+      );
+    const answer = (word, patience = 2 * START) =>
+      eventually(`the answer ${word}`, patience, async () =>
+        (await answers()).find(({ body }) => new RegExp(`\\b${word}\\b`, 'i').test(body)),
+      );
+    const both = () => Promise.all(['subagent', 'background_command'].map((one) => running(turnId, one)));
+    const goOn = async (when) => {
+      const now = await both();
+      for (const one of now) note(`${when}: ${one ? tell(one) : 'ENDED'}`);
+      assert.ok(now.every(Boolean), `${when}: something ended`);
+      assert.equal((await api('GET', `/sessions/${session()}/turns/${turnId}`)).status, 'running');
+    };
+    const strip = page.getByRole('button', { name: /^\d+ (subagent|background task|process)/ });
+    const rest = () => page.getByText(/^(Answered|Stopped)\. Still running/).waitFor({ timeout: 2 * START });
+    /** Work of the main agent itself, which takes long enough to do something meanwhile. */
+    const keepBusy = async (word) => {
+      await send(
+        page,
+        `Run exactly \`sleep 50; echo ${word}\` with your command tool, in the foreground, and wait for it. ` +
+          'Leave everything else as it is. Then reply with what it printed only.',
+      );
+      await eventually('the agent at work', START, async () =>
+        (await events()).some(({ type, arguments: args }) => {
+          return type === 'tool.requested' && JSON.stringify(args).includes(`echo ${word}`);
+        }),
+      );
+    };
+
     await check('three messages are answered while a subagent and a command go on', async () => {
       await start(async () => {
         await withoutConnections();
         await page.getByRole('textbox', { name: 'Message' }).focus();
         await page.keyboard.insertText(`bg ${tag}: ${work}`);
       });
-      const turnId = await lastTurn();
-      const both = () => Promise.all(['subagent', 'background_command'].map((one) => running(turnId, one)));
+      turnId = await lastTurn();
       await eventually('both of them', 4 * START, async () => (await both()).every(Boolean));
-      for (const word of ['one', 'two', 'three']) {
+      await rest();
+      for (const word of ['cherry', 'walnut', 'pepper']) {
+        const since = Date.now();
         await send(page, `Reply "${word}" only, at once. Leave everything that runs as it is.`);
-        await eventually(`the answer ${word}`, 2 * START, async () =>
-          (await api('GET', `/sessions/${session()}/messages?limit=100`)).items.some(
-            ({ role, body }) => role === 'assistant' && new RegExp(`\\b${word}\\b`, 'i').test(body),
-          ),
-        );
-        const now = await both();
-        for (const one of now) note(`after ${word}: ${one ? tell(one) : 'ended'}`);
-        assert.ok(now.every(Boolean));
-        if (word === 'two') await page.reload();
+        await answer(word);
+        note(`${word} after ${Date.now() - since} ms`);
+        await goOn(`after ${word}`);
+        if (word === 'walnut') await page.reload();
       }
-      assert.equal((await api('GET', `/sessions/${session()}/turns/${turnId}`)).status, 'running');
       await look(page, picture('background-messages'));
+    });
+    await check('the list and the line above the message have what runs, and nothing else', async () => {
+      await strip.waitFor();
+      note(`strip: ${JSON.stringify(await strip.innerText())}`);
+      const items = (await overview()).getByRole('listitem');
+      const now = (await activities(turnId)).filter(({ status }) => status === 'running');
+      await eventually('as many as run', 30_000, async () => (await items.count()) === now.length);
+      note(`list: ${JSON.stringify(await items.allInnerTexts())}`);
+      await look(page, picture('background-only-running'));
+    });
+    await check('“Send now” reaches the agent before its own work is done', async () => {
+      await keepBusy('first-nap');
+      await send(page, 'Reply "hurry" only, at once.');
+      const now = button(page, 'Send now');
+      await now.waitFor();
+      await look(page, picture('background-send-now'));
+      const since = Date.now();
+      await now.click();
+      await answer('hurry');
+      const took = Date.now() - since;
+      note(`hurry after ${took} ms`);
+      // This one reads it after the running step, and the page says so.
+      if (kind !== 'antigravity') assert.ok(took < 20_000, 'it waited for the command');
+      for (const one of await activities(turnId)) note(`after hurry: ${tell(one)}`);
+      await goOn('after Send now');
+      await rest();
+    });
+    await check('Stop ends the work of the main agent alone, and it answers again', async () => {
+      await keepBusy('second-nap');
+      await button(page, 'Stop').click();
+      if (kind === 'antigravity') {
+        note(`asked: ${JSON.stringify(await page.getByRole('alertdialog').innerText())}`);
+        await look(page, picture('background-stop-asks'));
+        await page.keyboard.press('Escape');
+        await answer('second-nap');
+        await goOn('after a Stop that was taken back');
+        await rest();
+        return;
+      }
+      await rest();
+      await look(page, picture('background-stopped-agent'));
+      await goOn('after Stop');
+      await send(page, 'Reply "again" only, at once. Leave everything that runs as it is.');
+      await answer('again');
+      await goOn('after the next message');
+      const naps = (await processes()).filter(({ command }) => command.includes('second-nap'));
+      assert.deepEqual(naps, [], 'what the agent waited for still runs');
+    });
+    await check('an agent is brought into the conversation', async () => {
+      const [agent, command] = await both();
+      // An agent of this one is written to directly.
+      const isCommand = kind === 'antigravity';
+      const title = isCommand ? command.title : agent.title;
+      await (await overview()).getByRole('button', { name: title }).first().click();
+      await button(panel(), 'Bring into the conversation').click();
+      await page.getByText(/^About: /).waitFor();
+      await look(page, picture('background-bring-in'));
+      const before = (await answers()).length;
+      await send(
+        page,
+        isCommand
+          ? 'Which word does this command print before each number? Run nothing. Reply with the word only.'
+          : 'Which word does the command of this subagent print at its end? Do not ask it and run nothing. Reply with the word only.',
+      );
+      const said = await eventually('the answer', 2 * START, async () => (await answers())[before]);
+      note(`said: ${JSON.stringify(said.body)}`);
+      assert.match(said.body, isCommand ? /tick/i : /alpha/i);
+      await goOn('after that');
+    });
+    await check('a question of the agent is a form, and the answer reaches it', async () => {
+      const how = {
+        'claude-code': 'your AskUserQuestion tool',
+        codex: 'the way you have to ask the user a question with options to choose from',
+        antigravity: 'your ask_question tool',
+      }[kind];
+      await send(
+        page,
+        `Use ${how} to ask me one question: "Which colour?" with the options "Teal" and "Amber". ` +
+          'After my answer reply with "chosen: " and the colour only. Leave everything that runs as it is.',
+      );
+      const form = page.getByRole('group', { name: 'The agent asks you' });
+      await form.waitFor({ timeout: 2 * START });
+      await look(page, picture('background-question'));
+      await form.getByRole('radio', { name: /^Amber/ }).click();
+      await button(form, 'Answer').click();
+      const { body } = await answer('chosen');
+      note(`said: ${JSON.stringify(body)}`);
+      assert.match(body, /amber/i);
+      await goOn('after the question');
+      await rest();
+    });
+    await check('“Stop all” ends everything, and the list is gone', async () => {
+      await strip.click();
+      const all = button(page.getByRole('dialog', { name: 'Activity in this session' }), 'Stop all');
+      await all.click();
+      const question = page.getByRole('alertdialog', { name: 'Stop everything in the background?' });
+      note(`asked: ${JSON.stringify(await question.innerText())}`);
+      await look(page, picture('background-stop-all'));
+      await button(question, 'Stop all').click();
+      await ended(turnId, 'after Stop all');
+      for (const one of await activities(turnId)) note(`end: ${tell(one)}`);
+      await strip.waitFor({ state: 'detached', timeout: START });
+      await (await overview()).waitFor({ state: 'detached', timeout: START });
+      const left = await processes();
+      assert.deepEqual(
+        left.map(({ command }) => command),
+        [],
+      );
+      await look(page, picture('background-none'));
     });
   }
 
   return {
     'background-messages': talkMeanwhile,
+    'background-stop': stopEverything,
     background: async () => {
       await besideTheAgent();
       await leftBehind();
