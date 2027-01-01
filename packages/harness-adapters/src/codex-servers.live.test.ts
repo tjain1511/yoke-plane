@@ -9,9 +9,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import {
   HarnessEvent,
+  harnessRedirectAddress,
   type MachineServer,
   type PermissionMode,
   type RemoteServer,
+  type ServerOAuth,
   type ServerUse,
   type ToolRule,
   type TurnConnector,
@@ -474,5 +476,83 @@ describe('connectors that Codex connects to', () => {
     await writeFile(join(home, '.codex/.credentials.json'), file);
     await rm(folder, { recursive: true });
     expect(onMachine.parseList(await sh(onMachine.list, home))).toMatchObject([{ place: 'terminal' }]);
+  });
+
+  describe('with an application of one’s own, where a server registers nobody', () => {
+    const SECRET = 'synthetic-client-secret-0123456789';
+    const PORT = 28_431;
+    const clientWith = (clientSecret: string | null): ServerOAuth => ({
+      ...{ client: { clientId: 'own-application', clientSecret, callbackPort: PORT }, scopes: [] },
+    });
+    const register = (clientSecret: string | null) => {
+      const path = signIns.callbackPath?.(designs);
+      const redirectAddress = harnessRedirectAddress(PORT, path);
+      server.application = { clientId: 'own-application', clientSecret, redirectAddress };
+    };
+    const attempt = async (oauth?: ServerOAuth) => {
+      const started = await signIns.start(designs, { home: await directory() }, oauth);
+      try {
+        return await started.finish(await server.agree(started.authorizationUrl));
+      } finally {
+        await started.end();
+      }
+    };
+
+    it.each([null, SECRET])('signs in and renews, with the client secret %s', async (secret) => {
+      register(secret);
+      await expect(attempt()).rejects.toMatchObject({ problem: 'client_required' });
+      const credential = await attempt(clientWith(secret));
+      const renewed = await renew(await renew(credential));
+      expect(signIns.clientOf(renewed)).toEqual(clientWith(secret).client);
+      expect(signIns.forMachine(renewed)).not.toContain(SECRET);
+      if (secret) expect(signIns.secrets(renewed)).toContain(secret);
+      const { turn } = await machine();
+      const events = await turn(call, { connectors: [connector(renewed)] });
+      expect(ofType(events, 'tool.completed')).toMatchObject([{ ok: true }]);
+      expect(events.held).not.toContain(SECRET);
+      expect(server.log).toEqual(['token', 'refresh', 'refresh', 'call']);
+    });
+
+    it('says what was wrong with the client, or that its port is taken', async () => {
+      register(SECRET);
+      await expect(attempt(clientWith(null))).rejects.toMatchObject({ problem: 'client_required' });
+      const credential = await attempt(clientWith(SECRET));
+      register('another-secret');
+      await expect(renew(credential)).rejects.toMatchObject({ problem: 'refused' });
+      const first = await signIns.start(designs, { home: await directory() }, clientWith(SECRET));
+      try {
+        await expect(attempt(clientWith(SECRET))).rejects.toMatchObject({
+          ...{ problem: 'unavailable', message: expect.stringContaining('callback port') as string },
+        });
+      } finally {
+        await first.end();
+      }
+    });
+
+    it('can be kept from a machine, with the secret that is in the configuration there', async () => {
+      register(SECRET);
+      const { place, workdir, login } = await machine();
+      const config = [
+        `mcp_oauth_callback_url = "${harnessRedirectAddress(PORT)}"\nmcp_oauth_callback_port = ${String(PORT)}`,
+        `[mcp_servers.closed]\nurl = "${designs.url}"`,
+        `[mcp_servers.closed.oauth]\nclient_id = "own-application"\nclient_secret = "${SECRET}"`,
+        '[mcp_servers.other]\ncommand = "other"\nenv = { TOKEN = "not-for-anybody" }',
+      ];
+      await writeFile(join(own.shellEnv(place)['CODEX_HOME'] ?? '', 'config.toml'), config.join('\n'));
+      await login('closed');
+      const sh = async (script: string) => {
+        const env = { PATH: process.env['PATH'], HOME: '/nowhere' };
+        return (await promisify(execFile)('sh', ['-c', script], { cwd: workdir, env })).stdout;
+      };
+      const listed = await sh(signIns.onMachine.list);
+      expect(listed).not.toContain(SECRET);
+      const [found] = signIns.onMachine.parseList(listed);
+      if (!found) throw new Error('not found');
+      const taken = await sh(signIns.onMachine.take(found));
+      expect(taken).not.toContain('not-for-anybody');
+      const kept = signIns.onMachine.parseTaken(taken, found, 'my-designs') ?? '';
+      expect(signIns.clientOf(kept)).toMatchObject({ clientId: 'own-application', clientSecret: SECRET });
+      expect(await renew(kept)).toContain('refresh-');
+    });
   });
 });

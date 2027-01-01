@@ -23,7 +23,7 @@ const signedIn: ConnectorDetail = example;
 const withStatus = (status: 'signed_out' | 'sign_in_again'): ConnectorDetail => ({
   ...signedIn,
   needsCredential: true,
-  harnesses: [{ harness: 'claude-code', status, signedInAt: null }],
+  harnesses: [{ harness: 'claude-code', status, signedInAt: null, callbackPath: '/callback' }],
 });
 const ONE = `${API}/${signedIn.id}`;
 const CHECK = 'POST /api/v1/orgs/acme/connector-address-checks';
@@ -163,6 +163,15 @@ describe('a server that registers nobody', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Start' }));
     expect(await screen.findByText(/needs exactly/)).toHaveTextContent('http://localhost:28431/callback');
+  });
+
+  it('shows the redirect address of each program, where they differ', async () => {
+    const codex = { harness: 'codex', status: 'signed_out', signedInAt: null } as const;
+    const harnesses = [...(entered.harnesses ?? []), { ...codex, callbackPath: '/callback/eN395JHVbs57' }];
+    open(`/${signedIn.id}`, { ...entered, harnesses });
+    expect(await screen.findByText('Redirect address for Claude Code')).toBeVisible();
+    expect(screen.getByText('http://localhost:28431/callback')).toBeVisible();
+    expect(screen.getByText('http://localhost:28431/callback/eN395JHVbs57')).toBeVisible();
   });
 
   it('tells whoever does not manage the connector who can', async () => {

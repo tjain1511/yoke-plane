@@ -386,7 +386,7 @@ function ConnectionFields({
               offersHarness={offeredHarnesses.length > 0}
               redirect={
                 values.harnesses.length > 0
-                  ? 'http://localhost:<port>/callback, with a port that you choose in that step'
+                  ? 'an address at http://localhost, which that step shows'
                   : redirectAddress()
               }
               onChange={onChange}

@@ -11,7 +11,8 @@ import { ConnectorSignInStatus } from './connector-sign-ins.ts';
 /** A port on the machine of whoever signs in. Nothing has to listen there: the address is copied. */
 export const CallbackPort = z.number().int().min(1_024).max(65_535);
 /** What a client has to be registered with at the server, for the program of a harness. */
-export const harnessRedirectAddress = (port: number): string => `http://localhost:${String(port)}/callback`;
+export const harnessRedirectAddress = (port: number, path = '/callback'): string =>
+  `http://localhost:${String(port)}${path}`;
 
 /** How the caller is signed in for the sessions of one harness. Never holds a token. */
 export const ConnectorHarnessView = z.object({
@@ -19,6 +20,8 @@ export const ConnectorHarnessView = z.object({
   /** `sign_in_again`: the sign-in ended at the server and could not be renewed. */
   status: ConnectorSignInStatus,
   signedInAt: Timestamp.nullable(),
+  /** The path of the redirect address that this program has for the server, for a client of one's own. */
+  callbackPath: z.string().regex(/^\/[\w/-]+$/),
 });
 export type ConnectorHarnessView = z.infer<typeof ConnectorHarnessView>;
 

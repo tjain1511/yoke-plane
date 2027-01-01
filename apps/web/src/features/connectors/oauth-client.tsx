@@ -31,7 +31,7 @@ import { type ReactNode, useState } from 'react';
 import { errorMessage, invalidFields } from '../../api/api-error.ts';
 import { usePutConnectorOAuth } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
-
+import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { useOrg } from '../shell/org-context.ts';
 
 type Source = 'automatic' | 'entered';
@@ -49,6 +49,19 @@ const fieldOf = (path: string): ClientField | undefined => FIELDS[path.replace(/
 
 /** Where the server sends browsers back to. The API uses the public address, which is this one. */
 export const redirectAddress = () => `${location.origin}/oauth/connectors/callback`;
+
+/** What to register at the server for a connector of harnesses. Each program may have a path of its own. */
+function harnessAddresses(
+  { harnesses }: ConnectorDetail,
+  port: number,
+): { title: string; address: string }[] {
+  const views = harnesses ?? [];
+  const isOne = new Set(views.map(({ callbackPath }) => callbackPath)).size < 2;
+  return (isOne ? views.slice(0, 1) : views).map(({ harness, callbackPath }) => ({
+    title: isOne ? 'Redirect address' : `Redirect address for ${HARNESS_NAMES[harness]}`,
+    address: harnessRedirectAddress(port, callbackPath),
+  }));
+}
 
 /**
  * The program of a harness really waits at its port in the sign-in service, where two people cannot use the
@@ -80,6 +93,9 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   const isPort = CallbackPort.safeParse(Number(port)).success;
   const [scopes, setScopes] = useState((connector.oauth?.scopes ?? []).join(' '));
   const [problems, setProblems] = useState<Problems>({});
+  const addresses = forHarness
+    ? harnessAddresses(connector, isPort ? Number(port) : 0)
+    : [{ title: 'Redirect address', address: redirectAddress() }];
   const keepsSecret = entered?.hasSecret === true && clientId.trim() === entered.clientId;
 
   const show = (issues: { path: string; message: string }[]) => {
@@ -161,13 +177,12 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
           <>
             <div className="grid grid-cols-1 gap-2">
               <p className="text-sm text-muted-foreground">
-                Make a client at the server with exactly this redirect address:
+                Make a client at the server with exactly{' '}
+                {addresses.length > 1 ? 'these redirect addresses' : 'this redirect address'}:
               </p>
-              <CodeBlock
-                title="Redirect address"
-                code={forHarness ? harnessRedirectAddress(isPort ? Number(port) : 0) : redirectAddress()}
-                wrap
-              />
+              {addresses.map(({ title, address }) => (
+                <CodeBlock key={title} title={title} code={address} wrap />
+              ))}
               {forHarness && (
                 <p className="text-sm text-muted-foreground">
                   Nothing opens there, and that is right: you copy the address at the end. Some servers take
@@ -252,7 +267,8 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   );
 }
 
-function clientFacts({ oauth }: ConnectorDetail): Fact[] {
+function clientFacts(connector: ConnectorDetail): Fact[] {
+  const { oauth } = connector;
   const client = oauth?.client ?? null;
   const scopes = oauth?.scopes ?? [];
   return [
@@ -270,16 +286,10 @@ function clientFacts({ oauth }: ConnectorDetail): Fact[] {
     },
     ...(client ? [{ name: 'Client secret', value: client.hasSecret ? 'Stored' : 'None' }] : []),
     ...(client && client.callbackPort !== null
-      ? [
-          {
-            name: 'Redirect address',
-            value: (
-              <code className="font-mono text-xs wrap-anywhere">
-                {harnessRedirectAddress(client.callbackPort)}
-              </code>
-            ),
-          },
-        ]
+      ? harnessAddresses(connector, client.callbackPort).map(({ title, address }) => ({
+          name: title,
+          value: <code className="font-mono text-xs wrap-anywhere">{address}</code>,
+        }))
       : []),
     {
       name: 'Asks for',

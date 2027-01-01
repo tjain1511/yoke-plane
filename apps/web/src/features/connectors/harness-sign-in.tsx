@@ -335,6 +335,7 @@ function Finish({
   const open = useEndOnLeave(started.id, useCancelConnectorHarnessSignIn(slug, connector.id));
   const [address, setAddress] = useState('');
   const port = connector.oauth?.client?.callbackPort ?? null;
+  const callbackPath = connector.harnesses?.find((view) => view.harness === harness)?.callbackPath;
   const [invalid, setInvalid] = useState<string>();
   if (finish.error !== null) {
     return (
@@ -396,7 +397,10 @@ function Finish({
         {port !== null && (
           <li>
             If the page says that the redirect address is wrong, your application at the server needs exactly{' '}
-            <code className="font-mono text-xs wrap-anywhere">{harnessRedirectAddress(port)}</code>.
+            <code className="font-mono text-xs wrap-anywhere">
+              {harnessRedirectAddress(port, callbackPath)}
+            </code>
+            .
           </li>
         )}
         <li>
