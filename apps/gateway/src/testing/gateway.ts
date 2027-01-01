@@ -90,7 +90,13 @@ export async function startTestGateway(
       newId,
       logger: { ...loggerOptions('trace'), stream: { write: (line: string) => logs.push(line) } },
       // Polling is off, so tests show that notifications work.
-      timings: { pollMs: 600_000, progressMs: 50, streamCheckMs: 600_000, ...options.timings },
+      timings: {
+        pollMs: 600_000,
+        progressMs: 50,
+        streamCheckMs: 600_000,
+        shutdownGraceMs: 200,
+        ...options.timings,
+      },
     });
     await server.listen({ host: '127.0.0.1', port: listenOn });
     return server;

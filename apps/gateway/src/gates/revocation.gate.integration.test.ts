@@ -54,7 +54,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  gateway.app.server.closeAllConnections();
   await gateway.close();
 });
 afterAll(async () => {

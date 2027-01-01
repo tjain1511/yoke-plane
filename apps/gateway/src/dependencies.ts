@@ -15,9 +15,16 @@ export interface Timings {
   progressMs: number;
   /** How often an open notification stream is checked again. */
   streamCheckMs: number;
+  /** How long a connection may stay at shutdown once every call is settled. Within the limit of `closeOnSignal`. */
+  shutdownGraceMs: number;
 }
 
-export const DEFAULT_TIMINGS: Timings = { pollMs: 5_000, progressMs: 10_000, streamCheckMs: 15_000 };
+export const DEFAULT_TIMINGS: Timings = {
+  pollMs: 5_000,
+  progressMs: 10_000,
+  streamCheckMs: 15_000,
+  shutdownGraceMs: 2_000,
+};
 
 /** What the parts of the gateway share. */
 export interface Gateway {

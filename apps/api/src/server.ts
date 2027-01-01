@@ -1,4 +1,5 @@
 import cookie from '@fastify/cookie';
+import { dropConnectionsAfter } from '@yoke/config';
 import { RUNTIME_CONTROL_CHANNEL } from '@yoke/contracts';
 import {
   ACCESS_CHANGES_CHANNEL,
@@ -253,13 +254,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
     done();
   });
   app.addHook('preClose', async () => {
-    // Node waits forever for a connection that never sent a request, as browsers open in advance.
-    const drop = setTimeout(() => {
-      app.server.closeAllConnections();
-    }, deps.timings.shutdownGraceMs);
-    app.server.once('close', () => {
-      clearTimeout(drop);
-    });
+    dropConnectionsAfter(app.server, deps.timings.shutdownGraceMs);
     streams.closeAll();
     pages.close();
     await ssh?.close();
