@@ -87,6 +87,7 @@ export function background(context, tools) {
       assert.equal(await button(panel(), `Stop ${agent.title}`).count(), agentStops ? 1 : 0);
     });
     await check('the machine knows the process of the command, and Stop ends it there', async () => {
+      await button(panel(), 'Back to the overview').click();
       const mine = async () => (await processes()).filter(({ command: text }) => text.includes('tick-'));
       await eventually('the process', 60_000, async () => (await mine()).length > 0);
       for (const one of await processes()) note(`process: ${JSON.stringify(one).slice(0, 300)}`);
@@ -126,7 +127,36 @@ export function background(context, tools) {
     });
   }
 
+  /** Needs a command and an agent that are still there after three answers of a real model. */
+  async function talkMeanwhile() {
+    await check('three messages are answered while a subagent and a command go on', async () => {
+      await start(async () => {
+        await withoutConnections();
+        await page.getByRole('textbox', { name: 'Message' }).focus();
+        await page.keyboard.insertText(`bg ${tag}: ${work}`);
+      });
+      const turnId = await lastTurn();
+      const both = () => Promise.all(['subagent', 'background_command'].map((one) => running(turnId, one)));
+      await eventually('both of them', 4 * START, async () => (await both()).every(Boolean));
+      for (const word of ['one', 'two', 'three']) {
+        await send(page, `Reply "${word}" only, at once. Leave everything that runs as it is.`);
+        await eventually(`the answer ${word}`, 2 * START, async () =>
+          (await api('GET', `/sessions/${session()}/messages?limit=100`)).items.some(
+            ({ role, body }) => role === 'assistant' && new RegExp(`\\b${word}\\b`, 'i').test(body),
+          ),
+        );
+        const now = await both();
+        for (const one of now) note(`after ${word}: ${one ? tell(one) : 'ended'}`);
+        assert.ok(now.every(Boolean));
+        if (word === 'two') await page.reload();
+      }
+      assert.equal((await api('GET', `/sessions/${session()}/turns/${turnId}`)).status, 'running');
+      await look(page, picture('background-messages'));
+    });
+  }
+
   return {
+    'background-messages': talkMeanwhile,
     background: async () => {
       await besideTheAgent();
       await leftBehind();

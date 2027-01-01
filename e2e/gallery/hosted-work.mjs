@@ -665,7 +665,7 @@ export async function steps(names, context) {
     await unwatch?.();
 
     unwatch = await watch();
-    await check('one of two commands is stopped, and the next message can be sent beside Stop', async () => {
+    await check('one of two commands is stopped, and only the other is listed', async () => {
       await send(page, SERVERS);
       const before = turnId;
       turnId = await eventually('the next turn', START, async () => {
@@ -679,43 +679,39 @@ export async function steps(names, context) {
       await page.getByRole('button', { name: '2 background tasks', exact: true }).click();
       const panel = page.getByRole('dialog', { name: 'Activity in this session' });
       await panel.getByRole('button', { name: `Stop ${first.title}`, exact: true }).click();
-      await panel
-        .getByRole('list', { name: 'Ended' })
-        .getByText(/^Stopped/)
-        .waitFor({ timeout: 30_000 });
+      await panel.getByText(first.title).waitFor({ state: 'detached', timeout: 30_000 });
       await look(page, picture('activity-stopped'));
       await page.keyboard.press('Escape');
       await log(page).getByText('Answered. Still running: 1 background task').waitFor({ timeout: 60_000 });
       for (const one of await activities(turnId)) note(`after the stop: ${tell(one)}`);
       await input().fill('Reply "ok" only.');
       await button(page, 'Send').waitFor();
-      await button(page, 'Stop').waitFor();
+      await button(page, 'Stop').waitFor({ state: 'detached' });
       assert.ok(await button(page, 'Send').isEnabled());
-      await look(page, picture('send-and-stop'));
+      await look(page, picture('send-beside-work'));
     });
-    await check('the next message ends the other command, and is answered', async () => {
-      const before = turnId;
+    await check('the next message is answered while the other command goes on', async () => {
       if ((await input().inputValue()) === '') await input().fill('Reply "ok" only.');
       await button(page, 'Send').click();
-      const next = await eventually('the next turn', START, async () => {
-        const now = await lastTurn();
-        return now !== before && now;
-      });
-      await ended(before, 'commands');
-      await ended(next, 'after them');
-      const all = await activities(before);
-      for (const one of all) note(`end: ${tell(one)}`);
-      assert.deepEqual(all.map(({ ending }) => ending).toSorted(), ['next_message', 'stopped_by_user']);
-      await log(page)
-        .getByRole('button', { name: /Ended for the next message/ })
-        .waitFor();
+      await eventually('the answer', 120_000, async () =>
+        (await messages()).some(({ role, body }) => role === 'assistant' && /^"?ok"?\.?$/i.test(body.trim())),
+      );
+      const all = await activities(turnId);
+      for (const one of all) note(`now: ${tell(one)}`);
+      assert.deepEqual(all.map(({ status }) => status).toSorted(), ['cancelled', 'running']);
       await look(page, picture('activity-next-message'));
       const { printed, enter, close } = await openTerminal();
-      await enter('pgrep -fa "[s]leep 60"; echo left-$(pgrep -fc "[s]leep 60")');
+      await enter('echo left-$(pgrep -fc "[s]leep 60")');
       const line = printed.getByText(/^left-\d+$/);
       await line.waitFor();
       note(`on the machine: ${await line.innerText()}`);
-      assert.equal(await line.innerText(), 'left-0');
+      assert.notEqual(await line.innerText(), 'left-0');
+      const other = all.find(({ status }) => status === 'running');
+      await api(
+        'POST',
+        `/sessions/${context.session()}/turns/${turnId}/activities/${encodeURIComponent(other.id)}/stop`,
+      );
+      await ended(turnId, 'commands');
       await close();
     });
     await unwatch();

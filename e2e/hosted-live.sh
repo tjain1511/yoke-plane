@@ -51,7 +51,8 @@
 #                       `previews-view` (one turn), alone: a page, a film, a table and a tree in Files and
 #                       in Outputs, also after the end; it ends the session and deletes the outputs
 #                       `background` (two turns), alone: a subagent, a long command and a process that is
-#                       left behind, in the panel and stopped there
+#                       left behind, in the panel and stopped there. `background-messages` (four turns),
+#                       alone: three messages while both of them run
 #                       `claude-tools` (one turn), alone: which tools Claude Code offers in a session
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
