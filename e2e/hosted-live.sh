@@ -17,6 +17,9 @@
 #                       fine-grained token. Only reads at GitHub. HOSTED_REPOSITORY=<owner>/<name>, with a
 #                       README.md, and HOSTED_REPOSITORY_REF, a branch of it; any HOSTED_IDLE also waits for
 #                       the pause. For a moment it changes who may own repositories in the organization
+#   HOSTED_CHECK=machine-servers  instead, with claude-code: an MCP server added in a terminal, and the one
+#                       that a public repository names, used by the real model (three turns). Makes the
+#                       profile HOSTED_PROFILE and deletes it
 #   HOSTED_CHECK=experience  instead: what a person sees, in a real browser: pictures for the model, the effort,
 #                       the sidebar, the details and changes of a session, the brand and a budget. Uses a
 #                       profile (HOSTED_PROFILE, default `features <provider> <harness>`) and an account
@@ -132,7 +135,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
 fi
 
 case ${HOSTED_CHECK:-cloud} in
-  cloud | features) github= ;;
+  cloud | features | machine-servers) github= ;;
   private-repository)
     : "${HOSTED_REPOSITORY:?}" "${HOSTED_REPOSITORY_REF:?}"
     github=GITHUB_ACCESS_TOKEN
@@ -174,7 +177,7 @@ exec podman run --rm --init "$@" -e HOSTED_PASSWORD \
   -e "E2E_WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_PROVIDER=$provider" -e "HOSTED_HARNESS=$harness" \
   -e "HOSTED_IDLE=${HOSTED_IDLE:-}" -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
   -e "HOSTED_PORT=${HOSTED_PORT:-0}" -e "HOSTED_UPGRADE=${HOSTED_UPGRADE:-0}" \
-  -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" \
+  -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" -e "HOSTED_PROFILE=${HOSTED_PROFILE:-machine-servers check}" \
   -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" -e "HOSTED_REPOSITORY_REF=${HOSTED_REPOSITORY_REF:-}" \
   -v "$PWD/e2e/src:/workspace/e2e/src:ro" -v "$PWD/e2e/vitest.hosted.config.ts:/workspace/e2e/vitest.hosted.config.ts:ro" \
   -v "$PWD/packages/contracts/src:/workspace/packages/contracts/src:ro" \
