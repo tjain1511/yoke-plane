@@ -14,6 +14,7 @@ import { createSecretStore, keyringFrom } from '@yoke/secrets';
 import { loadConfig, machineAddresses } from './config.ts';
 import { DEFAULT_TIMINGS } from './dependencies.ts';
 import { loggerOptions } from './http/logging.ts';
+import { ProviderRegions } from './provider-regions.ts';
 import { buildServer } from './server.ts';
 
 const config = loadConfig();
@@ -41,6 +42,7 @@ const app = buildServer({
     railway: provider,
     machineAddresses: machineAddresses(config),
   }),
+  providerRegions: new ProviderRegions(),
   // Somebody waits for the answer, with older numbers in sight.
   vendorFetch: createOutboundFetch({ allowPrivate: false, timeoutMs: 5_000, maxResponseBytes: 256 * 1024 }),
   newId,

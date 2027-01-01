@@ -95,6 +95,9 @@ services:
       args: { APP: api }
     image: localhost/yoke-hosted-api:${YOKE_IMAGE_TAG:?}
     pull_policy: never
+    # As for the proxy.
+    sysctls:
+      net.ipv4.tcp_slow_start_after_idle: "0"
     environment:
       <<: *service-env
       YOKE_PUBLIC_URL: https://${YOKE_PUBLIC_HOST:?}
@@ -248,6 +251,9 @@ services:
     # Lets the unprivileged user of the image listen on the two ports. Applies to this container only.
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
+      # A connection that was quiet for a moment starts again at full speed. Otherwise every picture of a
+      # desktop after a pause takes more round trips.
+      net.ipv4.tcp_slow_start_after_idle: "0"
     environment:
       YOKE_PUBLIC_HOST: ${YOKE_PUBLIC_HOST:?}
       YOKE_PORTS_HOST: ${YOKE_PORTS_HOST:?}

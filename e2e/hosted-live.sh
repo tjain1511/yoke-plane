@@ -20,6 +20,9 @@
 #   HOSTED_CHECK=machine-servers  instead, with claude-code: an MCP server added in a terminal, and the one
 #                       that a public repository names, used by the real model (three turns). Makes the
 #                       profile HOSTED_PROFILE and deletes it
+#   HOSTED_CHECK=latency  instead: how far away machines are, without a turn. HOSTED_REGIONS=<region>,<region>: one
+#                       profile and one session in each, both removed after it. HOSTED_ACCOUNT names a harness
+#                       account that is there. Without HOSTED_REGIONS it only lists the profiles and regions
 #   HOSTED_CHECK=harness-connector  instead, with claude-code: a connector that the harness connects to, by
 #                       its name HOSTED_CONNECTOR, with the sign-in that the person has stored. Calls its tool
 #                       HOSTED_TOOL once, which has to change nothing, and tells nothing of the answer (one
@@ -145,7 +148,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
 fi
 
 case ${HOSTED_CHECK:-cloud} in
-  cloud | features | machine-servers | harness-connector) github= ;;
+  cloud | features | machine-servers | harness-connector | latency) github= ;;
   private-repository)
     : "${HOSTED_REPOSITORY:?}" "${HOSTED_REPOSITORY_REF:?}"
     github=GITHUB_ACCESS_TOKEN
@@ -175,6 +178,7 @@ if [ "$harness" = codex ]; then
 else
   names="$names CLAUDE_CODE_OAUTH_TOKEN"
 fi
+if [ -n "${HOSTED_REGIONS+set}" ]; then set -- "$@" -e HOSTED_REGIONS; fi
 for name in $names; do
   export "$name=$(value "$name")"
   set -- "$@" -e "$name"
@@ -187,6 +191,7 @@ exec podman run --rm --init "$@" -e HOSTED_PASSWORD \
   -e "E2E_WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_PROVIDER=$provider" -e "HOSTED_HARNESS=$harness" \
   -e "HOSTED_IDLE=${HOSTED_IDLE:-}" -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
   -e "HOSTED_PORT=${HOSTED_PORT:-0}" -e "HOSTED_UPGRADE=${HOSTED_UPGRADE:-0}" \
+  -e "HOSTED_ACCOUNT=${HOSTED_ACCOUNT:-}" \
   -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" -e "HOSTED_PROFILE=${HOSTED_PROFILE:-machine-servers check}" \
   -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" -e "HOSTED_REPOSITORY_REF=${HOSTED_REPOSITORY_REF:-}" \
   -e "HOSTED_CONNECTOR=${HOSTED_CONNECTOR:-}" -e "HOSTED_TOOL=${HOSTED_TOOL:-}" \

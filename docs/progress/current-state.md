@@ -149,6 +149,21 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-02 · The delay on the way to a machine
+
+Measured on the hosted installation before the change, with machines made for it and no turn. Medians in ms; in brackets the 95th percentile. All parts and reasons are in [decision 0055](../architecture/decisions/0055-delay-on-the-way-to-a-machine.md).
+
+| | Before | After |
+| --- | --- | --- |
+| Echo of a key, EC2 in the region of the server | 48 (100) | not measured; the distance is the same |
+| Echo of a key, Daytona without a fixed region, twice | 174 (200), 160 (164) | a new profile starts in the nearest region: 161 (165) in Frankfurt |
+| Echo of a key, Railway without a region | 255 (403) | a new profile starts in the nearest region: 121 (126) in Singapore |
+| Keys shown at once in a shell 44 ms away | 303 of 324 | 307 of 324, and no longer dimmed |
+| 170 KiB after two seconds of silence, 124 ms away (container with an added delay) | 501 | 127 |
+| A full screen of text, 80 to 200 ms away | 223 KiB | 169 KiB |
+
+**Not verified:** the change on the hosted installation, which needs a deployment; the setting of TCP on real machines; pictures of a busy desktop over the real way.
+
 ### 2027-01-01 · MCP servers and connectors of Codex
 
 Codex 0.179.0 with a stand-in model and stand-in MCP servers, in a container (`codex-servers.live.test.ts`, and `server-sign-ins.live.test.ts` through the proxy of the sign-in service). A server added with `codex mcp add` in a terminal was used in the next turn, and a sign-in made there was renewed in a turn and given back. A server of `.codex/config.toml` was not started in any mode until it was enabled, and was offered again after it changed. A connector that Codex connects to followed allow, ask and deny in Plan, Ask and Auto; the file with credentials that Codex had in the turn held no refresh token, and a turn went on with a new access after the server had refused the old one. With the approval policy `never` Codex called MCP tools unasked, so the adapter does not use it with such a connector. At a server that registers nobody it signed in and renewed with a client ID of one's own, with and without a secret. These tests do not run in CI; those of reading the definitions and of lending sign-ins do. Not tried on the hosted installation, nor with a real model or a real server.

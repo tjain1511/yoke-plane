@@ -26,6 +26,7 @@ export * from './pricing.ts';
 export * from './provider-removal.ts';
 export * from './restore.ts';
 export * from './result.ts';
+export * from './samples.ts';
 export * from './secret-bindings.ts';
 export * from './settings.ts';
 export * from './plugins.ts';

@@ -87,7 +87,7 @@ export function desktop(context, tools) {
       await openPanel();
       await panel.getByText('Connected', { exact: true }).waitFor();
       await look(page, picture('desktop'));
-      note(`distance: ${await panel.getByTitle(/^A key or a click/).innerText()}`);
+      note(`distance: ${await panel.getByRole('button', { name: /^Distance: / }).innerText()}`);
     });
     await check('a browser that the agent starts is seen on it', async () => {
       await send(
