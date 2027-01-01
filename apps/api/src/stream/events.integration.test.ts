@@ -150,6 +150,7 @@ describe('session event stream', () => {
         ...{ v: 1, type: 'session.moved', from: { id: crypto.randomUUID(), kind: 'daytona', name: 'a' } },
         to: { id: crypto.randomUUID(), kind: 'aws-ec2', name: 'b' },
       },
+      { v: 1, type: 'session.cleared', throughSeq: 1 },
       { ...turn, type: 'repository.changes', counts },
       { v: 1, type: 'repository.added', repository },
       {
