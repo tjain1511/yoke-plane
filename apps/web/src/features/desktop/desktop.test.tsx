@@ -391,6 +391,11 @@ describe('the browser that the agent shares', () => {
     expect(screen.getByText('Connected')).toBeInTheDocument();
   });
 
+  it('says while the agent uses it', async () => {
+    await openDesktop(DRIVER, { ...NOBODY, driving: true });
+    expect(screen.getByText('The agent uses the browser')).toBeInTheDocument();
+  });
+
   it('is asked for in the conversation, and the person says when it is done', async () => {
     const { user, streams, socket } = await openSession(DRIVER, NOBODY);
     await screen.findByRole('button', { name: 'Desktop' });
