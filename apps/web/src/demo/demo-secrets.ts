@@ -382,7 +382,8 @@ export function createDemoSecrets(now: number) {
       if (method === 'DELETE') return save({ ...source, signIn: null });
       // Confirmed a while after somebody began.
       const began = source.signIn?.status === 'pending' ? source.signIn.codeExpiresAt : null;
-      const done = began !== null && Date.parse(began) - Date.now() < 10 * MINUTE - 8_000;
+      // Nobody does in the state for pictures, which take longer.
+      const done = !awsEnded && began !== null && Date.parse(began) - Date.now() < 10 * MINUTE - 8_000;
       const signIn: AwsSignInView = done
         ? {
             ...signedOut,

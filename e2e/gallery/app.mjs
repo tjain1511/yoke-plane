@@ -2079,15 +2079,15 @@ const PAGES = [
     },
   },
   {
-    // Somebody's sign-in to AWS ended: the line in the conversation, the mark in the panel, the banner.
+    // Somebody's sign-in to AWS ended: the line in the conversation and the one above every page.
     name: 'connections-ended-chat',
     milestone: 'm18',
     path: chat(9),
     awsEnded: true,
     mobile: true,
     ready: async (page) => {
-      await openRow(page, 'Connections');
       await page.getByRole('region', { name: 'Sign-in to AWS' }).waitFor();
+      await page.getByRole('button', { name: 'Sign in again' }).nth(1).waitFor();
       return page.getByText(/^Started without the connection Sandbox account/);
     },
   },

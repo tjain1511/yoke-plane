@@ -181,6 +181,11 @@ const modeChanged: StoredSessionEvent = {
 };
 
 const cleared: StoredSessionEvent = { v: 1, type: 'session.cleared', throughSeq: 2 };
+const resource = { kind: 'connection' as const, id: uuid(62), name: 'Staging' };
+const unavailable: StoredSessionEvent = {
+  ...{ v: 1, type: 'resource.changed', turnId: uuid(3), resource },
+  problem: { code: 'sign_in_required', reason: 'its AWS sign-in has expired' },
+};
 const moved: StoredSessionEvent = {
   ...{ v: 1, type: 'session.moved' },
   from: { id: uuid(60), kind: 'daytona', name: 'team-eu' },
@@ -299,6 +304,7 @@ it('has a rule for every event type of the contract', () => {
     modeChanged,
     moved,
     cleared,
+    unavailable,
     repositoryStatus('cloning'),
     ...WORK,
     ...ANOTHER,
@@ -767,6 +773,7 @@ describe('live and after a reload', () => {
     status({ status: 'destroyed', failure: 'machine_lost' }),
     moved,
     cleared,
+    unavailable,
     user(5, 'Once more', uuid(3)),
     status({ status: 'requested', generation: 2 }),
     status({ status: 'running', generation: 2 }),

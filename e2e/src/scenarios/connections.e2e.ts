@@ -44,10 +44,10 @@ it('goes on without a connection whose sign-in ended, says so, and has it again 
 
   // As an administrator of AWS can, or a night.
   expect((await fetch('http://aws-sso:8724/end', { method: 'POST' })).status).toBe(204);
-  const without = await conversation.ask('hello\n/env STAGING_SESSION\n/note');
-  expect(without).toContain('Echo: hello');
-  expect(without).toContain('unset');
-  expect(without).toContain('without the connection "Staging sign-in": its AWS sign-in has expired');
+  // The turn runs, and its last answer is what the agent was told.
+  expect(await conversation.ask('hello\n/note')).toContain(
+    'without the connection "Staging sign-in": its AWS sign-in has expired',
+  );
   expect(await conversation.ask('/env STAGING_SESSION')).toBe('unset');
   expect(news()).toEqual([['Staging sign-in', 'its AWS sign-in has expired']]);
   expect((await admin.get(path, SecretSourceView)).failure).toMatchObject({
