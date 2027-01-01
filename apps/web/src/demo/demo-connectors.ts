@@ -290,7 +290,7 @@ export const listConnectors = (details: ConnectorDetail[]) => ({
   items: details.map((connector) => ConnectorView.parse(connector)),
   nextCursor: null,
   offeredTransports: ['http', 'stdio'],
-  offeredHarnesses: ['claude-code'],
+  offeredHarnesses: ['claude-code', 'codex'],
 });
 
 export const grantedOf = (connector: ConnectorView, grantedAt: string): SessionConnectorView => {

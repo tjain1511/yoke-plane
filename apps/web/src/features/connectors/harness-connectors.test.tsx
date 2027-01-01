@@ -140,6 +140,8 @@ describe('adding one', () => {
     expect(await screen.findByText(/let the harness connect instead/)).toBeVisible();
     expect(server.callsTo(CHECK)[0]?.body).toEqual({ url: 'https://sketches.example.test/mcp' });
     await user.click(screen.getByRole('radio', { name: 'The harness' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Codex' }));
+    expect(screen.getByRole('checkbox', { name: 'Claude Code' })).toBeDisabled();
     expect(await axeViolations(container)).toEqual([]);
     await user.click(proceed());
     expect(await screen.findByRole('radio', { name: 'OAuth' })).toBeChecked();

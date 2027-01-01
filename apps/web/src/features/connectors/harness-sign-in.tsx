@@ -264,7 +264,7 @@ function Finish({
       setInvalid(
         address.trim() === ''
           ? 'Paste the address.'
-          : 'This is not it. It starts with http://localhost and has “code=” in it.',
+          : 'This is not it. It starts with http://localhost or http://127.0.0.1 and has “code=” in it.',
       );
       return;
     }
@@ -314,7 +314,7 @@ function Finish({
         label="Address of that page"
         required
         error={invalid}
-        hint={`It starts with http://localhost. Until ${formatTime(started.expiresAt)}.`}
+        hint={`It starts with http://localhost or http://127.0.0.1. Until ${formatTime(started.expiresAt)}.`}
       >
         <Input
           value={address}
