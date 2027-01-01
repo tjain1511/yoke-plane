@@ -21,6 +21,8 @@ services:
       YOKE_PUBLIC_URL: http://127.0.0.1:5173
       YOKE_PORTS_URL: http://ports.localhost:8080
       YOKE_DEV_TOOL_RULES: ""
+      YOKE_SIGN_IN_URL: http://harness-sign-in:8082
+      YOKE_SIGN_IN_TOKEN: synthetic-sign-in-token # fixture value, not a secret
       YOKE_GITHUB_APP_SLUG: e2e-app
       YOKE_GITHUB_APP_CLIENT_ID: e2e-client
       YOKE_GITHUB_APP_CLIENT_SECRET: ${YOKE_E2E_SECRET:?start the tests with e2e/run.sh}-client-secret
@@ -39,6 +41,30 @@ services:
     command: ["tsx", "src/main.ts"]
     environment:
       <<: *timers
+
+  # The service of the profile `sign-in`, without the vendors' programs: the fake harness needs none.
+  harness-sign-in:
+    image: localhost/yoke-plane-product:${YOKE_IMAGE_TAG:-dev}
+    pull_policy: never
+    profiles: [e2e]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    working_dir: /workspace/apps/sign-in
+    command: ["tsx", "src/main.ts"]
+    environment:
+      YOKE_SIGN_IN_TOKEN: synthetic-sign-in-token # fixture value, not a secret
+      YOKE_ALLOW_PRIVATE_CONNECTORS: "true"
+    networks: [product]
+    healthcheck:
+      test: ["CMD", "node", "/opt/yoke/healthcheck.mjs", "http://127.0.0.1:8082/healthz"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   # An MCP server that the product was not made for. The tests tell it which tokens to accept.
   marker-http:
@@ -192,6 +218,7 @@ services:
       web-nginx: { condition: service_healthy }
       marker-http: { condition: service_healthy }
       oauth-mcp: { condition: service_healthy }
+      harness-sign-in: { condition: service_healthy }
       git-host: { condition: service_healthy }
       aws-sso: { condition: service_healthy }
       receiver: { condition: service_healthy }

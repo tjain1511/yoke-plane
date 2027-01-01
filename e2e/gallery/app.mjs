@@ -1653,6 +1653,40 @@ const PAGES = [
     ready: (page) => page.getByText('It offers 2 tools'),
   },
   {
+    name: 'connector-harness',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 9)}`,
+    mobile: true,
+    ready: (page) => page.getByRole('button', { name: 'Sign out' }),
+  },
+  {
+    name: 'connector-harness-sign-in',
+    milestone: 'm3',
+    path: `/o/acme/settings/connectors/${demoId('012', 9)}`,
+    mobile: true,
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click();
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.getByRole('button', { name: 'Start' }).click();
+      return page.getByRole('textbox', { name: /^Address of that page/ });
+    },
+  },
+  {
+    name: 'connector-add-harness',
+    milestone: 'm3',
+    path: '/o/acme/settings/connectors/new',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('textbox', { name: 'Address' }).fill('https://sketches.example.test/mcp');
+      await page.getByRole('button', { name: 'Check the address' }).click();
+      await page.getByRole('radio', { name: 'The harness' }).click();
+      return page.getByText('People sign in there with OAuth');
+    },
+  },
+  {
     name: 'new-session-connectors',
     milestone: 'm3',
     path: '/o/acme/new',

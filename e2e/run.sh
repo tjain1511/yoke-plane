@@ -117,7 +117,7 @@ elif [ "$harness" = no ]; then
 fi
 
 echo "== searching the logs for the secret"
-compose logs --no-color api worker gateway web postgres idp >"$logs" 2>&1
+compose --profile e2e logs --no-color api worker gateway web postgres idp harness-sign-in >"$logs" 2>&1
 lines=$(wc -l <"$logs" | tr -d ' ')
 matches=$(grep -cF "$YOKE_E2E_SECRET" "$logs" || true)
 # The address of the gateway that a CLI gets has a token in it.
