@@ -1,22 +1,22 @@
 import type { Session } from '@yoke/contracts';
 import { Button, CopyButton, Countdown } from '@yoke/ui';
-import { Bot, Package, Plus } from 'lucide-react';
+import { Bot, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useHarnesses, useProjects } from '../../api/queries.ts';
-import { useOutputs } from '../../api/workspace-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { formatDateTime, shortId } from '../../lib/format.ts';
 import { cloneOf, type Timeline } from '../chat/timeline.ts';
-import { counted, repositoriesOf } from '../git/repositories.ts';
+import { repositoriesOf } from '../git/repositories.ts';
 import { AddRepository, RepositoryList, useGitReach } from '../git/repository-list.tsx';
 import { useHasGitHost } from '../git/repository-picker.tsx';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { providerTitle } from '../providers/providers.ts';
 import { effectiveSettings } from '../sessions/effective-settings.ts';
 import { SessionUsageRow } from '../usage/session-usage.tsx';
+import { Artifacts, PullRequests } from '../workspace/outputs-sections.tsx';
 import { ConnectorsRow } from './connectors-row.tsx';
 import { NetworksRow } from './networks-row.tsx';
-import { ExpandableRow, LinkRow, namesOf, PanelRow } from './panel-row.tsx';
+import { ExpandableRow, PanelRow } from './panel-row.tsx';
 import { PanelSection } from './panel-section.tsx';
 import { PluginsRow } from './plugins-row.tsx';
 import { SecretsRow } from './secrets-row.tsx';
@@ -31,12 +31,12 @@ interface OverviewProps {
   timeline: Timeline;
   /** Whether a turn is queued, running or waiting for an approval. The machine is not idle then. */
   isBusy: boolean;
-  /** Goes to the tab with what came out of the session. */
-  onShowOutputs: () => void;
+  /** Shows an artifact in place of the overview. */
+  onOpenArtifact: (artifactId: string) => void;
 }
 
 /** What the session works in and what its agent has. Its state is in the header, its model in the composer. */
-export function Overview({ org, session, access, timeline, isBusy, onShowOutputs }: OverviewProps) {
+export function Overview({ org, session, access, timeline, isBusy, onOpenArtifact }: OverviewProps) {
   const [opened, setOpened] = useState<Partial<Record<Row, boolean>>>({});
   const hasHost = useHasGitHost();
   const count = repositoriesOf(session).length;
@@ -97,36 +97,14 @@ export function Overview({ org, session, access, timeline, isBusy, onShowOutputs
           <p className="text-muted-foreground">No repository</p>
         )}
       </PanelSection>
+      <PullRequests session={session} />
+      <Artifacts org={org} sessionId={session.id} onOpen={onOpenArtifact} />
       <div className="border-t border-border px-4 py-2 text-sm">
-        <OutputsRow {...{ org, session, onShow: onShowOutputs }} />
         <ExpandableRow {...rowOf('details')} label="Details">
           <Details {...{ org, session, isBusy, repositorySeq }} />
         </ExpandableRow>
       </div>
     </div>
-  );
-}
-
-/** How much came out of the session. What it is has a tab of its own. */
-function OutputsRow({
-  org,
-  session,
-  onShow,
-}: Pick<OverviewProps, 'org' | 'session'> & { onShow: () => void }) {
-  const outputs = useOutputs(org, session.id);
-  const artifacts = outputs.data?.artifacts.length ?? 0;
-  const pullRequests = repositoriesOf(session).filter(({ pullRequest }) => pullRequest).length;
-  const counts = [
-    ...(artifacts > 0 ? [counted(artifacts, 'artifact')] : []),
-    ...(pullRequests > 0 ? [counted(pullRequests, 'pull request')] : []),
-  ];
-  return (
-    <LinkRow
-      icon={Package}
-      label="Outputs"
-      summary={outputs.isPending ? '' : outputs.isError ? 'Not loaded' : namesOf(counts)}
-      onOpen={onShow}
-    />
   );
 }
 

@@ -63,22 +63,22 @@ The panel beside the chat has the tab **Changes**: the files that differ from th
 - **Push** sends the branch. It never replaces what is at the host.
 - **Open pull request** (**merge request** at GitLab) goes from the branch of the session to its base branch, with your account. Title and description are filled in, and the description links to the session. It is a draft unless you choose otherwise. **The title, the description and the link are visible to everybody who can read the repository**; opening the link still needs access to the session.
 
-The state of the pull request (draft, open, merged, closed, and its checks) is under **Changes** and **Outputs** and in the list of sessions. It is asked for when somebody with the right to change the session opens it, after a turn and after a push. The host does not tell the product by itself, so the list can be behind.
+The state of the pull request (draft, open, merged, closed, and its checks) is under **Overview** and **Changes** and in the list of sessions. It is asked for when somebody with the right to change the session opens it, after a turn and after a push. The host does not tell the product by itself, so the list can be behind.
 
 The agent can commit and push itself if you ask it to; the section shows that too. The buttons wait while the agent works and while the machine is not running, and they never commit or push on the base branch. Only the owner of the session has them. Others who may read the session see the list of changes, but not what is in the files.
 
-### Files, history and outputs
+### Files, history and artifacts
 
-**Files**, **Changes** and **Outputs** are tabs of the panel beside the chat, which on a small screen is over it. The address says what it shows, so a file or a commit can be linked.
+**Overview**, **Files** and **Changes** are tabs of the panel beside the chat, which on a small screen is over it. The address says what it shows, so a file or a commit can be linked.
 
 - **Files** has the tree of the workspace with the marks of git, a search by name, and the file with line numbers and colors. Markdown, images and PDF have a preview. What git ignores is hidden until you ask for it. Of a long file you see the beginning, and you can download the rest. A file can be mentioned in the message, and a terminal can be opened in its folder.
 - **Changes** compares the files with the base branch or the last commit, one below the other or side by side.
-- **Commits**, within **Changes**, lists the commits of a branch or of one file. Choose one to see its message and what it changed.
-- **Outputs** has the branches, the pull request, the commits that were not pushed, open ports, images, and **artifacts**: files that the agent put into the folder `outputs` or handed over by name. Copies of them are kept with the session.
+- **Commits**, within **Changes**, lists the commits of a branch or of one file. Choose one to see its message and what it changed. It says how far a branch is pushed. When the machine sleeps or is gone, the branches and the commits that were not pushed are here as of the last turn.
+- **Overview** has the pull requests and the **artifacts**: files that the agent put into the folder `outputs` or handed over by name. Copies of them are kept with the session.
 
-The first three read from the machine, so it has to run, and only the owner of the session has them. Outputs stay when the machine sleeps or is gone. An administrator can turn both off and set the sizes under **Rules and limits** (`workspace.*`).
+Files, the comparison and the commits in full are read from the machine, so it has to run, and only the owner of the session has them. Artifacts, branches and the list of commits that were not pushed stay when the machine sleeps or is gone. An administrator can turn both off and set the sizes under **Rules and limits** (`workspace.*`).
 
-A link in a message to a file on the machine opens it here, at its line if the link names one. A file in `outputs` opens among the outputs, also without the machine. For a file that is gone or outside of the workspace, a message says so.
+A link in a message to a file on the machine opens it here, at its line if the link names one. A file in `outputs` opens as an artifact, also without the machine. For a file that is gone or outside of the workspace, a message says so.
 
 ### Disconnect
 

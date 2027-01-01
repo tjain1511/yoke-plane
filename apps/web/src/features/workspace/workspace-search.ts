@@ -1,6 +1,7 @@
 import { GitCommit, Id, Revision, WorkspacePath } from '@yoke/contracts';
 import { z } from 'zod';
 
+/** `outputs` is one artifact. Without one it is the overview, which lists them. */
 export const VIEWS = ['overview', 'files', 'changes', 'history', 'outputs', 'access'] as const;
 export type View = (typeof VIEWS)[number];
 export const RANGES = ['base_to_files', 'head_to_files', 'base_to_head'] as const;

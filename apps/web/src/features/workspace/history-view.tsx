@@ -2,6 +2,7 @@ import type { WorkspaceCommit, WorkspaceRepository } from '@yoke/contracts';
 import { Button, CopyButton, IconButton, RelativeTime } from '@yoke/ui';
 import { ArrowLeft, X } from 'lucide-react';
 import { useLog, useWorkspace } from '../../api/workspace-queries.ts';
+import { BranchState, RememberedCommits } from './branches.tsx';
 import { ComparedFiles } from './compared-files.tsx';
 import {
   Choice,
@@ -11,7 +12,7 @@ import {
   useRepositories,
   WrapToggle,
 } from './controls.tsx';
-import { Failed, LoadingRows, Quiet, Toolbar, Unavailable } from './parts.tsx';
+import { Failed, LoadingRows, Quiet, Toolbar } from './parts.tsx';
 import { useWorkspaceContext } from './workspace-context.ts';
 
 /** The commits of a repository, and one of them in full. */
@@ -19,7 +20,7 @@ export function HistoryView() {
   const { outputs, place } = useWorkspaceContext();
   const { query, repositories } = useRepositories();
   const chosen = repositories && chosenOf(repositories, place.repository);
-  if (!outputs.files.available) return <Unavailable />;
+  if (!outputs.files.available) return <RememberedCommits />;
   if (!repositories) {
     return query.isError ? (
       <Failed title="The repositories could not be read" query={query} />
@@ -38,10 +39,16 @@ export function HistoryView() {
 const CHECKED_OUT = '';
 
 function branchesOf({ branch, branches, remoteBranches }: WorkspaceRepository) {
-  const others = branches.map(({ name }) => name).filter((name) => name !== branch);
+  // What would be lost with the machine is said before one is chosen.
+  const others = branches
+    .filter(({ name }) => name !== branch)
+    .map(({ name, published, unpushed }) => ({
+      value: name,
+      name: !published ? `${name} (only here)` : unpushed > 0 ? `${name} (partly pushed)` : name,
+    }));
   return [
     { value: CHECKED_OUT, name: branch ?? 'What is checked out' },
-    ...others.map((name) => ({ value: name, name })),
+    ...others,
     ...remoteBranches.map((name) => ({ value: name, name: `${name} (only at the host)` })),
   ];
 }
@@ -94,6 +101,7 @@ function Log({ repositories, chosen }: { repositories: WorkspaceRepository[]; ch
         )}
       </Toolbar>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <BranchState repository={chosen} name={branch === CHECKED_OUT ? chosen.branch : branch} />
         {!commits ? (
           log.isError ? (
             <Failed title="The history could not be read" query={log} />
