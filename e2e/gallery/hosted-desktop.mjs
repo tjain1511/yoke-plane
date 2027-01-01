@@ -14,6 +14,7 @@ const PAGE = `<!doctype html><title>Desktop check</title>
 <body style="margin:0;height:100vh;background:${COLOURS.opened}">
 <input id="field" autofocus style="margin:20vh 10vw;width:70vw;font-size:40px">
 <script>
+document.onclick = () => field.focus();
 field.oninput = () => {
   const colour = { 'typed here': '${COLOURS.typed}', 'from the browser': '${COLOURS.pasted}' }[field.value];
   if (colour) document.body.style.background = colour;
@@ -93,9 +94,9 @@ export function desktop(context, tools) {
       await send(
         page,
         'Write exactly this to /tmp/desktop-check.html:\n```html\n' +
-          `${PAGE}\n\`\`\`\nThen open it in Firefox on the display of this machine (DISPLAY is set), in kiosk mode and in the ` +
-          'background: `nohup firefox --kiosk file:///tmp/desktop-check.html >/tmp/firefox.log 2>&1 &`. If there is ' +
-          'no firefox yet, wait up to two minutes for it. Do not install anything. Answer with one short sentence.',
+          `${PAGE}\n\`\`\`\nThen serve /tmp on port 8123 of 127.0.0.1 in the background, and open ` +
+          'http://127.0.0.1:8123/desktop-check.html in the browser of this session with `agent-browser open`. Its ' +
+          'first use can take some minutes. Do not install anything else. Answer with one short sentence.',
       );
       const since = Date.now();
       note(`the agent: ${(await answered(await lastTurn(), 'browser')).slice(0, 300)}`);
@@ -220,7 +221,10 @@ export function desktop(context, tools) {
       await button(page, 'Open desktop').click();
       await panel.getByText('Connected', { exact: true }).waitFor({ timeout: INSTALL });
       await button(panel, 'Take control').click();
-      await eventually('the person to have it', 15_000, async () => (await machine()).browser.held);
+      await eventually('the person to have it', 15_000, async () => {
+        const { held, driving } = (await machine()).browser;
+        return held && !driving;
+      });
       await look(page, picture('browser-held'));
       await button(panel, 'Hand back').click();
       const answer = await answered(turnId, 'request');
@@ -229,6 +233,22 @@ export function desktop(context, tools) {
       assert.match(answer, /Example Domain/i);
       assert.match(answer, /finished/i);
     });
+    await check(
+      'the browser has its sandbox, and nothing of the agent is attached after the turn',
+      async () => {
+        const { printed, enter, close } = await openTerminal();
+        await enter(
+          `cat /run/yoke-desktop/browser; ps -eo args | grep -cE -- '--no-[s]andbox'; pgrep -fc '^[^ ]*/agent-browser'; echo "checked-$((40+2))"`,
+        );
+        await printed.getByText('checked-42').waitFor({ timeout: 30_000 });
+        const lines = (await printed.innerText()).split('\n').map((line) => line.trim());
+        const kind = lines.find((line) => /^ready (chromium|firefox) /.test(line));
+        note(kind ?? 'the installer left no browser');
+        assert.ok(kind);
+        assert.deepEqual(lines.slice(lines.indexOf(kind) + 1, lines.indexOf(kind) + 3), ['0', '0']);
+        await close();
+      },
+    );
     await check('links open from a terminal tab, and a waiting sign-in hears back', async () => {
       await button(panel, 'Close the desktop').click();
       const { printed, enter, close } = await openTerminal();
@@ -262,10 +282,10 @@ export function desktop(context, tools) {
     await check('what the browser costs', async () => {
       const { printed, enter, close } = await openTerminal();
       await enter(
-        `awk '/MemTotal|MemAvailable/ {print $1 int($2/1024)}' /proc/meminfo; grep -h Pss: $(ls -d /proc/[0-9]*/ | while read p; do grep -qa firefox $p/cmdline 2>/dev/null && echo $p/smaps_rollup; done) 2>/dev/null | awk '{s+=$2} END {print "firefox-mb:" int(s/1024)}'`,
+        `awk '/MemTotal|MemAvailable/ {print $1 int($2/1024)}' /proc/meminfo; grep -h Pss: $(ls -d /proc/[0-9]*/ | while read p; do grep -qaE 'chrom|firefox' $p/cmdline 2>/dev/null && echo $p/smaps_rollup; done) 2>/dev/null | awk '{s+=$2} END {print "browser-mb:" int(s/1024)}'`,
       );
       await printed
-        .getByText(/firefox-mb:\d+/)
+        .getByText(/browser-mb:\d+/)
         .last()
         .waitFor();
       note((await printed.innerText()).slice(-400));
@@ -339,7 +359,7 @@ export function desktop(context, tools) {
         await answered(await lastTurn(), 'ready');
       }
       const sampler = `pss() { s=0; for p in /proc/[0-9]*; do tr '\\0' ' ' <$p/cmdline 2>/dev/null | grep -qE "$1" && s=$((s+$(awk '/^Pss:/ {print $2}' $p/smaps_rollup 2>/dev/null || echo 0)+0)); done; echo $((s/1024)); }
-while sleep 2; do echo "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo) $(pss 'desktop/firefox|^firefox') $(pss '^[^ ]*(harness/|claude|codex|agy)')"; done`;
+while sleep 2; do echo "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo) $(pss 'desktop/firefox|^firefox|/chrom(e|ium)') $(pss '^[^ ]*(harness/|claude|codex|agy)')"; done`;
       const shell = await openTerminal();
       await shell.enter(
         `echo ${globalThis.btoa(sampler)} | base64 -d >/tmp/sampler; setsid sh /tmp/sampler >/tmp/samples 2>/dev/null & sleep 5; echo "sampling-$((40+2))"`,
@@ -356,7 +376,7 @@ while sleep 2; do echo "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminf
       await noteTools(turnId);
       const { printed, enter, close } = await openTerminal();
       await enter(
-        `pkill -f /tmp/sampler; clear; echo "least available, Firefox, harness in MB: $(sort -n /tmp/samples | head -1)"; echo "most of the harness: $(sort -nk3 /tmp/samples | tail -1)"; echo "most of Firefox: $(sort -nk2 /tmp/samples | tail -1)"; grep -h oom_kill /proc/vmstat; echo "sampled-$((40+2))"`,
+        `pkill -f /tmp/sampler; clear; echo "least available, browser, harness in MB: $(sort -n /tmp/samples | head -1)"; echo "most of the harness: $(sort -nk3 /tmp/samples | tail -1)"; echo "most of the browser: $(sort -nk2 /tmp/samples | tail -1)"; grep -h oom_kill /proc/vmstat; echo "sampled-$((40+2))"`,
       );
       await printed.getByText('sampled-42').waitFor({ timeout: 30_000 });
       note((await printed.innerText()).slice(-500));
