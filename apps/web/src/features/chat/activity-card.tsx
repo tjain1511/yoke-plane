@@ -1,7 +1,17 @@
 import type { Activity } from '@yoke/contracts';
-import { CodeBlock, CollapsibleCard, cn, StatusGlyph, StatusText } from '@yoke/ui';
-import { Bot, Check, CircleSlash, type LucideIcon, ShieldQuestion, SquareTerminal, X } from 'lucide-react';
+import { Button, CodeBlock, CollapsibleCard, cn, StatusGlyph, StatusText } from '@yoke/ui';
+import {
+  Bot,
+  Check,
+  CircleSlash,
+  type LucideIcon,
+  PanelRight,
+  ShieldQuestion,
+  SquareTerminal,
+  X,
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import { useOpenBackground } from '../background/open-background.ts';
 import {
   activityCardId,
   activityState,
@@ -155,7 +165,9 @@ export function ActivityCard({ part, nested = false }: { part: ActivityPart; nes
   );
 }
 
-function ActivityDetails({ part }: { part: ActivityPart }) {
+/** `alone`: there is nothing around it that it belongs to, so its way to a page of its own is left out. */
+export function ActivityDetails({ part, alone = false }: { part: ActivityPart; alone?: boolean }) {
+  const open = useOpenBackground();
   const { activity, parts, output } = part;
   const { detail, title, result, kind } = activity;
   const isAgent = kind === 'subagent';
@@ -194,7 +206,23 @@ function ActivityDetails({ part }: { part: ActivityPart }) {
           {ownResult}
         </p>
       )}
-      <StopActivity activity={activity} />
+      {!alone && (
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          <StopActivity activity={activity} />
+          {open && activity.reports !== 'start_only' && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                open(activity);
+              }}
+            >
+              <PanelRight aria-hidden />
+              {isAgent ? 'Show beside the conversation' : 'Show all output'}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

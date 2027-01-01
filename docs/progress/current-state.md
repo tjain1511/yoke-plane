@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-01._
 
+## Background work, first part (2027-01-01)
+
+The Overview of the session panel begins with **Background** while something runs: subagents and commands with what they do, and processes that an earlier turn left. Each agent and command has a view of its own. A command shows its output from the machine, up to 1 MiB, until its turn ends. See [decision 0051](../architecture/decisions/0051-background-work.md), which also has what each harness can do, found out with the real CLIs and a stand-in model. No migration. Not verified: real sessions with a real account, Safari, Firefox and a real phone. Not built yet: messages to the main agent while background work runs, and taking over a subagent.
+
 ## Review of the shared browser and the OAuth client secrets (2027-01-01)
 
 Fixed after a review of both changes below. The agent is told of `agent-browser` once in each session of the harness, and not in front of a command such as `/compact`, which no harness recognised any more. `BROWSER` is no longer masked like a secret. The Browser button and links open Firefox also where the controller could not be installed. Firefox starts again while a program that it opened still runs. An image without a desktop keeps an `agent-browser` of its own. An OAuth sign-in that ended is called that when the secret needed the second way, and a code is sent again only after `invalid_client`. The desktop says that the agent shares it. Tests now prove that the ports of Firefox and its controller are neither reported nor forwarded. Not verified: real machines and real OAuth servers, the memory that Firefox needs on a machine with 2 GB, and whether sites refuse a sign-in in a browser that says it is automated (`navigator.webdriver`).

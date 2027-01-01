@@ -322,7 +322,7 @@ export function ChatThread({
             {access === 'write' && (
               <PendingApprovalBar ids={pendingApprovals(timeline).map(({ id }) => id)} />
             )}
-            <ActivityIndicator timeline={timeline} />
+            <ActivityIndicator timeline={timeline} sessionId={session.id} />
           </div>
           <Composer
             draftKey={session.id}

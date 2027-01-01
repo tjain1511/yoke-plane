@@ -767,6 +767,42 @@ const PAGES = [
     },
   },
   {
+    name: 'background-overview',
+    milestone: 'm11',
+    path: `${chat(24)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      const list = sessionPanel(page).getByRole('list', { name: 'Background work' });
+      return list.getByRole('button', { name: 'Stop python3 -m http.server 8080' });
+    },
+  },
+  {
+    name: 'background-command',
+    milestone: 'm11',
+    path: `${chat(24)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page)
+        .getByRole('button', { name: /^Background task: pnpm test/ })
+        .click();
+      return sessionPanel(page)
+        .getByRole('region', { name: 'Output' })
+        .getByText(/23 passed/);
+    },
+  },
+  {
+    name: 'background-agent',
+    milestone: 'm11',
+    path: `${chat(21)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page)
+        .getByRole('button', { name: /^Subagent: Find callers/ })
+        .click();
+      return sessionPanel(page).getByText(/Four files name it/);
+    },
+  },
+  {
     name: 'activity-done',
     milestone: 'm11',
     path: chat(25),

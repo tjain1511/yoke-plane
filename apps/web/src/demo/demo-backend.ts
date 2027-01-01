@@ -26,7 +26,13 @@ import {
 } from '@yoke/contracts';
 import type { WorkspaceUrls } from '../api/workspace.ts';
 import type { EventStream } from '../services.tsx';
-import { ACTIVITY_SESSION_IDS, activitiesOf, activityScenes } from './demo-activities.ts';
+import {
+  ACTIVITY_SESSION_IDS,
+  activitiesOf,
+  activityScenes,
+  outputOf,
+  processesOf,
+} from './demo-activities.ts';
 import { createDemoAutomation } from './demo-automation.ts';
 import { createDemoConnectors } from './demo-connectors.ts';
 import { createDemoPlugins } from './demo-plugins.ts';
@@ -108,6 +114,8 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const projects: Record<string, Project[]> = { acme: data.projects(now), globex: data.projects(now) };
   const repositories = createDemoRepositories(now);
   const workspace = createDemoWorkspace(now);
+  /** Processes that somebody stopped. */
+  const ended = new Set<string>();
   const conversations = new Map<string, Conversation>();
   const pinned = new Set<string>([data.SESSION_IDS.expiring]);
   const unread = new Set<string>([data.SESSION_IDS.failed]);
@@ -538,6 +546,15 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);
     }
+    if (resource === 'processes') {
+      if (method !== 'GET') {
+        ended.add(itemId ?? '');
+        return new Response(null, { status: 204 });
+      }
+      const left = processesOf(target.session.id, activitiesOf(target.events), now);
+      return json({ items: left.filter((process) => !ended.has(process.id)), nextCursor: null });
+    }
+    if (rest[4] === 'output') return json(outputOf(target.events, rest[3] ?? ''));
     if (resource === 'workspace' || resource === 'outputs' || resource === 'artifacts') {
       return workspace.route(target.session, method, rest, body);
     }

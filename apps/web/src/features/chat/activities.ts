@@ -4,7 +4,9 @@ import {
   type ActivityPart,
   type AssistantPart,
   activeTurn,
+  activityKey,
   allParts,
+  findActivity,
   isFinished,
   type Timeline,
 } from './timeline.ts';
@@ -108,6 +110,15 @@ export function nowDoing(part: ActivityPart, connectors: ConnectorNames): string
     case 'hook':
       return 'Thinking';
   }
+}
+
+/** What the one that did something last is doing, if it still runs. */
+export function latestNews(timeline: Timeline, connectors: ConnectorNames): string | null {
+  const activity = timeline.activities.find((one) => activityKey(one) === timeline.newestActivity);
+  if (!activity || !isRunning(activity)) return null;
+  const part = findActivity(timeline, activity.turnId, activity.id);
+  const doing = part ? nowDoing(part, connectors) : null;
+  return doing === null ? null : `${activity.title}: ${doing}`;
 }
 
 /** Everything that runs, the oldest first, and what ended last, the newest first. */
