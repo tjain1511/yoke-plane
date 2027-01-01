@@ -6,7 +6,7 @@ import { type Dispatch, type RefObject, useImperativeHandle, useMemo, useRef, us
 import { AddRepositoryButton } from '../git/repository-list.tsx';
 import { errorMessage } from '../../api/api-error.ts';
 import { useSessionPlugins } from '../../api/plugins-queries.ts';
-import { useHarnessModels } from '../../api/queries.ts';
+import { useAnswerApproval, useHarnessModels } from '../../api/queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { useOnline } from '../../lib/use-online.ts';
 import { useServices } from '../../services.tsx';
@@ -152,6 +152,7 @@ export function ChatThread({
   addImages,
 }: ChatThreadProps) {
   const { api, imageUrl } = useServices();
+  const answerApproval = useAnswerApproval(org, session.id);
   const [stoppingTurnId, setStoppingTurnId] = useState<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const arrivals = useArrivals(!starting);
@@ -237,9 +238,7 @@ export function ChatThread({
     shownTurn,
     imageUrl: (id) => previewOf(id) ?? imageUrl(org, session.id, id),
     canSend: blocked === null && isFree,
-    answerApproval: async (approvalId, decision) => {
-      await api.answerApproval(org, session.id, approvalId, { decision });
-    },
+    answerApproval,
     resend: (key) => {
       const item = timeline.items.find((item) => item.key === key);
       if (item?.kind !== 'user' || item.delivery !== 'failed') return;

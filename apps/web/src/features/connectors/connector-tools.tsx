@@ -1,9 +1,10 @@
-import type {
-  ConnectorDetail,
-  ConnectorPolicy,
-  ConnectorToolChanges,
-  ConnectorToolView,
-  ToolEffect,
+import {
+  type ConnectorDetail,
+  type ConnectorPolicy,
+  type ConnectorToolChanges,
+  type ConnectorToolView,
+  PermissionMode,
+  type ToolEffect,
 } from '@yoke/contracts';
 import {
   Alert,
@@ -35,6 +36,7 @@ import { Lock } from 'lucide-react';
 import { useId } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { usePutConnectorToolRule, useRefreshConnector, useUpdateConnector } from '../../api/queries.ts';
+import { MODE_NAMES } from '../models/modes.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { Asking, DiscoveryProblem, hasToolChanges } from './connector-status.tsx';
 import { DECIDED_BY, EFFECT_NAMES, isStricter, saysReadOnly } from './connectors.ts';
@@ -144,7 +146,7 @@ export function ToolsCard({ connector }: { connector: ConnectorDetail }) {
   return (
     <Section
       title="Tools"
-      description="What agents can call, and whether they have to ask first. A change applies from the next call on."
+      description="What agents can call, and whether they have to ask first. It is the same in the modes Auto and Ask; in Plan, tools that are not marked as read-only are refused. A change applies from the next call on."
     >
       <FormSection>
         <RefreshTools connector={connector} />
@@ -173,9 +175,9 @@ function EffectBadge({ effect, locked }: { effect: ToolEffect; locked: boolean }
   );
 }
 
-const DEFAULT_HINTS: Record<ToolEffect, string> = {
+export const DEFAULT_HINTS: Record<ToolEffect, string> = {
   allow: 'Agents call tools without asking.',
-  ask: 'The owner of a session is asked before each call, except in the auto mode. Lock it, or give a tool a rule of its own, to be asked in every mode.',
+  ask: 'The owner of a session is asked before each call, also in the mode Auto. They can allow a tool for the session or for good when it asks.',
   deny: 'Tools without a rule of their own are off.',
 };
 
@@ -183,9 +185,11 @@ const DEFAULT_HINTS: Record<ToolEffect, string> = {
 function PolicyFields({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
   const update = useUpdateConnector(slug, connector.id);
-  const { policy, scope } = connector;
+  const { scope } = connector;
+  // What was chosen last, so that a second choice while the first is on its way keeps it.
+  const policy = (update.isPending ? update.variables.policy : undefined) ?? connector.policy;
   const change = (next: Partial<ConnectorPolicy>) => {
-    if (!update.isPending) update.mutate({ policy: { ...policy, ...next } }, { onError: notChanged });
+    update.mutateAsync({ policy: { ...policy, ...next } }).catch(notChanged);
   };
   return (
     <div className="grid grid-cols-1 gap-5 border-t border-border pt-5">
@@ -250,6 +254,10 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
   );
 }
 
+/** The permission modes in which something else happens than the badge says. */
+const exceptions = ({ effect, modes }: ConnectorToolView) =>
+  PermissionMode.options.flatMap((mode) => (modes[mode] === effect ? [] : [[mode, modes[mode]] as const]));
+
 function ToolTable({ connector }: { connector: ConnectorDetail }) {
   const { tools, manageable, scope } = connector;
   // Of a personal connector there is only one person, who needs only one rule.
@@ -299,6 +307,11 @@ function ToolTable({ connector }: { connector: ConnectorDetail }) {
               <div className="grid justify-items-start gap-1 @max-xl/table:justify-items-end">
                 <EffectBadge effect={tool.effect} locked={tool.locked} />
                 <span className="text-xs text-muted-foreground">{DECIDED_BY[tool.decidedBy]}</span>
+                {exceptions(tool).map(([mode, effect]) => (
+                  <span key={mode} className="text-xs text-muted-foreground">
+                    In {MODE_NAMES[mode]}: {EFFECT_NAMES[effect]}
+                  </span>
+                ))}
               </div>
             </TableCell>
             {manageable && (
@@ -364,10 +377,12 @@ function ConnectorRule({ connector, tool, lockable }: RuleProps & { lockable: bo
   const put = usePutConnectorToolRule(slug, connector.id);
   const lockId = useId();
   const { name, rules } = tool;
-  const { effect, locked } = rules.connector ?? { effect: null, locked: false };
+  // Of a personal connector the person's own rule is the same thing. It can be one from an older version.
+  const own = !lockable && rules.user !== null ? { effect: rules.user, locked: false } : null;
+  const { effect, locked } =
+    (put.isPending && put.variables) || (own ?? rules.connector ?? { effect: null, locked: false });
   const save = (rule: { effect: ToolEffect | null; locked: boolean }) => {
-    if (put.isPending) return;
-    put.mutate({ level: 'connector', tool: name, ...rule }, { onError: notChanged });
+    put.mutateAsync({ level: 'connector', tool: name, ...rule }).catch(notChanged);
   };
   return (
     <div className="flex items-center gap-3 @max-xl/table:gap-2">
@@ -411,12 +426,11 @@ function OwnRule({ connector, tool }: RuleProps) {
   return (
     <RuleSelect
       label={`Your own rule for ${tool.name}`}
-      value={tool.rules.user}
+      value={put.isPending ? put.variables.effect : tool.rules.user}
       // Under a lock a looser rule would be stored and do nothing.
       refused={(effect) => tool.locked && !isStricter(effect, base)}
       onChange={(effect) => {
-        if (put.isPending) return;
-        put.mutate({ level: 'user', tool: tool.name, effect, locked: false }, { onError: notChanged });
+        put.mutateAsync({ level: 'user', tool: tool.name, effect, locked: false }).catch(notChanged);
       }}
     />
   );

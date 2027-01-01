@@ -180,7 +180,7 @@ export const SETTINGS: SettingRegistry = {
   'session.permissionMode': {
     title: 'Permission mode',
     description:
-      'Whether the agent uses the tools of its harness without asking (auto), asks before it does (ask), or only reads and proposes (plan), when a session chooses nothing. Locked, sessions cannot choose another one.',
+      'Whether the agent uses the tools of its harness without asking (auto), asks before it does (ask), or only reads and proposes (plan), when a session chooses nothing. Connectors keep their own rules. Locked, sessions cannot choose another one.',
     schemaVersion: 1,
     type: 'choice',
     options: PermissionMode.options,
@@ -272,7 +272,7 @@ export const SETTINGS: SettingRegistry = {
     ...effect,
     title: 'Default for connector tools',
     description:
-      'What happens to the tools of a connector without a rule. Used when a connector is added; locked, it cannot be changed there. Existing connectors keep theirs.',
+      'What happens to the tools of a connector without a rule, in every permission mode. Used when a connector is added; locked, it cannot be changed there. Existing connectors keep theirs.',
     scopes: DOWN_TO_ORGANIZATION,
     timing: 'next_action',
   },

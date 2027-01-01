@@ -6,7 +6,7 @@ export function describeMode(
   mode: PermissionMode,
   { liveApproval }: Pick<HarnessModelsView, 'liveApproval'>,
 ): string {
-  if (mode === 'auto') return 'Runs commands and changes files without asking';
+  if (mode === 'auto') return 'Runs commands and changes files without asking; connectors keep their rules';
   if (mode === 'plan') return 'Only reads, and proposes what to do';
   return liveApproval
     ? 'Asks you before every command and change'

@@ -85,6 +85,8 @@ curl -sS -X POST "$API/sessions/$SESSION/end" -H "Authorization: Bearer $TOKEN"
 
 `GET $API/harness-models` lists the models, efforts and permission modes for each harness. Without a choice a session follows the settings of the organization, and the permission mode is `auto`: the agent runs commands without asking. Send `"permissionMode": "ask"` when somebody should answer for each one. Then something has to watch for approvals, or they expire and count as declined.
 
+Connectors keep their rules in every mode: a tool whose rule is "ask" asks in `auto` too. For sessions that nobody watches, set the tools that they use to **Allow** on the page of the connector. An approval with `"rememberable": true` also takes `{"decision": "allow", "remember": "session"}`, or `"always"`, which becomes your own rule for the tool and needs `connector.manage_own`.
+
 Images are PNG, JPEG, WebP or GIF, up to 5 MB each and 6 for a message, unless the settings say otherwise. A new session takes `attachmentIds` too. Uploading needs `session.message`; reading one needs the right to read its session. Claude Code, Codex and Antigravity take images; `images.accepted` in the list of models says so for each harness. An image that is not sent within a day is deleted.
 
 Moving needs `session.message` and works while no turn is queued or running (`409 session_busy` otherwise). The machine at the old provider is destroyed at once, with every file on it. The next message starts one at the new provider, and the agent gets the conversation as text: all of it while it is short, otherwise the newest messages and an extract of the older requests. In the web app it is **Move to another provider** in the menu of the session.

@@ -305,6 +305,38 @@ describe('policy', () => {
   });
 });
 
+describe('the rule for a tool of a personal connector', () => {
+  it('is saved by its owner, one for each tool, and shown with what happens in each mode', async () => {
+    const { id } = await create(member, { scope: 'personal' });
+    await discover(id, { read: { readOnlyHint: true }, trash: {} });
+    const toolOf = async (name: string) => {
+      const { tools } = ConnectorDetail.parse((await ask(member, 'GET', `/connectors/${id}`)).body);
+      return tools.find((tool) => tool.name === name);
+    };
+    const save = (rule: object) =>
+      outcome(member, 'PUT', `/connectors/${id}/tool-rules`, { tool: 'trash', ...rule });
+    expect(await toolOf('trash')).toMatchObject({
+      ...{ effect: 'ask', decidedBy: 'default', rules: { connector: null, user: null } },
+      modes: { plan: 'deny', ask: 'ask', auto: 'ask' },
+    });
+    expect((await toolOf('read'))?.modes).toEqual({ plan: 'ask', ask: 'ask', auto: 'ask' });
+    for (const effect of ['deny', 'ask', 'allow'] as const) {
+      expect(await save({ level: 'connector', effect })).toBe('ok');
+      expect(await toolOf('trash')).toMatchObject({
+        ...{ effect, decidedBy: 'connector', rules: { connector: { effect }, user: null } },
+        modes: { plan: 'deny', ask: effect, auto: effect },
+      });
+    }
+    // Sent as the person's own it is the same rule, and not a second one that the page does not show.
+    expect(await save({ level: 'user', effect: 'ask' })).toBe('ok');
+    expect(await toolOf('trash')).toMatchObject({
+      ...{ effect: 'ask', rules: { connector: { effect: 'ask' }, user: null } },
+    });
+    expect(await save({ level: 'user', effect: null })).toBe('ok');
+    expect(await toolOf('trash')).toMatchObject({ rules: { connector: null, user: null } });
+  });
+});
+
 describe('connectors of a session', () => {
   const connectorsOf = async (browser: TestBrowser, sessionId: string) =>
     (await ask<{ items: SessionConnectorView[] }>(browser, 'GET', `/sessions/${sessionId}/connectors`)).body

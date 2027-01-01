@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ConnectorIds, Id, Timestamp, ToolEffect } from './common.ts';
+import { PermissionMode } from './modes.ts';
 import { CredentialView } from './providers.ts';
 
 /**
@@ -173,7 +174,8 @@ export type PutConnectorCredential = z.infer<typeof PutConnectorCredential>;
 
 /**
  * Sets or removes (`effect: null`) the rule for one tool. `connector` is the rule for everybody who
- * uses it; `user` is the caller's own.
+ * uses it; `user` is the caller's own. A personal connector has one person and one rule for each tool, the
+ * connector's, whichever of the two is sent.
  */
 export const PutConnectorToolRule = z
   .strictObject({
@@ -348,8 +350,10 @@ export const ConnectorToolView = z.object({
   description: z.string().nullable(),
   inputSchema: z.record(z.string(), z.unknown()),
   annotations: z.record(z.string(), z.unknown()).nullable(),
-  /** What happens when the caller's agent uses the tool. */
+  /** What happens when the caller's agent uses the tool, in every mode that `modes` does not except. */
   effect: ToolEffect,
+  /** What it comes to in each permission mode. */
+  modes: z.record(PermissionMode, ToolEffect),
   /** Which rule decided: the connector's default, its read-only setting, or a rule for the tool. */
   decidedBy: z.enum(['default', 'read_only', 'connector', 'user']),
   /** Whether the caller can only make the effect stricter. */

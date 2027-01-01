@@ -1,14 +1,26 @@
-import { ActivityId, AnswerApproval, Id, PageQuery, PostMessage, type TurnView } from '@yoke/contracts';
 import {
+  ActivityId,
+  AnswerApproval,
+  Id,
+  PageQuery,
+  PostMessage,
+  type RememberAnswer,
+  type TurnView,
+} from '@yoke/contracts';
+import {
+  allowToolForSession,
   answerApproval,
   appendEvent,
+  type ApprovalRecord,
   getActivity,
   getApproval,
+  getConnectorToolRules,
   getCurrentMachine,
   getTurn,
   InvalidCursorError,
   listMessages,
   listPendingApprovals,
+  listSessionConnectors,
   notifyRuntimeControl,
   requestTurnInterrupt,
   saveActivity,
@@ -24,6 +36,7 @@ import { ApiError, notFound } from '../http/errors.ts';
 import { idempotent } from '../http/idempotency.ts';
 import {
   readableSession,
+  requirePermission,
   sessionIdOf,
   stayMember,
   type TenantCall,
@@ -34,6 +47,7 @@ import { parse } from '../http/validation.ts';
 import { approvalWait } from '../metrics.ts';
 import { sendMessage } from '../session-start.ts';
 import { cancelQueuedTurn, moveTurn } from '../turns.ts';
+import { saveToolRule } from './connectors.ts';
 
 const ApprovalParams = z.object({ approvalId: Id });
 const TurnParams = z.object({ turnId: Id });
@@ -54,6 +68,69 @@ const viewTurn = (turn: Turn): TurnView => {
 async function notifyRuntime({ trx, ctx }: TenantCall, sessionId: string): Promise<void> {
   const machine = await getCurrentMachine(trx, ctx, sessionId);
   if (machine) await notifyRuntimeControl(trx, ctx, machine.id);
+}
+
+/** Makes "allow" count for later calls of the same tool, unless an administrator locked it meanwhile. */
+async function rememberAnswer(
+  call: TenantCall,
+  { sessionId, approval: { tool }, rememberConnectorId }: ApprovalRecord,
+  remember: RememberAnswer,
+): Promise<void> {
+  const { trx, ctx, now } = call;
+  if (rememberConnectorId === null) {
+    throw new ApiError('validation_failed', 'the answer to this question cannot be remembered');
+  }
+  const connectorId = rememberConnectorId;
+  const connector = (await listSessionConnectors(trx, ctx, sessionId)).find(({ id }) => id === connectorId);
+  if (!connector) throw new ApiError('connector_not_allowed', 'the session no longer has the connector');
+  const rules = await getConnectorToolRules(trx, ctx, { connectorId, userId: ctx.userId });
+  if (connector.policy.locked || rules.connector.get(tool)?.locked) {
+    throw new ApiError(
+      'not_allowed_by_policy',
+      'an administrator locked the rule: allow each call by itself',
+    );
+  }
+  if (remember === 'session') {
+    await allowToolForSession(trx, ctx, { sessionId, connectorId, tool, now });
+  } else {
+    requirePermission(call, 'connector.manage_own', { type: 'connector', id: connectorId });
+    await saveToolRule(call, connector, { level: 'user', tool, effect: 'allow', locked: false });
+  }
+}
+
+const isSameTool = (one: ApprovalRecord, other: ApprovalRecord): boolean =>
+  one.rememberConnectorId !== null &&
+  one.rememberConnectorId === other.rememberConnectorId &&
+  one.approval.tool === other.approval.tool;
+
+/** What follows from an answer: the turn goes on, the stream shows it, and the audit log has it. */
+async function settleAnswer(
+  { trx, ctx, now }: TenantCall,
+  { sessionId, approval, requestedAt }: ApprovalRecord,
+  { decision, remember }: AnswerApproval,
+): Promise<void> {
+  const { id, turnId, connector, tool } = approval;
+  const turn = await getTurn(trx, ctx, turnId);
+  const open = await listPendingApprovals(trx, ctx, sessionId);
+  const lastOfTurn = !open.some((other) => other.approval.turnId === turnId);
+  if (turn?.status === 'awaiting_approval' && lastOfTurn) {
+    await moveTurn(trx, ctx, turn, 'approval_resolved', now);
+  }
+  await appendEvent(trx, ctx, { sessionId, event: { v: 1, type: 'approval.resolved', turnId, approval } });
+  await appendUserAction(
+    trx,
+    {
+      ...ctx,
+      action: 'approval.answer',
+      target: { type: 'approval', id },
+      detail: { decision, ...(remember && { remember }), sessionId, turnId, connector, tool },
+    },
+    now,
+  );
+  approvalWait.observe(
+    { outcome: approval.status },
+    Math.max(0, now.getTime() - requestedAt.getTime()) / 1000,
+  );
 }
 
 /** Messages, approvals and interrupts of one session. */
@@ -105,7 +182,7 @@ export function registerConversationRoutes(
       const { trx, ctx, now } = call;
       const { approvalId } = parse(ApprovalParams, call.request.params);
       const session = await writableSession(call, sessionIdOf(call.request), 'approval.answer');
-      const { decision } = parse(AnswerApproval, call.request.body);
+      const { decision, remember } = parse(AnswerApproval, call.request.body);
       const existing = await getApproval(trx, ctx, approvalId);
       if (existing?.sessionId !== session.id) throw notFound('approval');
       const answer = await answerApproval(trx, ctx, { approvalId, decision, now });
@@ -114,39 +191,20 @@ export function registerConversationRoutes(
           details: { status: existing.approval.status },
         });
       }
-      const { approval } = answer.record;
-
-      const turn = await getTurn(trx, ctx, approval.turnId);
-      const open = await listPendingApprovals(trx, ctx, session.id);
-      const lastOfTurn = !open.some((other) => other.approval.turnId === approval.turnId);
-      if (turn?.status === 'awaiting_approval' && lastOfTurn) {
-        await moveTurn(trx, ctx, turn, 'approval_resolved', now);
+      const answered = [answer.record];
+      if (remember) {
+        await rememberAnswer(call, answer.record, remember);
+        // An agent may call a tool several times at once. Those calls wait for the same answer.
+        for (const other of await listPendingApprovals(trx, ctx, session.id)) {
+          if (!isSameTool(other, answer.record)) continue;
+          const also = await answerApproval(trx, ctx, { approvalId: other.approval.id, decision, now });
+          if (also?.changed) answered.push(also.record);
+        }
       }
-      await appendEvent(trx, ctx, {
-        sessionId: session.id,
-        event: { v: 1, type: 'approval.resolved', turnId: approval.turnId, approval },
-      });
+      for (const record of answered) await settleAnswer(call, record, { decision, remember });
       await touchSession(trx, ctx, session.id, now);
-      await appendUserAction(
-        trx,
-        {
-          ...ctx,
-          action: 'approval.answer',
-          target: { type: 'approval', id: approval.id },
-          detail: {
-            decision,
-            sessionId: session.id,
-            turnId: approval.turnId,
-            connector: approval.connector,
-            tool: approval.tool,
-          },
-        },
-        now,
-      );
       await notifyRuntime(call, session.id);
-      const waited = now.getTime() - existing.requestedAt.getTime();
-      approvalWait.observe({ outcome: approval.status }, Math.max(0, waited) / 1000);
-      return approval;
+      return answer.record.approval;
     }),
   );
 

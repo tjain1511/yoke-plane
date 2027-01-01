@@ -53,7 +53,7 @@ export async function lockStartedTurn(trx: Trx, caller: Caller, now: Date): Prom
 export async function askApproval(
   trx: Trx,
   caller: Caller,
-  call: { connector: string; tool: string; args: unknown },
+  call: { connector: string; tool: string; args: unknown; rememberConnectorId?: string },
   now: Date,
 ): Promise<ApprovalRecord | undefined> {
   const { sessionId, turnId } = caller;
@@ -71,6 +71,7 @@ export async function askApproval(
     connector: call.connector,
     tool: call.tool,
     arguments: call.args,
+    rememberConnectorId: call.rememberConnectorId,
     expiresAt: new Date(now.getTime() + timeoutSeconds * 1000),
   });
   await appendEvent(trx, caller, {
