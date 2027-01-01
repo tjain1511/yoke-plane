@@ -68,23 +68,28 @@ export function registerBackgroundRoutes(app: FastifyInstance, deps: WorkspaceDe
   app.post('/sessions/:sessionId/processes/:processId/stop', async (request, reply) => {
     const { processId } = parse(ProcessParams, request.params);
     const task = { kind: 'end_process', processId } as const;
-    await askMachine(deps, request, reply, task, async (call) => {
-      const { trx, ctx, now } = call;
-      await stayMember(call);
-      const session = await writableSession(call, sessionIdOf(request), 'session.message');
-      await touchSession(trx, ctx, session.id, now);
-      await appendUserAction(
-        trx,
-        {
-          ...ctx,
-          action: 'process.stop',
-          target: { type: 'session', id: session.id },
-          detail: { processId },
-        },
-        now,
-      );
-      return askAboutBackground(call, session, task);
-    });
+    try {
+      await askMachine(deps, request, reply, task, async (call) => {
+        const { trx, ctx, now } = call;
+        await stayMember(call);
+        const session = await writableSession(call, sessionIdOf(request), 'session.message');
+        await touchSession(trx, ctx, session.id, now);
+        await appendUserAction(
+          trx,
+          {
+            ...ctx,
+            action: 'process.stop',
+            target: { type: 'session', id: session.id },
+            detail: { processId },
+          },
+          now,
+        );
+        return askAboutBackground(call, session, task);
+      });
+    } catch (error) {
+      // It has ended just now, which is what was asked for.
+      if (!isProblem(error, 'not_found')) throw error;
+    }
     return reply.code(204).send();
   });
 }

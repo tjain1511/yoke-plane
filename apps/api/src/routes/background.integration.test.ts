@@ -94,7 +94,8 @@ describe('what runs in the background', () => {
     expect((await stop(member2)).status).toBe(404);
     expect((await stop(member)).status).toBe(204);
     await until(async () => (await activity())?.status !== 'running', 'the harness to notice');
-    expect(await stop(member)).toMatchObject({ status: 422, body: { error: { code: 'workspace_failed' } } });
+    // It can also end by itself, or with its activity, just before somebody ends it.
+    expect((await stop(member)).status).toBe(204);
     const audited = (await api.audit()).filter(({ action }) => action === 'process.stop');
     expect(audited[0]?.detail).toEqual({ processId: process?.id });
   });
