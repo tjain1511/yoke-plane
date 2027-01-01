@@ -28,6 +28,7 @@ import {
   type SettingsPreview,
   type SettingsView,
   type TokenReport,
+  RepositoryServers,
   WhenUnavailable,
   type TokenUsageRow,
   UpdateMember,
@@ -268,6 +269,20 @@ const REGISTRY: Record<SettingKey, Described> = {
     'MCP servers of plugins',
     'Whether the MCP servers of plugins are started on the machines of sessions. The rules for tools apply to what they offer.',
     { ...access, scopes: TO_PROJECT },
+  ),
+  'harness.machineServers': described(
+    'MCP servers added on the machine',
+    'Whether the agent also uses MCP servers that somebody added to its own program on the machine of a session, for example with “claude mcp add” in a terminal. They follow the permission mode, like the other tools of the harness, and do not pass the connector gateway.',
+    { ...access, scopes: TO_PROJECT },
+  ),
+  'harness.repositoryServers': described(
+    'MCP servers of repositories',
+    'What happens to MCP servers that a file of a repository names, such as .mcp.json. They can start programs on the machine: they are ignored, offered in the session until its owner enables them, or used without asking.',
+    {
+      ...{ type: 'choice', options: RepositoryServers.options, default: 'offer', lockable: true },
+      timing: 'next_action',
+      scopes: TO_PROJECT,
+    },
   ),
   'plugin.allowedSources': described(
     'Where plugins come from',

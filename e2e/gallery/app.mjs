@@ -1677,6 +1677,18 @@ const PAGES = [
     },
   },
   {
+    name: 'chat-machine-servers',
+    milestone: 'm3',
+    path: chat(2),
+    mobile: true,
+    ready: async (page) => {
+      const row = await openRow(page, 'Connectors');
+      const enable = row.getByRole('button', { name: 'Enable database' });
+      await enable.scrollIntoViewIfNeeded();
+      return enable;
+    },
+  },
+  {
     name: 'skills',
     milestone: 'm17',
     path: '/o/acme/settings/skills',

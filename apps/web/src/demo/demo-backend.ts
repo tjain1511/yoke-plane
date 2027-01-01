@@ -37,6 +37,7 @@ import {
 } from './demo-activities.ts';
 import { createDemoAutomation } from './demo-automation.ts';
 import { createDemoConnectors } from './demo-connectors.ts';
+import { createDemoMachineServers } from './demo-machine-servers.ts';
 import { createDemoPlugins } from './demo-plugins.ts';
 import { createDemoSkills } from './demo-skills.ts';
 import * as data from './demo-data.ts';
@@ -103,6 +104,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const now = Date.now();
   const settings = createDemoSettings(now);
   const connectors = createDemoConnectors(now);
+  const machineServers = createDemoMachineServers();
   const skills = createDemoSkills(now);
   const plugins = createDemoPlugins(now);
   const automation = createDemoAutomation(now);
@@ -567,6 +569,9 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
         },
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);
+    }
+    if (resource === 'machine-servers' || resource === 'repository-servers') {
+      return machineServers(target.session, method, resource, body);
     }
     if (resource === 'processes') {
       if (method !== 'GET') {

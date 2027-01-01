@@ -32,6 +32,7 @@
       "demo": ["chat-paused", "chat-start", "desktop", "terminal"],
       "steps": ["wake"]
     },
+    "apps/web/src/features/machine-servers/": { "demo": ["chat", "panel"], "steps": ["chat"] },
     "apps/web/src/features/models/": { "demo": ["model", "mode-menu", "new-session"], "steps": ["chat"] },
     "apps/web/src/features/new-chat/": { "demo": ["new-session"], "steps": ["chat"] },
     "apps/web/src/features/panel/": {
@@ -55,6 +56,7 @@
       "demo": ["workspace", "chat-changes", "panel"],
       "steps": ["chat", "repositories"]
     },
+    "apps/web/src/api/machine-servers": { "demo": ["chat", "panel"], "steps": ["chat"] },
     "apps/web/src/api/workspace": { "demo": ["workspace"], "steps": ["chat"] },
     "apps/web/src/api/automation": { "demo": ["token", "pool", "webhook", "event"], "steps": ["automation"] },
     "apps/web/src/api/git": {
@@ -126,6 +128,8 @@
     "apps/api/src/routes/git": { "e2e": ["repositories"] },
     "apps/api/src/routes/harness-models": { "e2e": ["models"] },
     "apps/api/src/routes/harness-sign-ins": { "hosted": true },
+    "apps/api/src/routes/machine-servers": { "e2e": ["machine-servers"] },
+    "apps/api/src/machine-servers": { "e2e": ["machine-servers"] },
     "apps/api/src/routes/members": { "e2e": ["governance/"] },
     "apps/api/src/routes/secret-sources": { "e2e": ["secrets"] },
     "apps/api/src/routes/session-marks": { "e2e": ["access"] },

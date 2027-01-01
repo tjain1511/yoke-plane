@@ -5,6 +5,7 @@ import { Cable } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import { useConnectors, usePutSessionConnectors, useSessionConnectors } from '../../api/queries.ts';
+import { useMachineServers } from '../../api/machine-servers-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import {
   choiceOf,
@@ -13,6 +14,8 @@ import {
   CredentialLink,
 } from '../connectors/connector-choices.tsx';
 import { SCOPE_NAMES } from '../connectors/connectors.ts';
+import { MachineServers } from '../machine-servers/machine-servers.tsx';
+import { hasProblem } from '../machine-servers/texts.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
@@ -27,11 +30,15 @@ export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowPro
   const connectors = useSessionConnectors(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
   const granted = connectors.data?.items;
-  if (!canChange && !connectors.isError && !granted?.length) return null;
+  const onMachine = useMachineServers(org, session, row.open).data;
+  const servers = onMachine?.servers ?? [];
+  const used = servers.filter(({ state }) => !['offered', 'shadowed', 'refused'].includes(state));
+  if (!canChange && !connectors.isError && !granted?.length && servers.length === 0) return null;
   const problem =
     !granted && connectors.isError
       ? 'They could not be loaded'
-      : granted?.some(({ needsCredential, status }) => needsCredential || status === 'disabled')
+      : granted?.some(({ needsCredential, status }) => needsCredential || status === 'disabled') ||
+          servers.some(hasProblem)
         ? 'Not all of them can be used'
         : null;
   return (
@@ -41,12 +48,12 @@ export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowPro
       label="Connectors"
       summary={
         granted
-          ? namesOf(granted.map(({ displayName }) => displayName))
+          ? namesOf([...granted.map(({ displayName }) => displayName), ...used.map(({ name }) => name)])
           : connectors.isError
             ? 'Not loaded'
             : ''
       }
-      count={granted?.length ?? 0}
+      count={(granted?.length ?? 0) + used.length}
       problem={problem}
     >
       {connectors.isError && !granted ? (
@@ -59,6 +66,9 @@ export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowPro
         <Change org={org} sessionId={session.id} granted={granted} />
       ) : (
         <Granted granted={granted} />
+      )}
+      {onMachine && servers.length > 0 && (
+        <MachineServers {...{ org, session, canChange }} view={onMachine} />
       )}
     </ExpandableRow>
   );

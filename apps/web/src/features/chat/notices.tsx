@@ -46,6 +46,8 @@ import {
 } from '../git/repositories.ts';
 import { choiceLabel } from '../models/models.ts';
 import { MODE_NAMES } from '../models/modes.ts';
+import { EnableOffered, SignInHint } from '../machine-servers/servers-notice.tsx';
+import { newsOf } from '../machine-servers/texts.ts';
 import { providerTitle } from '../providers/providers.ts';
 import { failedSource } from '../secrets/secrets.ts';
 import { WakeAction } from '../machine/wake-action.tsx';
@@ -136,6 +138,18 @@ export function NoticeView({ notice }: { notice: Notice }) {
             </>
           )}
         </Line>
+      );
+    case 'servers':
+      return (
+        <div className="grid gap-1">
+          {newsOf(notice.servers).map(({ kind, text }) => (
+            <Line key={text} icon={Plug}>
+              {text}
+              {kind === 'needs_sign_in' && <SignInHint servers={notice.servers} />}
+              {kind === 'offered' && <EnableOffered servers={notice.servers} />}
+            </Line>
+          ))}
+        </div>
       );
     case 'repository_added':
       return (

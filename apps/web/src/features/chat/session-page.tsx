@@ -3,6 +3,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { Button, cn, EmptyState, ErrorState, TopBar } from '@yoke/ui';
 import { MessageCircleQuestionMark } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useFreshMachineServers } from '../../api/machine-servers-queries.ts';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import { useSession, useSessionConnectors } from '../../api/queries.ts';
 import { accessOf, sessionAccess } from '../../lib/access.ts';
@@ -146,6 +147,7 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
     [timeline.repositorySeq, timeline.artifactSeq, isBusy, machine?.generation, machine?.status].join(' '),
   );
   useFreshConnections(slug, session.id, timeline.resourceSeq);
+  useFreshMachineServers(slug, session.id, timeline.serversSeq);
   const terminal = useTerminalAccess(slug, session);
   const desktopOffer = useDesktopOffer(slug, session);
   const canWrite = access === 'write' && session.status === 'open';

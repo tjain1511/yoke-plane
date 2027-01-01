@@ -14,6 +14,7 @@ import {
   type InterruptReason,
   type LimitHit,
   type ListeningPort,
+  type MachineServer,
   type MachineView,
   type Message,
   type MessageAbout,
@@ -72,6 +73,8 @@ export interface Timeline {
   resourceSeq: number;
   /** The last event about what listens on the machine. */
   portsSeq: number;
+  /** The last news about MCP servers on the machine. */
+  serversSeq: number;
   /** The newest event seen. An event at or below it is a repeat. */
   lastSeq: number;
 }
@@ -251,6 +254,8 @@ export type Notice =
     }
   /** Something that the agent starts without, or has again when there is no problem. */
   | ({ type: 'resource' } & Pick<Extract<SessionEvent, { type: 'resource.changed' }>, 'resource' | 'problem'>)
+  /** MCP servers on the machine that are not simply used. */
+  | { type: 'servers'; servers: readonly MachineServer[] }
   | { type: 'repository_added'; fullName: string }
   | { type: 'repository_removed'; fullName: string; deleteFiles: boolean }
   | { type: 'committed'; subject: string; branch: string | null }
@@ -297,6 +302,7 @@ export const EMPTY_TIMELINE: Timeline = {
   artifactSeq: 0,
   resourceSeq: 0,
   portsSeq: 0,
+  serversSeq: 0,
   lastSeq: 0,
 };
 
@@ -593,6 +599,14 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
       const { resource, problem } = event;
       const notice = { type: 'resource', resource, problem } as const;
       return addNotice({ ...timeline, resourceSeq: seq }, `resource:${String(seq)}`, notice);
+    }
+    case 'servers.changed': {
+      const next = { ...timeline, serversSeq: seq };
+      const servers = event.servers.filter(
+        ({ name, state }) => event.news.includes(name) && state !== 'connected' && state !== 'new',
+      );
+      if (servers.length === 0) return next;
+      return addNotice(next, `servers:${String(seq)}`, { type: 'servers', servers });
     }
     case 'budget.warning': {
       const { scope, level, percent, resetsAt } = event;

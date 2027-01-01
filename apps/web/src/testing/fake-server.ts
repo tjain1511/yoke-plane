@@ -31,6 +31,9 @@ const answerForSidebar = (route: string): Handler | undefined => {
   if (/^GET .*\/secret-sources$/.test(route)) return () => page([]);
   // So does the overview for what runs on its machine.
   if (/^GET .*\/processes$/.test(route)) return () => page([]);
+  if (/^GET .*\/machine-servers$/.test(route)) {
+    return () => Response.json({ supported: true, enabled: true, live: false, servers: [] });
+  }
   return undefined;
 };
 
