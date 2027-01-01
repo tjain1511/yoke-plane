@@ -25,6 +25,12 @@ import { formatDateTime } from '../../lib/format.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { ACCOUNTS, answerSettings, HARNESSES, LIMITS, PROFILES } from '../../testing/settings-answers.ts';
+// Loaded before the first test, see `renderApp`.
+import './harness-accounts-page.tsx';
+import './new-provider-page.tsx';
+import './provider-page.tsx';
+import './providers-page.tsx';
+import './settings-page.tsx';
 
 const SETTINGS = '/o/acme/settings';
 const API = '/api/v1/orgs/acme';

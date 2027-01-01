@@ -18,6 +18,16 @@ import { ACCOUNT_IDS } from '../../demo/demo-settings.ts';
 import { apiError, deferred, FakeServer, page, type RecordedCall } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { answerSettings } from '../../testing/settings-answers.ts';
+// Loaded before the first test, see `renderApp`.
+import './account-pools-page.tsx';
+import './event-subscription-page.tsx';
+import './events-page.tsx';
+import './new-event-subscription-page.tsx';
+import './new-token-page.tsx';
+import './new-webhook-page.tsx';
+import './tokens-page.tsx';
+import './webhook-page.tsx';
+import './webhooks-page.tsx';
 
 const PAGES = '/o/acme/settings/automation';
 const ORG = '/api/v1/orgs/acme';

@@ -12,7 +12,8 @@ import { FakeAccessSocket } from './fake-access-socket.ts';
 import { FakeEventStream } from './fake-event-stream.ts';
 import type { FakeServer } from './fake-server.ts';
 
-// Pages load code on demand, and a busy machine takes longer than the default second for that.
+// Pages load code on demand, which takes a busy machine many seconds the first time. So a test file imports the
+// pages that it opens, and no test waits for that. This is for everything else.
 configure({ asyncUtilTimeout: 10_000 });
 
 /** The whole app at one address, with everything outside it faked. */

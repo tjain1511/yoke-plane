@@ -8,6 +8,8 @@ import { apiError, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { canPause, needOf } from './machine-need.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
 
 // A machine is waited for before anything is drawn, and jsdom could not draw it.
 vi.mock('../terminal/terminal-screen.tsx', () => ({ default: () => null }));

@@ -44,6 +44,8 @@ import {
   refreshOf,
 } from '../../testing/settings-answers.ts';
 import { activityOf, snapshotOf, stored } from '../../testing/snapshot.ts';
+// Loaded before the first test, see `renderApp`.
+import './session-page.tsx';
 
 const now = Date.now();
 const [example] = sessions(now);

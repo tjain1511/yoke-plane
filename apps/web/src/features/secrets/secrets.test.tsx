@@ -7,6 +7,10 @@ import { secretBindings, secretSources } from '../../demo/demo-secrets.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { kept } from '../../testing/kept.ts';
 import { renderApp } from '../../testing/render-app.tsx';
+// Loaded before the first test, see `renderApp`.
+import './new-secret-source-page.tsx';
+import './secret-source-page.tsx';
+import './secrets-page.tsx';
 
 const PAGES = '/o/acme/settings/secrets';
 const ORG = '/api/v1/orgs/acme';

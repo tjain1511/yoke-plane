@@ -19,6 +19,9 @@ import { renderApp } from '../../testing/render-app.tsx';
 import { snapshotOf } from '../../testing/snapshot.ts';
 import { END_TEXTS } from './end-texts.ts';
 import { TerminalLink } from './terminal-link.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
+import './terminal-screen.tsx';
 
 /** jsdom draws nothing, so an emulator that only remembers takes the place of xterm. */
 const { FakeTerminal } = vi.hoisted(() => {

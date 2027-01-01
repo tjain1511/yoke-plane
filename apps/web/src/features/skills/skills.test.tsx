@@ -8,6 +8,10 @@ import { apiError, FakeServer, type RecordedCall } from '../../testing/fake-serv
 import { renderApp } from '../../testing/render-app.tsx';
 import { answerSettings } from '../../testing/settings-answers.ts';
 import { defaultSkills, nameFrom, textOf } from './skills.ts';
+// Loaded before the first test, see `renderApp`.
+import './new-skill-page.tsx';
+import './skill-page.tsx';
+import './skills-page.tsx';
 
 const PAGES = '/o/acme/settings/skills';
 const API = '/api/v1/orgs/acme/skills';

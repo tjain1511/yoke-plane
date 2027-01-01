@@ -17,6 +17,10 @@ import { renderApp } from '../../testing/render-app.tsx';
 import { openTab } from '../../testing/session-panel.ts';
 import { answerSettings } from '../../testing/settings-answers.ts';
 import { snapshotOf } from '../../testing/snapshot.ts';
+// Loaded before the first test, see `renderApp`.
+import '../chat/session-page.tsx';
+import '../new-chat/new-chat-page.tsx';
+import './git-page.tsx';
 
 const ORG = '/api/v1/orgs/acme';
 const GIT = `${ORG}/git`;
