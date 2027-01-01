@@ -1,13 +1,15 @@
 import {
   appendEvent,
   getMachine,
+  getSession,
   type Machine,
   type RuntimeBinding,
   setMachineStatus,
   toMachineView,
   type Trx,
+  updateMachine,
 } from '@yoke/db';
-import { nextMachineStatus } from '@yoke/domain';
+import { idleDeadline, nextMachineStatus } from '@yoke/domain';
 
 /**
  * Applies `runtime_connected` when the machine is waiting for it, and tells the session's stream.
@@ -25,6 +27,7 @@ export async function markRuntimeConnected(
   if (!machine) throw new Error('a connected runtime has no machine');
   const next = nextMachineStatus(machine.status, 'runtime_connected');
   if (!next.ok) return { machine, connected: false };
+  await beginIdling(trx, binding, machine, now);
   const moved = await setMachineStatus(trx, binding, {
     machineId: machine.id,
     from: machine.status,
@@ -37,4 +40,19 @@ export async function markRuntimeConnected(
     event: { v: 1, type: 'machine.status', machine: toMachineView(moved.value) },
   });
   return { machine: moved.value, connected: true };
+}
+
+/**
+ * Waiting for a machine is not idling. Somebody who woke it without a message has nothing else that keeps it
+ * awake, and would see it pause again at once where starting takes longer than the idle time.
+ */
+async function beginIdling(trx: Trx, binding: RuntimeBinding, machine: Machine, now: Date): Promise<void> {
+  const session = await getSession(trx, binding, binding.sessionId);
+  if (!session) throw new Error('a connected runtime has no session');
+  const idleDeadlineAt = idleDeadline({
+    lastActivityAt: now,
+    idleTimeoutSeconds: session.effective.idleTimeoutSeconds,
+  });
+  if (idleDeadlineAt > machine.idleDeadlineAt)
+    await updateMachine(trx, binding, machine.id, { idleDeadlineAt });
 }

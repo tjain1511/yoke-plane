@@ -62,6 +62,8 @@ export const ErrorCode = z.enum([
   'harness_sign_in_failed',
   /** The session has no running machine now. */
   'machine_not_running',
+  /** There is no machine to wake, and the files of the last one are gone. A new one has to be asked for. */
+  'machine_gone',
   /** This machine cannot do what was asked for. */
   'not_supported_by_machine',
   /** The harness has no choice of models, or this model has not that effort. */

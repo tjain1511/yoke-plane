@@ -33,3 +33,4 @@ export * from './skills.ts';
 export * from './turn.ts';
 export * from './usage.ts';
 export * from './uuid.ts';
+export * from './wake.ts';

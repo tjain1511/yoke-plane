@@ -8,6 +8,7 @@ import { z } from 'zod';
  *   the key `<turnId>:boot<n>`, so it is never mistaken for the original.
  * - `event.deliver`, key: delivery ID. Enqueued by `raiseEvent`, and run apart from the others.
  * - `vm.start_runtime`, key: ID of the token that the runtime connects with.
+ * - `session.wake`, key: session ID with what is asked of which machine. Only enqueued by the api.
  * - The others, key: machine ID.
  */
 export const JOB_PAYLOADS = {
@@ -17,6 +18,16 @@ export const JOB_PAYLOADS = {
     /** Which try at booting a machine for this turn this is. */
     bootAttempt: z.number().int().positive().default(1),
     /** The request that asked for the turn, for the logs. */
+    requestId: z.uuid().optional(),
+  }),
+  /** A person wants the machine without sending a message. */
+  'session.wake': z.object({
+    sessionId: z.uuid(),
+    /**
+     * Null: only wake what is there. Otherwise a new machine may be made, as long as the newest one is not
+     * newer than this generation. So the job makes one at most, however often it runs.
+     */
+    startAfter: z.number().int().nonnegative().nullable(),
     requestId: z.uuid().optional(),
   }),
   'vm.continue_provision': z.object({ machineId: z.uuid() }),
@@ -39,7 +50,8 @@ export const JOB_PAYLOADS = {
   'vm.rearm_backstop': z.object({ machineId: z.uuid() }),
   /** Also enqueued by the api. The key ends in something new: one that runs may have read the old state. */
   'vm.networks': z.object({ machineId: z.uuid() }),
-  'vm.pause': z.object({ machineId: z.uuid() }),
+  /** `user`: the api has moved it to `pausing` already. */
+  'vm.pause': z.object({ machineId: z.uuid(), reason: z.enum(['idle', 'user']).default('idle') }),
   /** `reason` is `user_ended`, `user_removed` or `moved` from the api, or a `DestroyReason`. */
   'vm.destroy': z.object({ machineId: z.uuid(), reason: z.string() }),
   [EVENT_DELIVERY_JOB]: z.object({ deliveryId: z.uuid() }),
