@@ -1,6 +1,6 @@
 # Current state
 
-_Last updated: 2027-01-01. One section says how the product is now. The evidence log below it keeps what was measured, and when._
+_Last updated: 2027-01-02. One section says how the product is now. The evidence log below it keeps what was measured, and when._
 
 ## State of the product (2027-01-01)
 
@@ -48,6 +48,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
 - A real phone, Safari and Firefox as the browser of a person, a screen reader.
+- Six corrections of 2027-01-02 that have tests and wait for a deployment ([evidence](#2027-01-02--six-findings-of-the-hosted-checks)).
 - Two corrections of 2027-01-01 that have tests and wait for a deployment: **Pause machine**, **Wake machine** and **Start machine** in the lists of sessions, and the words beside what a stop of Antigravity ended.
 
 What each task still lacks is in [tasks.md](tasks.md).
@@ -148,6 +149,19 @@ What each task still lacks is in [tasks.md](tasks.md).
 ## Evidence log
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
+
+### 2027-01-02 · Six findings of the hosted checks
+
+Corrected with a test that failed before, except where it says otherwise. None of it ran on the hosted installation yet.
+
+| Finding | Cause | Now |
+| --- | --- | --- |
+| A terminal right after waking said "The machine could not be reached" | The machine counted as running while the api still held the connection of before the pause. The request went into it once, and was lost with it | Asked for again when the machine connects anew, within 30 s. Found in the code and reproduced in the integration tests, not seen at a provider |
+| "Ended with the machine" asked to send an answered message again | A turn that only waited for background work ended like one at work | It says that what was left running ended |
+| "Send now" with Codex: answered the first request only | The model. With the real CLI 0.179.0 and a stand-in for the model, a message broke off all three ways to wait within 0.2 s, and the model was asked again with the message last | No change in the product. A test of the real CLI holds it (`background.live.test.ts`, not in CI) |
+| **Stop all** with Antigravity: a subagent "finished" with "Waiting for the command to finish." | Its command was stopped first, and the platform ended the waiting subagent as done | Stopped, without a result. Also with the real CLI 1.6.6 and a stand-in for the model |
+| One answer 422 as **Stop all** finished | Two ways to it were found, and the recording does not say which one it was: the page asks for the last lines of a command whose turn has just ended, and ends a process that has just ended | Both are answered |
+| `agent-browser` typed between turns stayed attached | Only the end of a turn or **Take control** detached it | It lets go about 60 s after the last command. With real Chromium on Debian (arm64), `e2e/desktop-browser.sh`: a command of 70 s was left alone, and nothing was attached 55 s after it |
 
 ### 2027-01-02 · Tests that failed now and then
 
