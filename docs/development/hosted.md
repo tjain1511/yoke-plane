@@ -170,8 +170,22 @@ No image has to be prepared. The worker carries the runtime as one file (`YOKE_R
 | Provider | Configuration | Credentials | Image |
 | --- | --- | --- | --- |
 | Daytona | nothing else is required; set `region`, or each machine may be in another country | `apiKey` | Daytona's default (Debian 13). Your own needs a shell, `setpriv`, `setsid`, `flock`, `tar`, `sha256sum`, and curl or wget |
-| AWS EC2 | `region`. The default type is `t3.small` | `accessKeyId`, `secretAccessKey` | Canonical's newest Ubuntu 26.04 server image, found by name. Your own `imageId` must run cloud-init and systemd and have the user `ubuntu` with `sudo` |
+| AWS EC2 | `region`, best the one of this installation. The default type is `t3.small` | `accessKeyId`, `secretAccessKey` | Canonical's newest Ubuntu 26.04 server image, found by name. Your own `imageId` must run cloud-init and systemd and have the user `ubuntu` with `sudo` |
 | Railway | `projectId`; `environment` if it is not `production` | `token` | Railway's default. Your own needs bash, `useradd`, `gzip` and what Daytona's needs |
+
+### Which region
+
+Every key, click and picture of a terminal or a desktop goes from the person to this installation, from there to the machine, and back. The two distances add up, and nothing makes them shorter but a nearer place.
+
+- **Put the installation near the people**, and **machines near the installation**.
+- A new profile starts with the nearest region. The installation measures the way to each region when somebody opens the form (a few connections to public addresses of Amazon, kept for ten minutes; for Daytona and Railway it is an estimate, because they have no address for each region). The form and the page of a profile warn about a region that is 100 ms away or more, and about a profile without one.
+- Existing profiles keep their region. To change it, add a version, check it and enable it; it applies to new machines.
+- At Daytona `earth`, `us` and no region at all mean that Daytona chooses, each time anew. Not every region that it lists can start a Linux machine: the first machine fails then, and says so.
+- The number in the bar of a terminal or desktop opens the parts: you and the server, server and machine, and what the machine itself takes.
+
+Measured on 2027-01-02, from an installation in Asia to its machines, medians: 1 ms in the same region of EC2; 66 to 81 ms to Singapore (Railway); 124 to 133 ms to Europe; 209 to 266 ms to the United States. The way of the person, about 40 ms there, comes on top.
+
+To measure it yourself, with machines of your own account that are destroyed after it: `HOSTED_CHECK=latency HOSTED_REGIONS=<region>,<region> e2e/hosted-live.sh <provider>`.
 
 **Always latest**, a switch for each CLI and off by default, stores `latest` instead of a version: every new machine then installs the newest release at that time. New releases are not tested with the platform, so one that breaks an adapter breaks new sessions. To go back to the tested version, switch it off in a new version of the profile, then check and enable that. It applies to new machines only: a session whose machine already has a release keeps it. Two machines of one profile can have different versions. The worker's log line `runtime started` names what was installed. A CLI whose field is empty is not installed, and saved profiles stay as they are.
 
@@ -235,6 +249,7 @@ Billable, a few cents at most and some turns of your plan. It needs the developm
 | --- | --- | --- |
 | `features` | Permission modes, another model, tokens and limits, and a public repository, in about seven short turns. `HOSTED_MOVE_TO=aws-ec2` also moves the session there and back | Its profiles are called `features …` and are disabled at the end |
 | `private-repository` | Clones `HOSTED_REPOSITORY` at `HOSTED_REPOSITORY_REF` with the fine-grained token `GITHUB_ACCESS_TOKEN` of the environment file, searches the machine for a token, and disconnects the account while the session is open. It only reads at GitHub | For about a second it sets **Owners of repositories** of the organization to a name that does not match, so sessions with other repositories are refused then. It stops when the person already has a git account there |
+| `latency` | How far away machines are: each part of the way, the echo of a key, the pointer and the picture of a desktop. No turn | One profile and one session for each of `HOSTED_REGIONS`, removed after it. `HOSTED_ACCOUNT` names a harness account that is there |
 | `experience` | What a person sees of one session in Chromium: pictures, effort, details, changes, sidebar, a phone's width and a budget | For a few minutes the project has a budget of $0.01 for turns with API keys: **do not run it where such turns matter**. Needs the image of `e2e/gallery`, and a profile (`HOSTED_PROFILE`) and an account (`HOSTED_ACCOUNT`, its label) that are there. It never pushes |
 
 `HOSTED_STEPS=<step>,<step>` with `experience` takes single steps instead: terminals, ports, SSH, the desktop and its browser, files and outputs, repositories, skills, plugins, connections, background work, provider profiles, and what is special about Antigravity. These set no budget. **The comment at the top of `e2e/hosted-live.sh` lists every step** with its turns and what it needs. Remove what a run stored when it was interrupted.

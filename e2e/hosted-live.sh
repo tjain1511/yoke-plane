@@ -20,6 +20,9 @@
 #   HOSTED_CHECK=machine-servers  instead, with claude-code: an MCP server added in a terminal, and the one
 #                       that a public repository names, used by the real model (three turns). Makes the
 #                       profile HOSTED_PROFILE and deletes it
+#   HOSTED_CHECK=latency  instead: how far away machines are, without a turn. HOSTED_REGIONS=<region>,<region>: one
+#                       profile and one session in each, both removed after it. HOSTED_ACCOUNT names a harness
+#                       account that is there. Without HOSTED_REGIONS it only lists the profiles and regions
 #   HOSTED_CHECK=experience  instead: what a person sees, in a real browser: pictures for the model, the effort,
 #                       the sidebar, the details and changes of a session, the brand and a budget. Uses a
 #                       profile (HOSTED_PROFILE, default `features <provider> <harness>`) and an account
@@ -135,7 +138,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
 fi
 
 case ${HOSTED_CHECK:-cloud} in
-  cloud | features | machine-servers) github= ;;
+  cloud | features | machine-servers | latency) github= ;;
   private-repository)
     : "${HOSTED_REPOSITORY:?}" "${HOSTED_REPOSITORY_REF:?}"
     github=GITHUB_ACCESS_TOKEN
@@ -165,6 +168,7 @@ if [ "$harness" = codex ]; then
 else
   names="$names CLAUDE_CODE_OAUTH_TOKEN"
 fi
+if [ -n "${HOSTED_REGIONS+set}" ]; then set -- "$@" -e HOSTED_REGIONS; fi
 for name in $names; do
   export "$name=$(value "$name")"
   set -- "$@" -e "$name"
@@ -177,6 +181,7 @@ exec podman run --rm --init "$@" -e HOSTED_PASSWORD \
   -e "E2E_WEB_URL=$YOKE_HOSTED_URL" -e "HOSTED_PROVIDER=$provider" -e "HOSTED_HARNESS=$harness" \
   -e "HOSTED_IDLE=${HOSTED_IDLE:-}" -e "HOSTED_CONNECTOR_URL=${HOSTED_CONNECTOR_URL:-}" \
   -e "HOSTED_PORT=${HOSTED_PORT:-0}" -e "HOSTED_UPGRADE=${HOSTED_UPGRADE:-0}" \
+  -e "HOSTED_ACCOUNT=${HOSTED_ACCOUNT:-}" \
   -e "HOSTED_MOVE_TO=${HOSTED_MOVE_TO:-}" -e "HOSTED_PROFILE=${HOSTED_PROFILE:-machine-servers check}" \
   -e "HOSTED_REPOSITORY=${HOSTED_REPOSITORY:-}" -e "HOSTED_REPOSITORY_REF=${HOSTED_REPOSITORY_REF:-}" \
   -v "$PWD/e2e/src:/workspace/e2e/src:ro" -v "$PWD/e2e/vitest.hosted.config.ts:/workspace/e2e/vitest.hosted.config.ts:ro" \
