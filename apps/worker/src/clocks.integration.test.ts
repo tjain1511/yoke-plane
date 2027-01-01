@@ -4,6 +4,7 @@ import {
   getApproval,
   listActivities,
   saveActivity,
+  setTurnWaiting,
   touchSession,
   withTenant,
 } from '@yoke/db';
@@ -18,6 +19,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expireApprovals } from './controller/approvals.ts';
 import { clockTick } from './controller/clock.ts';
+import { markLost, withMachine } from './controller/transitions.ts';
 import { enqueue } from './jobs/kinds.ts';
 import {
   BOOT_SECONDS,
@@ -192,6 +194,27 @@ describe('lifetime clock (M1-25)', () => {
     expect(types.indexOf('activity.updated')).toBeGreaterThan(-1);
     expect(types.indexOf('activity.updated')).toBeLessThan(types.indexOf('turn.interrupted'));
   });
+
+  it.each(['expired', 'lost'])(
+    'says of a turn that was answered that only its background work ended: %s',
+    async (how) => {
+      const h = harness();
+      const { sessionId, machine } = await h.runningSession();
+      const turnId = await h.message(sessionId);
+      await h.setTurn(turnId, 'dispatched', 'running');
+      await withTenant(db.app, acme, (trx) =>
+        setTurnWaiting(trx, acme, { turnId, waitingSince: h.clock.now(), stopped: false }),
+      );
+      if (how === 'expired') {
+        h.clock.advance(LIFETIME_SECONDS);
+        await h.tick();
+      } else await withMachine(h.deps, acme, machine.id, (trx, now) => markLost(trx, h.deps, acme, now));
+      const reason = how === 'expired' ? 'machine_expired' : 'machine_lost';
+      expect(await h.turn(turnId)).toMatchObject({ status: 'interrupted', error: reason });
+      const ended = { v: 1, type: 'turn.interrupted', turnId, reason, backgroundOnly: true };
+      expect(await h.events(sessionId)).toContainEqual(ended);
+    },
+  );
 
   it('leaves a message sent after the deadline to the next machine', async () => {
     const h = harness();

@@ -1,4 +1,4 @@
-import type { BudgetScope, InterruptReason, LimitHit, MachineView, PullRequest } from '@yoke/contracts';
+import type { BudgetScope, LimitHit, MachineView, PullRequest } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import {
   Alert,
@@ -104,7 +104,7 @@ export function NoticeView({ notice }: { notice: Notice }) {
     case 'turn_failed':
       return <FailedTurn {...notice} />;
     case 'turn_interrupted':
-      return <Line icon={Info}>{interruptText(notice.reason)}</Line>;
+      return <Line icon={Info}>{interruptText(notice)}</Line>;
     case 'denied':
       return <DeniedNote {...notice} />;
     case 'model_changed':
@@ -416,8 +416,9 @@ function ModelChanged({ model, reasoningEffort, reason }: Extract<Notice, { type
   );
 }
 
-function interruptText(reason: InterruptReason | null): string {
+function interruptText({ reason, backgroundOnly }: Extract<Notice, { type: 'turn_interrupted' }>): string {
   const platform = describeEnd(reason);
+  if (platform && backgroundOnly) return `${platform.label}. What the agent had left running ended with it.`;
   return platform
     ? `This turn was stopped by the platform. ${platform.label}. ${platform.explanation}`
     : 'This turn was stopped.';

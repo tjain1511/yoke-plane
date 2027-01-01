@@ -225,7 +225,13 @@ export type Notice =
   /** With `limit` when a limit of the plan ended it. */
   | { type: 'turn_failed'; turnId: string; error: string; limit?: LimitHit }
   /** `reason` is null when it is not known. */
-  | { type: 'turn_interrupted'; turnId: string; reason: InterruptReason | null }
+  | {
+      type: 'turn_interrupted';
+      turnId: string;
+      reason: InterruptReason | null;
+      /** The agent was done, and only what it had left running was ended. */
+      backgroundOnly?: boolean;
+    }
   | ({ type: 'denied' } & Pick<DeniedPart, 'connector' | 'tool' | 'reason' | 'code'>)
   | ({ type: 'model_changed'; reason: 'user' | 'not_allowed' } & ModelChoice)
   | { type: 'mode_changed'; reason: 'user' | 'not_allowed'; permissionMode: PermissionMode | null }
@@ -629,6 +635,7 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
         type: 'turn_interrupted',
         turnId: event.turnId,
         reason: event.reason ?? null,
+        ...(event.backgroundOnly && { backgroundOnly: true }),
       });
     case 'ports.changed': {
       const next = { ...timeline, portsSeq: seq };

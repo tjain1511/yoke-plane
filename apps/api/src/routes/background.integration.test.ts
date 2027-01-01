@@ -63,6 +63,24 @@ describe('what runs in the background', () => {
     expect((await output(member, 'command-1', '?bytes=99999999')).status).toBe(400);
   });
 
+  it('has the last lines also when the turn ended with the command, as with a stop of everything', async () => {
+    const { session, turnId } = await start('echo ready; sleep 62; true');
+    const output = (query = '') =>
+      member.get<ActivityOutput>(at(session, `turns/${turnId}/activities/command-1/output${query}`));
+    await until(async () => (await output()).body.text === 'ready\n', 'the output');
+    expect((await member.post(at(session, `turns/${turnId}/activities/stop`))).status).toBe(202);
+    await until(async () => {
+      const row = await api.db.owner
+        .selectFrom('turns')
+        .select('ended_at')
+        .where('id', '=', turnId)
+        .executeTakeFirst();
+      return Boolean(row?.ended_at);
+    }, 'the turn to end');
+    expect(await output()).toMatchObject({ status: 200, body: { text: 'ready\n', bytes: 6 } });
+    expect(await output('?bytes=3')).toMatchObject({ status: 200, body: { text: 'dy\n', bytes: 6 } });
+  });
+
   it('is listed by the machine, and ended by the owner alone', async () => {
     const { session, turnId, activity } = await start('sleep 61; true');
     const list = async (browser = member) =>
@@ -76,7 +94,8 @@ describe('what runs in the background', () => {
     expect((await stop(member2)).status).toBe(404);
     expect((await stop(member)).status).toBe(204);
     await until(async () => (await activity())?.status !== 'running', 'the harness to notice');
-    expect(await stop(member)).toMatchObject({ status: 422, body: { error: { code: 'workspace_failed' } } });
+    // It can also end by itself, or with its activity, just before somebody ends it.
+    expect((await stop(member)).status).toBe(204);
     const audited = (await api.audit()).filter(({ action }) => action === 'process.stop');
     expect(audited[0]?.detail).toEqual({ processId: process?.id });
   });

@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type AgentChoice, HarnessEvent } from '@yoke/contracts';
 import { expect, it } from 'vitest';
-import { createAntigravityHarness, createTurnControl } from './index.ts';
+import { createAntigravityHarness, createCodexHarness, createTurnControl } from './index.ts';
 import { type Call, KEY, STANDS } from './testing/cli-stands.ts';
 import { GeminiStub } from './testing/gemini-stub.ts';
+import { ModelStub, type StubPart } from './testing/model-stub.ts';
 import { rule } from './testing/run-fixture.ts';
 
 const choice = (permissionMode: AgentChoice['permissionMode']): AgentChoice => ({
@@ -83,6 +84,66 @@ it.each(Object.keys(STANDS))('%s: no message ends a command, whatever mode it wa
     expect(events.at(-1), story).toMatchObject({ type: 'turn.completed' });
   } finally {
     stand.stop();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});
+
+const LONG = 'touch began; sleep 12; touch done';
+const exec = (script: string): StubPart => ({ tool: 'exec', script });
+const inBackground = `const r = await tools.exec_command(${JSON.stringify({ cmd: LONG, yield_time_ms: 500 })})`;
+/** The ways in which a model of Codex can wait for a command. */
+const WAITS: Record<string, StubPart[]> = {
+  'for a command': [
+    exec(`await tools.exec_command(${JSON.stringify({ cmd: LONG, yield_time_ms: 30_000 })})`),
+  ],
+  'for the output of an earlier command': [
+    exec(`${inBackground}; store('id', r.session_id)`),
+    exec(`await tools.write_stdin({ session_id: load('id'), chars: '', yield_time_ms: 30000 })`),
+  ],
+  'with the tool for waiting': [
+    exec(`// @exec: {"yield_time_ms": 500}\nawait tools.exec_command(${JSON.stringify({ cmd: LONG })})`),
+    { tool: 'wait', args: { cell_id: '1', yield_time_ms: 30_000 } },
+  ],
+};
+it.each(Object.keys(WAITS))('codex: a message breaks off a wait %s', async (way) => {
+  const plan = [...(WAITS[way] ?? [])];
+  const steps = plan.length;
+  const workdir = await mkdtemp(join(homedir(), 'background-'));
+  const made = (name: string) => existsSync(join(workdir, name));
+  const text = 'and the tests?';
+  let asked = 0;
+  /** When the model was asked with the message, whether the command still ran. */
+  let early: boolean | undefined;
+  const model = new ModelStub('openai', (sent) => {
+    asked++;
+    if (sent.includes(text)) early ??= !made('done');
+    return [plan.shift() ?? { text: 'end' }];
+  });
+  const url = await model.start();
+  const adapter = createCodexHarness({ command: ['codex', '-c', `openai_base_url="${url}/v1"`] });
+  const input = {
+    ...{ turnId: 'turn', input: 'go', restore: null, harnessSessionId: null, gatewayUrl: null },
+    ...{ ...choice('auto'), secretEnv: { OPENAI_API_KEY: KEY }, workdir },
+  };
+  const control = createTurnControl();
+  AbortSignal.timeout(60_000).addEventListener('abort', () => {
+    control.interrupt();
+  });
+  try {
+    await adapter.prepare(input);
+    const sending = (async () => {
+      while (asked < steps || !made('began')) await sleep(100);
+      // Until it waits.
+      await sleep(1_000);
+      control.sendMessage({ id: crypto.randomUUID(), text });
+    })();
+    for await (const event of adapter.run(input, control)) HarnessEvent.parse(event);
+    await sending;
+    expect(early).toBe(true);
+    // Nothing ended the command.
+    expect(made('done')).toBe(true);
+  } finally {
+    model.stop();
     await rm(workdir, { recursive: true, force: true });
   }
 });
@@ -203,7 +264,7 @@ it.each(['background_command', 'subagent'] as const)(
         '+ background_command',
         'stop',
         '- cancelled/stopped',
-        stopped === 'subagent' ? '- cancelled/stopped' : '- completed/finished',
+        '- cancelled/stopped',
         'turn.completed',
       ]);
     } finally {

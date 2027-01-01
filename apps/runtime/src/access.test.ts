@@ -365,7 +365,7 @@ describe('a port', () => {
       browserState: undefined,
       onBrowserChange: () => undefined,
       letAgentBrowse: () => undefined,
-      endAgentRequests: () => undefined,
+      turnEnded: () => undefined,
       shellEnv: {},
       offersBrowser: true,
       browserPort: firefox,

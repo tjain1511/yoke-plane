@@ -226,15 +226,16 @@ export interface AccessRequestToMachine {
 }
 
 /**
- * The grants whose browser waits for this machine. Each is returned once: a request that gets lost
- * ends with a timeout, which is better than a token that is sent twice.
+ * The grants whose browser waits for this machine. Each is returned once, and again with `repeat`: for a new
+ * connection of the runtime, because the one before may have lost it. Its token then works next to the last
+ * one, which the machine may be using at this moment, and the grant takes only one of them.
  */
 export async function takeAccessRequests(
   trx: Trx,
   { organizationId, machineId }: RuntimeBinding,
-  now: Date,
+  { now, repeat = false }: { now: Date; repeat?: boolean },
 ): Promise<AccessRequestToMachine[]> {
-  const due = await trx
+  const waiting = trx
     .selectFrom('access_grants')
     .select('id')
     .where('organization_id', '=', organizationId)
@@ -242,19 +243,23 @@ export async function takeAccessRequests(
     // Nothing is dialled for these themselves, only for their connections.
     .where('kind', 'not in', ['page', 'ssh'])
     .where('ended_at', 'is', null)
-    .where('requested_at', 'is', null)
+    .where('machine_token_used_at', 'is', null)
     .where('ticket_used_at', 'is not', null)
     .where('expires_at', '>', now)
     .orderBy('id')
-    .forUpdate()
-    .skipLocked()
-    .execute();
+    .forUpdate();
+  // What the last connection takes at this moment is waited for, and then repeated.
+  const due = await (repeat ? waiting : waiting.where('requested_at', 'is', null).skipLocked()).execute();
   const requests: AccessRequestToMachine[] = [];
   for (const { id } of due) {
     const token = newToken();
     const row = await trx
       .updateTable('access_grants')
-      .set({ requested_at: now, machine_token_hash: hashToken(token) })
+      .set((eb) => ({
+        requested_at: now,
+        machine_token_hash: hashToken(token),
+        machine_token_hash_before: eb.ref('machine_token_hash'),
+      }))
       .where('organization_id', '=', organizationId)
       .where('id', '=', id)
       .returningAll()
@@ -277,7 +282,12 @@ export async function takeAccessMachineToken(
     .set({ machine_token_used_at: now })
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', grantId)
-    .where('machine_token_hash', '=', hashToken(token))
+    .where((eb) =>
+      eb.or([
+        eb('machine_token_hash', '=', hashToken(token)),
+        eb('machine_token_hash_before', '=', hashToken(token)),
+      ]),
+    )
     .where('machine_token_used_at', 'is', null)
     .where('ended_at', 'is', null)
     .where('expires_at', '>', now)

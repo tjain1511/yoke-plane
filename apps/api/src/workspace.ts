@@ -56,6 +56,9 @@ const MAX_OPEN = 24;
 
 const failed = (problem: WorkspaceProblem, message: string) =>
   new ApiError('workspace_failed', message, { details: { problem } });
+/** Whether the machine answered with this problem. */
+export const isProblem = (error: unknown, problem: WorkspaceProblem): boolean =>
+  error instanceof ApiError && error.code === 'workspace_failed' && error.details?.['problem'] === problem;
 
 export const settingsOf = (trx: Trx, tenant: TenantScope, config: ApiConfig, session: Session) =>
   loadSettings(trx, tenant, config, { projectId: session.projectId, userId: session.ownerUserId });

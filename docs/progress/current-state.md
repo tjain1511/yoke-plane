@@ -1,6 +1,6 @@
 # Current state
 
-_Last updated: 2027-01-01. One section says how the product is now. The evidence log below it keeps what was measured, and when._
+_Last updated: 2027-01-02. One section says how the product is now. The evidence log below it keeps what was measured, and when._
 
 ## State of the product (2027-01-01)
 
@@ -48,6 +48,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
 - A real phone, Safari and Firefox as the browser of a person, a screen reader.
+- Six corrections of 2027-01-02 that have tests and wait for a deployment ([evidence](#2027-01-02--six-findings-of-the-hosted-checks)).
 - Two corrections of 2027-01-01 that have tests and wait for a deployment: **Pause machine**, **Wake machine** and **Start machine** in the lists of sessions, and the words beside what a stop of Antigravity ended.
 
 What each task still lacks is in [tasks.md](tasks.md).
@@ -68,10 +69,9 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Streamed text stays in the event log after its message is complete, so a snapshot holds finished answers twice. Dropping it would lose the text of failed and stopped turns.
 - A command that an agent detaches itself, with `&` or `nohup`, is only shown as a process of the machine: no harness reports it. `gpt-6-luna` did that by itself when it was asked for something "in the background".
 - Stop of Antigravity ends everything it runs. The other two end the main agent alone.
-- **A forgotten background command keeps its machine awake** until the longest life of the machine, whatever the idle time is: its turn stays open. Claude Code ends such a command after 30 minutes and tells its model, which may start it again by itself, then for two hours. Codex and Antigravity had no limit within an hour. **Stop all** ends it. At the end the page says "Ended with the machine" and that the turn was stopped while the agent was working, and asks to send the message again, also when the message was answered long before.
-- "Send now" gives `gpt-6-luna` the message at once, but it goes on waiting for the command it runs, and in six of six tries it then answered the first request only.
+- **A forgotten background command keeps its machine awake** until the longest life of the machine, whatever the idle time is: its turn stays open. Claude Code ends such a command after 30 minutes and tells its model, which may start it again by itself, then for two hours. Codex and Antigravity had no limit within an hour. **Stop all** ends it. In sessions from before 2027-01-02 the page then asks to send a message again that was answered.
+- "Send now" gives `gpt-6-luna` the message at once, but it chose to wait again for the command it ran, and in six of six tries it then answered the first request only. Codex does its part: it breaks off the wait and asks the model again with the message last (seen 2027-01-02 with the real CLI and a stand-in for the model).
 - `gpt-6-luna` sometimes declines to start long commands or agents. Asked a second time it does.
-- **Stop all** with Antigravity: a subagent whose command is stopped first can end as "finished", with "Waiting for the command to finish." as its result.
 - Antigravity: the list of models is the same for every login, and one may offer less: then the turn fails and names what the login has. Only Helium and Hydrogen ran with a real login (decision 0033). One stored login was used from servers; what Google does with that over time is not known.
 - Commands that Codex runs on Daytona do not find `node` and `codex` by name (seen 2026-12-30): it runs them with `/bin/sh -lc`, and a login shell takes the `PATH` of the image. They are in `/opt/yoke/harness/bin` and `/opt/yoke/node-<version>/bin`. Not looked at since.
 - The sign-in service reads the words that `agy` 1.6.6 prints. A new version has to be tried first (`packages/harness-adapters/README.md`).
@@ -109,8 +109,8 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Smooth terminals (M7-08): measured on one laptop with an added delay and on Daytona from one place, never with packet loss, on a real phone, or on EC2 and Railway. Prediction covers typing, Backspace and the arrows inside a line; the first key at a new prompt, history, completion and editors take the real time.
 - A one-time SSH name works from anywhere until its grant ends (8 hours by default, decision 0039). The SSH endpoint has no limit per address.
 - Pages of ports share the certificate limit of the default address of an installation. A domain of its own avoids that.
-- The browser of the desktop is Chromium or Chrome on new machines. Machines that have Firefox keep it until they are replaced, and that one still says that it is automated, so a site can refuse a sign-in. The same goes for a machine whose kernel does not allow Chromium's sandbox. At EC2 a pause shuts the machine down, and the browser is not asked first: a sign-in of its last 30 seconds can be lost. A command of `agent-browser` that somebody types in a terminal between two turns stays attached until **Take control** or the end of the next turn.
-- A terminal or desktop that is opened in the first moment after a machine woke can say that the machine could not be reached, when the pause was shorter than about half a minute: it is sent over the connection from before the pause. **Reconnect** opens it. Seen once at Daytona on 2027-01-02, not fixed.
+- The browser of the desktop is Chromium or Chrome on new machines. Machines that have Firefox keep it until they are replaced, and that one still says that it is automated, so a site can refuse a sign-in. The same goes for a machine whose kernel does not allow Chromium's sandbox. At EC2 a pause shuts the machine down, and the browser is not asked first: a sign-in of its last 30 seconds can be lost.
+- The files and changes of a session that are asked for in the first moment after a machine woke can go over the connection from before the pause. Then that question ends after 20 seconds with an error and has to be asked again. Known from the code, not seen.
 - A session that ends while its desktop is open asks for the machine once more, which is refused and only seen in the console. A letter typed right after the first click into a new window of the desktop can be lost.
 - A path in inline code, without a link, is not clickable in a message.
 - If the api stops between a revocation and its audit entry, the log has `access.revoked` without `access.ended` (decision 0018).
@@ -149,6 +149,19 @@ What each task still lacks is in [tasks.md](tasks.md).
 ## Evidence log
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
+
+### 2027-01-02 · Six findings of the hosted checks
+
+Corrected with a test that failed before, except where it says otherwise. None of it ran on the hosted installation yet.
+
+| Finding | Cause | Now |
+| --- | --- | --- |
+| A terminal right after waking said "The machine could not be reached" | The machine counted as running while the api still held the connection of before the pause. The request went into it once, and was lost with it | Asked for again when the machine connects anew, within 30 s. Found in the code and reproduced in the integration tests, not seen at a provider |
+| "Ended with the machine" asked to send an answered message again | A turn that only waited for background work ended like one at work | It says that what was left running ended |
+| "Send now" with Codex: answered the first request only | The model. With the real CLI 0.179.0 and a stand-in for the model, a message broke off all three ways to wait within 0.2 s, and the model was asked again with the message last | No change in the product. A test of the real CLI holds it (`background.live.test.ts`, not in CI) |
+| **Stop all** with Antigravity: a subagent "finished" with "Waiting for the command to finish." | Its command was stopped first, and the platform ended the waiting subagent as done | Stopped, without a result. Also with the real CLI 1.6.6 and a stand-in for the model |
+| One answer 422 as **Stop all** finished | Two ways to it were found, and the recording does not say which one it was: the page asks for the last lines of a command whose turn has just ended, and ends a process that has just ended | Both are answered |
+| `agent-browser` typed between turns stayed attached | Only the end of a turn or **Take control** detached it | It lets go about 60 s after the last command. With real Chromium on Debian (arm64), `e2e/desktop-browser.sh`: a command of 70 s was left alone, and nothing was attached 55 s after it |
 
 ### 2027-01-02 · Tests that failed now and then
 

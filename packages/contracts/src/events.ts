@@ -273,6 +273,8 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     type: z.literal('turn.interrupted'),
     /** Missing in older events, and when the harness stopped by itself. */
     reason: InterruptReason.optional(),
+    /** The main agent had nothing to do any more: no message is unanswered because of this. */
+    backgroundOnly: z.literal(true).optional(),
     cost: TurnCost.optional(),
   }),
   /** After a turn that cost money: a budget is nearly or completely used. Once for each `level`. */

@@ -56,13 +56,14 @@ sleep 600 &
 wait
 `;
 
-async function chromium({ waitMs = 5_000, agent = true } = {}) {
+const NOT_IDLE = { ms: 60_000, isBusy: (): boolean => false };
+async function chromium({ waitMs = 5_000, agent = true, idle = NOT_IDLE } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'yoke-browser-'));
   await mkdir(join(root, 'user'));
   await writeFile(join(root, 'chromium'), STAND_IN, { mode: 0o755 });
   await writeFile(join(root, 'browser'), `ready chromium ${join(root, 'chromium')}\n`);
   const detach = vi.fn();
-  const browser = new SessionBrowser(waitMs, detach);
+  const browser = new SessionBrowser(waitMs, detach, idle);
   browser.agentMayUse = agent;
   onTestFinished(async () => {
     await browser.close();
@@ -121,6 +122,31 @@ it('lets go of it while a person has it, and when the turn is over', async () =>
   detach.mockClear();
   browser.shared.forget();
   expect(detach).toHaveBeenCalledTimes(1);
+});
+
+it('lets go of it a while after the last command when no turn runs', async () => {
+  let busy = true;
+  const { browser, ask, detach } = await chromium({ idle: { ms: 120, isBusy: () => busy } });
+  const later = () => new Promise((resolve) => setTimeout(resolve, 400));
+  const port = await ask({ kind: 'use' });
+  // A command that still waits for a page.
+  await later();
+  expect([browser.shared.state.driving, detach.mock.calls.length]).toEqual([true, 0]);
+  busy = false;
+  await vi.waitFor(() => {
+    expect(detach).toHaveBeenCalledTimes(1);
+  }, 2_000);
+  expect(browser.shared.state.driving).toBe(false);
+  // The browser stays as it is, and the next command attaches again.
+  expect(await ask({ kind: 'use' })).toBe(port);
+  // A turn that begins meanwhile keeps it, however long its agent thinks.
+  browser.turnStarted();
+  await later();
+  await ask({ kind: 'use' });
+  await later();
+  expect([browser.shared.state.driving, detach.mock.calls.length]).toEqual([true, 1]);
+  browser.turnEnded();
+  expect(detach).toHaveBeenCalledTimes(2);
 });
 
 it('has no port where the agent may not use it', async () => {
