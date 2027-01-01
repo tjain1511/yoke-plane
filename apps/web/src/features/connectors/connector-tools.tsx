@@ -187,7 +187,7 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
   const update = useUpdateConnector(slug, connector.id);
   const { scope } = connector;
   // What was chosen last, so that a second choice while the first is on its way keeps it.
-  const policy = (update.isPending && update.variables.policy) || connector.policy;
+  const policy = (update.isPending ? update.variables.policy : undefined) ?? connector.policy;
   const change = (next: Partial<ConnectorPolicy>) => {
     update.mutateAsync({ policy: { ...policy, ...next } }).catch(notChanged);
   };
