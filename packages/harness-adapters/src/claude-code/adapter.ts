@@ -13,12 +13,14 @@ import { fileLogin, missingLogin } from '../cli/login.ts';
 import type { CliHarnessOptions } from '../cli/options.ts';
 import { runCliTurn } from '../cli/run-turn.ts';
 import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
+import { asideNote, bringBack, setAside } from '../cli/set-aside.ts';
 import { cliVersion } from '../cli/version.ts';
 import { CLAUDE_CODE_MODELS } from './models.ts';
 import { adoptOldConfig, configEnv, ownServers, planned, planTurn, withoutVariables } from './own-servers.ts';
 import { deliver } from './connectors.ts';
 import { HOOK_EVENTS, NATIVE_PLUGINS, writeNativePlugins } from './plugins.ts';
 import { connectClaudeCode, contentOf, QUESTIONS } from './protocol.ts';
+import { type RepositorySettings, SETTINGS_FILES } from './repository-settings.ts';
 import { secretsOf } from './server-entry.ts';
 import { claudeCodeServerSignIns } from './server-sign-ins.ts';
 
@@ -32,49 +34,65 @@ const GOVERNED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'WebFet
 /** Built-in tools that only organise work or ask people; what they lead to is governed. */
 const HELPER_TOOLS = ['Task', 'TaskStop', 'Skill', 'ToolSearch', QUESTIONS];
 
+/** What a turn was given beside its own: servers of the harness, and settings of the repository. */
+interface Given {
+  own: readonly string[];
+  repository: RepositorySettings;
+  /** What the agent has to know of them. Not in the message, which can be a command. */
+  note: string[];
+}
+
+/** In every mode. Neither asks anybody, and a repository can bring both. */
+const NOTHING_RUNS = {
+  // Those of agents and skills too. The hooks of plugins are not among them: the platform runs those.
+  disableAllHooks: true,
+  // A skill can have commands in its text that run when it is opened.
+  disableSkillShellExecution: true,
+};
+
 /** Leaves every decision to the platform, whatever the settings of a repository say. */
-const askAboutAll = (turn: TurnContext, own: readonly string[]) => ({
+const askAboutAll = (turn: TurnContext, { own, repository }: Given) => ({
+  ...repository,
   // `ask` beats every `allow`.
   permissions: {
+    ...repository.permissions,
     ask: [
+      ...(repository.permissions?.ask ?? []),
       ...GOVERNED_TOOLS,
       'mcp__yoke',
       ...[...pluginServers(turn, KIND).map(({ key }) => key), ...own].map((server) => `mcp__${server}`),
     ],
   },
-  // Hooks run commands without asking.
-  disableAllHooks: true,
-  // A skill can have commands in its text that run when it is opened. Those of a repository too.
-  disableSkillShellExecution: true,
+  ...NOTHING_RUNS,
 });
 
 /** For a mode in which the platform decides about everything. */
 const asking = (
   turn: TurnContext,
   permissionMode: PermissionMode,
-  own: readonly string[],
+  given: Given,
 ): { mode: string; settings: JsonObject } =>
   permissionMode === 'plan'
     ? // Without it a model would decide what is safe while planning.
-      { mode: 'plan', settings: { ...askAboutAll(turn, own), useAutoModeDuringPlan: false } }
-    : { mode: 'manual', settings: askAboutAll(turn, own) };
+      { mode: 'plan', settings: { ...askAboutAll(turn, given), useAutoModeDuringPlan: false } }
+    : { mode: 'manual', settings: askAboutAll(turn, given) };
 
 /** How a turn is told what it may do. Nothing asks in `bypassPermissions`, except where a repository says so. */
-function permissionArgs(turn: TurnInput, own: readonly string[]): string[] {
+function permissionArgs(turn: TurnInput, given: Given): string[] {
   // Claude Code refuses to start in this mode as root. It then asks, and the rules allow.
   const { mode, settings } =
     runsUnattended(turn) && process.getuid?.() !== 0
-      ? { mode: 'bypassPermissions', settings: {} }
-      : asking(turn, turn.permissionMode, own);
+      ? { mode: 'bypassPermissions', settings: { ...given.repository, ...NOTHING_RUNS } }
+      : asking(turn, turn.permissionMode, given);
   return ['--permission-mode', mode, '--settings', JSON.stringify(settings)];
 }
 
 /** What tells a process that runs to go on with another choice. The next step is the first to have it. */
 const change =
-  (turn: TurnContext, own: readonly string[]) =>
+  (turn: TurnContext, given: Given) =>
   ({ model, reasoningEffort, permissionMode }: AgentChoice): JsonObject[] => {
     // Never back to `bypassPermissions`: where nothing is held back, the rules answer with the same.
-    const { mode, settings } = asking(turn, permissionMode, own);
+    const { mode, settings } = asking(turn, permissionMode, given);
     return [
       { subtype: 'set_model', model: model ?? 'default' },
       { subtype: 'apply_flag_settings', settings: { ...settings, effortLevel: reasoningEffort } },
@@ -173,6 +191,8 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
       await writeSkills(turn, SKILLS);
       const home = harnessHome(turn, KIND);
       await adoptOldConfig(home);
+      // A turn before this one may have had no end.
+      await bringBack(turn, KIND);
       const plan = await planTurn(turn);
       const others = plan.used.flatMap(({ name, definition }) =>
         isRemote(definition) ? [] : [{ name, ...definition }],
@@ -192,21 +212,27 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
           ...{ kind: KIND, configFile: MCP_CONFIG, reads: reads(turn), skills: SKILLS },
           loginVariables: LOGIN_VARIABLES,
           // Nobody needs them between two turns.
-          cleanUp: () => deliver(turn, []),
+          cleanUp: async () => {
+            await deliver(turn, []);
+            await bringBack(turn, KIND);
+          },
           secretsOf,
         },
         async ({ text, hooks }) => {
           if (!LOGIN_VARIABLES.some((name) => turn.secretEnv[name])) missingLogin(NAME, LOGIN_VARIABLES);
-          const content = await contentOf(turn.images, text);
           const servers = await planned(turn);
           const { connectors = [] } = turn;
           const own = [
             ...servers.filter(({ state }) => state === 'new').map(({ name }) => name),
             ...connectors.map(({ name }) => name),
           ];
+          // The last thing before the CLI starts.
+          const { paths, known } = await setAside(turn, SETTINGS_FILES);
+          const given = { own, repository: known, note: asideNote(paths) };
+          const content = await contentOf(turn.images, text);
           return {
             name: NAME,
-            args: args(turn, own),
+            args: args(turn, given),
             login: fileLogin(
               {
                 ...turn.secretEnv,
@@ -218,7 +244,7 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
             connect: (io) =>
               connectClaudeCode(io, content, {
                 ...{ hooks, events: nativeEvents(turn), permissionMode: turn.permissionMode },
-                ...{ savesPlan: savesPlan(turn), change: change(turn, own) },
+                ...{ savesPlan: savesPlan(turn), change: change(turn, given) },
                 servers,
                 connectors: {
                   connectors,
@@ -238,13 +264,13 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
   };
 }
 
-const args = (turn: TurnInput, own: readonly string[]): string[] => {
+const args = (turn: TurnInput, given: Given): string[] => {
   const { harnessSessionId, model, reasoningEffort } = turn;
   return [
     '-p',
     ...['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
     '--include-partial-messages',
-    ...['--permission-prompt-tool', 'stdio', ...permissionArgs(turn, own)],
+    ...['--permission-prompt-tool', 'stdio', ...permissionArgs(turn, given)],
     // Leaves out tools that act on the user's cloud account or need a process that outlives the turn.
     ...['--tools', [...GOVERNED_TOOLS, ...HELPER_TOOLS].join(',')],
     ...['--mcp-config', join(harnessHome(turn, KIND), MCP_CONFIG), '--strict-mcp-config'],
@@ -252,6 +278,7 @@ const args = (turn: TurnInput, own: readonly string[]): string[] => {
       '--plugin-dir',
       join(harnessHome(turn, KIND), NATIVE_PLUGINS, name),
     ]),
+    ...given.note.flatMap((note) => ['--append-system-prompt', note]),
     // Always given: a resumed session would go on with the model of its last turn, but not its effort.
     ...['--model', model ?? 'default'],
     ...(reasoningEffort === null ? [] : ['--effort', reasoningEffort]),

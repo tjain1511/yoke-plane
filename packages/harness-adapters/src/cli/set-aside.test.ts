@@ -11,7 +11,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bringBack, repositoryServersOf, setAside } from './repository.ts';
+import type { HarnessPlace } from '../adapter.ts';
+import { PROGRAM_FILES, repositoryServersOf } from '../antigravity/repository.ts';
+import { bringBack as undo, setAside as take } from './set-aside.ts';
+
+const setAside = async (place: HarnessPlace) => (await take(place, PROGRAM_FILES)).paths;
+const bringBack = (place: HarnessPlace) => undo(place, PROGRAM_FILES.kind);
 
 const directories: string[] = [];
 afterEach(() => {

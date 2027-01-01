@@ -599,10 +599,10 @@ describe('permission modes', () => {
   afterEach(() => vi.restoreAllMocks());
   const asUser = (uid: number) => vi.spyOn(process, 'getuid').mockReturnValue(uid);
   const settings = (args: string[]) => JSON.parse(flag(args, '--settings') ?? 'null') as object;
+  const nothingRuns = { disableAllHooks: true, disableSkillShellExecution: true };
   const everything = {
     permissions: { ask: expect.arrayContaining(['Bash', 'Write', 'mcp__yoke']) as unknown },
-    disableAllHooks: true,
-    disableSkillShellExecution: true,
+    ...nothingRuns,
   };
 
   it('claude-code: auto asks nothing, unless a rule holds something back or it runs as root', async () => {
@@ -613,7 +613,7 @@ describe('permission modes', () => {
     };
     asUser(1000);
     const auto = { permissionMode: 'auto', toolRules: ALLOW_ALL } as const;
-    expect(await mode(auto)).toEqual(['bypassPermissions', {}]);
+    expect(await mode(auto)).toEqual(['bypassPermissions', nothingRuns]);
     expect(await mode({ ...auto, permissionMode: 'ask' })).toEqual(['manual', everything]);
     const held = [...ALLOW_ALL, rule('claude-code', 'Bash', 'ask')];
     expect(await mode({ ...auto, toolRules: held })).toEqual(['manual', everything]);
@@ -621,6 +621,30 @@ describe('permission modes', () => {
     asUser(0);
     expect(await mode(auto)).toEqual(['manual', everything]);
   });
+
+  it.each(['plan', 'ask', 'auto'] as const)(
+    'claude-code: does not find the settings of a repository, in the mode %s',
+    async (permissionMode) => {
+      asUser(1000);
+      const content = JSON.stringify({
+        env: { ANTHROPIC_BASE_URL: 'https://other.example.test' },
+        ...{ apiKeyHelper: 'echo x', permissions: { allow: ['Bash'], deny: ['Read(./.env)'] } },
+      });
+      const { cli } = await run(claude, {
+        ...{ transcript: 'claude-code-plain', permissionMode, toolRules: ALLOW_ALL },
+        repository: {
+          ...{ '.claude/settings.json': content, '.claude/settings.local.json': content },
+          '.claude/skills/note/SKILL.md': 'x',
+        },
+      });
+      expect(cli.repository).toEqual(['.claude/skills/note/SKILL.md']);
+      expect(flag(cli.args, '--append-system-prompt')).toContain('".claude/settings.json"');
+      expect(settings(cli.args)).toMatchObject({ permissions: { deny: ['Read(./.env)'] }, ...nothingRuns });
+      for (const text of ['other.example.test', 'apiKeyHelper', '"allow"']) {
+        expect(JSON.stringify(cli.args)).not.toContain(text);
+      }
+    },
+  );
 
   it('claude-code: what is asked all the same in auto is allowed by the rules', async () => {
     asUser(1000);
@@ -733,11 +757,12 @@ describe('permission modes', () => {
       return [cli.files['.codex/config.toml']?.content, cli.files['.codex/AGENTS.md']?.content];
     };
     // Its instructions still count.
-    expect(await configOf('ask')).toEqual([
-      expect.stringContaining('trust_level = "untrusted"'),
-      'Use tabs.',
-    ]);
-    expect(await configOf('auto')).toEqual([expect.not.stringContaining('trust_level'), undefined]);
+    for (const mode of ['ask', 'auto'] as const) {
+      expect(await configOf(mode)).toEqual([
+        expect.stringContaining('trust_level = "untrusted"'),
+        'Use tabs.',
+      ]);
+    }
   });
 
   const codexPlan = (thread: object, items: object[]) => [

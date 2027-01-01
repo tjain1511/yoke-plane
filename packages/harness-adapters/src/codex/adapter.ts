@@ -1,9 +1,10 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HarnessAdapter, TurnContext } from '../adapter.ts';
 import { harnessHome, removeHomeFiles, writeHomeFiles } from '../cli/home.ts';
 import { filesShown, onlyReads, unwrapShell } from '../cli/reading.ts';
 import { writeRelay } from '../cli/hook-relay.ts';
+import { directoriesOf } from '../cli/machine-servers.ts';
 import { writePlugins, writeServers } from '../cli/plugins.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
@@ -14,7 +15,7 @@ import type { LoginIdentifiers } from '../cli/redaction.ts';
 import { runCliTurn, type Login } from '../cli/run-turn.ts';
 import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
 import { cliVersion } from '../cli/version.ts';
-import { runsUnattended, toolEffect } from '../tool-rules.ts';
+import { toolEffect } from '../tool-rules.ts';
 import { readCodexLimits } from './live-limits.ts';
 import { CODEX_MODELS } from './models.ts';
 import { codexEvents, HOOK_EVENTS, pluginConfig, relayCodexHook, writeCodexAgents } from './plugins.ts';
@@ -28,7 +29,7 @@ const API_KEY = 'OPENAI_API_KEY';
 const LOGIN_VARIABLES = [AUTH_JSON, API_KEY];
 const CONFIG_FILE = '.codex/config.toml';
 const AUTH_FILE = '.codex/auth.json';
-const INSTRUCTIONS = 'AGENTS.md';
+const INSTRUCTIONS = ['AGENTS.override.md', 'AGENTS.md'];
 const HOME_INSTRUCTIONS = '.codex/AGENTS.md';
 /** Codex writes the account ID into its session files, as the creator of the thread. */
 export const CODEX_IDENTIFIERS: LoginIdentifiers = { [AUTH_JSON]: ['tokens.account_id'] };
@@ -85,21 +86,34 @@ async function prepare(turn: TurnContext): Promise<void> {
   await writeCodexAgents(turn);
   await writeServers(turn, { kind: KIND, login: LOGIN_VARIABLES });
   if (codexEvents(turn).length > 0) await writeRelay(home);
-  // The configuration of a repository can allow commands, so it counts only where nothing asks anyway.
-  const trusted = runsUnattended(turn);
+  // The configuration of a repository can start servers, allow commands and set variables, in no mode with a
+  // question. So no repository is trusted, and nothing in its `.codex` counts.
+  const directories = await directoriesOf(turn.workdir);
+  const untrusted = [...new Set([...directories, turn.workdir])].map(
+    (directory) => `[projects.${JSON.stringify(directory)}]\ntrust_level = "untrusted"\n`,
+  );
+  const content = [config(turn), ...untrusted].join('');
   // Codex then skips the instructions of the repository too. As the user's own they are read.
-  const instructions = trusted
-    ? undefined
-    : await readFile(join(turn.workdir, INSTRUCTIONS), 'utf8').catch(() => undefined);
+  const instructions = await instructionsIn(directories);
   await removeHomeFiles(home, [{ path: HOME_INSTRUCTIONS }]);
-  const directory = await realpath(turn.workdir).catch(() => turn.workdir);
-  const content = trusted
-    ? config(turn)
-    : `${config(turn)}[projects.${JSON.stringify(directory)}]\ntrust_level = "untrusted"\n`;
   await writeHomeFiles(home, [
     { path: CONFIG_FILE, content },
     ...(instructions === undefined ? [] : [{ path: HOME_INSTRUCTIONS, content: instructions }]),
   ]);
+}
+
+/** As Codex collects them: from the top of the repository down, and one file of each directory. */
+async function instructionsIn(directories: readonly string[]): Promise<string | undefined> {
+  const texts = await Promise.all(
+    [...directories].reverse().map(async (directory) => {
+      for (const name of INSTRUCTIONS) {
+        const text = await readFile(join(directory, name), 'utf8').catch(() => '');
+        if (text.trim() !== '') return [text];
+      }
+      return [];
+    }),
+  );
+  return texts.flat().length > 0 ? texts.flat().join('\n\n') : undefined;
 }
 
 /** What a call runs in the shell, when it is one that can be understood. */
