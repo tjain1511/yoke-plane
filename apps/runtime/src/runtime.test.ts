@@ -158,6 +158,7 @@ describe('turns', () => {
       access: ['port'],
       images: true,
       activities: true,
+      messages: true,
       workspace: 2,
       skills: true,
       plugins: true,
@@ -185,6 +186,38 @@ describe('turns', () => {
     expect(reply(await plane.turnEnd(T1))).toEqual(['Model: fake-deep, effort: high']);
     plane.startTurn(T2, '/model');
     expect(reply(await plane.turnEnd(T2))).toEqual(['Model: default, effort: default']);
+  });
+
+  it('takes a message for the turn that runs, and stops its main agent alone', async () => {
+    const messageId = '0193f3a0-0000-7000-8000-0000000000aa';
+    const seen: string[] = [];
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq, event }, p) => {
+        p.ack(turnId, seq);
+        if (event.type === 'activity.started') {
+          p.send({ type: 'turn.interrupt', turnId, keepBackground: true });
+          p.send({
+            type: 'activity.message',
+            turnId,
+            activityId: 'agent-1',
+            messageId: T2,
+            text: 'Be quick',
+          });
+        }
+        if (event.type === 'agent.state') {
+          seen.push(event.stopped ? 'stopped' : event.state);
+          if (event.stopped) p.send({ type: 'turn.message', turnId, messageId, text: 'Something else' });
+        }
+        if (event.type === 'message.taken') seen.push(event.messageId);
+        if (event.type === 'activity.message') seen.push(event.text);
+      },
+    });
+    await startRuntime(plane);
+    plane.startTurn(T1, '/agent {"title":"Look","do":[{"wait":1},"one"]}\n/slow 600');
+    await plane.turnEnd(T1);
+    expect(seen[0]).toBe('stopped');
+    expect(seen).toContain(messageId);
+    expect(seen).toContain('Told: Be quick');
   });
 
   it('stops one activity, and does not wait for commands when a message waits', async () => {

@@ -318,7 +318,7 @@ export class Runtime {
         break;
       case 'approval.resolve':
         if (this.#active?.turnId === frame.turnId) {
-          this.#active.control.resolveApproval(frame.approvalId, frame.decision);
+          this.#active.control.resolveApproval(frame.approvalId, frame.decision, frame.answers);
         }
         break;
       case 'turn.finish':
@@ -328,7 +328,19 @@ export class Runtime {
         if (this.#active?.turnId === frame.turnId) this.#active.control.stopActivity(frame.activityId);
         break;
       case 'turn.interrupt':
-        if (this.#active?.turnId === frame.turnId) this.#active.control.interrupt();
+        if (this.#active?.turnId !== frame.turnId) break;
+        if (frame.keepBackground) this.#active.control.pause();
+        else this.#active.control.interrupt();
+        break;
+      case 'turn.message':
+        if (this.#active?.turnId === frame.turnId) {
+          this.#active.control.sendMessage({ id: frame.messageId, text: frame.text });
+        }
+        break;
+      case 'activity.message':
+        if (this.#active?.turnId === frame.turnId) {
+          this.#active.control.messageActivity(frame.activityId, { id: frame.messageId, text: frame.text });
+        }
         break;
       case 'credentials.result':
         this.#asking.get(frame.requestId)?.(frame.result);
