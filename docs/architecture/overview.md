@@ -1,6 +1,6 @@
 # Architecture overview
 
-Yoke Plane is a multi-organization control plane for coding-agent sessions. A user opens a session in the dashboard; the platform gives that session its own isolated VM, runs a chosen agent harness inside it, streams the conversation back, and tears the VM down on a schedule the platform controls. Harnesses, compute providers and tool connectors are all pluggable.
+Yoke Plane is a multi-organization control plane for coding-agent sessions. A user opens a session in the web app; the platform gives that session its own isolated VM, runs a chosen agent harness inside it, streams the conversation back, and tears the VM down on a schedule the platform controls. Harnesses, compute providers, git hosts and tool connectors are pluggable.
 
 This document is the entry point. Details live in:
 
@@ -12,7 +12,7 @@ This document is the entry point. Details live in:
 - [infrastructure.md](infrastructure.md) — containers, Compose, deployment, observability
 - [decisions/](decisions/) — Architecture Decision Records
 
-The original brief ([../Managed-Agents-Architecture.md](../Managed-Agents-Architecture.md)) states the product intent. Where this set and the brief differ, this set records what is being built and the ADRs say why.
+The [original brief](../Managed-Agents-Architecture.md) states the intent from before development. Where it differs, this set describes what is built, and the decision records say why.
 
 ## What measurements fixed
 
@@ -44,6 +44,7 @@ flowchart LR
         api[api · HTTP + SSE]
         worker[worker · session controller]
         gw[gateway · MCP connector gateway]
+        signin[sign-in · vendors' programs, optional]
         db[(PostgreSQL)]
     end
 
@@ -55,12 +56,17 @@ flowchart LR
 
     cp[(Compute provider API)]
     up[(Upstream MCP servers)]
+    git[(Git host)]
+    src[(Vault, AWS)]
     llm[(Model provider)]
 
     user --> web --> api
     ext --> api
     api <--> idp
     api <--> db
+    api --> signin --> llm
+    api --> git
+    api --> src
     worker <--> db
     gw <--> db
     worker --> cp
@@ -68,24 +74,27 @@ flowchart LR
     rt == outbound WebSocket ==> api
     rt --> h --> llm
     h --> tools
+    rt -- clone, push --> git
     h -- MCP over HTTP --> gw --> up
-    user -. terminal, relayed by the api .-> api
-    rt -. second WebSocket for each terminal .-> api
+    user -. terminal, port, SSH, desktop .-> api
+    rt -. one more WebSocket for each of them .-> api
 ```
 
-Solid arrows are request paths. The double arrow is the control connection between a VM and the control plane. A terminal or port adds one of its own. The VM opens all of them. The control plane never needs an inbound route to a VM.
+Solid arrows are request paths. The double arrow is the control connection between a VM and the control plane. A terminal, a port, an SSH channel or a desktop adds one of its own. The VM opens all of them. The control plane never needs an inbound route to a VM.
 
 ## Request paths in one paragraph each
 
-**Sign-in.** The SPA redirects to the organization's OIDC provider through the api. The api verifies the ID token, finds or creates the user, resolves memberships, and sets an HTTP-only session cookie. Every later request carries the active organization; the api rechecks membership and role each time.
+**Sign-in.** The SPA redirects through the api to the OIDC provider of the installation. The api verifies the ID token, finds or creates the user, resolves memberships, and sets an HTTP-only session cookie. Every later request carries the active organization; the api rechecks membership and role each time.
 
-**A message.** The SPA posts a message to a session. The api appends it to the session's ordered history in PostgreSQL inside the same transaction that enqueues a `turn` job, and returns. The worker picks the job up, makes sure the session has a running VM (provisioning or resuming if needed), and sends the turn to the in-VM runtime over its WebSocket. The runtime drives the harness and streams events back; the api persists them to the session's event log and fans them out over SSE to any connected browser.
+**A message.** The SPA posts a message to a session. The api appends it to the session's ordered history in PostgreSQL inside the same transaction that enqueues a `turn` job, and returns. The worker picks the job up, makes sure the session has a running VM (provisioning or resuming if needed), and tells the api, which sends the turn to the in-VM runtime over its WebSocket. The runtime drives the harness and streams events back; the api persists them to the session's event log and fans them out over SSE to any connected browser.
 
 **A tool call.** The harness calls a connector through the gateway's session-scoped URL. The gateway resolves the session to its organization, user and policy, asks for approval if policy requires it (an approval record the dashboard shows and the user answers), attaches the user's own upstream credential, forwards the call, and writes an audit entry.
 
-**A terminal.** The SPA asks for a grant and opens a WebSocket with its single-use ticket. The api asks the runtime to dial a second WebSocket for it and passes bytes between the two. When the grant, session, machine, sign-in, role or setting changes, the api is notified and closes both.
+**A terminal, a port, SSH or the desktop.** The SPA asks for a grant and opens a WebSocket with its single-use ticket. The api asks the runtime to dial a second WebSocket for it and passes bytes between the two. Pages of ports arrive at host names of their own, and SSH at a port of its own, but both take the same way. When the grant, session, machine, sign-in, role or setting changes, the api is notified and closes both ends.
 
-**A repository.** A person connects an account of a git host; its tokens go to the secret store. A session names a repository, which the runtime clones before the first turn. Whenever git needs to sign in, a helper asks the runtime, and that the api, which checks everything again and gives out a token, for that one repository where the host can do that. The session works on a branch of its own. The runtime reports what changed, and commits and pushes when the owner asks; the api opens the pull request.
+**A repository.** A person connects an account of a git host; its tokens go to the secret store. A session names up to ten repositories, which the runtime clones side by side before the first turn. Whenever git needs to sign in, a helper asks the runtime, and that the api, which checks everything again and gives out a token, for that one repository where the host can do that. The session works on a branch of its own. The runtime reports what changed, and commits and pushes when the owner asks; the api opens the pull request.
+
+**Skills, plugins and connections.** They are records of the platform. For each turn the api names the versions of the skills and plugins, which the runtime fetches and the harness adapter writes where its CLI looks. Connections are read from Vault or AWS at the same moment and given to that turn only. A connection that fails is left out, and the conversation says so, unless it is marked as needed.
 
 **Idle and expiry.** The worker's clock loop reads sessions whose idle or lifetime deadline has passed, as computed from platform-recorded activity, and pauses or destroys their VMs through the compute adapter. A reconciler compares what the database says should exist with what each provider reports and repairs differences in both directions.
 
@@ -98,6 +107,6 @@ Solid arrows are request paths. The double arrow is the control connection betwe
 5. **Offline first.** Fake harness, fake provider and a local identity provider run the whole product on one machine with no cloud account. Billable adapters require an explicit profile and budget.
 6. **One PostgreSQL, until measurement says otherwise.** Data, queue, idempotency and audit live in one database. See [ADR 0003](decisions/0003-postgres-as-queue-and-store.md).
 
-## Scope by milestone
+## What is not built
 
-The roadmap is in [../product/roadmap.md](../product/roadmap.md). The architecture here covers the whole product; sections that describe components not yet built are marked **Planned** with the milestone that delivers them. [../progress/current-state.md](../progress/current-state.md) says what exists today.
+This set describes what exists. What is only intended says so where it stands: the [production topology](infrastructure.md#production-topology-target), a prepared image for session machines, traces, and sign-in rules of a single organization. [Current state](../progress/current-state.md) says what was verified and where, and the [roadmap](../product/roadmap.md) what is open.

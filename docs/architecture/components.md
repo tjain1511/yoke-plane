@@ -5,8 +5,8 @@
 | Service | Path | Responsibility | Talks to |
 | --- | --- | --- | --- |
 | **web** | `apps/web` | Single-page dashboard. No business rules; renders what the api returns. | api |
-| **api** | `apps/api` | Authentication, tenancy context, REST resources, SSE streams, webhook ingress, runtime WebSocket endpoint, relay for terminals and ports. Stateless, except for the sockets it holds. | PostgreSQL, identity provider |
-| **worker** | `apps/worker` | Session controller: job consumer, provisioning, turn dispatch, idle and lifetime clocks, reconciliation. Stateless; several may run. | PostgreSQL, compute provider APIs |
+| **api** | `apps/api` | Authentication, tenancy context, REST resources, SSE streams, webhook ingress, the management MCP endpoint, runtime WebSocket endpoint, relay for terminals, ports, SSH and desktops. Gives out the secrets of a turn. Stateless, except for the sockets it holds. | PostgreSQL, identity provider, git hosts, Vault and AWS, sign-in |
+| **worker** | `apps/worker` | Session controller: job consumer, provisioning, turn dispatch, idle and lifetime clocks, reconciliation, delivery of events to subscribers. Stateless; several may run. | PostgreSQL, compute provider APIs, subscribers |
 | **gateway** | `apps/gateway` | MCP connector gateway: session-scoped endpoint, tool catalogue, policy, approvals, upstream credentials, audit. | PostgreSQL, upstream MCP servers |
 | **sign-in** | `apps/sign-in` | Runs the vendors' own programs: to sign in, which connects a subscription, and to read the limits of a plan ([ADR 0032](decisions/0032-harness-sign-in.md), [0029](decisions/0029-live-limits.md)). Optional. Has no key, no database and no route from outside; only the api reaches it. | the vendors, through their programs |
 | **runtime** | `apps/runtime` | Runs inside each session VM. Dials out to the api, runs harness turns, relays events, approvals and interrupts. Holds no long-lived secrets. | api (outbound only), local harness CLI |
@@ -24,29 +24,31 @@ packages/
   harness-adapters   One adapter per harness + the fake harness. Runs inside the runtime.
   compute-adapters   One adapter per provider + the local provider. Runs inside the worker.
   git-hosts          One implementation per git host (GitHub, GitLab): signing in, listing repositories, credentials, pull requests. Used by the api.
-  secrets            SecretStore interface, envelope-encrypted PostgreSQL implementation; Vault implementation later.
+  secrets            SecretStore interface with the envelope-encrypted PostgreSQL implementation, the identity of the installation,
+                     and the sources of secrets for sessions (typed in, Vault, AWS, WireGuard).
+  oauth              The OAuth client for connectors and git hosts: discovery, registration, PKCE, renewal.
   ui                 The component system (Radix primitives, Tailwind, our theme tokens) used by web.
   testing            Fixtures, builders, throwaway-database helpers.
 ```
 
-Dependency rule, enforced by lint: `domain` imports nothing but `contracts`. `db`, `secrets`, adapters import `domain` and `contracts`. Apps import packages. Packages never import apps. `web` imports only `contracts` and `ui`.
+Dependency rule: `domain` imports nothing but `contracts`, packages never import apps, and `web` imports only `contracts` and `ui`. Lint checks the first; for the others the `package.json` of each package lists what it may import. The diagram leaves out `config`, which reads the environment.
 
 ```mermaid
 flowchart BT
-    contracts
     domain --> contracts
     db --> domain
-    secrets --> domain
-    harness[harness-adapters] --> domain
+    secrets --> db
+    oauth --> secrets
+    githosts[git-hosts] --> oauth
+    harness[harness-adapters] --> contracts
     compute[compute-adapters] --> domain
-    ui
-    githosts[git-hosts] --> contracts
-    api --> db & secrets & domain & githosts
-    worker --> db & secrets & compute & domain
-    gateway --> db & secrets & domain
-    runtime --> harness & contracts
-    signin[sign-in] --> harness & contracts
-    web --> contracts & ui
+    ui --> contracts
+    api --> githosts & harness & compute
+    worker --> secrets & compute
+    gateway --> oauth
+    runtime --> harness & domain
+    signin[sign-in] --> harness
+    web --> ui
 ```
 
 ## Compute adapter
@@ -55,7 +57,7 @@ A compute adapter makes and destroys isolated machines. It does not run turns. A
 
 ```ts
 interface ComputeAdapter {
-  readonly kind: string;                    // 'daytona' | 'local' today; 'aws-ec2' and 'railway' planned
+  readonly kind: string;                    // 'daytona' | 'aws-ec2' | 'railway' | 'local'
   // Every call takes the provider context: the profile and its credentials, resolved for this call.
   capabilities(ctx: ProviderContext): Promise<ComputeCapabilities>;
   validateProfile(ctx: ProviderContext): Promise<ProfileValidation>;   // never provisions
@@ -78,6 +80,9 @@ interface ComputeAdapter {
   // same token is left alone. The only "exec" the platform asks of a provider.
   bootstrap(ctx, ref, boot: RuntimeBootstrap):
     Promise<{ started: boolean; timings: Record<string, number>; waitedFor?: string[] }>;
+
+  // Only with capabilities.privateNetworks: puts the machine in exactly these WireGuard networks.
+  joinNetworks?(ctx, ref, networks: PrivateNetwork[]): Promise<NetworkReport[]>;
 }
 
 interface ProviderContext {
@@ -96,6 +101,7 @@ interface ComputeCapabilities {
   desktop: boolean;
   idempotency: 'key' | 'unique-name' | 'none';
   maxCpu: number; maxMemoryMib: number;
+  harnesses: string[] | null;                // CLIs that new machines have; null: only the image knows
 }
 ```
 
@@ -114,7 +120,8 @@ A harness adapter runs inside the runtime and turns one harness CLI into a commo
 ```ts
 interface HarnessAdapter {
   readonly kind: string;                       // 'claude-code' | 'codex' | 'antigravity' | 'fake'
-  capabilities(): HarnessCapabilities;         // liveApproval, interrupt, resume, authModes, permissionModes
+  capabilities(): HarnessCapabilities;         // liveApproval, interrupt, resume, authModes, permissionModes,
+                                               // images, plugins, background
   models(): ModelCatalogue;                    // what the CLI offers, read from it once per version
   // Write harness configuration for this turn: gateway endpoint, tool policy, credentials.
   prepare(ctx: TurnContext): Promise<void>;
@@ -145,7 +152,7 @@ Known quirks the adapters absorb (seen with the real CLIs): Codex emits no closi
 
 `turn.start` carries the model, the reasoning effort and the permission mode of the turn ([0021](decisions/0021-model-choice.md), [0022](decisions/0022-auto-by-default.md)). The adapter turns them into the arguments of its CLI, for every turn, because the CLIs remember different things about a resumed conversation. The table is in the [README of the package](../../packages/harness-adapters/README.md).
 
-What a turn used comes as `modelUsage`, one item for each model and only for this turn, although Claude Code and Codex count over the whole resumed conversation. While a turn runs, `usage.reported` gives its total until then: from the messages in the stream of Claude Code, from `thread/tokenUsage/updated` of Codex and from `usage_update` of Antigravity. It counts only for a turn that ends without a final report, because it was interrupted, its CLI broke off, or the platform gave its machine up. Whoever ends a turn records its tokens once, in the same transaction (`recordTurnCost` in `packages/db`), and a report that arrives later is dropped. Limits of a plan come as `limits.reported`, as far as the CLI says them by itself ([0023](decisions/0023-reported-cost-and-limits.md)). `unreported` names the counts of the cache that a CLI said nothing about, so that a 0 there is not taken for "none". The api adds the price and stores both. When somebody opens the limits, the api also asks the vendor through `readLimits` of the adapter, which exists for Codex only ([0029](decisions/0029-live-limits.md)).
+What a turn used comes as `modelUsage`, one item for each model and only for this turn, although Claude Code and Codex count over the whole resumed conversation. While a turn runs, `usage.reported` gives its total until then: from the messages in the stream of Claude Code, from `thread/tokenUsage/updated` of Codex and from `usage_update` of Antigravity. It counts only for a turn that ends without a final report, because it was interrupted, its CLI broke off, or the platform gave its machine up. Whoever ends a turn records its tokens once, in the same transaction (`recordTurnCost` in `packages/db`), and a report that arrives later is dropped. Limits of a plan come as `limits.reported`, as far as the CLI says them by itself ([0023](decisions/0023-reported-cost-and-limits.md)). `unreported` names the counts of the cache that a CLI said nothing about, so that a 0 there is not taken for "none". The api adds the price and stores both. When somebody opens the limits, the api also asks the vendor through `readLimits` of the adapter (Codex), or lets the vendor's program do it in the sign-in service through `readLimitsWithCli` (Antigravity). Claude Code has neither ([0029](decisions/0029-live-limits.md)).
 
 | | Tokens | Model | Cost | Limits of a plan |
 | --- | --- | --- | --- | --- |
@@ -224,7 +231,7 @@ sequenceDiagram
     R-->>A: heartbeat(working: true|false)
 ```
 
-Messages are defined in `packages/contracts/runtime.ts`. Rules:
+Messages are defined in `packages/contracts/src/runtime.ts`. Rules:
 
 - Events carry a per-turn sequence number. The api acknowledges the highest persisted one; after a reconnect the runtime resends from there. Persisting is idempotent on (turn, seq).
 - `heartbeat.working` is how the controller knows an agent is busy. It is the platform's activity signal, replacing provider timers.
@@ -448,7 +455,7 @@ sequenceDiagram
     A->>DB: audit: reason and byte counts
 ```
 
-The two other ways in use the same relay: a page of a port ([ADR 0024](decisions/0024-pages-of-ports.md), [0038](decisions/0038-ports-in-one-click.md)) and SSH ([ADR 0039](decisions/0039-ssh-through-the-control-plane.md)).
+Pages of ports and SSH use the same relay: a page of a port ([ADR 0024](decisions/0024-pages-of-ports.md), [0038](decisions/0038-ports-in-one-click.md)) and SSH ([ADR 0039](decisions/0039-ssh-through-the-control-plane.md)).
 
 ```mermaid
 flowchart LR
@@ -666,7 +673,7 @@ One MCP endpoint per session: `https://gateway/mcp/v1/sessions/<sessionId>?token
 
 - **Catalogue.** `tools/list` returns the union of tools from every connector the session's user may use in the active organization, namespaced `connector__tool` so duplicate names stay distinct.
 - **Per call:** resolve token to session, load policy, decide `allow | deny | ask`. The rule counts in every permission mode; `plan` also refuses what is not marked as reading. A tool that the owner allowed for the session runs, unless it is locked ([0022](decisions/0022-auto-by-default.md)). `ask` creates an approval row and waits (bounded) for the user's answer. Then resolve the user's upstream credential through the secret store, forward, audit.
-- **Stdio connectors** run inside the VM, started by the runtime through the clean-environment launcher, and are exposed to the harness directly. Their definitions and policy still come from the control plane.
+- **Stdio connectors** run on the gateway, as child processes with a minimal environment, where the installation allows them (`YOKE_ALLOW_STDIO_CONNECTORS`). They never run in the machine ([ADR 0015](decisions/0015-gateway-token-and-stdio-placement.md)). The servers that a plugin brings are something else: they run [on the machine](#plugins-of-a-turn).
 - **OAuth connectors** ([ADR 0016](decisions/0016-oauth-for-connectors.md)): the api signs people in, the gateway sends the access token and renews it.
 - **Revocation** takes effect on the next call because every call re-reads grants.
 - **Protocol versions.** The gateway speaks MCP `2025-11-25` and earlier, which begin with `initialize`. Claude Code (2.1.358) first asks with `server/discover` whether a server speaks `2026-07-28`, which has no handshake. The gateway answers `400 Bad Request`, as both revisions demand, and the client then sends `initialize`. So **one 400 at the start of each turn of Claude Code is normal**; the gateway logs the reason next to it as `MCP request refused`. The error code must stay outside the ones `2026-07-28` defines (`-32020` to `-32022`): they mark a server of that protocol, which a client need not try the older way. Codex (0.179.0) begins with `initialize` and sees no refusal.
@@ -713,12 +720,13 @@ sequenceDiagram
 
 | Loop | Trigger | Does |
 | --- | --- | --- |
-| Job consumer | new row in `jobs` (`NOTIFY`) or poll | `turn.dispatch` (make sure the session has a running machine), `vm.continue_provision`, `vm.start_runtime` (bootstrap a machine that was created or resumed), `vm.boot_timeout`, `vm.pause`, `vm.destroy`; `webhook.deliver` later |
-| Clock | every 15 s | finds sessions past idle or lifetime deadline, enqueues pause or destroy; gives up running machines whose runtime went silent |
-| Reconciler | every 60 s and at start | compares `session_vms` with provider `list`; adopts, repairs or destroys; finishes pending teardowns |
-| Outbox | new row | delivers webhooks with retry and backoff |
+| Jobs | new row in `jobs` (`NOTIFY`) or poll | `turn.dispatch` (make sure the session has a running machine), `session.wake` (the same without a message), `vm.continue_provision`, `vm.start_runtime` (bootstrap a machine that was created or resumed), `vm.boot_timeout`, `vm.rearm_backstop` (the provider's own timer), `vm.networks` (private networks), `vm.pause`, `vm.destroy` |
+| Deliveries | the same | `event.deliver`: sends events to subscribers with retry and backoff, in a lane of its own |
+| Clock, approvals | every 15 s | finds sessions past idle or lifetime deadline, enqueues pause or destroy; gives up running machines whose runtime went silent; expires approvals |
+| Reconciler | every 60 s and at start | compares `session_vms` with provider `list`; adopts, repairs or destroys; finishes pending teardowns; cleans up after deleted provider profiles |
 | Uploads | every hour | deletes images that no message was sent with within a day |
+| Partitions, purge, secrets | every day | makes the next monthly partitions; forgets deliveries after 30 days; moves secrets to the current key |
 
-Job keys are the machine ID, except `turn.dispatch`, which is keyed by turn, and `vm.start_runtime`, which is keyed by the token of the runtime it starts. `vm.destroy` and `vm.boot_timeout` never give up; the others stop after six attempts and clean up. Waiting on another transition (for example a machine still `destroying`) defers the job without using an attempt. The clock, reconciler and maintenance loops each take a PostgreSQL advisory lock, so several workers never run the same loop at once.
+Job keys are the machine ID, except `turn.dispatch`, which is keyed by turn, and `vm.start_runtime`, which is keyed by the token of the runtime it starts. `vm.destroy` and `vm.boot_timeout` never give up; the others stop after six attempts and clean up. Waiting on another transition (for example a machine still `destroying`) defers the job without using an attempt. All loops but the first two take a PostgreSQL advisory lock, so several workers never run the same loop at once.
 
 Every job is idempotent and keyed. A worker that dies mid-job leaves a lease that expires; another worker repeats the job safely. A worker that is stopped hands its jobs back at once.

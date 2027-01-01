@@ -116,7 +116,7 @@ services:
       YOKE_SSH_URL: ssh://${YOKE_PUBLIC_HOST:?}:2222
       YOKE_PLATFORM_ID: ${YOKE_PLATFORM_ID:?}
       YOKE_PLATFORM_ADMINS: ${YOKE_ADMIN_EMAIL:?}
-      # Optional: the GitHub App of this installation (docs/product/github.md).
+      # Optional: the GitHub App of this installation (docs/product/git.md).
       YOKE_GITHUB_APP_SLUG: ${YOKE_GITHUB_APP_SLUG:-}
       YOKE_GITHUB_APP_CLIENT_ID: ${YOKE_GITHUB_APP_CLIENT_ID:-}
       YOKE_GITHUB_APP_CLIENT_SECRET: ${YOKE_GITHUB_APP_CLIENT_SECRET:-}

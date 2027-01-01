@@ -2,23 +2,6 @@
 
 What the settings look like and why. The navigation is described in [navigation.md](navigation.md#the-settings), the rules for code in the [conventions](../development/conventions.md#ui). Components: `page.tsx` and `settings-shell.tsx` in `packages/ui`. The order of the pages is in one place, `apps/web/src/features/settings/settings-pages.ts`.
 
-## What was wrong
-
-Looked at on 2026-12-31 at 1440, 820 and 390 pixels, in both themes.
-
-| Finding | Now |
-| --- | --- |
-| Thirteen entries in one strip without an order, on two lines on a desktop and off the screen on a phone | Five groups beside the page; on a phone a page of its own |
-| Automation had a second strip inside the first; the audit log was not in the settings at all | One level. Every page is in one group |
-| The overview repeated the navigation as cards | It shows which agents can run, and on a phone the navigation |
-| Lists were tall cards that repeated the page behind them, one or two on a phone screen | Rows with what tells entries apart |
-| Three or four buttons beside a title, a red one among them; on a phone in the middle of the page | One main action, on a phone at the bottom. What takes something away comes last |
-| Boxes in boxes; titles inside the box on some pages and above it on others | One box for each section, its title above |
-| Forms of three widths, with buttons at the left, the right or in the middle | One width, one bar with the buttons |
-| An empty page offered the same action twice | Once, where the text is |
-
-Before: `Overview · Git accounts · Harness accounts · SSH keys · Compute providers · Connectors · Skills · Plugins · Connections · Rules and limits · Usage · Members · Automation (API tokens · Account pools · Webhooks · Events)`, and the audit log in the menu of the person.
-
 ## Pages, groups and patterns
 
 | Group | Page | Pattern |
@@ -41,7 +24,7 @@ Before: `Overview · Git accounts · Harness accounts · SSH keys · Compute pro
 | | Usage | Report |
 | | Audit log | Report |
 
-The groups go from what a person sets up for themselves to what an administrator does for everybody. Nobody sees a page that they may not use, and a group without pages is left out. The addresses did not change.
+The groups go from what a person sets up for themselves to what an administrator does for everybody. Nobody sees a page that they may not use, and a group without pages is left out.
 
 ## Rules
 

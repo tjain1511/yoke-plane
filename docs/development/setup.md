@@ -15,6 +15,7 @@ podman compose down             # stop; keeps the database
 | --- | --- |
 | Web app | http://127.0.0.1:5173 |
 | API | http://127.0.0.1:8080 |
+| SSH to session machines | 127.0.0.1:2222 |
 | Connector gateway | http://127.0.0.1:8090 |
 | Identity provider (Dex) | http://127.0.0.1:5556/dex |
 | PostgreSQL | 127.0.0.1:5433 |
@@ -49,9 +50,10 @@ It starts a stack of its own (project `yoke-e2e`, no host ports) with the short 
 
 ## Component gallery
 
-http://127.0.0.1:5173/gallery shows every component of `packages/ui` in every variant and state. After a visual change, check it in a real browser and refresh the committed pictures:
+http://127.0.0.1:5173/gallery shows every component of `packages/ui` in every variant and state. After a visual change, check it in a real browser. The pictures go to a directory that git ignores:
 
 ```sh
+mkdir -p docs/development/screenshots
 podman compose build visual
 podman compose run --rm -T visual | tar -xC docs/development/screenshots
 ```
@@ -68,9 +70,10 @@ The web app with invented data and a backend inside the browser. It needs no API
 podman compose --profile demo up -d --build web-demo    # http://127.0.0.1:5174
 ```
 
-After changing a page, check all of them in a real browser and refresh the pictures (`m1-*.png` to `m12-*.png`):
+After changing a page, look at it in a real browser. CI does this for all pages that a change reaches, and keeps the pictures for a week:
 
 ```sh
+mkdir -p docs/development/screenshots
 podman compose --profile visual build web-demo visual-app
 podman compose --profile visual run --rm -T visual-app | tar -xC docs/development/screenshots
 ```
@@ -82,7 +85,7 @@ While you work on some of them, choose by parts of their names, as in `… run -
 | Variable | Use |
 | --- | --- |
 | `VISUAL_ONLY` | Themes and sizes, for example `light mobile` |
-| `VISUAL_TABLET=1` | Also saves the pictures of the tablet, in `tablet/`. They are not committed |
+| `VISUAL_TABLET=1` | Also saves the pictures of the tablet, in `tablet/` |
 | `VISUAL_AT_ONCE` | How many pages at the same time, 4 without it |
 
 ## Database
@@ -123,9 +126,11 @@ To change the key without an interruption:
 2. Swap them: the new key in `YOKE_SECRETS_KEK`, the old one in `YOKE_SECRETS_KEKS`. Restart them. The worker logs `moved secrets to the current key`.
 3. Remove the old key and restart. If the worker logs `secrets cannot be read with the configured keys`, put it back.
 
-## Secrets for sessions
+## Connections
 
-An admin adds a connection under **Settings → Connections**, checks it, and says which sessions get it and under which names. Members see the names there, never a value. They choose the optional ones under **Secrets**, below the composer when they start a session, or in its details. The same through the API ([fields](../architecture/api.md#give-secrets-to-sessions)), with `POST …/secret-sources`:
+[The guide](../product/connections.md) says what people see. This section is for who sets them up.
+
+An admin adds a connection under **Settings → Connections**, checks it, and says which sessions get it and under which names. Members see the names there, never a value. They choose the optional ones below the composer when they start a session, or later in the panel of the session. The same through the API ([fields](../architecture/api.md#give-secrets-to-sessions)), with `POST …/secret-sources`:
 
 ```json
 {
@@ -141,7 +146,7 @@ An admin adds a connection under **Settings → Connections**, checks it, and sa
 }
 ```
 
-**Check** on the page of the source, or `POST …/secret-sources/<id>/validate`, checks the login and the right to read, and makes no database users. For an AWS role it does ask for keys, for 15 minutes, which nobody gets.
+**Check** on the page of the connection, or `POST …/secret-sources/<id>/validate`, checks the login and the right to read, and makes no database users. For an AWS role it does ask for keys, for 15 minutes, which nobody gets.
 
 - **Without a stored credential.** Choose **Trust this installation**. The page of the connection then shows what to run or paste at AWS or Vault. They fetch the public keys from `<YOKE_PUBLIC_URL>/api/v1/identity`, so that address must be public and https (Vault can also be in the same network).
 - **AWS programs** in the machine find the region and the keys by themselves when the connection is given as "Fetched by AWS programs", also as the profile `yoke`: `aws --profile yoke s3 ls`.
@@ -219,7 +224,7 @@ Machines of sessions can join a WireGuard server ([decision 0043](../architectur
 3. Press **Check**. It says whether the server answers a machine's key. Whether the ranges are reached shows only from a machine.
 4. **Give it to sessions**, for all of them or for those that choose it. With **Do not run turns without it**, or **Sessions need this connection** on its page, a turn fails with the reason when the machine could not join.
 
-The details of a session show the state under **Private networks**, and **Try again** when it failed.
+The panel of a session shows the state under **Private networks**, and **Try again** when it failed.
 
 The gate starts a real Vault for its integration tests, and two containers that join each other over WireGuard (`vpn-server`, `vpn-machine`; they need a kernel with WireGuard, which every current Linux has). Without `TEST_VPN_SERVER` and `TEST_VPN_MACHINE` those tests are skipped. To run those tests in another way, set `TEST_VAULT_ADDR` and `TEST_VAULT_TOKEN`; without them they are skipped.
 
@@ -304,9 +309,9 @@ With one enabled profile there is nothing to choose. With several, set **Default
 
 **New chat** in the sidebar ([navigation.md](../product/navigation.md)), or Alt+Shift+N (⌥⇧N on a Mac) on any page of an organization, opens a page with only a composer. Type and press Enter: the session is created and the answer appears in it.
 
-Everything the session starts with is chosen already: the choice of the person's last session while it is still possible, then the default of the settings, then the first that works. The composer has who does the work: one control for the harness, its account, model and reasoning effort, then the permission mode, and for a subscription a gauge that opens the limits of its plan. In its menu, harnesses are at the top and only the models scroll; the effort, more models and the account are rows below them, each with a menu of its own. The button shows the effort after the model, unless only the harness knows it. The line below it has where the session runs and what it can reach: repository, compute provider, connectors, secrets when the project offers optional ones, and the project when there is more than one. The session is named after the first line of its message and can be renamed in its header. The limits that apply are in its details. On a narrow screen that line scrolls sideways. What is missing can be added there: choosing a harness without an account opens the form for one, and an admin can create a project.
+Everything the session starts with is chosen already: the choice of the person's last session while it is still possible, then the default of the settings, then the first that works. The composer has who does the work: one control for the harness, its account, model and reasoning effort, then the permission mode, and for a subscription a gauge that opens the limits of its plan. In its menu, harnesses are at the top and only the models scroll; the effort, more models and the account are rows below them, each with a menu of its own. The button shows the effort after the model, unless only the harness knows it. The line below it has where the session runs and what it can reach: repositories, compute provider, connectors, skills, plugins, connections when the project offers optional ones, and the project when there is more than one. The session is named after the first line of its message and can be renamed in its header. The limits that apply are in the panel of the session, under **Details**. On a narrow screen that line scrolls sideways. What is missing can be added there: choosing a harness without an account opens the form for one, and an admin can create a project.
 
-The last choices are kept in the browser, per person and organization. A repository, connectors and secrets belong to one chat and are not kept. Unsent text is kept while the page stays open.
+The last choices are kept in the browser, per person and organization. Repositories, connectors and connections belong to one chat and are not kept. Unsent text is kept while the page stays open.
 
 ## Settings
 
@@ -328,11 +333,6 @@ Invitations (`POST …/invitations`) send no email. They are accepted when someb
 
 The Terminal button in a session's header opens a shell on its machine. It works in the Compose stack with the local provider. The menu in the bar of the terminal has everything it can do, with the keys for it.
 
-- **Links.** `xdg-open`, `sensible-browser`, `python3 -m webbrowser` and `$BROWSER` open a page there from a terminal tab, over SSH and from the agent, and return at once.
-- **Take control** makes the browser commands of the agent wait until **Hand back** or until you close the desktop. When the agent needs you, for a sign-in for example, the conversation says so. Press **Done** or **Hand back** when you have done it. The setting **Agents use the browser of the desktop** turns all of this off for agents.
-- **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. Where your browser refuses its clipboard, a field to paste into opens. **More** has the keys that your browser keeps for itself (Esc, Alt+Tab, Ctrl+T, Ctrl+W, Ctrl+Alt+Del). In full screen, browsers that can do it pass them on.
-- **Touch:** tap to click, hold for the other button, drag two fingers to scroll. The keyboard button brings up the keyboard of a phone.
-- **More** also has the size (as large as the panel, fitted, or 100%), the quality of the picture, watching only, and a window of its own.
 - **The number beside "Connected"** is the time to the machine and back. When it is long enough to notice, keys are shown dimmed until the machine echoes them. "Show keys before the echo" turns that on or off for good.
 - **When the connection breaks,** the shell waits for 10 minutes and the terminal comes back by itself. So it does when you reload the page, leave it or hide the terminal. Closing the terminal ends the shell.
 - **Several terminals:** **New terminal** adds one beside the others. The arrow keys move between their tabs, Delete closes one.
@@ -343,7 +343,7 @@ The Terminal button in a session's header opens a shell on its machine. It works
 - `YOKE_ACCESS_IDLE_TIMEOUT_SECONDS` (1800) ends connections that carry nothing.
 - Who may open what, and for how long, are settings (`access.*`) under "Rules and limits".
 - **Ports:** a server that starts on the machine is announced in the conversation and listed under **Access** in the panel of the session, with a button to open it in a new tab. The server has to listen on a loopback address or on all of them, and speak HTTP. **Add a port** opens one by its number. The menu of an open port has a QR code for a phone, the command to use it on your own computer, and **Make it public**, which an admin has to allow first (**Rules and limits**, `access.publicPortsEnabled`).
-- **Your own editor:** **Open in editor** in the header of a session starts VS Code, if it is there with its Remote - SSH extension, in the directory of the session. The details have the plain `ssh` command. For programs that you set up once, add a key under **Settings → SSH keys** and log in with the ID of the session: `ssh -p 2222 <session ID>@localhost`. `access.sshNamesEnabled` under **Rules and limits** turns off the way without a key.
+- **Your own editor:** **Open in editor** in the header of a session starts VS Code, if it is there with its Remote - SSH extension, in the directory of the session. **Access** in the panel of the session has the plain `ssh` command. For programs that you set up once, add a key under **Settings → SSH keys** and log in with the ID of the session: `ssh -p 2222 <session ID>@localhost`. `access.sshNamesEnabled` under **Rules and limits** turns off the way without a key.
 - `YOKE_SSH_URL` is the address that people are given for it, `ssh://localhost:2222` in the Compose stack. Empty: no SSH.
 - `YOKE_PORTS_URL` is the address below which each page gets a host name. The Compose stack uses `http://ports.localhost:8080`, the published port of the api: Chrome, Edge and Firefox find every name below `localhost` on your computer; Safari may need an entry in `/etc/hosts`. Empty: no pages.
 - The routes are described in [../architecture/api.md](../architecture/api.md#open-a-terminal-or-a-port).
@@ -363,7 +363,11 @@ The Desktop button in a session's header shows the screen of its machine ([ADR 0
 - **On the machine:** `/run/yoke-desktop/state` says how far it is and `/run/yoke-desktop/log` has the output and the times of the installation.
 - **Shared browser.** On supported isolated machines with Desktop enabled, use `agent-browser open https://example.com`, then `agent-browser snapshot -i`. Open **Desktop** to see or operate the same Firefox. Run `agent-browser tab` to list tabs and `agent-browser tab t1` to select the tab with ID `t1`. The first request can take several minutes to install the software. A command that waited for 90 seconds ends with code 75 and says to run it again; the installation goes on. Check `/run/yoke-desktop/browser` for installation progress. Do not run `agent-browser install`.
 - **Sign-in.** The agent can see and use signed-in tabs. Only sign in to accounts you intend to share with the session. The Browser button and OAuth links from programs using `BROWSER` use this same Firefox. If a command prints a link, leave the command running and paste the link into that Firefox. A callback to `127.0.0.1` goes to the machine running the browser.
-- **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. The keyboard button brings up the keyboard of a phone.
+- **Links.** `xdg-open`, `sensible-browser`, `python3 -m webbrowser` and `$BROWSER` open a page in that Firefox from a terminal tab, over SSH and from the agent, and return at once.
+- **Take control** makes the browser commands of the agent wait until **Hand back** or until you close the desktop. When the agent needs you, for a sign-in for example, the conversation says so. Press **Done** or **Hand back** when you have done it. The setting **Agents use the browser of the desktop** turns all of this off for agents.
+- **Keys:** F6 leaves the desktop. Ctrl+V (Cmd+V) gives it your clipboard and pastes; in its terminal, select to copy. Where your browser refuses its clipboard, a field to paste into opens. **More** has the keys that your browser keeps for itself (Esc, Alt+Tab, Ctrl+T, Ctrl+W, Ctrl+Alt+Del). In full screen, browsers that can do it pass them on.
+- **Touch:** tap to click, hold for the other button, drag two fingers to scroll. The keyboard button brings up the keyboard of a phone.
+- **More** also has the size (as large as the panel, fitted, or 100%), the quality of the picture, watching only, and a window of its own.
 - **The agent** has the desktop from the next turn on. The scripted harness opens a window there with `/show #336699`.
 - **A picture of it** goes into your next message with the camera button.
 
@@ -427,7 +431,7 @@ podman run --rm --user 0 -v "$PWD":/repo:z -w /repo localhost/yoke-plane-product
 
 ## Production images
 
-`APP` is `api`, `worker`, `gateway`, `runtime`, `web` or `db` (runs the migrations). `proxy` and `idp` belong to the [hosted stack](hosted.md).
+`APP` is `api`, `worker`, `gateway`, `sign-in`, `runtime`, `web` or `db` (runs the migrations). `proxy` and `idp` belong to the [hosted stack](hosted.md).
 
 ```sh
 podman build -f deploy/containers/Containerfile.prod --build-arg APP=api -t yoke-api .

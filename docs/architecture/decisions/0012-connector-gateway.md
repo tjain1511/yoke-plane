@@ -1,6 +1,6 @@
 # 0012 · One session-scoped MCP gateway for all connectors
 
-**Status:** accepted · 2026-12-29
+**Status:** accepted · 2026-12-29 · refined by [0015](0015-gateway-token-and-stdio-placement.md) (stdio connectors run on the gateway) and [0016](0016-oauth-for-connectors.md)
 
 **Context.** Users register any compatible MCP server once and use it in every harness, with their own login, shared definitions, per-call authorisation and immediate revocation. Tests with the real CLIs showed that all three harnesses accept a generic HTTP MCP endpoint, that a gateway can bind a session to a user's own upstream credential, and that harnesses do not pass denial reasons on.
 

@@ -37,7 +37,8 @@ erDiagram
     users ||--o{ harness_accounts : connects
     users ||--o{ git_accounts : connects
     sessions ||--o{ session_repositories : "works in"
-    connectors ||--o{ connector_grants : "granted to"
+    connectors ||--o{ connector_credentials : "signed in to with"
+    sessions ||--o{ session_connectors : uses
     organizations ||--o{ settings_values : overrides
     organizations ||--o{ audit_log : records
 ```
@@ -48,7 +49,7 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `organizations` | Tenant root | `slug` unique, `name`, `sso_required`, `created_at` |
+| `organizations` | Tenant root | `slug` unique, `name`, `created_at`. `sso_required` is there and nothing reads it yet |
 | `users` | A person, global | `email` unique (citext), `display_name`, `disabled_at` |
 | `identities` | An OIDC subject for a user | `user_id`, `issuer`, `subject`, unique (`issuer`,`subject`) |
 | `memberships` | User in an organization | `organization_id`, `user_id`, `role` (`owner|admin|member|viewer`), unique pair |
@@ -74,7 +75,7 @@ erDiagram
 | `network_peers` | The addresses of a private network, each with its key pair (M18) | `source_id`, `address`, `public_key`, `private_secret_id`, `machine_id` (who borrowed it last: it is free when that machine sleeps or is gone), `removed_at` |
 | `machine_networks` | How it went when a machine last joined | `machine_id`, `source_id`, `state` (`joining|connected|failed`), `problem`, `address`, `routes` |
 | `identity_keys` | Key pairs with which the installation signs identity tokens. No tenant | `public_jwk`, the private key sealed like a secret |
-| `harness_accounts` | A user's connected harness login or key | `organization_id`, `user_id`, `harness`, `mode` (`api_key|subscription`), `secret_id`, `status`, `rotation_cursor` |
+| `harness_accounts` | A connected harness login or key | `organization_id`, `owner_user_id` (null: shared, never for a subscription), `harness`, `mode` (`api_key|subscription_stored`), `label`, `secret_id`, `revoked_at` |
 | `harness_sign_ins` | A sign-in at a vendor that waits for its person ([0032](decisions/0032-harness-sign-in.md)). Nothing of the login | `user_id`, `harness`, `account_id` or `label`, `expires_at` |
 | `harness_account_limits` | The newest limits of a subscription, from turns or from the vendor (M9). Older ones are in the events `turn.limits` | `account_id`, `plan`, `windows jsonb` with an `observedAt` each, `observed_at`, `hit jsonb`, `hit_at`, the turns that saw both (none: the vendor was asked), `asked_at`, `ask_failure` |
 | `harness_account_pools`, `harness_account_pool_members` | Shared API-key accounts handed out in turn (M6) | pool: `harness`, `name`, `max_sessions_per_account`, `removed_at`; member: (`pool_id`,`account_id`,`harness`), so a pool cannot hold an account of another harness |
@@ -185,7 +186,7 @@ create policy tenant_isolation on sessions
 
 With the setting absent, `current_setting(..., true)` is null and no row matches, so a missing context fails closed. Cross-tenant work (the clock and reconciler loops, sign-in before an organization is chosen) uses narrowly scoped `security definer` functions or a second role limited to the columns those loops need. Migrations run as the owner role.
 
-An integration test creates two organizations and asserts that every tenant table returns zero rows of the other one under each context; a lint rule fails the build when a new table with `organization_id` has no policy.
+An integration test creates two organizations and asserts that every tenant table returns zero rows of the other one under each context; the same test fails when a table with `organization_id` has no policy.
 
 ## Indexes that matter
 
@@ -222,10 +223,10 @@ The partial unique index on `session_vms` is what makes "two sessions never shar
 
 ## Growth and retention
 
-`events` and `audit_log` grow without bound. Both are range-partitioned by month from the first migration that creates them, so retention is a partition drop. `messages` are kept per the organization's `history.retention` setting; `events` for a shorter operational window, since the durable record of a conversation is `messages`. Images are deleted with their message (`on delete cascade`), and `purge_unsent_attachments` removes those that were never sent.
+`events` and `audit_log` grow without bound. Both are range-partitioned by month from the first migration that creates them, so that a later retention rule can drop a partition. There is none yet: messages and events are kept. Records of received webhooks and sent events are deleted after 30 days. Images are deleted with their message (`on delete cascade`), and `purge_unsent_attachments` removes those that were never sent.
 
 ## Migrations and seed
 
 - `pnpm --filter @yoke/db migrate` applies pending files and records them in `schema_migrations`. In Compose it runs as a one-shot service that the api and worker wait for.
 - The migration that adds removal of provider profiles contracts in the same release: it replaces the unique constraint on the names of provider profiles. An api or development seed of the previous release cannot create a provider profile after it, so stop the old services first, as the hosted installer does.
-- `seed` is idempotent and development-only: one organization (`acme`), a second one (`globex`) to make tenancy visible, a project in each, and memberships for the three local identity-provider users.
+- `seed` is idempotent and development-only: one organization (`acme`), a second one (`globex`) to make tenancy visible, a project in each, and memberships for the local identity-provider users.

@@ -9,11 +9,12 @@ stateDiagram-v2
     direction LR
     state "Session" as S {
         [*] --> open
-        open --> archived: user archives / retention
+        open --> archived: user ends or archives it
         archived --> open: user reopens
-        archived --> [*]: retention deletes
     }
 ```
+
+Nothing deletes a session: there is no retention rule yet.
 
 ```mermaid
 stateDiagram-v2
@@ -49,9 +50,10 @@ stateDiagram-v2
     running --> failed
     running --> interrupted: user / expiry
     queued --> cancelled: session ended first
+    queued --> joined: answered in a turn that is open
 ```
 
-A turn stays `running` while subagents or background commands run, also after the agent has answered (`turns.waiting_since`), so its machine is not idle. It ends when they do, when only commands are left and either a message waits or the idle time of the session has passed, or when somebody stops it. An activity goes from `running` to `completed`, `failed` or `cancelled`, may be started again by its harness, and never outlives its turn: what still runs is ended with it, as `machine_ended` when the platform took the machine away ([0031](decisions/0031-activities-next-to-the-agent.md)).
+A turn stays `running` while subagents or background commands run, also after the agent has answered (`turns.waiting_since`), so its machine is not idle. It ends when they do, or when somebody stops it. A message that is sent meanwhile goes into the same turn and ends nothing: its own turn becomes `joined` ([0051](decisions/0051-background-work.md)). An activity goes from `running` to `completed`, `failed` or `cancelled`, may be started again by its harness, and never outlives its turn: what still runs is ended with it, as `machine_ended` when the platform took the machine away ([0031](decisions/0031-activities-next-to-the-agent.md)).
 
 The transitions live in `packages/domain` as pure functions (`next(state, event) → state | error`). Services call them and persist the result; no service changes a status column directly.
 
@@ -59,8 +61,8 @@ The transitions live in `packages/domain` as pure functions (`next(state, event)
 
 Both are computed from values the platform records. Provider timers are ignored except as a backstop.
 
-- **Lifetime deadline** = `machine.created_at + vm.max_lifetime`. Fixed when the machine is requested, from the effective settings at that moment. Nothing extends it: not activity, not resume. When it passes the machine is destroyed whether running or paused.
-- **Idle deadline** = `last_activity_at + vm.idle_timeout`. `last_activity_at` moves on a user message, on an approval answer, on an authorised interactive reconnect, and on every runtime heartbeat that reports `working: true`. A passive connection or keepalive does not move it, with one exception: a desktop that its owner has open and still uses now and then ([ADR 0040](decisions/0040-desktop-of-a-machine.md)). No provider's own timer follows this rule.
+- **Lifetime deadline** = `machine.created_at` plus the setting `session.maxLifetimeSeconds`. Fixed when the machine is requested, from the effective settings at that moment. Nothing extends it: not activity, not resume. When it passes the machine is destroyed whether running or paused.
+- **Idle deadline** = `last_activity_at` plus the setting `session.idleTimeoutSeconds`. `last_activity_at` moves on a user message, on an approval answer, on an authorised interactive reconnect, and on every runtime heartbeat that reports `working: true`. A passive connection or keepalive does not move it, with one exception: a desktop that its owner has open and still uses now and then ([ADR 0040](decisions/0040-desktop-of-a-machine.md)). No provider's own timer follows this rule.
 
 The clock loop runs a single indexed query for machines whose deadline has passed and enqueues one keyed job per machine, so several workers cannot double-act.
 
@@ -89,7 +91,7 @@ sequenceDiagram
     D-->>W: NOTIFY jobs
     W->>D: claim job (SKIP LOCKED, lease)
     alt no running machine
-        W->>D: insert session_vm(generation g, requested), job(session.ensure_vm)
+        W->>D: insert session_vm(generation g, requested), job(vm.continue_provision)
         W->>C: create(machineKey)
         W->>D: session_vm → booting, hash of the token, job(vm.start_runtime)
         W->>C: bootstrap(token)
@@ -177,7 +179,7 @@ sequenceDiagram
 
 ## Moving to another provider
 
-`POST …/sessions/:id/move` with `{ providerProfileId }` changes where the machines of a session come from. Whoever may send messages to the session may move it. **Only the conversation moves.** Files on the old machine are lost unless they were pushed somewhere, a long conversation comes back as the extract described above, and what the harness kept for itself about the conversation stays behind: the next machine starts a new harness session, as after any replacement. The [repository](#the-repository-of-a-session) of a session is cloned again, as on every next machine.
+`POST …/sessions/:id/move` with `{ providerProfileId }` changes where the machines of a session come from. Whoever may send messages to the session may move it. **Only the conversation moves.** Files on the old machine are lost unless they were pushed somewhere, a long conversation comes back as the extract described above, and what the harness kept for itself about the conversation stays behind: the next machine starts a new harness session, as after any replacement. The [repositories](#the-repositories-of-a-session) of a session are cloned again, as on every next machine.
 
 ```mermaid
 sequenceDiagram
@@ -205,13 +207,13 @@ sequenceDiagram
 - **Once only.** The route needs an `Idempotency-Key`. A second move to the same place under another key is refused and changes nothing.
 - **History:** each `session_vms` row keeps the profile version that it was made with. Usage counts machine time by machine, and turns by the machine that they ran on.
 
-## The repository of a session
+## The repositories of a session
 
-A session can have one ([ADR 0025](decisions/0025-git-credentials-on-demand.md)). It is cloned by the runtime as the first part of a turn, whenever its machine does not have it yet:
+A session can have up to ten ([ADR 0025](decisions/0025-git-credentials-on-demand.md), [0036](decisions/0036-several-repositories.md)). Each is cloned by the runtime as the first part of a turn, whenever the machine does not have it yet. One that is added to a running machine is cloned at once ([components.md](components.md#credentials-for-git)).
 
 1. `turn.start` carries what to clone and where the session was, without a credential.
 2. The runtime clones into a directory of its own below the working directory, tells how it goes (`repository.cloning`, `repository.cloned` or `repository.clone_failed`), and then starts the harness there. A clone that was cut off is removed and started again.
-3. When it fails, the turn fails with the reason, the machine stays, and the next message tries again.
+3. When a clone fails, the turn fails with the reason, the machine stays, and the next message tries again.
 4. After each turn the runtime reports the branch and commit if they changed, and the api stores them.
 5. **On the next machine** it is cloned again at the stored branch, or commit if there was no branch. If the host does not have it, because it was never pushed, what was asked for first is used, with the branch of the session made again from there, and the event names what is missing. Uncommitted changes and commits that were not pushed are lost with the machine; the event says `replaced`, and the transcript says it in words.
 
@@ -257,7 +259,7 @@ An approval is a row: who asked (session, turn, call), what for (connector, tool
 - For a tool of a connector, "allow" can count for the rest of the session (`session_tool_grants`) or become the person's rule for the tool. Other calls of that tool that wait in the session get the same answer.
 - Raised either by a harness adapter (a harness-native tool such as shell or file edit) or by the gateway (a connector tool under an `ask` policy).
 - The dashboard shows pending approvals from the event stream. Answering is an authorised API call; viewers cannot answer.
-- Unanswered approvals expire after `approvals.timeout` and count as denied. A turn waiting on one is not idle.
+- Unanswered approvals expire after `session.approvalTimeoutSeconds` and count as denied. A turn waiting on one is not idle.
 - The answer travels back on the path the question came from: to the runtime for harness-native approvals, to the waiting gateway request for connector tools.
 
 ## Failure handling

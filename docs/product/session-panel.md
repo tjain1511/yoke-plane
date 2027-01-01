@@ -1,6 +1,6 @@
 # The panel of a session
 
-Everything about a session that is not its conversation is in one panel on its right. This page says what is there, and where the rest went when two panels became one. The code is in `apps/web/src/features/panel`.
+Everything about a session that is not its conversation is in one panel on its right. This page says what is there, and where to find the rest. The code is in `apps/web/src/features/panel`.
 
 ## What it is
 
@@ -31,39 +31,17 @@ The address has what is shown (`?view=`), so a link leads to the same. Without i
 
 With the keyboard, the arrow keys move between the tabs, Enter opens one, and the edge of the panel is a separator that the arrow keys move.
 
-## Where everything went
+## What is somewhere else
 
-Before, there were a column "Session details" and, beside it, a panel "Workspace". Together they showed the following.
+| Item | Where | Why not in the panel |
+| --- | --- | --- |
+| State of the agent and of the machine | Header; its tooltip has it in words | It is in sight all the time |
+| Limits of the account | Gauge in the composer | They matter where a message is written |
+| Time until the machine pauses or expires | Details, and a warning above the conversation in the last 48 hours | The warning comes when it matters |
+| Cards of subagents and commands that ended | Conversation | Background has only what runs now |
+| Images that were sent | Conversation | They went in and did not come out |
+| Usage of one answer | Below the answer | The panel has the sum |
+| Open in editor | Header | It is there wherever there can be an editor |
+| Keys for SSH | **Settings → SSH keys** | They belong to the person |
 
-| Item | Also shown in | Now | Why |
-| --- | --- | --- | --- |
-| State of the agent, state of the machine | Header, sidebar, conversation | Removed | The header has both in one mark, and its tooltip in words |
-| Harness and account | Composer, for a new session | Overview, one row | Needed to know whose plan is used |
-| Provider, number of the machine, project | – | Details | Hardly ever needed after the start |
-| Pauses in, Expires in | Warning above the conversation in the last 48 hours | Details | The warning comes when it matters |
-| Limits of the account | Gauge in the composer | Removed | The same numbers, two clicks away from where they matter |
-| Settings that apply, and who set them | – | Details | For questions like "why did it pause" |
-| Repositories: name, branch, clone | – | Overview, below Agent | It is what the session is about |
-| Section without a repository | – | Overview → Repositories → Add repository | The first repository and later ones start in the same place |
-| "Git reaches these repositories only" | – | Details | A fact about rights, not about the work |
-| Activity: subagents and background tasks | Cards in the conversation, line above the composer | Overview → Background, first | They are work that somebody may want to follow or end while the conversation goes on. Only what runs now, and gone when nothing does; what has ended is in the conversation |
-| One agent or command by itself | Its card in the conversation | In place of the Overview, with a way back and an address of its own | An agent: all that it did. A command: its output, which can be followed, copied and downloaded |
-| What an earlier turn left running | – | Overview → Background, as **Left running** | Nobody else knows of it. Ending it asks first |
-| Summary of the changes, commit, push, pull request | Workspace had the same files | Changes, above the files | One place to look and to act |
-| How much is not committed or not pushed | – | Overview, a small mark by the branch that leads to Changes | It is what gets lost with the machine |
-| Pull requests, artifacts | Outputs | Overview. Five artifacts at first, then **Show all** | What came out is seen without another tab. Addresses with `view=outputs` still lead there |
-| Branches, commits not pushed | Outputs | Changes → Commits, also when the machine sleeps or is gone | They belong to the commits |
-| Changed files | Workspace → Changes | Changes, once | While the machine sleeps, the list of the last turn is there instead |
-| History | – | Changes → Commits | The same work, seen another way |
-| Connectors, skills, plugins, connections: every one that exists, with a box | Settings | Agent has one expandable row for each choice | The lists pushed everything else out of sight |
-| Private networks | – | A row in Agent, open by itself after a failure | |
-| Ports, as cards with explanations | Outputs, conversation | Access, two lines each | The explanations are tooltips |
-| "Opened by" on a port | – | Only when it was somebody else | |
-| Open in editor | Header | Removed | The header has it wherever there can be an editor |
-| SSH command, SSH access, End access | – | Access | |
-| End of the fingerprint of a key | Settings → SSH keys | Removed | The key has a name |
-| Usage: a table | Each answer has its own | One row, tokens and cost. Open, it has the table | |
-| Images of the conversation | Conversation | Removed | They went in and did not come out |
-| Room taken by artifacts | – | Only from 80% on | Says nothing before |
-| "Branches as of …" | – | Only while the machine cannot be asked | Otherwise it is now |
-| ID of the session, created, last active | – | Details | For support; the ID can be copied |
+Some things show only when they say something: who opened a port, when it was somebody else; the room taken by artifacts, from 80% on; the age of the list of branches, while the machine cannot be asked. Ending a process that an earlier turn left running asks first. Addresses with `view=outputs` lead to the Overview.

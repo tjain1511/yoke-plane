@@ -1,6 +1,6 @@
 # 0025 · Git in a machine asks for its credential each time
 
-**Status:** accepted · 2026-12-29 · asked for by the owner · builds on [0005](0005-in-vm-runtime-dials-out.md), [0011](0011-envelope-encrypted-secret-store.md), [0016](0016-oauth-for-connectors.md)
+**Status:** accepted · 2026-12-29 · asked for by the owner · builds on [0005](0005-in-vm-runtime-dials-out.md), [0011](0011-envelope-encrypted-secret-store.md), [0016](0016-oauth-for-connectors.md) · extended to several repositories by [0036](0036-several-repositories.md)
 
 **Context.** People want sessions to work in their own GitHub repositories, private ones too, and to push from there. A machine is untrusted: whatever is written to it, or into the environment of a turn, can be read by the agent and by everything the agent runs. A token in the clone address or in `.git/config` stays on the disk for as long as the machine lives, and longer in a snapshot.
 
