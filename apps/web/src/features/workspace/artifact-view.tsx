@@ -35,10 +35,10 @@ export function ArtifactView({ id, artifact }: { id: string; artifact: Artifact 
   const { go, place } = useWorkspaceContext();
   const back = (
     <IconButton
-      label="Back to Overview"
+      label="Back to the outputs"
       className="-ml-1 size-7"
       onClick={() => {
-        go({ view: 'overview' });
+        go({ view: 'outputs' });
       }}
     >
       <ArrowLeft aria-hidden />
@@ -168,7 +168,7 @@ function DeleteDialog({ artifact: { id, title }, onClose }: { artifact: Artifact
               remove.mutate(id, {
                 onSuccess: () => {
                   onClose();
-                  go({ view: 'overview' }, { replace: true });
+                  go({ view: 'outputs' }, { replace: true });
                 },
               });
             }}

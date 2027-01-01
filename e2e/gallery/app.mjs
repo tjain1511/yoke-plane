@@ -3,7 +3,7 @@
 // controls that are too small for a finger. Pictures go to /tmp/app. Arguments choose the pages whose name
 // contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile", or several of these
 // with commas between them.
-/* global axe, document, getComputedStyle, sessionStorage */
+/* global axe, document, getComputedStyle, requestAnimationFrame, sessionStorage */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -24,6 +24,8 @@ const SIZES = {
   desktop: { viewport: { width: 1440, height: 900 } },
   /** As much as a browser on a laptop leaves. Only for pages with `laptop`. */
   laptop: { viewport: { width: 1512, height: 710 } },
+  /** A smaller one. Only for pages with `compact`. */
+  compact: { viewport: { width: 1280, height: 720 } },
   mobile: { viewport: { width: 390, height: 844 }, ...touch },
   tablet: { viewport: { width: 820, height: 1180 }, ...touch },
 };
@@ -161,10 +163,45 @@ const fullPanel = (state, number, own) =>
     name: `panel-full-${state}-${view}`,
     milestone: 'm11',
     path: `${chat(number)}?view=${view}`,
+    pictureAt: 360,
     mobile: true,
     laptop: true,
     ready: (page) => ready(sessionPanel(page)),
   }));
+
+/** The row of tabs with the panel as it is at first, and as narrow and as wide as it can be. */
+const tabRow = (name, { rem, names }) => ({
+  name: `panel-tabs-${name}`,
+  milestone: 'm11',
+  path: `${chat(4)}?view=overview`,
+  laptop: true,
+  compact: true,
+  mobile: rem === undefined,
+  pictureAt: rem === undefined ? 360 : undefined,
+  ready: async (page, { isTouch }) => {
+    const panel = sessionPanel(page);
+    const edge = panel.getByRole('separator', { name: 'Width of the panel' });
+    await panel.getByRole('tablist').waitFor();
+    // A sheet has no edge to pull.
+    if (rem !== undefined && !isTouch) {
+      for (
+        let now = Number(await edge.getAttribute('aria-valuenow'));
+        now !== rem;
+        now += Math.sign(rem - now)
+      ) {
+        await edge.press(now < rem ? 'ArrowLeft' : 'ArrowRight');
+      }
+    }
+    // A name that only a screen reader gets is one pixel wide.
+    const visible = await panel
+      .getByRole('tab')
+      .evaluateAll((tabs) => tabs.filter((tab) => tab.querySelector('.truncate').offsetWidth > 1).length);
+    // The sheet of a tablet has room for all of them, that of a phone has not.
+    const expected = isTouch ? (page.viewportSize().width < 600 ? 1 : 5) : names;
+    assert.equal(visible, expected, 'tabs with a visible name');
+    return panel.getByRole('button', { name: /^Changes of acme\/web/ });
+  },
+});
 
 const PAGES = [
   {
@@ -842,12 +879,14 @@ const PAGES = [
   {
     name: 'panel-overview-empty',
     milestone: 'm11',
+    laptop: true,
+    compact: true,
     path: chat(3),
     mobile: true,
     ready: async (page) => {
       const overview = await openTab(page, 'Overview');
       const agent = overview.getByRole('region', { name: 'Agent' });
-      for (const name of ['Connectors', 'Skills', 'Plugins', 'Connections']) {
+      for (const name of ['Connectors', 'Skills', 'Plugins', 'Connections', 'Private networks', 'Usage']) {
         await agent.getByRole('button', { name: new RegExp(`^${name}`) }).waitFor();
       }
       return overview.getByRole('button', { name: 'Add repository' });
@@ -912,6 +951,9 @@ const PAGES = [
     mobile: true,
     ready: (page) => sessionPanel(page).getByText(/The machine is paused/),
   },
+  tabRow('default', { names: 5 }),
+  tabRow('narrow', { rem: 24, names: 1 }),
+  tabRow('wide', { rem: 64, names: 5 }),
   ...fullPanel('paused', 4, {
     files: (panel) => panel.getByText('The machine is paused'),
     access: (panel) => panel.getByText('The machine is paused'),
@@ -2717,7 +2759,7 @@ async function checkWidth(page, where) {
 
 async function check(
   browser,
-  { name, path, ready, signedOut, silentVendor, scope, mobile, height, milestone = 'm1' },
+  { name, path, ready, signedOut, silentVendor, scope, mobile, height, pictureAt, milestone = 'm1' },
   colorScheme,
   size,
 ) {
@@ -2789,7 +2831,7 @@ async function check(
   } catch (error) {
     problems.push(`${where}: ${error.message}`);
   }
-  if (['desktop', 'laptop'].includes(size) || (mobile && size === 'mobile')) {
+  if (['desktop', 'laptop', 'compact'].includes(size) || (mobile && size === 'mobile')) {
     const pixels = await page.screenshot({ animations: 'disabled' });
     // 256 colours are enough here and make the committed files much smaller.
     await sharp(pixels)
@@ -2802,7 +2844,14 @@ async function check(
   if (size === 'mobile') {
     for (const width of PHONE_WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
+      // What follows the size of something, such as the line below a tab, does so in the next frame.
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
       await checkWidth(page, `${where} at ${width}px`);
+      if (pictureAt === width) {
+        await page.screenshot({ path: `${OUT}/${milestone}-${name}-${colorScheme}-${width}.png` });
+      }
     }
   }
   await context.close();
@@ -2819,7 +2868,7 @@ for (const colorScheme of ['light', 'dark']) {
     if (size === 'tablet' && colorScheme === 'dark') continue;
     for (const page of PAGES) {
       // `only` is for what the other size does not have, such as the sidebar beside the page.
-      if (size === 'laptop' && !page.laptop) continue;
+      if (['laptop', 'compact'].includes(size) && !page[size]) continue;
       if (isWanted(page) && (!page.only || page.only === size)) jobs.push([page, colorScheme, size]);
     }
   }

@@ -231,8 +231,10 @@ describe('signing in', () => {
 describe('a client that an admin entered', () => {
   const SECRET = 'synthetic-oauth-entered-client-secret';
   it('is used instead of registering, and a new one ends the sign-ins made with it', async () => {
-    issued.push(SECRET);
+    issued.push(SECRET, Buffer.from(`entered:${SECRET}`).toString('base64'));
     fixture.faults.noRegistration = true;
+    // So the secret goes both ways, and what is said about the first refusal is searched for it below.
+    fixture.faults.secretOnlyIn = 'header';
     fixture.addClient({ clientId: 'entered', clientSecret: SECRET, redirectUri: CALLBACK });
     const one = await connector();
     const put = (browser: TestBrowser, body: object) =>

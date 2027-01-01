@@ -45,6 +45,8 @@ export interface TooltipProps {
   delayMs?: number;
   /** Also opens on a press, for an element that does nothing else. So a finger can open it too. */
   openOnPress?: boolean;
+  /** Asked each time: whether there is something to say that cannot be seen already. */
+  isNeeded?: () => boolean;
 }
 
 /** Extra help only: without `openOnPress` touch users never see it, so do not put essential information here. */
@@ -54,6 +56,7 @@ export function Tooltip({
   side = 'top',
   delayMs = 300,
   openOnPress = false,
+  isNeeded = () => true,
 }: TooltipProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -71,7 +74,12 @@ export function Tooltip({
     : {};
   return (
     <RadixTooltip.Provider delayDuration={delayMs}>
-      <RadixTooltip.Root open={open} onOpenChange={setOpen}>
+      <RadixTooltip.Root
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next && isNeeded());
+        }}
+      >
         <RadixTooltip.Trigger ref={trigger} asChild {...pressProps}>
           {children}
         </RadixTooltip.Trigger>

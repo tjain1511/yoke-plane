@@ -1540,15 +1540,16 @@ describe('what turns use', () => {
     expect(within(panel).getByText('Gemini Helium, low')).toBeInTheDocument();
   });
 
-  it('says nothing about usage before the first turn reported it', async () => {
+  it('says that there is no usage before the first turn reported it', async () => {
     wide();
     const none = { ...sessionUsage(), models: [] };
     const server = new FakeServer().on(`GET ${path}/usage`, () =>
       Response.json({ ...none, total: { ...none.total, turns: 0 } }),
     );
-    await openChat({ server });
-    await openRow('Connectors');
-    expect(screen.queryByRole('button', { name: /^Usage/ })).toBeNull();
+    const { user } = await openChat({ server });
+    expect(await openRow('Usage')).toHaveTextContent('No turn has reported its tokens yet.');
+    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    expect(screen.getByRole('button', { name: 'Usage:None' })).toBeVisible();
   });
 });
 
@@ -1676,25 +1677,69 @@ describe('the panel of a session', () => {
     expect(await within(agent).findByRole('button', { name: /^Connections.*DEPLOY_TOKEN/ })).toBeVisible();
     expect(await within(agent).findByRole('button', { name: /^Usage.* tokens · \$0\.02/ })).toBeVisible();
     expect(within(agent).queryByRole('checkbox')).toBeNull();
-    expect(within(agent).queryByRole('button', { name: /^Private networks/ })).toBeNull();
+    expect(within(agent).getByRole('button', { name: 'Private networks:None' })).toBeVisible();
     const details = await openRow('Details');
     expect(details).toHaveTextContent('ProviderDaytona: team-eu');
     expect(await within(details).findByText('Shop')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it('shows all four Agent choices directly, even before the first selection', async () => {
+  it('shows every kind in Agent, in the same order, even before the first selection', async () => {
     wide();
     const { user } = await openChat({ server: answers(), connectors: [] });
     const agent = within(await section('Agent'));
     for (const name of ['Connectors', 'Skills', 'Plugins', 'Connections']) {
-      expect(await agent.findByRole('button', { name, expanded: false })).toBeVisible();
+      expect(await agent.findByRole('button', { name: `${name}:None`, expanded: false })).toBeVisible();
     }
+    await agent.findByRole('button', { name: /^Usage.* tokens/ });
+    expect(agent.getAllByRole('heading', { level: 4 }).map(({ textContent }) => textContent)).toEqual([
+      ...['Connectors: None', 'Skills: None', 'Plugins: None', 'Connections: None'],
+      ...['Private networks: None', expect.stringMatching(/^Usage/) as string],
+    ]);
     expect(agent.queryByRole('button', { name: /Add/ })).toBeNull();
     const choices = await openRow('Connections');
     expect(await within(choices).findByRole('checkbox', { name: /^PGPASSWORD/ })).not.toBeChecked();
     await user.click(agent.getByRole('button', { name: 'Connections' }));
-    expect(agent.getByRole('button', { name: 'Connections', expanded: false })).toBeVisible();
+    expect(agent.getByRole('button', { name: 'Connections:None', expanded: false })).toBeVisible();
+    expect(
+      within(await openRow('Private networks')).getByRole('link', { name: 'set one up' }),
+    ).toHaveAttribute('href', '/o/acme/settings/secrets');
+  });
+
+  it('leaves out of Agent what a viewer could not choose and the session does not have', async () => {
+    wide();
+    await openChat({ server: answers(), connectors: [], role: 'viewer' });
+    const agent = within(await section('Agent'));
+    await agent.findByRole('button', { name: /^Usage.* tokens/ });
+    expect(agent.getAllByRole('heading', { level: 4 })).toHaveLength(1);
+  });
+
+  it('has the section of the repositories without one too', async () => {
+    wide();
+    await openChat({ server: answers() });
+    expect(await section('Repositories')).toHaveTextContent('No repository');
+  });
+
+  it('only counts the outputs in Overview, and leads to their tab', async () => {
+    wide();
+    const { user } = await openChat({ server: answers() });
+    const overview = within(await openTab('Overview'));
+    expect(overview.queryByRole('region', { name: 'Artifacts' })).toBeNull();
+    await user.click(await overview.findByRole('button', { name: /^Outputs/ }));
+    expect(shown()).toHaveAccessibleName('Outputs');
+  });
+
+  it('says the name of a tab that has only room for its picture, and what its mark means', async () => {
+    wide();
+    await openChat();
+    await openTab('Overview');
+    act(() => {
+      tab('Files').focus();
+    });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Files');
+    // The tooltip has a state of its own, which must not take the place of that of the tab.
+    expect(tab('Overview')).toHaveAttribute('data-state', 'active');
+    expect(tab('Files')).toHaveAttribute('data-state', 'inactive');
   });
 
   it('explains when no connections are available', async () => {
@@ -1740,7 +1785,7 @@ describe('the panel of a session', () => {
     act(() => {
       tab('Overview').focus();
     });
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
     expect(tab('Access')).toHaveFocus();
     expect(shown()).toHaveAccessibleName('Overview');
     await user.keyboard('{Enter}');
@@ -1754,7 +1799,7 @@ describe('the panel of a session', () => {
     const widthOf = () => panel()?.style.width;
     const before = widthOf();
     expect(before).toContain('rem');
-    for (const name of ['Files', 'Changes', 'Access']) {
+    for (const name of ['Files', 'Changes', 'Outputs', 'Access']) {
       await user.click(tab(name));
       expect(widthOf()).toBe(before);
     }
@@ -1811,7 +1856,7 @@ describe('the panel of a session', () => {
     });
     await user.click(toggle());
     expect(tab('Overview')).toHaveAccessibleDescription('Something here does not work yet');
-    expect(screen.queryByRole('tab', { name: 'Outputs' })).toBeNull();
+    expect(tab('Outputs')).not.toHaveAccessibleDescription();
   });
 });
 

@@ -81,13 +81,13 @@ export function SessionPanel(props: SessionPanelProps) {
           wide ? 'min-w-0 flex-1 border-l-0' : 'shrink-0',
         )}
         // The conversation keeps enough to be read.
-        {...(!wide && { style: { width: `min(${String(preferences.panelWidth)}rem, 100% - 20rem)` } })}
+        {...(!wide && { style: { width: `min(${String(preferences.panelRem)}rem, 100% - 20rem)` } })}
       >
         {!wide && (
           <WidthHandle
-            value={preferences.panelWidth}
-            onChange={(panelWidth) => {
-              prefer({ panelWidth });
+            value={preferences.panelRem}
+            onChange={(panelRem) => {
+              prefer({ panelRem });
             }}
           />
         )}
@@ -149,10 +149,10 @@ export function SessionPanel(props: SessionPanelProps) {
         }}
       >
         <SheetTitle className="sr-only">Session panel</SheetTitle>
-        {/* The button that closes the sheet is in its corner. */}
+        {/* The button that closes the sheet is in its corner, and the tabs are as high as it is. */}
         <Contents
           {...shared}
-          barClassName="pr-13"
+          barClassName="gap-0 pt-2 pr-13 pl-0 pointer-coarse:pt-1"
           mention={closing(props.mention)}
           openTerminal={closing(props.openTerminal)}
         />
@@ -197,7 +197,7 @@ function Contents({
   // The changes have a button that asks the machine too, for those who may.
   const canReadAgain =
     tab === 'files' ||
-    tab === 'overview' ||
+    tab === 'outputs' ||
     place.view === 'history' ||
     (tab === 'changes' && access !== 'write');
   const views = (
@@ -219,9 +219,7 @@ function Contents({
         show(next as PanelTab);
       }}
     >
-      <div
-        className={cn('flex shrink-0 items-center border-b border-border pr-2 pl-1 sm:pl-2', barClassName)}
-      >
+      <div className={cn('flex shrink-0 items-center gap-2 border-b border-border px-2', barClassName)}>
         <div className="@container/tabs min-w-0 flex-1">
           <IconTabsList aria-label="Session panel">
             {PANEL_TABS.map(({ tab, name, icon }) => (
@@ -237,11 +235,14 @@ function Contents({
             ))}
           </IconTabsList>
         </div>
-        {/* Reserve the widest set of actions so switching tabs never moves their targets. */}
+        {/*
+          Beside the conversation there is always room for all of them, so that none moves when another tab is
+          opened. A sheet has only one, and on a phone the name of the tab needs the room.
+        */}
         <div
           className={cn(
-            'flex shrink-0 items-center justify-end',
-            actions ? 'w-21 pointer-coarse:w-33' : 'w-7 pointer-coarse:w-11',
+            'flex shrink-0 items-center justify-end [&_button]:text-muted-foreground [&_button:hover]:text-foreground',
+            actions && 'w-21 pointer-coarse:w-33',
           )}
         >
           {canReadAgain && <ReadAgain org={org} sessionId={session.id} />}
@@ -255,11 +256,12 @@ function Contents({
       >
         <h2 className="sr-only">{name}</h2>
         {tab === 'overview' ? (
-          place.artifact ? (
-            views
-          ) : (
-            <Overview {...{ org, session, access, timeline, isBusy, go }} />
-          )
+          <Overview
+            {...{ org, session, access, timeline, isBusy }}
+            onShowOutputs={() => {
+              show('outputs');
+            }}
+          />
         ) : tab === 'access' ? (
           <AccessView machineStatus={session.machine?.status ?? null} />
         ) : tab === 'changes' ? (

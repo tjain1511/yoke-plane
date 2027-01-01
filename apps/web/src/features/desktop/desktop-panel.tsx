@@ -248,6 +248,11 @@ function OpenDesktop({
           </IconButton>
         </div>
       </div>
+      {!viewOnly && (
+        <p className="shrink-0 border-b border-border px-gutter py-1 text-xs text-muted-foreground max-md:px-3">
+          The agent shares this desktop and its browser, with every account that you sign in to here.
+        </p>
+      )}
       {!viewOnly && isShown && <DesktopKeyBar screen={screen} onPaste={hasClipboard ? paste : null} />}
       <div className="relative min-h-0 flex-1 bg-muted">
         {channel && (
