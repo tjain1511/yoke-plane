@@ -1,6 +1,6 @@
 # Connectors that the harness connects to
 
-Most MCP servers work as a [connector](../development/setup.md#connectors) through the gateway. Some admit only programs that they know, such as Claude Code. For those the harness itself can connect, and you still sign in only once. This works with Claude Code.
+Most MCP servers work as a [connector](../development/setup.md#connectors) through the gateway. Some admit only programs that they know, such as Claude Code. For those the harness itself can connect, and you still sign in only once. This works with Claude Code and Codex. Each has a sign-in of its own.
 
 ## Add one
 
@@ -12,13 +12,13 @@ Then add a connector under **Settings → Connectors**, enter its address and ch
 
 1. On the page of the connector, press **Sign in**, then **Start**.
 2. Open the page of the server with the button, and allow the access.
-3. Your browser ends at a page that cannot be opened, at `http://localhost…`. Copy its whole address and paste it.
+3. Your browser ends at a page that cannot be opened, at `http://localhost…` or `http://127.0.0.1…`. Copy its whole address and paste it.
 
 All your sessions with that harness that have the connector use this sign-in, and nobody else's do. It is renewed by itself. When the server ends it, the chat says so, and **Sign in again** is in the same place.
 
 ## Keep a sign-in from a machine
 
-If you signed in to a server by hand in a terminal of a session (`claude mcp login`), open **Connectors** in the panel of that session and press **Use a sign-in in all my sessions**. Look at the name and the address before you choose one. The machine has to run.
+If you signed in to a server by hand in a terminal of a session (`claude mcp login` or `codex mcp login`), open **Connectors** in the panel of that session and press **Use a sign-in in all my sessions**. Look at the name and the address before you choose one. The machine has to run.
 
 Afterwards remove the server from the program on that machine, without signing out at the server: many servers end a sign-in that two places renew.
 

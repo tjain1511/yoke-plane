@@ -663,7 +663,7 @@ sequenceDiagram
     API-->>API: servers.changed in the conversation
 ```
 
-- `cli/machine-servers.ts` decides what is used, `claude-code/own-servers.ts` knows the files and commands of the CLI. An adapter without `ownServers` has none of this.
+- `cli/machine-servers.ts` decides what is used, `own-servers.ts` of `claude-code` and `codex` knows the files and commands of the CLI. Codex has a folder for terminals and another for turns; `codex/connectors.ts` copies sign-ins between them. An adapter without `ownServers` has none of this.
 - The runtime gives `shellEnv` of the adapter to terminals, SSH and editors. What was decided and last reported is in `yoke-servers.json` in the home of the harness.
 - The panel asks the machine through `workspace.request` (`servers`, `remove_server`), from version 3 of it on. Without an answer it shows the last report.
 
