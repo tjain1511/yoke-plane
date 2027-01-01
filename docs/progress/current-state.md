@@ -4,7 +4,7 @@ _Last updated: 2027-01-01._
 
 ## Secrets of entered OAuth clients (2027-01-01)
 
-Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). Verified with unit tests of `packages/oauth` and `packages/git-hosts` and the integration tests of OAuth in the gateway and of tenancy and git accounts in the api, on macOS with PostgreSQL in Podman. Not verified: the full gate, and a sign-in at Google with a valid client.
+Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). The parts of the gate passed in Podman, each run on its own (2913 unit and component tests, the integration tests, builds). Not verified: a sign-in at Google with a valid client, and the hosted installation, which does not have this yet.
 
 ## Shared Firefox (M16-06, 2027-01-01)
 
