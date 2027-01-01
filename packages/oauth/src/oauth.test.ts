@@ -134,6 +134,41 @@ describe('a sign-in', () => {
     expect(await failureOf(redeem(wrong, await visit(client)))).toBe('client_refused');
   });
 
+  describe('with a client that somebody entered', () => {
+    const entered = {
+      clientId: '123-abc_d.apps.example.test',
+      clientSecret: 'synthetic-secret_with.marks',
+      authMethod: null,
+    };
+    beforeEach(() => {
+      fixture.addClient({ ...entered, redirectUri: REDIRECT });
+    });
+
+    it.each(['header', 'body'] as const)(
+      'finds out that the server takes the secret only in the %s, for every request',
+      async (place) => {
+        fixture.faults.secretOnlyIn = place;
+        const grant = await redeem(entered, await visit(entered));
+        const next = await refreshGrant(await context(entered), grant, options);
+        expect(await revokeGrant(await context(entered), next, options)).toBe(true);
+        expect(fixture.signIns()).toEqual([]);
+      },
+    );
+
+    it('still says that the client is refused when its secret is wrong', async () => {
+      const wrong = { ...entered, clientSecret: 'wrong' };
+      expect(await failureOf(redeem(wrong, await visit(entered)))).toBe('client_refused');
+    });
+  });
+
+  it('sends Basic credentials that a server can read without decoding them', async () => {
+    fixture.faults.rawBasic = true;
+    const clientSecret = 'synthetic-secret_with.marks';
+    const client = { clientId: '123-abc_d.example.test', clientSecret, authMethod: 'client_secret_basic' };
+    fixture.addClient({ ...client, redirectUri: REDIRECT });
+    expect((await redeem(client, await visit(client))).clientId).toBe(client.clientId);
+  });
+
   it('is refused with another verifier, another state, or an answer of another issuer', async () => {
     const client = await register();
     const other = 'another-verifier-that-is-long-enough-for-pkce-0123456789';

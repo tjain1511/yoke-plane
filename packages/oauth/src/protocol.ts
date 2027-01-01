@@ -9,7 +9,7 @@ export interface OAuthClient {
   clientId: string;
   /** Null for a public client. */
   clientSecret: string | null;
-  /** How the secret is sent. Null: what the server prefers. */
+  /** How the secret is sent. Null: nobody knows, so each way that the server offers is tried. */
   authMethod: string | null;
 }
 
@@ -27,14 +27,58 @@ const serverOf = (server: AuthorizationServer): oauth.AuthorizationServer => ({
   authorization_response_iss_parameter_supported: server.namesIssuer,
 });
 
-function authentication({ tokenAuthMethods }: AuthorizationServer, client: OAuthClient): oauth.ClientAuth {
-  const { clientSecret, authMethod } = client;
-  if (clientSecret === null) return oauth.None();
-  const post =
-    authMethod === null
-      ? tokenAuthMethods !== null && !tokenAuthMethods.includes('client_secret_basic')
-      : authMethod === 'client_secret_post';
-  return post ? oauth.ClientSecretPost(clientSecret) : oauth.ClientSecretBasic(clientSecret);
+/**
+ * The credentials as RFC 6749 wants them, form-encoded. The library also encodes `-`, `_` and `.`, which
+ * no rule asks for and which breaks with servers that do not decode: most client IDs have one of them.
+ */
+const basic =
+  (clientSecret: string): oauth.ClientAuth =>
+  (_server, { client_id: clientId }, _body, headers) => {
+    const encoded = (text: string) => new URLSearchParams({ '': text }).toString().slice(1);
+    const pair = `${encoded(clientId)}:${encoded(clientSecret)}`;
+    headers.set('authorization', `Basic ${Buffer.from(pair).toString('base64')}`);
+  };
+
+/** The ways to prove who the client is, in the order in which they are tried. */
+function authentications(
+  { tokenAuthMethods }: AuthorizationServer,
+  { clientSecret, authMethod }: OAuthClient,
+): [oauth.ClientAuth, ...oauth.ClientAuth[]] {
+  if (clientSecret === null) return [oauth.None()];
+  const post = oauth.ClientSecretPost(clientSecret);
+  const header = basic(clientSecret);
+  if (authMethod !== null) return [authMethod === 'client_secret_post' ? post : header];
+  // Without a word about it `client_secret_basic` applies, but some servers only forget to say so.
+  if (tokenAuthMethods === null) return [header, post];
+  if (!tokenAuthMethods.includes('client_secret_basic')) return [post];
+  // In the body there is no encoding to disagree about.
+  return tokenAuthMethods.includes('client_secret_post') ? [post, header] : [header];
+}
+
+/**
+ * Runs an exchange as the client. When the server refuses the client, it has not looked at the code or
+ * the token yet, so they can be sent again with the other way to prove the secret.
+ */
+async function asClient<T>(
+  server: AuthorizationServer,
+  client: OAuthClient,
+  exchange: (authentication: oauth.ClientAuth) => Promise<T>,
+): Promise<T> {
+  const attempt = (way: oauth.ClientAuth) =>
+    exchange(way).catch((error: unknown) => {
+      throw toOAuthError(error);
+    });
+  const [first, second] = authentications(server, client);
+  try {
+    return await attempt(first);
+  } catch (refusal) {
+    const refused = refusal instanceof OAuthError && refusal.failure === 'client_refused';
+    if (!refused || second === undefined) throw refusal;
+    return await attempt(second).catch((error: unknown) => {
+      // Some servers call a wrong secret a bad request when it comes the other way. The first answer says more.
+      throw error instanceof OAuthError && error.failure === 'refused' ? refusal : error;
+    });
+  }
 }
 
 /** Registers the platform with a server that lets anybody do that (RFC 7591). */
@@ -163,20 +207,18 @@ export async function redeemCode(
     }
     throw error;
   }
-  try {
+  return asClient(server, client, async (authentication) => {
     const response = await oauth.authorizationCodeGrantRequest(
       as,
       self,
-      authentication(server, client),
+      authentication,
       parameters,
       input.redirectUri,
       input.verifier,
       { ...requestOptions(options), ...aboutResource(resource) },
     );
     return toGrant(server, client, now, await oauth.processAuthorizationCodeResponse(as, self, response));
-  } catch (error) {
-    throw toOAuthError(error);
-  }
+  });
 }
 
 /** A new access token. The old refresh token stays when the server does not send another. */
@@ -191,18 +233,14 @@ export async function refreshGrant(
   }
   const as = serverOf(server);
   const self = { client_id: client.clientId };
-  try {
-    const response = await oauth.refreshTokenGrantRequest(
-      as,
-      self,
-      authentication(server, client),
-      grant.refreshToken,
-      { ...requestOptions(options), ...aboutResource(resource) },
-    );
+  const { refreshToken } = grant;
+  return asClient(server, client, async (authentication) => {
+    const response = await oauth.refreshTokenGrantRequest(as, self, authentication, refreshToken, {
+      ...requestOptions(options),
+      ...aboutResource(resource),
+    });
     return toGrant(server, client, now, await oauth.processRefreshTokenResponse(as, self, response), grant);
-  } catch (error) {
-    throw toOAuthError(error);
-  }
+  });
 }
 
 /** Ends the tokens at the server (RFC 7009). False when it offers no way to do that. */
@@ -221,19 +259,17 @@ export async function revokeGrant(
     ['refresh_token', grant.refreshToken],
     ['access_token', grant.accessToken],
   ] as const;
-  try {
-    for (const [hint, token] of tokens) {
-      if (token === null) continue;
-      const response = await oauth.revocationRequest(as, self, authentication(server, client), token, {
+  for (const [hint, token] of tokens) {
+    if (token === null) continue;
+    await asClient(server, client, async (authentication) => {
+      const response = await oauth.revocationRequest(as, self, authentication, token, {
         ...requestOptions(options),
         additionalParameters: { token_type_hint: hint },
       });
       await oauth.processRevocationResponse(response);
-    }
-    return true;
-  } catch (error) {
-    throw toOAuthError(error);
+    });
   }
+  return true;
 }
 
 function toGrant(

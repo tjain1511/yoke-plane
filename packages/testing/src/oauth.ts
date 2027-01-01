@@ -45,6 +45,10 @@ export interface OAuthFaults {
   registrationStatus: 200 | 201;
   /** Refuses every registration with 403 and a body that is no OAuth error. */
   registrationForbidden: boolean;
+  /** Takes a client secret only this way, whatever the metadata says. */
+  secretOnlyIn: 'header' | 'body' | null;
+  /** Reads Basic credentials as they are, as some servers do, where RFC 6749 wants them form-encoded. */
+  rawBasic: boolean;
   noPkce: boolean;
   noResourceMetadata: boolean;
   noRevocation: boolean;
@@ -61,6 +65,8 @@ const NO_FAULTS: OAuthFaults = {
   noRegistration: false,
   registrationStatus: 201,
   registrationForbidden: false,
+  secretOnlyIn: null,
+  rawBasic: false,
   noPkce: false,
   noResourceMetadata: false,
   noRevocation: false,
@@ -156,8 +162,11 @@ export async function startOAuthFixture({
   const clientOf = (request: IncomingMessage, form: URLSearchParams): string | undefined => {
     const [, basic] = /^Basic (.+)$/.exec(request.headers.authorization ?? '') ?? [];
     const pair = basic === undefined ? undefined : Buffer.from(basic, 'base64').toString();
+    const { secretOnlyIn, rawBasic } = fixture.faults;
+    if (secretOnlyIn === 'body' && pair !== undefined) return undefined;
+    if (secretOnlyIn === 'header' && form.has('client_secret')) return undefined;
     const [id, secret] = pair
-      ? pair.split(':').map((part) => decodeURIComponent(part.replaceAll('+', ' ')))
+      ? pair.split(':').map((part) => (rawBasic ? part : decodeURIComponent(part.replaceAll('+', ' '))))
       : [form.get('client_id'), form.get('client_secret')];
     const client = clients.get(id ?? '');
     return client?.secret === (secret ?? null) ? (id ?? undefined) : undefined;
