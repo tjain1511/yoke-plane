@@ -194,7 +194,14 @@ describe('compute providers', () => {
     expect(await screen.findByText('Enter the API key.')).toBeInTheDocument();
     await user.click(screen.getByLabelText(/^API key/));
     await user.paste(SECRET);
-    await user.type(screen.getByRole('textbox', { name: 'Region' }), 'us-west-9');
+    const place = screen.getByRole('combobox', { name: 'Region' });
+    // The nearest one, unless somebody wants another.
+    await waitFor(() => {
+      expect(place).toHaveValue('eu-central-fra-1');
+    });
+    await user.clear(place);
+    expect(screen.getByText(/^The provider chooses where machines run/)).toBeInTheDocument();
+    await user.type(place, 'us-west-9');
     await user.type(screen.getByRole('textbox', { name: 'Memory (MiB)' }), 'lots');
     await user.clear(screen.getByRole('textbox', { name: 'Codex version' }));
     await user.type(screen.getByRole('textbox', { name: 'Codex version' }), 'newest');
@@ -239,7 +246,7 @@ describe('compute providers', () => {
 
     await user.click(screen.getByRole('button', { name: 'Change the settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'New version of sandbox-us' });
-    const region = within(dialog).getByRole('textbox', { name: 'Region' });
+    const region = within(dialog).getByRole('combobox', { name: 'Region' });
     expect(region).toHaveValue('us-west-9');
     await user.click(within(dialog).getByRole('button', { name: 'Create version' }));
     expect(await within(dialog).findByText('Change a setting or enter a new API key.')).toBeInTheDocument();
@@ -290,7 +297,8 @@ describe('compute providers', () => {
       });
       return server.callsTo(`POST ${API}/provider-profiles`)[before]?.body;
     };
-    const installing = (harnesses: unknown) => expect.objectContaining({ config: { harnesses } }) as unknown;
+    const installing = (harnesses: unknown) =>
+      expect.objectContaining({ config: { region: 'eu-central-fra-1', harnesses } }) as unknown;
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'team-eu');
 
@@ -397,6 +405,11 @@ describe('compute providers', () => {
     expect(await axeViolations(container)).toEqual([]);
 
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'aws-ireland');
+    const region = screen.getByRole('combobox', { name: 'Region' });
+    await waitFor(() => {
+      expect(region).toHaveValue('eu-west-1');
+    });
+    await user.clear(region);
     await user.type(screen.getByRole('textbox', { name: 'Disk (GiB)' }), '4');
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Enter an AWS region, for example eu-west-1.')).toBeInTheDocument();
@@ -405,7 +418,10 @@ describe('compute providers', () => {
     // Optional, so an empty one is no problem.
     expect(screen.getByLabelText('Session token')).toBeValid();
 
-    await user.type(screen.getByRole('textbox', { name: 'Region' }), 'eu-west-1');
+    await user.type(region, 'us-east-1');
+    expect(screen.getByText(/^Virginia is about 78 ms away/)).toBeInTheDocument();
+    await user.clear(region);
+    await user.type(region, 'eu-west-1');
     await user.clear(screen.getByRole('textbox', { name: 'Disk (GiB)' }));
     await user.type(screen.getByRole('textbox', { name: 'Disk (GiB)' }), '24');
     await user.type(screen.getByLabelText(/^Access key ID/), 'synthetic-id');
@@ -455,6 +471,17 @@ describe('compute providers', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create version' }));
     expect(await within(dialog).findByText('Enter the secret access key.')).toBeInTheDocument();
     expect(server.callsTo(`POST ${API}/provider-profiles/${aws.id}/versions`)).toEqual([]);
+  });
+
+  it('say when their machines are far away', async () => {
+    const { server } = open(`/providers/${aws.id}`);
+    const far = {
+      ...aws,
+      versions: aws.versions.map((item) => ({ ...item, config: { region: 'ap-southeast-1' } })),
+    };
+    server.on(`${PROFILES}/${aws.id}`, () => Response.json(far));
+    const title = await screen.findByText('Terminals and desktops could be faster');
+    expect(title.parentElement).toHaveTextContent(/Singapore is about 171 ms away.*The nearest is eu-west-1/);
   });
 
   it('clear the key when the API refuses the profile, and say what was wrong', async () => {

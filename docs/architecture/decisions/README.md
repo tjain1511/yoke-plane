@@ -57,3 +57,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0052](0052-taking-the-browser-of-a-session.md) | A person takes the browser of a session, hands it back, and is asked for by the agent | |
 | [0053](0053-mcp-servers-of-the-harness.md) | MCP servers that a person adds to the harness on the machine work in chats; those of a repository are offered. Connectors that the harness connects to, with one sign-in per person | |
 | [0054](0054-settings-of-a-repository.md) | A repository does not configure the harness: not where the login goes, what runs unasked, or what is allowed | |
+| [0055](0055-delay-on-the-way-to-a-machine.md) | The delay on the way to a machine: measured in parts, a near region by default, no slow start after a pause; what was not built, with its gain and cost | |

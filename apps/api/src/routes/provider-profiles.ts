@@ -15,6 +15,7 @@ import {
   type ProviderProfileDetail,
   type ProviderProfileList,
   type ProviderProfileView,
+  type ProviderRegionList,
   RailwayProviderConfig,
   RailwayProviderCredentials,
   SelectProfileVersion,
@@ -61,7 +62,10 @@ import { parse } from '../http/validation.ts';
 
 const ProfileParams = z.object({ profileId: Id });
 
-type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'config' | 'secrets' | 'computeAdapterFor'>;
+type Deps = Pick<
+  ApiDependencies,
+  'db' | 'clock' | 'config' | 'secrets' | 'computeAdapterFor' | 'providerRegions'
+>;
 
 /**
  * Compute providers of an organization. These routes take no `Idempotency-Key`: its record would hold
@@ -169,6 +173,17 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       return { items, nextCursor: null, offeredKinds, removing };
     }),
   );
+
+  // Measuring takes a while, so no transaction stays open.
+  app.get('/provider-regions', async (request, reply): Promise<ProviderRegionList> => {
+    const used = await runInTenant(deps, request, reply, async (call) => {
+      requirePermission(call, 'project.read');
+      return (await listProviderProfiles(call.trx, call.ctx)).flatMap(({ kind, config }) =>
+        kind === 'aws-ec2' ? [AwsEc2ProviderConfig.parse(config).region] : [],
+      );
+    });
+    return { items: await deps.providerRegions.list(used), nextCursor: null };
+  });
 
   app.get(
     '/provider-profiles/:profileId',

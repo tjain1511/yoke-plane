@@ -1,5 +1,6 @@
 import {
   type AccessClientFrame,
+  type AccessDelays,
   type AccessEndReason,
   type AccessOpened,
   AccessServerFrame,
@@ -37,6 +38,8 @@ export interface Latency {
   totalMs: number;
   /** The part of it between the platform and the machine. Null while it is not known. */
   machineMs: number | null;
+  /** What is not distance. Null from an older platform. */
+  parts: AccessDelays | null;
 }
 
 export interface TerminalLinkOptions {
@@ -309,7 +312,7 @@ export class TerminalLink {
     }
   }
 
-  #measure({ id, received, machineMs }: { id: number; received: number; machineMs: number | null }): void {
+  #measure({ id, received, machineMs, parts }: Extract<AccessServerFrame, { type: 'pong' }>): void {
     this.#confirm(received);
     if (this.#ping?.id !== id) return;
     const platformMs = performance.now() - this.#ping.at;
@@ -320,7 +323,7 @@ export class TerminalLink {
         if (this.#ping === undefined && !this.#over) this.#probe();
       }, 500);
     }
-    this.#options.onLatency({ totalMs: platformMs + (machineMs ?? 0), machineMs });
+    this.#options.onLatency({ totalMs: platformMs + (machineMs ?? 0), machineMs, parts: parts ?? null });
   }
 
   #online = (): void => {

@@ -77,7 +77,13 @@ class DemoDesktop extends EventTarget {
     if (typeof data === 'string') {
       const frame = AccessClientFrame.parse(JSON.parse(data));
       if (frame.type === 'ping') {
-        this.#frame({ type: 'pong', id: frame.id, received: this.#received, machineMs: 41 });
+        this.#frame({
+          type: 'pong',
+          id: frame.id,
+          received: this.#received,
+          machineMs: 41,
+          parts: { relayMs: 0.1, runtimeMs: 0.1, answerMs: 4 },
+        });
       }
       return;
     }

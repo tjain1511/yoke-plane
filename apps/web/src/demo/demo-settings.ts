@@ -10,6 +10,7 @@ import {
   type ProviderProfileList,
   type ProviderProfileVersionView,
   ProviderProfileView,
+  type ProviderRegion,
   type RemovingProfile,
   HarnessSignInAnswer,
   type RefreshedLimits,
@@ -20,6 +21,20 @@ import {
 } from '@yoke/contracts';
 import { COLLEAGUE_ID, demoId, LIMITS, ME, personOf, timestamps } from './demo-data.ts';
 import { harnessModels } from './demo-models.ts';
+
+/** As measured by a platform in Europe. */
+export const PROVIDER_REGIONS: ProviderRegion[] = (
+  [
+    ['aws-ec2', 'eu-west-1', 'Ireland', 12],
+    ['aws-ec2', 'eu-central-1', 'Frankfurt', 24],
+    ['daytona', 'eu-central-fra-1', 'Frankfurt', 24],
+    ['railway', 'europe-west4-drams3a', 'Amsterdam', 24],
+    ['aws-ec2', 'us-east-1', 'Virginia', 78],
+    ['daytona', 'us-east-ash-1', 'Virginia', 78],
+    ['aws-ec2', 'ap-southeast-1', 'Singapore', 171],
+    ['railway', 'asia-southeast1-eqsg3a', 'Singapore', 171],
+  ] as const
+).map(([kind, region, place, distanceMs]) => ({ kind, region, place, distanceMs }));
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -511,6 +526,7 @@ export function createDemoSettings(now: number) {
       return json({ items: harnesses(accounts, { everything: true }), nextCursor: null });
     if (resource === 'session-defaults') return json(SESSION_DEFAULTS);
     if (resource === 'harness-models') return json({ items: harnessModels(), nextCursor: null });
+    if (resource === 'provider-regions') return json({ items: PROVIDER_REGIONS, nextCursor: null });
     if (resource === 'provider-profiles') {
       const cleanedUp = Date.now() - 15_000;
       removing = removing.filter((item) => item.error !== null || Date.parse(item.requestedAt) > cleanedUp);

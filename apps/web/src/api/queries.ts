@@ -47,6 +47,7 @@ export const queryKeys = {
   sshKeys: () => ['ssh-keys'] as const,
   access: (org: string, sessionId: string) => ['org', org, 'access', sessionId] as const,
   providerProfiles: (org: string) => ['org', org, 'provider-profiles'] as const,
+  providerRegions: (org: string) => ['org', org, 'provider-regions'] as const,
   providerProfile: (org: string, profileId: string) => ['org', org, 'provider-profiles', profileId] as const,
   harnesses: (org: string) => ['org', org, 'harnesses'] as const,
   accountLimits: (org: string) => ['org', org, 'account-limits'] as const,
@@ -538,6 +539,16 @@ export function useProviderProfiles(org: string) {
     queryKey: queryKeys.providerProfiles(org),
     queryFn: ({ signal }) => api.providerProfiles(org, signal),
     refetchInterval: ({ state }) => (state.data?.removing.length ? REMOVAL_REFRESH_MS : false),
+  });
+}
+
+/** How far away the regions are does not change while somebody fills in a form. */
+export function useProviderRegions(org: string) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.providerRegions(org),
+    queryFn: ({ signal }) => api.providerRegions(org, signal),
+    staleTime: Infinity,
   });
 }
 

@@ -1,6 +1,6 @@
 # 0030 · Typing into a terminal that is far away
 
-**Status:** accepted · 2026-12-30 · extends [0018](0018-remote-access-relay.md)
+**Status:** accepted · 2026-12-30 · extends [0018](0018-remote-access-relay.md) · thresholds and prompts changed by [0055](0055-delay-on-the-way-to-a-machine.md)
 
 **Context.** Typing into the web terminal felt as slow as the network. We measured where the time goes, with the real relay, runtime and shell on one laptop and a delay added on both connections (`apps/api/src/access/terminal.bench.ts`, [testing.md](../../development/testing.md#how-smooth-a-terminal-is)):
 
@@ -14,8 +14,8 @@
 2. **A window, from the screen to the shell.** The browser says how much output it has drawn (`ack`, a running total, about every 64 KiB). The runtime stops reading the shell when 512 KiB are not drawn yet, so the kernel stops the program that writes. That still allows about 1 MB/s at 300 ms.
 3. **A connection that breaks can be taken up again.** The api keeps what is not acknowledged, at most the window. `ready` has a key; a browser whose connection broke opens the same address with that key and the number of bytes it has, gets the rest, and sends again what the api did not get. The shell waits for 60 seconds. The api keeps hashes of the keys only, gives a new one each time, and still wants the cookie of the same sign-in and the `Origin`. A grant that is taken away ends in the meantime as always. A browser that closes the connection in order ends the shell at once.
 4. **Keys are shown before the echo** (`prediction.ts`), as Mosh and VS Code do. The state machine is pure: it takes what was typed, the real screen after each output, and the time, and says which cells to draw. They are drawn, dimmed, in a layer above the emulator. The emulator only ever holds what the shell said, so taking a prediction back means not drawing it.
-5. **Prediction is careful, not complete.** It is on by itself when a key takes more than 35 ms there and back, and off again below 25 ms. A person can turn it on or off always. It covers printable characters, Backspace, and Left and Right inside what was typed. It shows nothing
-   - before the shell echoed a key on this line, unless the line starts with a prompt where it did before. Lines that end in `:` or `?`, or are empty, are never remembered, so a password is not shown;
+5. **Prediction is careful, not complete.** It is on by itself when a key takes more than 20 ms there and back, and off again below 12 ms (35 and 25 before 0055). A person can turn it on or off always. It covers printable characters, Backspace, and Left and Right inside what was typed. It shows nothing
+   - before the shell echoed a key on this line, unless the line starts with a prompt where it did before, or with one that ends in the same sign of a shell (0055). Lines that end in `:` or `?`, or are empty, are never remembered, so a password is not shown;
    - after Enter, Tab, Ctrl+… or a paste, until the answer came;
    - on the alternate screen, with a hidden cursor, or while a program takes the mouse;
    - in the last column;

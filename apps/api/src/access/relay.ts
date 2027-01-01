@@ -1,5 +1,6 @@
 import {
   AccessClientFrame,
+  type AccessDelays,
   type AccessEndReason,
   type AccessMachineCommand,
   AccessMachineFrame,
@@ -12,10 +13,11 @@ import {
   TERMINAL_WINDOW_BYTES,
 } from '@yoke/contracts';
 import { hashToken, newToken, type StoredGrant, type TenantScope, tokenMatches } from '@yoke/db';
-import { type Clock, DESKTOP_ACTIVITY_MS, isTerminalReply } from '@yoke/domain';
+import { type Clock, DESKTOP_ACTIVITY_MS, isTerminalReply, Samples } from '@yoke/domain';
 import type { FastifyBaseLogger } from 'fastify';
 import { type RawData, WebSocket } from 'ws';
 import type { Timings } from '../dependencies.ts';
+import { accessDelay } from '../metrics.ts';
 import type { Standing } from './policy.ts';
 
 /** Bytes waiting for one side before the other side is no longer read, and is read again. */
@@ -46,13 +48,14 @@ export interface AccessEnd {
   readonly bufferedAmount: number;
   pause: () => void;
   resume: () => void;
-  ping: () => void;
+  /** The answer brings the same bytes back. */
+  ping: (data: string) => void;
   send(data: string): void;
   send(data: Buffer, options: { binary: true }, sent: () => void): void;
   close: (code: number) => void;
   terminate: () => void;
   on(event: 'message', listener: (data: RawData, isBinary: boolean) => void): unknown;
-  on(event: 'pong', listener: () => void): unknown;
+  on(event: 'pong', listener: (data: Buffer) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
   on(event: 'close', listener: (code: number) => void): unknown;
 }
@@ -112,8 +115,19 @@ export class AccessRelay {
   /** The machine keeps to a window, and has to be told what was drawn. */
   #machineFlows = false;
   #toldMachine = 0;
-  #machinePingAt: number | undefined;
+  /** When the machine was last not read. An answer to an earlier question waited, and says nothing. */
+  #machineHeldAt = -1;
   #machineMs: number | null = null;
+  /** What the runtime said last about itself. */
+  #machineDelays: Omit<AccessDelays, 'relayMs'> = { runtimeMs: null, answerMs: null };
+  #machineMeasures = false;
+  /** Milliseconds: round trips to both sides, and how long bytes were in this process. */
+  readonly #measured = {
+    browser: new Samples(),
+    machine: new Samples(),
+    relay: new Samples(),
+    answer: new Samples(),
+  };
   #connected = false;
   #reason: AccessEndReason | undefined;
   #toMachine = 0;
@@ -263,7 +277,7 @@ export class AccessRelay {
       flow.drawn += oldest.length - rest.length;
     }
     this.#tellMachineDrawn(flow.drawn);
-    if (this.#machine?.isPaused && !this.#isWindowFull(flow)) this.#machine.resume();
+    if (this.#machine?.isPaused && !this.#isWindowFull(flow)) this.#readMachine(this.#machine);
   }
 
   /** Older machines know no window and are held up here. So is one that does not keep to it. */
@@ -327,6 +341,7 @@ export class AccessRelay {
     clearTimeout(this.#connectLimit);
     clearTimeout(this.#flow?.givesUp);
     const { grant, log, onEnded } = this.#options;
+    this.#logDelays();
     if (this.#machine) hangUp(this.#machine, { flush: false });
     const bytes = { toMachine: this.#toMachine, fromMachine: this.#fromMachine };
     const recorded = onEnded(reason, bytes).catch((error: unknown) => {
@@ -366,17 +381,59 @@ export class AccessRelay {
   }
 
   #watch(socket: AccessEnd, closed: (code: number) => void): void {
-    socket.on('pong', () => {
+    socket.on('pong', (data) => {
       this.#missed.set(socket, 0);
-      if (socket !== this.#machine || this.#machinePingAt === undefined) return;
-      this.#machineMs = performance.now() - this.#machinePingAt;
-      this.#machinePingAt = undefined;
+      this.#answered(socket, Number(data.toString()));
     });
     // `close` always follows.
     socket.on('error', (error) => {
       this.#options.log.info({ err: error }, 'access connection error');
     });
     socket.on('close', closed);
+  }
+
+  /** Each probe carries when it was sent, because several can be on their way at once. */
+  #answered(socket: AccessEnd, askedAt: number): void {
+    const ms = performance.now() - askedAt;
+    const isMachine = socket === this.#machine;
+    // A side can send whatever it likes.
+    if (!(ms >= 0 && askedAt >= 0) || (isMachine && askedAt <= this.#machineHeldAt)) return;
+    if (isMachine) this.#machineMs = ms;
+    this.#measured[isMachine ? 'machine' : 'browser'].add(ms);
+    this.#observe(isMachine ? 'machine' : 'browser', ms);
+  }
+
+  /** Only where somebody sits in front of it. The near end of a page or of SSH is in this process. */
+  get #isWatched(): boolean {
+    return ['terminal', 'desktop'].includes(this.#options.grant.kind);
+  }
+  #observe(part: 'browser' | 'machine' | 'answer', ms: number): void {
+    if (this.#isWatched) accessDelay.observe({ part }, ms / 1000);
+  }
+
+  /** In one line when it is over, for whoever wonders why somebody finds it slow. */
+  #logDelays(): void {
+    if (!this.#connected || !this.#isWatched) return;
+    const { browser, machine, relay, answer } = this.#measured;
+    this.#options.log.info(
+      {
+        kind: this.#options.grant.kind,
+        browserMs: browser.summary,
+        machineMs: machine.summary,
+        relayMs: relay.summary,
+        answerMs: answer.summary,
+      },
+      'how long the way of an access connection was',
+    );
+  }
+
+  #readMachine(machine: AccessEnd): void {
+    this.#machineHeldAt = performance.now();
+    machine.resume();
+  }
+  #holdMachine(machine: AccessEnd): void {
+    this.#machineHeldAt = performance.now();
+    machine.pause();
   }
 
   #fromBrowser(data: Buffer, isBinary: boolean, browser: AccessEnd): void {
@@ -406,8 +463,14 @@ export class AccessRelay {
       // Everything else would not know what to do with it.
       if (this.#options.start) machine.send(JSON.stringify(frame));
     } else if (frame.type === 'ping') {
-      this.#tell({ type: 'pong', id: frame.id, received: this.#toMachine, machineMs: this.#machineMs });
+      this.#tell({
+        ...{ type: 'pong', id: frame.id, received: this.#toMachine, machineMs: this.#machineMs },
+        parts: { relayMs: this.#measured.relay.at(0.5), ...this.#machineDelays },
+      });
       this.#pingMachine();
+      if (this.#machineMeasures && machine.readyState === WebSocket.OPEN) {
+        machine.send(JSON.stringify({ type: 'measure' } satisfies AccessMachineCommand));
+      }
     } else if (this.#flow) this.#drawn(this.#flow, frame.bytes);
   }
 
@@ -427,6 +490,13 @@ export class AccessRelay {
       this.end('refused_by_machine');
     } else if (frame?.type === 'exit' && this.#connected) {
       this.#tell(frame);
+    } else if (frame?.type === 'measured' && this.#connected) {
+      const { runtimeMs, answerMs } = frame;
+      this.#machineDelays = { runtimeMs, answerMs };
+      if (answerMs !== null) {
+        this.#measured.answer.add(answerMs);
+        this.#observe('answer', answerMs);
+      }
     } else if (frame?.type === 'preparing' && this.#isDesktop && !this.#connected) {
       clearTimeout(this.#connectLimit);
       this.#connectLimit = this.#limitConnecting(this.#options.timings.accessPrepareMs);
@@ -435,6 +505,7 @@ export class AccessRelay {
     } else if (frame?.type === 'opened' && !this.#connected) {
       this.#connected = true;
       this.#machineFlows = frame.flow ?? false;
+      this.#machineMeasures = frame.measures ?? false;
       this.#movedAt = performance.now();
       this.#usedAt = performance.now();
       this.#sayReady();
@@ -452,27 +523,35 @@ export class AccessRelay {
 
   /** The window takes the place of the high-water mark: no buffer ever holds more than that. */
   #keepAndPass(data: Buffer, machine: WebSocket, flow: Flow): void {
-    this.#movedAt = performance.now();
+    const arrivedAt = performance.now();
+    this.#movedAt = arrivedAt;
     flow.kept.push(data);
     // Old pictures are of no use.
     if (!this.#isDesktop) remember(flow, data);
     if (this.#isWindowFull(flow)) {
-      machine.pause();
-      // An answer that has to wait here says nothing about the distance.
-      this.#machinePingAt = undefined;
+      this.#holdMachine(machine);
     }
-    this.#browser?.send(data, { binary: true }, () => undefined);
+    this.#browser?.send(data, { binary: true }, () => {
+      this.#measured.relay.add(performance.now() - arrivedAt);
+    });
   }
 
   /** Reads no more from one side while the other does not keep up. */
   #pass(data: Buffer, from: AccessEnd, to: AccessEnd): void {
-    this.#movedAt = performance.now();
+    const arrivedAt = performance.now();
+    this.#movedAt = arrivedAt;
     to.send(data, { binary: true }, () => {
-      if (from.isPaused && to.bufferedAmount <= LOW_WATER) from.resume();
+      this.#measured.relay.add(performance.now() - arrivedAt);
+      if (from.isPaused && to.bufferedAmount <= LOW_WATER) {
+        if (from === this.#machine) this.#readMachine(from);
+        else from.resume();
+      }
       // An older web app does not say what it drew. What left the api counts instead.
       if (from === this.#machine) this.#tellMachineDrawn(this.#fromMachine - to.bufferedAmount);
     });
-    if (to.bufferedAmount > HIGH_WATER) from.pause();
+    if (to.bufferedAmount <= HIGH_WATER) return;
+    if (from === this.#machine) this.#holdMachine(from);
+    else from.pause();
   }
 
   #tick(): void {
@@ -501,15 +580,13 @@ export class AccessRelay {
       }
       this.#missed.set(socket, missed + 1);
       if (socket === this.#machine) this.#pingMachine();
-      else if (socket.readyState === WebSocket.OPEN) socket.ping();
+      else if (socket.readyState === WebSocket.OPEN) socket.ping(String(performance.now()));
     }
   }
 
-  /** Also measures how far away it is. The answer to an earlier one may still be on its way. */
+  /** Also measures how far away it is. */
   #pingMachine(): void {
-    if (this.#machine?.readyState !== WebSocket.OPEN) return;
-    this.#machinePingAt ??= performance.now();
-    this.#machine.ping();
+    if (this.#machine?.readyState === WebSocket.OPEN) this.#machine.ping(String(performance.now()));
   }
 
   async #check(): Promise<void> {
