@@ -21,7 +21,9 @@ it.each(HARNESSES)('signs in to a server with %s, and only where that is allowed
   };
   try {
     const path = `/server-sign-ins/${randomUUID()}`;
-    expect(await ask(strict, 'PUT', path, wanted)).toMatchObject({ problem: 'unavailable' });
+    expect(await ask(strict, 'PUT', path, wanted)).toMatchObject({
+      ...{ problem: 'refused', message: expect.stringContaining('this installation') as string },
+    });
     expect(server.log).toEqual([]);
 
     const started = ServerSignInStarted.parse(await ask(open, 'PUT', path, wanted));

@@ -1,4 +1,4 @@
-import type { RemoteServer } from '@yoke/contracts';
+import type { RemoteServer, ServerOAuth } from '@yoke/contracts';
 import { z } from 'zod';
 
 /**
@@ -60,6 +60,15 @@ export const accessOnly = ({ url, entry: { token } }: KeptEntry): KeptEntry => {
     },
   };
 };
+
+/**
+ * The client that a sign-in belongs to. A document that describes a client has an address for an ID, and is
+ * registered nowhere.
+ */
+export const clientOf = ({ client_id, client_secret }: ServerEntry): ServerOAuth['client'] =>
+  !client_id || URL.canParse(client_id)
+    ? null
+    : { clientId: client_id, clientSecret: client_secret ?? null, callbackPort: null };
 
 export const authorizationOf = ({ token }: ServerEntry): Record<string, string> => ({
   Authorization: `Bearer ${token.access_token}`,

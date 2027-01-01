@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { type RemoteServer, ServerTool } from '@yoke/contracts';
+import { type RemoteServer, type ServerOAuth, ServerTool } from '@yoke/contracts';
 import { z } from 'zod';
 import { cleanEnv } from '../clean-env.ts';
 import { writeHomeFiles } from '../cli/home.ts';
@@ -16,8 +16,10 @@ import {
 } from '../server-sign-ins.ts';
 import { SignInError } from '../sign-in.ts';
 import { machineSignIns } from './machine-sign-ins.ts';
+import { finishFailure, startFailure } from './sign-in-failure.ts';
 import {
   accessOnly,
+  clientOf,
   CREDENTIALS_FILE,
   entryOf,
   expiryOf,
@@ -38,14 +40,36 @@ const LOOK_AGAIN_MS = 250;
 
 const unavailable = (message: string) => new SignInError('unavailable', message);
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
-const configOf = ({ name, url }: RemoteServer) => ({ mcpServers: { [name]: { type: 'http', url } } });
 
-/** A home with this server, maybe with its sign-in, and nothing else. */
-async function furnish(home: string, server: RemoteServer, kept?: KeptEntry): Promise<void> {
+/** What the CLI calls `oauth` of a server. It is not part of the key of a sign-in. */
+function oauthOf({ client, scopes }: ServerOAuth): object {
+  return {
+    ...(client && { clientId: client.clientId }),
+    ...(client?.callbackPort && { callbackPort: client.callbackPort }),
+    ...(scopes.length > 0 && { scopes: scopes.join(' ') }),
+  };
+}
+
+const configOf = ({ name, url }: RemoteServer, oauth?: ServerOAuth) => ({
+  mcpServers: { [name]: { type: 'http', url, ...(oauth && { oauth: oauthOf(oauth) }) } },
+});
+
+/** A home with this server, maybe with its sign-in or a client, and nothing else. */
+async function furnish(
+  home: string,
+  server: RemoteServer,
+  { kept, oauth }: { kept?: KeptEntry; oauth?: ServerOAuth | undefined } = {},
+): Promise<void> {
+  const clientSecret = oauth?.client?.clientSecret ?? kept?.entry.clientSecret;
+  const credentials = {
+    ...(kept && { mcpOAuth: { [kept.key]: kept.entry } }),
+    // The CLI looks for a client secret here, and not in the sign-in that has it too.
+    ...(clientSecret && { mcpOAuthClientConfig: { [keyOf(server)]: { clientSecret } } }),
+  };
   await writeHomeFiles(join(home, '.claude'), [
-    { path: '.claude.json', content: JSON.stringify(configOf(server)) },
-    ...(kept
-      ? [{ path: CREDENTIALS_FILE, content: JSON.stringify({ mcpOAuth: { [kept.key]: kept.entry } }) }]
+    { path: '.claude.json', content: JSON.stringify(configOf(server, oauth)) },
+    ...(Object.keys(credentials).length > 0
+      ? [{ path: CREDENTIALS_FILE, content: JSON.stringify(credentials) }]
       : []),
   ]);
 }
@@ -61,8 +85,8 @@ const environment = ({ home, baseEnv = process.env, proxy }: ServerSignInOptions
   });
 
 export const claudeCodeServerSignIns: ServerSignIns = {
-  start: async (server, options) => {
-    await furnish(options.home, server);
+  start: async (server, options, oauth) => {
+    await furnish(options.home, server, { oauth });
     const login = new ServerLogin(server, options);
     try {
       return await login.begin();
@@ -77,7 +101,7 @@ export const claudeCodeServerSignIns: ServerSignIns = {
     const before = { ...parseKept(credential), key: keyOf(server) };
     if (!before.entry.refreshToken) throw new SignInError('refused', 'the sign-in cannot be renewed');
     // The program renews what is over before it connects, and needs no login of its own for that.
-    await furnish(home, server, { ...before, entry: { ...before.entry, expiresAt: 1 } });
+    await furnish(home, server, { kept: { ...before, entry: { ...before.entry, expiresAt: 1 } } });
     const [program = 'claude', ...leading] = command;
     await new Promise<void>((resolve) => {
       const limits = { timeout: stepTimeoutMs, killSignal: 'SIGKILL' } as const;
@@ -96,20 +120,23 @@ export const claudeCodeServerSignIns: ServerSignIns = {
     if (after.entry.accessToken === before.entry.accessToken) {
       throw unavailable('the server could not be reached to renew the sign-in');
     }
-    const { clientId, issuer } = before.entry;
+    const { clientId, clientSecret, issuer } = before.entry;
     if (after.entry.clientId !== clientId || after.entry.issuer !== issuer) {
       throw new SignInError('refused', 'the renewed sign-in is not the one that was there before');
     }
     // A server that gives no new one goes on with the old one.
     const refreshToken = after.entry.refreshToken ?? before.entry.refreshToken;
-    return JSON.stringify({ ...after, entry: { ...after.entry, refreshToken } });
+    return JSON.stringify({
+      ...after,
+      entry: { ...(clientSecret && { clientSecret }), ...after.entry, refreshToken },
+    });
   },
 
   tools: async (server, credential, options) => {
     await furnish(
       options.home,
       server,
-      credential === null ? undefined : { ...accessOnly(parseKept(credential)), key: keyOf(server) },
+      credential === null ? {} : { kept: { ...accessOnly(parseKept(credential)), key: keyOf(server) } },
     );
     return listTools(server, options);
   },
@@ -117,6 +144,7 @@ export const claudeCodeServerSignIns: ServerSignIns = {
   expiresAt: (credential) => expiryOf(parseKept(credential).entry),
   forMachine: (credential) => JSON.stringify(accessOnly(parseKept(credential))),
   secrets: secretsOf,
+  clientOf: (credential) => clientOf(parseKept(credential).entry),
   onMachine: machineSignIns({ harness: '.yoke/harness/claude-code/.claude', terminal: '.claude' }),
 };
 
@@ -131,6 +159,7 @@ class ServerLogin implements ServerSignIn {
   readonly #server: RemoteServer;
   readonly #home: string;
   readonly #timeoutMs: number;
+  readonly #isBlocked: () => boolean;
   /** Everything it wrote since the last answer. The terminal repeats the answer, which has a code in it. */
   #output = '';
   #isOver = false;
@@ -142,6 +171,7 @@ class ServerLogin implements ServerSignIn {
     this.#server = server;
     this.#home = home;
     this.#timeoutMs = stepTimeoutMs;
+    this.#isBlocked = options.isBlocked ?? (() => false);
     const words = [...command, 'mcp', 'login', server.name, '--no-browser'].map(quoted).join(' ');
     // So wide that no address is broken into lines.
     const line = `stty cols 9000 2>/dev/null; exec ${words}`;
@@ -187,13 +217,7 @@ class ServerLogin implements ServerSignIn {
     const kept = entryOf(await readFurnished(this.#home), this.#server);
     if (kept) return JSON.stringify(kept);
     if (this.#startError) throw this.#failure();
-    const refused = URL.parse(returnAddress)?.searchParams.has('error');
-    throw refused
-      ? new SignInError('refused', 'the server did not let you in')
-      : new SignInError(
-          'code_refused',
-          'the address was not accepted; it works once, and only for this sign-in',
-        );
+    throw finishFailure(this.#output, returnAddress);
   }
 
   /** Waits until `find` finds something. Undefined when the program ended first. */
@@ -215,15 +239,10 @@ class ServerLogin implements ServerSignIn {
     }
   }
 
-  /** In fixed words: its own can have an address with a code in it. */
   #failure(): SignInError {
-    if (this.#startError) return unavailable('Claude Code cannot be started here');
-    const text = stripVTControlCharacters(this.#output);
-    if (/does not support|regist/i.test(text)) {
-      const why = 'the server did not register Claude Code, or this installation does not allow its address';
-      return new SignInError('refused', why);
-    }
-    return unavailable('Claude Code could not start the sign-in: the server cannot be reached, or has none');
+    return this.#startError
+      ? unavailable('Claude Code cannot be started here')
+      : startFailure(this.#output, { isBlocked: this.#isBlocked() });
   }
 
   end(): Promise<void> {

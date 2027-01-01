@@ -69,22 +69,31 @@ describe('what is kept of a sign-in', () => {
     expect(signIns.secrets(KEPT).sort()).toEqual(['the-access', 'the-client-secret', 'the-refresh']);
   });
 
+  it('names the client that it belongs to, and no document that describes one', () => {
+    const client = { clientId: 'client', clientSecret: 'the-client-secret', callbackPort: null };
+    expect(signIns.clientOf(KEPT)).toEqual(client);
+    const described = { ...ENTRY, client_id: 'https://antigravity.example.test/client.json' };
+    expect(signIns.clientOf(JSON.stringify({ url: URL_OF_IT, entry: described }))).toBeNull();
+  });
+
   it('says when the access ends, if the server did', () => {
     expect(signIns.expiresAt(KEPT)?.toISOString()).toBe('2027-01-01T18:07:30.022Z');
     const unknown = { ...ENTRY, token: { ...ENTRY.token, expiry: '0001-01-01T00:00:00Z' } };
     expect(signIns.expiresAt(JSON.stringify({ url: URL_OF_IT, entry: unknown }))).toBeNull();
   });
 
-  it('is found on a machine by the address of a server that needs nothing else', async () => {
+  it('is found on a machine by the address of a server, with what is in the way of keeping it', async () => {
     await write(SIGN_INS_FILE, {
       [URL_OF_IT]: ENTRY,
       'https://more.example.test/mcp': ENTRY,
+      'https://short.example.test/mcp': { token: { access_token: 'the-short-access' } },
       'https://nameless.example.test/mcp': ENTRY,
     });
     await write(CONFIG_FILE, {
       mcpServers: {
         designs: { serverUrl: URL_OF_IT },
-        more: { url: 'https://more.example.test/mcp', oauth: { clientId: 'own' } },
+        more: { url: 'https://more.example.test/mcp', headers: { 'x-team': 'a' } },
+        short: { serverUrl: 'https://short.example.test/mcp' },
         program: { command: 'node' },
       },
     });
@@ -96,7 +105,11 @@ describe('what is kept of a sign-in', () => {
     const listed = await run(onMachine.list);
     expect(listed).not.toMatch(/the-/);
     const found = onMachine.parseList(listed);
-    expect(found).toEqual([{ key: 'designs', name: 'designs', url: URL_OF_IT, place: 'terminal' }]);
+    expect(found).toEqual([
+      { key: 'designs', name: 'designs', url: URL_OF_IT, place: 'terminal', problem: null },
+      expect.objectContaining({ name: 'more', problem: 'needs_more' }),
+      expect.objectContaining({ name: 'short', problem: 'not_renewable' }),
+    ]);
     const [designs] = found;
     if (!designs) return;
     expect(onMachine.parseTaken(await run(onMachine.take(designs)), designs, 'x')).toBe(KEPT);

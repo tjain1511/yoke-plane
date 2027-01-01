@@ -24,8 +24,22 @@ const FIRST_SCREENS: readonly { shows: RegExp; keys: readonly (keyof typeof KEYS
 // eslint-disable-next-line no-control-regex
 const LINK = /\u001b\]8;[^;]*;(https?:\/\/[^\u0007\u001b\s]+)(?:\u0007|\u001b\\)/;
 
+/** The CLI then says only that it is not let in, and offers nothing to do about it. */
+const NO_WAY_IN =
+  'Antigravity found no way to sign in: the server lets no program register itself, and then needs the client ID of an OAuth application of your own, or it has no sign-in with OAuth';
+
 const unavailable = (message: string) => new SignInError('unavailable', message);
+const blocked = () =>
+  new SignInError('refused', 'this installation does not allow connections to the address');
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+
+export interface ScreenOptions {
+  home: string;
+  env: Record<string, string>;
+  timeoutMs: number;
+  /** Whether this installation refused a connection, which looks to the program like the server's doing. */
+  isBlocked?: (() => boolean) | undefined;
+}
 
 /**
  * The `/mcp` screen of `agy` on a pseudo-terminal, in which its vendor documents the sign-in to a server:
@@ -35,17 +49,16 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 export class McpScreen {
   readonly #child: ChildProcess;
   readonly #timeoutMs: number;
+  readonly #isBlocked: () => boolean;
   /** Everything it wrote since the last key. */
   #output = '';
   #wroteAt = 0;
   #isOver = false;
   #startError = false;
 
-  constructor(
-    command: readonly string[],
-    { home, env, timeoutMs }: { home: string; env: Record<string, string>; timeoutMs: number },
-  ) {
+  constructor(command: readonly string[], { home, env, timeoutMs, isBlocked = () => false }: ScreenOptions) {
     this.#timeoutMs = timeoutMs;
+    this.#isBlocked = isBlocked;
     // So wide that the line of a server is not broken.
     const line = `stty cols 400 rows 60 2>/dev/null; exec ${command.map(quoted).join(' ')}`;
     const child = spawn('script', ['-qefc', line, '/dev/null'], {
@@ -87,6 +100,8 @@ export class McpScreen {
       return line === undefined ? undefined : line.includes('[Auth Needed]') ? 'sign-in' : line;
     });
     if (state !== 'sign-in') {
+      if (this.#isBlocked()) throw blocked();
+      if (/error:.*Unauthorized/i.test(state)) throw new SignInError('client_required', NO_WAY_IN);
       throw /error/i.test(state)
         ? unavailable('Antigravity cannot connect to the server')
         : new SignInError('refused', 'the server wants no sign-in');
@@ -99,8 +114,9 @@ export class McpScreen {
     await this.#press(KEYS.enter);
     return this.#until((text, raw) => {
       if (/Authentication failed|does not support|registration/i.test(text)) {
+        if (this.#isBlocked()) throw blocked();
         const why =
-          'the server did not register Antigravity, or this installation does not allow its address';
+          'the server refused to register Antigravity; it may take an OAuth application of your own';
         throw new SignInError('refused', why);
       }
       return text.includes('Paste the authorization code') ? LINK.exec(raw)?.[1] : undefined;

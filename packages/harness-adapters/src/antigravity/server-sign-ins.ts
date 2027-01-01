@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type RemoteServer, ServerTool } from '@yoke/contracts';
+import { type RemoteServer, type ServerOAuth, ServerTool } from '@yoke/contracts';
 import { cleanEnv } from '../clean-env.ts';
 import { writeHomeFiles } from '../cli/home.ts';
 import { readJsonLines } from '../cli/json-lines.ts';
@@ -22,6 +22,7 @@ import { McpScreen } from './mcp-screen.ts';
 import {
   accessOnly,
   authorizationOf,
+  clientOf,
   entryOf,
   expiryOf,
   parseKept,
@@ -41,22 +42,34 @@ const MAX_FILE = 1024 * 1024;
 
 const unavailable = (message: string) => new SignInError('unavailable', message);
 
+interface Furnishing {
+  entry?: ServerEntry;
+  headers?: Record<string, string> | undefined;
+  client?: ServerOAuth['client'] | undefined;
+}
+
 /** A home with this server, maybe with its sign-in, and nothing else. */
 async function furnish(
   home: string,
   { name, url }: RemoteServer,
-  { entry, headers }: { entry?: ServerEntry; headers?: Record<string, string> } = {},
+  { entry, headers, client }: Furnishing = {},
 ): Promise<void> {
   const settings = { modelProvider: 'gemini', sharedServer: 'off', trustedWorkspaces: [home] };
   await writeHomeFiles(home, [
     {
       path: CONFIG_FILE,
-      content: JSON.stringify({ mcpServers: { [name]: { serverUrl: url, ...(headers && { headers }) } } }),
+      content: JSON.stringify({
+        mcpServers: { [name]: { serverUrl: url, headers, ...(client && { oauth: oauthOf(client) }) } },
+      }),
     },
     { path: '.gemini/antigravity-cli/settings.json', content: JSON.stringify(settings) },
     ...(entry ? [{ path: SIGN_INS_FILE, content: JSON.stringify({ [url]: entry }) }] : []),
   ]);
 }
+const oauthOf = ({ clientId, clientSecret }: NonNullable<ServerOAuth['client']>) => ({
+  clientId,
+  ...(clientSecret !== null && { clientSecret }),
+});
 const readFurnished = (home: string) => readObject(join(home, SIGN_INS_FILE), MAX_FILE);
 
 /** No model is asked, but without a key the program wants a login of Google before anything else. */
@@ -109,13 +122,16 @@ async function whileOpen<T>(options: ServerSignInOptions, look: () => Promise<T 
 }
 
 export const antigravityServerSignIns: ServerSignIns = {
-  start: async (server, options) => {
-    await furnish(options.home, server);
-    const { home, command = PROGRAM, stepTimeoutMs: timeoutMs = STEP_TIMEOUT_MS } = options;
-    const screen = new McpScreen(command, { home, env: environment(options), timeoutMs });
+  start: async (server, options, oauth) => {
+    await furnish(options.home, server, { client: oauth?.client });
+    const { home, command = PROGRAM, stepTimeoutMs: timeoutMs = STEP_TIMEOUT_MS, isBlocked } = options;
+    const screen = new McpScreen(command, { home, env: environment(options), timeoutMs, isBlocked });
     try {
-      const authorizationUrl = checkAuthorizationUrl(server, await screen.open(server));
-      return signInOf(screen, { server, home, authorizationUrl });
+      const address = new URL(checkAuthorizationUrl(server, await screen.open(server)));
+      // The program has no setting for them, and the page of the server only reads the address.
+      if (oauth && oauth.scopes.length > 0) address.searchParams.set('scope', oauth.scopes.join(' '));
+      const hasClient = Boolean(oauth?.client);
+      return signInOf(screen, { server, home, authorizationUrl: address.href, hasClient });
     } catch (error) {
       await screen.end();
       throw error;
@@ -155,7 +171,7 @@ export const antigravityServerSignIns: ServerSignIns = {
     if (await wantsAccess(server.url, headers, options.fetch)) {
       throw new SignInError('refused', 'the server wants a sign-in');
     }
-    await furnish(options.home, server, headers && { headers });
+    await furnish(options.home, server, { headers });
     const directory = join(options.home, TOOLS, server.name);
     let seen = { files: '', at: 0 };
     return whileOpen(options, async () => {
@@ -176,6 +192,7 @@ export const antigravityServerSignIns: ServerSignIns = {
   expiresAt: (credential) => expiryOf(parseKept(credential).entry),
   forMachine: (credential) => JSON.stringify(accessOnly(parseKept(credential))),
   secrets: secretsOf,
+  clientOf: (credential) => clientOf(parseKept(credential).entry),
   onMachine: machineSignIns,
 };
 
@@ -192,15 +209,28 @@ function codeOf(answer: string, authorizationUrl: string): string {
 }
 const notAccepted = () =>
   new SignInError('code_refused', 'the code was not accepted; it works once, and only for this sign-in');
+/** The program does not say which of them it was. */
+const notAcceptedWithClient = () =>
+  new SignInError(
+    'client_required',
+    'the server did not accept the code, or not the client ID or its client secret',
+  );
 
 const signInOf = (
   screen: McpScreen,
-  { server, home, authorizationUrl }: { server: RemoteServer; home: string; authorizationUrl: string },
+  {
+    server,
+    home,
+    authorizationUrl,
+    hasClient,
+  }: { server: RemoteServer; home: string; authorizationUrl: string; hasClient: boolean },
 ): ServerSignIn => ({
   authorizationUrl,
   waitsMs: WAITS_MS,
   finish: async (answer) => {
-    if (!(await screen.answer(codeOf(answer, authorizationUrl)))) throw notAccepted();
+    if (!(await screen.answer(codeOf(answer, authorizationUrl)))) {
+      throw hasClient ? notAcceptedWithClient() : notAccepted();
+    }
     const entry = entryOf(await readFurnished(home), server);
     if (!entry) throw new SignInError('failed', 'Antigravity said it is signed in, but kept nothing of it');
     return JSON.stringify({ url: server.url, entry });

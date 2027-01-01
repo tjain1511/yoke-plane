@@ -155,6 +155,7 @@ For servers that admit only the vendor's program. Off unless an organization tur
 - Machines never get the refresh token. What they get ends by itself. Until then the agent, which is the same user, can read it and use it past the rules.
 - The address that a person pastes holds a code for one use. It goes to the vendor's program in the sign-in service. It is in no log, event, audit entry or cache of the web app, and neither is what the program prints.
 - Of the program's files only the entry of this one server is taken, never the login of the harness.
+- The secret of an OAuth application goes to the sign-in service only, to sign in and to renew. Machines never get it. The product has no client ID of a vendor in it.
 - The rules for tools are those of connectors, decided by the adapter on the machine and not by the gateway. The audit log has the calls that the harness reports (`via: harness`).
 - A call whose server cannot be told from its name is refused. That is possible with Antigravity only.
 - The programs reach public addresses only, through a proxy. Antigravity's does not use one for addresses of its own machine, so the sign-in service refuses those before it starts any program.

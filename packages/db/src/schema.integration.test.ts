@@ -570,6 +570,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     client_secret_expires_at: 'timestamptz?',
     updated_by: 'uuid',
     updated_at: 'timestamptz',
+    client_callback_port: 'int4?',
   },
   connector_oauth_states: {
     state_hash: 'text',

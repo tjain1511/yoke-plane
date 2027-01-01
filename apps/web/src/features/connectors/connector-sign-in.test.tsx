@@ -222,7 +222,7 @@ describe('the setup with OAuth', () => {
       .on(START, () => (entered ? starts() : refusal('client_required')))
       .on(PUT, () => {
         entered = true;
-        const client = { clientId: 'yoke', source: 'entered', hasSecret: true };
+        const client = { clientId: 'yoke', source: 'entered', hasSecret: true, callbackPort: null };
         return Response.json({ ...calendar, oauth: { ...calendar.oauth, client } });
       });
     await heading('Sign in to Team calendar', 2);

@@ -7,8 +7,7 @@ import { parseEntry, SIGN_INS_FILE } from './server-entry.ts';
 
 /**
  * Runs on a machine. The CLI keeps sign-ins by the address of a server, and the names in its configuration.
- * Prints names and addresses, or the one entry that was asked for. Servers that need more than an address
- * are left out.
+ * Prints names and addresses, or the one entry that was asked for. A client of one's own is in the entry too.
  */
 const SCRIPT = `
 const fs = require('node:fs'), path = require('node:path');
@@ -24,9 +23,10 @@ const found = [];
 for (const [name, server] of Object.entries(read('${CONFIG_FILE}').mcpServers || {})) {
   const url = server && (server.serverUrl || server.url);
   const entry = typeof url === 'string' && Object.hasOwn(signIns, url) ? signIns[url] : undefined;
-  if (!entry || !entry.token || !entry.token.access_token || !entry.token.refresh_token) continue;
-  if (server.headers || server.oauth || server.authProviderType) continue;
-  if (!wanted) found.push({ key: name, name, url, place: 'terminal' });
+  if (!entry || !entry.token || !entry.token.access_token) continue;
+  const needsMore = Object.keys(server.headers || {}).length > 0 || server.authProviderType;
+  const problem = needsMore ? 'needs_more' : entry.token.refresh_token ? null : 'not_renewable';
+  if (!wanted) found.push({ key: name, name, url, place: 'terminal', problem });
   else if (name === wanted.key) found.push({ key: name, url, entry });
 }
 (${PRINT})(found.slice(0, 100));

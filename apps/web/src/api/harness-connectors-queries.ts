@@ -9,6 +9,20 @@ export function useCheckConnectorAddress(org: string) {
   return useMutation({ mutationFn: (url: string) => api.checkConnectorAddress(org, url) });
 }
 
+const ASKED_FOR_MS = 5 * 60_000;
+
+/** The same, by itself. Undefined as long as it is asked, and when it cannot be. */
+export function useConnectorAddressKind(org: string, url: string | null) {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: ['org', org, 'address-kind', url],
+    queryFn: () => api.checkConnectorAddress(org, url ?? ''),
+    enabled: url !== null,
+    staleTime: ASKED_FOR_MS,
+    retry: false,
+  });
+}
+
 /** Its answer is an address with a state in it, which works once. */
 export function useStartConnectorHarnessSignIn(org: string, connectorId: string) {
   const { api } = useServices();

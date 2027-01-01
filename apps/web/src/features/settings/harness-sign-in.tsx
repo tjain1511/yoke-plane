@@ -159,6 +159,7 @@ const ADVICE: Record<HarnessSignInProblem, (vendor: string) => string> = {
   refused: (vendor) => `${vendor} said this about the account you signed in with.`,
   expired: () => 'Nothing was stored.',
   wrong_account: () => 'The stored login was not changed.',
+  client_required: () => 'Nothing was stored.',
   failed: () => 'Nothing was stored.',
 };
 

@@ -34,8 +34,9 @@ for (const [place, home] of homes) {
     entries = JSON.parse(fs.readFileSync(file, 'utf8')).mcpOAuth;
   } catch { continue; }
   for (const [key, entry] of Object.entries(entries || {})) {
-    if (!entry || !entry.accessToken || !entry.refreshToken) continue;
-    const one = { key, name: entry.serverName, url: entry.serverUrl, place };
+    if (!entry || !entry.accessToken) continue;
+    const problem = entry.refreshToken ? null : 'not_renewable';
+    const one = { key, name: entry.serverName, url: entry.serverUrl, place, problem };
     if (!wanted) found.push(one);
     else if (key === wanted.key && place === wanted.place) found.push({ key, entry });
   }
@@ -49,8 +50,9 @@ const Found = z.array(z.unknown());
 const Listed = MachineSignIn.extend({ key: z.string().max(200) });
 const Taken = z.tuple([z.object({ key: z.string(), entry: z.unknown() })]);
 
-/** The key covers all that is sent to the server, so this leaves out those that need more than an address. */
-const isPlain = ({ key, name, url }: FoundSignIn) => /^https?:/.test(url) && key === keyOf({ name, url });
+/** The key covers all that is sent to the server, so it is another one where that is more than an address. */
+const looked = (one: FoundSignIn): FoundSignIn =>
+  one.key === keyOf(one) ? one : { ...one, problem: 'needs_more' };
 
 export const machineSignIns = (homes: SignInHomes): MachineSignInReader => ({
   list: run(homes),
@@ -58,7 +60,7 @@ export const machineSignIns = (homes: SignInHomes): MachineSignInReader => ({
     const listed = (Found.safeParse(printed(output)).data ?? []).flatMap(
       (one) => Listed.safeParse(one).data ?? [],
     );
-    return listed.filter(isPlain);
+    return listed.filter(({ url }) => /^https?:/.test(url)).map(looked);
   },
   take: ({ key, place }) => run(homes, Buffer.from(JSON.stringify({ key, place })).toString('base64url')),
   parseTaken: (output, { key, name: from, url }, name) => {
