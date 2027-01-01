@@ -142,6 +142,18 @@ A person can add MCP servers to the harness in a terminal, and turns use them. [
 - The harness's login is not in their environment. What the machine reports about them has no headers and no values of variables.
 - `harness.machineServers` and `harness.repositoryServers` can be locked by an organization.
 
+## Connectors that the harness connects to
+
+For servers that admit only the vendor's program. Off unless an organization turns on `connector.allowHarness`. [0053](decisions/0053-mcp-servers-of-the-harness.md) has the decision.
+
+- The platform then keeps an access that the server issued to the vendor's program for one person. It is encrypted, and given only to the same unmodified program in that person's own sessions. The terms of a server may not allow this: whoever turns the setting on has to check.
+- Machines never get the refresh token. What they get ends by itself. Until then the agent, which is the same user, can read it and use it past the rules.
+- The address that a person pastes holds a code for one use. It goes to the vendor's program in the sign-in service. It is in no log, event, audit entry or cache of the web app, and neither is what the program prints.
+- Of the program's files only the entry of this one server is taken, never the login of the harness.
+- The rules for tools are those of connectors, decided by the adapter on the machine and not by the gateway. The audit log has the calls that the harness reports (`via: harness`).
+- Ending the sign-in, removing the connector and leaving the organization delete it at once. Turns get nothing from then on, and a running machine loses its copy with its next turn. The server is not told.
+- A sign-in on a machine is taken only when the owner of the session asks for it in a browser, one at a time, after seeing its name and address. An agent could have put it there, for another account: the person has to recognise it.
+
 ## Skills
 
 A skill is text and files that somebody wrote, and it speaks to the agent. [0041](decisions/0041-skills.md) has the decision.

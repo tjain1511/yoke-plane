@@ -8,7 +8,7 @@
 | **api** | `apps/api` | Authentication, tenancy context, REST resources, SSE streams, webhook ingress, the management MCP endpoint, runtime WebSocket endpoint, relay for terminals, ports, SSH and desktops. Gives out the secrets of a turn. Stateless, except for the sockets it holds. | PostgreSQL, identity provider, git hosts, Vault and AWS, sign-in |
 | **worker** | `apps/worker` | Session controller: job consumer, provisioning, turn dispatch, idle and lifetime clocks, reconciliation, delivery of events to subscribers. Stateless; several may run. | PostgreSQL, compute provider APIs, subscribers |
 | **gateway** | `apps/gateway` | MCP connector gateway: session-scoped endpoint, tool catalogue, policy, approvals, upstream credentials, audit. | PostgreSQL, upstream MCP servers |
-| **sign-in** | `apps/sign-in` | Runs the vendors' own programs: to sign in, which connects a subscription, and to read the limits of a plan ([ADR 0032](decisions/0032-harness-sign-in.md), [0029](decisions/0029-live-limits.md)). Optional. Has no key, no database and no route from outside; only the api reaches it. | the vendors, through their programs |
+| **sign-in** | `apps/sign-in` | Runs the vendors' own programs: to sign in, which connects a subscription or a [connector of a harness](#connectors-of-a-harness), and to read the limits of a plan ([ADR 0032](decisions/0032-harness-sign-in.md), [0029](decisions/0029-live-limits.md)). Optional. Has no key, no database and no route from outside; only the api reaches it. | the vendors and MCP servers, through the programs |
 | **runtime** | `apps/runtime` | Runs inside each session VM. Dials out to the api, runs harness turns, relays events, approvals and interrupts. Holds no long-lived secrets. | api (outbound only), local harness CLI |
 
 The api and worker are separate processes built from shared packages. They scale independently: api by request load, worker by active sessions.
@@ -666,6 +666,37 @@ sequenceDiagram
 - `cli/machine-servers.ts` decides what is used, `claude-code/own-servers.ts` knows the files and commands of the CLI. An adapter without `ownServers` has none of this.
 - The runtime gives `shellEnv` of the adapter to terminals, SSH and editors. What was decided and last reported is in `yoke-servers.json` in the home of the harness.
 - The panel asks the machine through `workspace.request` (`servers`, `remove_server`), from version 3 of it on. Without an answer it shows the last report.
+
+## Connectors of a harness
+
+[0053](decisions/0053-mcp-servers-of-the-harness.md) also has connectors that the vendor's program connects to, for servers that do not admit the gateway.
+
+```mermaid
+sequenceDiagram
+    actor P as Person in the web app
+    participant API as api
+    participant S as sign-in service
+    participant M as Runtime and harness
+    participant U as MCP server
+    P->>API: sign in
+    API->>S: start
+    S->>U: the vendor's program registers itself
+    S-->>P: address to open
+    P->>API: the address where the browser ended
+    API->>S: finish
+    S-->>API: entry of this server, stored encrypted
+    API->>M: turn.start with the entry, without its refresh token
+    M->>U: calls, after the rules and the questions
+    M->>API: connector.request, when the access ends or is refused
+    API->>S: renew, one at a time
+    API-->>M: a new access
+```
+
+- `harness-access.ts` in the api reads and renews a sign-in, `harness-connectors.ts` has what a turn gets, `harness-sign-in-store.ts` what is stored and ended. `connector_harness_sign_ins` has the lease and the version.
+- An adapter with `serverSignIns` can do all of this. It knows the form of the entry; the api and the sign-in service do not.
+- The sign-in service reaches public addresses only, through a proxy of its own that the vendor's program has to use. `YOKE_ALLOW_PRIVATE_CONNECTORS` lifts that.
+- A runtime says `connectors: true` in its `hello`. Sessions whose machine has an older one go without these connectors, and say so.
+- `access/command.ts` runs a command on a machine for the api. Only keeping a sign-in uses it.
 
 ## Connector gateway
 

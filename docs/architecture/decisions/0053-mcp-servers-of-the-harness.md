@@ -1,6 +1,6 @@
 # 0053 · MCP servers of the harness itself
 
-**Status** Accepted, 2027-01-01, for the servers on a machine with Claude Code. Extends [0015](0015-gateway-token-and-stdio-placement.md), [0022](0022-auto-by-default.md) and [0047](0047-plugins.md).
+**Status** Accepted, 2027-01-01, with Claude Code. Extends [0015](0015-gateway-token-and-stdio-placement.md), [0016](0016-oauth-for-connectors.md), [0022](0022-auto-by-default.md), [0032](0032-harness-sign-in.md) and [0047](0047-plugins.md).
 
 Until now a chat turn knew the MCP servers of the platform only: connectors through the gateway, and those of plugins. What a person added to the harness in a terminal of the same machine was never used, for two reasons: the adapter gives Claude Code a file of its own with `--strict-mcp-config`, and a terminal had another home than a turn, so a sign-in there went to files that no turn reads.
 
@@ -31,6 +31,39 @@ The adapter reports the servers with their state as the CLI sees it (`mcp_status
 - Moving the person's `HOME` into the harness's folder. Every other program would put its files there.
 - Hiding these tools behind rules like those of connectors. Nobody else can see or use them, and there is no list of tools before the first use.
 
+## Connectors that the harness connects to
+
+Some MCP servers admit only the programs that their operator knows. The gateway is none of them, and it must not say that it is. The vendor's own program in a session is one. Signing in with it in every session is work that nobody will do. So a person signs in once, and all their sessions with that harness use it.
+
+1. **A connector says who connects.** `harnesses` of a connector is null (the gateway, as before) or a list of harnesses. Then the address, the sessions, the rules for its tools and the list of its tools are as for every connector, but the gateway does not know it. Each person has a sign-in of their own. There is none for the organization, and none with a pasted token.
+2. **The vendor's program signs in**, unmodified, in the sign-in service ([0032](0032-harness-sign-in.md)): `claude mcp login` on a pseudo-terminal, with a home that has this server and nothing else. The person opens the address in their own browser and pastes the one where it ends, which holds a code for one use. It goes to the program and nowhere else. What the program prints is never logged, because a terminal repeats what is typed. Of its files only the entry of this server is taken; then the home is deleted.
+3. **The refresh token never gets to a machine.** A turn gets the entry without it, so a machine holds an access that ends by itself, often within an hour. This is the answer to two sessions that renew at the same time: they cannot. When the access ends soon, or the server refuses it, the runtime asks the api for another one.
+4. **One renewal at a time.** The api takes a lease on the sign-in, the unmodified program renews it in the sign-in service, and the result is stored if the version is still the one that was read. Everybody else waits for it and gets the same. If the server says no, the sign-in has ended: the session says so, and the person signs in again in the one place.
+5. **The approval path is that of connectors.** The rules (allow, ask, deny, default Ask) are decided by the adapter when Claude Code asks for permission, also in Auto, and in Plan only reading tools run. An adapter that cannot ask does not offer this.
+6. **Off by default.** `connector.allowHarness` is turned on by an organization, and can be locked by the platform. Its text says what is kept, and that the terms of a server may not allow it.
+7. **The address is looked at, and nothing is registered.** The form says whether a server is open, wants a sign-in, or wants an application of one's own. That a server admits listed programs only is not in its metadata. It shows at the first sign-in, so the form and the failure name this way out.
+
+### Keeping a sign-in that was made on a machine
+
+Whoever signed in to a server by hand in a terminal can press **Use a sign-in in all my sessions**. The api then runs one command on the machine, through an access grant of the kind `terminal` whose ticket nobody gets, and reads names and addresses of the sign-ins there. For the one that the person chooses it reads that entry, and stores it as if it came from the sign-in service, in a connector with this address. An older runtime can do it too, because it is a command.
+
+[0032](0032-harness-sign-in.md) says that nothing is taken back from a machine, because the agent there could have changed it. This is the one exception, and a person decides it each time: only the owner of the session, in a browser, after seeing the name and the address. An agent could have written an entry of another account there. Nothing that a turn does ever leads here, and a turn still gives nothing back.
+
+### What this does not protect from
+
+- The platform keeps an access that a server gave to the vendor's program for this person. It gives it only to that unmodified program, in this person's own sessions.
+- The agent is the same user of the machine. It can read the access, and use it past the rules until it ends.
+- Calls do not pass the gateway. The audit log has them as the harness reports them, after the call and marked `via: harness`. A machine that was tampered with could leave one out, and a call that the agent makes by itself with the access is not seen at all.
+- Signing out, removing the connector and leaving the organization delete what is stored at once, and the next turn gets nothing. A running machine loses its copy with the next turn. The server is not told, because the access belongs to a client that is not ours: an access that is out works until it ends. People can end it at the server, among their connected apps.
+- If an answer to a renewal is lost on the way, the server may have ended the old token already. Then the person has to sign in again.
+- After a sign-in was kept from a machine, two places have its refresh token. If the program there renews too, a server that detects this ends the sign-in. The dialog says so.
+
+### Not chosen
+
+- **Giving the whole entry to machines and taking the renewed one back.** Two sessions would renew with the same token, and a server that detects reuse ends both. A machine could also put another account in its place, on every turn.
+- **One session at a time for each sign-in.** It is a way to live with the former, and nobody would understand why their second session waits.
+- **Renewing it ourselves.** It would mean to speak as the vendor's client.
+
 ## Not yet
 
-Codex and Antigravity, and servers that the harness connects to with one sign-in per person for all sessions.
+Codex and Antigravity, for both parts.

@@ -19,7 +19,7 @@ The product works end to end: a person signs in, starts a session with Claude Co
 | Machines | Pause, wake, expiry, moving to another provider, going on with the retained messages | [session-lifecycle.md](../architecture/session-lifecycle.md) |
 | Ways to a machine | Terminals, pages of ports, SSH, SFTP, VS Code, a desktop with a browser shared with the agent | [setup.md](../development/setup.md#terminals-and-ports) |
 | Repositories | GitHub and GitLab, up to ten in a session, a branch of its own, commit, push, pull request, `gh` and `glab` for the agent | [git.md](../product/git.md) |
-| What agents can use | Connectors with rules for each tool, MCP servers added on the machine, skills, plugins, connections to AWS, Vault and private networks | [setup.md](../development/setup.md#connectors), [machine-servers.md](../product/machine-servers.md), [skills.md](../product/skills.md), [plugins.md](../product/plugins.md), [connections.md](../product/connections.md) |
+| What agents can use | Connectors with rules for each tool, connectors that the harness connects to, MCP servers added on the machine, skills, plugins, connections to AWS, Vault and private networks | [setup.md](../development/setup.md#connectors), [harness-connectors.md](../product/harness-connectors.md), [machine-servers.md](../product/machine-servers.md), [skills.md](../product/skills.md), [plugins.md](../product/plugins.md), [connections.md](../product/connections.md) |
 | Accounts and cost | Personal and shared harness accounts, pools, limits of plans, tokens and cost, budgets | [harness-accounts.md](../product/harness-accounts.md), [api.md](../product/api.md) |
 | Governance | Roles, settings in five scopes with locks, preview and rollback, quotas, audit log | [security.md](../architecture/security.md) |
 | Automation | API tokens, webhooks, events, an MCP endpoint for sessions | [api.md](../product/api.md) |
@@ -42,7 +42,7 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - A push, a pull request and everything of GitLab; a GitHub App. Reading at GitHub with a fine-grained token works.
 - API keys of harness vendors, and with them cost against an invoice, budgets and pools of accounts.
 - A sign-in of a connector (OAuth) at a real provider. Discovery and registration met two real servers.
-- MCP servers that somebody added on the machine: seen with the real Claude Code and a stand-in model only.
+- A connector that the harness connects to: seen with the real Claude Code and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
 - AWS roles and the Identity Center. Vault and private networks ran for real.
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
@@ -145,7 +145,14 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-01 · Connectors that the harness connects to
+
+Claude Code 2.1.358 with a stand-in model and a stand-in MCP server that rotates refresh tokens and ends a sign-in when an old one comes back. The sign-in ran on a pseudo-terminal in the image of the sign-in service, and was renewed there by the program itself. A turn got the access without the refresh token, asked before a tool ran, and went on with a new access after the server had refused the old one. Offline, with the scripted harness: three sessions whose access ended at the same moment led to one renewal.
+
 ### 2027-01-01 · MCP servers added on the machine
+
+On the hosted installation, with a real model at Daytona (`machine-servers.live.ts`): the server of a repository was offered and not used, one that was added in a terminal was called in the next turn, and the one of the repository after it was enabled.
+
 
 Claude Code 2.1.358 with a stand-in model, in a container (`machine-servers.live.test.ts`): a server added with `claude mcp add` was used in the next turn after the question, without the login of the harness in its environment. A sign-in with OAuth on a pseudo-terminal was used by the next turn, and removing the server took its tokens away. The server of a repository was not started until it was enabled, and was offered again after it changed. A connector with the same name won.
 

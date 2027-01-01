@@ -139,10 +139,12 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `connectors` | A registered MCP server definition | `organization_id`, `owner_user_id` nullable (personal), `plugin_id`, `plugin_name`, `plugin_server` for a server of a plugin, `name`, transport (`http|stdio`), definition, cached tool list, `disabled_at` |
+| `connectors` | A registered MCP server definition | `organization_id`, `owner_user_id` nullable (personal), `plugin_id`, `plugin_name`, `plugin_server` for a server of a plugin, `name`, transport (`http|stdio`), definition, `harnesses` (who connects instead of the gateway), cached tool list, `disabled_at` |
 | `connector_credentials` | The credential of one holder (the organization or one user) for a connector. With OAuth the secret holds the tokens | `connector_id`, holder, `secret_id`, `sign_in_required_at` |
 | `connector_oauth` | The authorization server of a connector and the platform's client there | `connector_id`, `server jsonb`, `resource`, `scopes`, `client_source` (`entered|registered`), `client_id`, `client_secret_id` |
 | `connector_oauth_states` | A sign-in whose browser has not come back. Read once | `state_hash`, `connector_id`, `user_id`, `shared`, `issuer`, `client_id`, `expires_at` |
+| `connector_harness_sign_ins` | How a person is signed in to a connector that the harness connects to. The secret is what the vendor's program keeps of it. Deleted with the sign-in, the connector or the membership | `connector_id`, `user_id`, `harness`, `secret_id`, `version`, `expires_at`, `renewing_until` (a lease), `ended_at` |
+| `connector_harness_sign_in_starts` | Such a sign-in that waits for its person | `connector_id`, `user_id`, `harness`, `expires_at` |
 | `connector_tool_rules` | allow / ask / deny rules | `connector_id`, tool pattern, effect |
 | `session_tool_grants` | Tools that the owner of a session allowed for the rest of it. Deleted when the rule changes | `session_id`, `connector_id`, `tool` |
 | `session_connectors` | The connectors chosen for a session. Those of its plugins are not here: they follow from `session_plugins` | `session_id`, `connector_id` |
