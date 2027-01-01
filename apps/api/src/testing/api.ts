@@ -21,6 +21,7 @@ import type { Clock } from '@yoke/domain';
 import type { VendorFetch } from '@yoke/harness-adapters';
 import { createSecretStore, keyringFrom } from '@yoke/secrets';
 import { testKey } from '@yoke/secrets/testing';
+import { teardownStep } from '@yoke/testing/teardown';
 import type { FastifyInstance } from 'fastify';
 import { type ApiConfig, loadConfig } from '../config.ts';
 import { type ApiDependencies, DEFAULT_TIMINGS, type Timings } from '../dependencies.ts';
@@ -228,8 +229,8 @@ export async function startTestApi(
     audit: () =>
       db.owner.selectFrom('audit_log').select(['action', 'outcome', 'detail']).orderBy('id').execute(),
     close: async () => {
-      await app.close();
-      if (!replicaOf) await db.drop();
+      await teardownStep('closing the api', app.close());
+      if (!replicaOf) await teardownStep('dropping the database', db.drop());
     },
   };
 }

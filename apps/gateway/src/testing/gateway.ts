@@ -6,6 +6,7 @@ import type { ConnectorDetail, PermissionMode, Session, SessionEvent, TurnStart 
 import { type Machine, newId } from '@yoke/db';
 import { createSecretStore, keyringFrom } from '@yoke/secrets';
 import { testKey } from '@yoke/secrets/testing';
+import { teardownStep } from '@yoke/testing/teardown';
 import type { FastifyInstance } from 'fastify';
 import { startTestApi, type TestApi, type TestBrowser } from '../../../api/src/testing/api.ts';
 import { bootMachine, RawRuntime } from '../../../api/src/testing/runtime.ts';
@@ -143,7 +144,8 @@ export async function startTestGateway(
       return `http://127.0.0.1:${String(replicaPort)}`;
     },
     close: async () => {
-      await Promise.all([app, ...replicas].map((server) => server.close()));
+      const servers = Promise.all([app, ...replicas].map((server) => server.close()));
+      await teardownStep('closing the gateway', servers);
       await api.close();
     },
   };
