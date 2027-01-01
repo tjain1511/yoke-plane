@@ -35,10 +35,10 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Stream | `GET /orgs/:org/sessions/:id/events` (SSE) | M1 |
 | Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt` `{ keepBackground? }`, `POST …/turns/:turnId/send-now`, `POST …/turns/:turnId/activities/stop`, `POST …/activities/:activityId/stop`, `POST …/activities/:activityId/messages` | M1, M11 |
 | Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision, remember?, answers? }`: `remember` is `session` or `always`, with `allow` and for an approval with `rememberable`; `answers` by the ID of the question, with `allow` and for an approval with `questions` | M1 |
-| Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only | M7 |
+| Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only. `POST …/sessions/:id/pages`, `PATCH …/pages/:grantId`, `POST|DELETE …/sessions/:id/ssh`, `GET|POST /api/v1/me/ssh-keys`, `DELETE …/ssh-keys/:id`; see [below](#open-a-terminal-or-a-port) | M7, M15, M16 |
 | Providers | `GET|POST /orgs/:org/provider-profiles`, `PATCH …/:id` `{ name }` (a new name; 409 `conflict` when another profile has it, 404 for one that is removing), `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile) | M2, M4 |
-| Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id` | M2 |
-| Connectors | `GET|POST /orgs/:org/connectors`, `POST …/:id/test`, grants, policies | M3 |
+| Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id`, `…/:id/rotate` (a new credential); `…/harness-sign-ins` signs in with the vendor's own program | M2 |
+| Connectors | `GET|POST /orgs/:org/connectors`, `GET|PATCH|DELETE …/:id`, `…/:id/credential`, `POST …/:id/refresh`, `PUT …/:id/tool-rules`; `GET|PUT /orgs/:org/sessions/:id/connectors` | M3 |
 | Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |
 | Secret sources | `GET|POST /orgs/:org/secret-sources`, `GET|PATCH|DELETE …/:id`, `PUT …/:id/configuration`, `POST …/:id/validate` (admin; anybody for their own) | M3, M18 |
 | Sign-in to AWS | `POST …/secret-sources/:id/aws-sign-in` starts it, `POST …/aws-sign-in/check` asks whether it was confirmed, `DELETE …/aws-sign-in`; `GET …/aws-accounts`, `GET …/aws-accounts/:accountId/roles` (whoever signed in) | M18 |
@@ -50,7 +50,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Work in a repository | `POST …/sessions/:id/repositories`, `DELETE …/repositories/:repositoryId?files=keep|delete`; `GET …/sessions/:id/repository`; `POST …/repository/operations` → 202, `GET …/repository/operations/:operationId`; `POST …/repository/pull-request`, `POST …/repository/pull-request/refresh` | M10, M13 |
 | Files and outputs | `POST …/sessions/:id/workspace/query`, `GET …/workspace/file?path=…`, `GET …/sessions/:id/outputs`, `GET\|DELETE …/artifacts/:artifactId`; see [below](#look-at-files-commits-and-outputs) | M14 |
 | Background work | `GET …/sessions/:id/processes`, `POST …/processes/:processId/stop`, `GET …/turns/:turnId/activities/:activityId/output?bytes=…` | M11 |
-| Settings | `GET /orgs/:org/settings?scope=…`, `PUT …/settings/:key`, preview, history, `POST …/settings/rollback` | M5 |
+| Settings | `GET|PUT /orgs/:org/settings`, `POST …/settings/preview`, `GET …/settings/history`, `POST …/settings/rollback`, `POST …/settings/rollback/preview`; the same below `/api/v1/platform/settings` | M5 |
 | Usage | `GET /orgs/:org/usage`, `GET /orgs/:org/sessions/:id/usage`, `GET /orgs/:org/harness-accounts/limits?owner=me|all`, `POST /orgs/:org/harness-accounts/:id/limits/refresh` | M5, M9 |
 | Audit | `GET /orgs/:org/audit` | M1 (read), grows per milestone |
 | Members | `GET /orgs/:org/members`, invitations, role changes | M5 |
@@ -189,6 +189,8 @@ Refusals: 403 `forbidden` (role, not the owner), 422 `not_allowed_by_policy` (tu
 }
 ```
 
+The names in `sources` are older than the settings: `vm.idle_timeout` is `session.idleTimeoutSeconds`, and `vm.max_lifetime` is `session.maxLifetimeSeconds`.
+
 The api rejects the request before any compute is asked for when the harness is not enabled, the profile's capabilities cannot meet the session specification, the caller's role does not allow it, or a quota or budget is exhausted. Each has its own error code.
 
 Only `projectId` and `harness` are needed. What is left out is chosen like this:
@@ -254,6 +256,7 @@ What a person keeps about a session for themselves. Whoever may read a session m
 An item of `GET …/sessions` has `pinned`, `unread`, `awaitingApproval`, `state` and `turnFailure`. `state` is what goes on in the conversation: `working`, `awaiting_approval`, `queued`, `background` (answered, and something that the agent started still runs), `idle`, `failed` (the last turn failed) or `archived`. `turnFailure` says why the last turn failed while `state` is `failed`: an `EndReason`, or the words of the harness. `state` says nothing about the machine, which has `machine.status`, and ends at `machine.lifetimeDeadlineAt`. The rule is `sessionState` in `packages/contracts`, which the web app also applies to the events of the open session. `unread` means that the agent ended a turn, with an answer or a failure, after the caller last had the session open. A session that they never opened is not unread, so nothing lit up for everybody when this was introduced.
 
 The list is ordered by activity, whatever is pinned. The sidebar needs the pinned ones first, and a list in that order would repeat or miss rows when somebody pins while another page loads. So it asks twice: `pinned=only`, and `pinned=without` page by page. Each is a list by activity with a cursor of its own. Without the parameter it is one list of both. `search` finds a part of the title in any case, with every character taken literally.
+
 ### Send images
 
 1. `POST …/attachments` takes the bytes of one PNG, JPEG, WebP or GIF as the body and returns `{ id, name, mediaType, bytes, width, height }`. The bytes say what it is; the `Content-Type` of the request is not looked at. The api stops reading at the limit.
@@ -300,7 +303,7 @@ Waking needs an `Idempotency-Key` and `session.message`. It is refused with 409 
 
 ## Runtime channel
 
-`GET /runtime/v1/connect` upgrades to WebSocket. First frame from the runtime: `{ "type": "hello", "token": "<bootstrap or resume token>", "runtimeVersion": "…", "harnesses": ["fake"] }`. The api replies `{ "type": "welcome", "sessionId", "generation", "resumeToken" }` or closes with a policy code. Frames after that are defined in `packages/contracts/runtime.ts` and described in [components.md](components.md#runtime-protocol).
+`GET /runtime/v1/connect` upgrades to WebSocket. First frame from the runtime: `{ "type": "hello", "token": "<bootstrap or resume token>", "runtimeVersion": "…", "harnesses": ["fake"] }`. The api replies `{ "type": "welcome", "sessionId", "generation", "resumeToken" }` or closes with a policy code. Frames after that are defined in `packages/contracts/src/runtime.ts` and described in [components.md](components.md#runtime-protocol).
 
 ## Automation (M6)
 
