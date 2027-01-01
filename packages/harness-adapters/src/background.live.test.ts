@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type AgentChoice, HarnessEvent } from '@yoke/contracts';
 import { expect, it } from 'vitest';
-import { createTurnControl } from './index.ts';
-import { type Call, STANDS } from './testing/cli-stands.ts';
+import { createAntigravityHarness, createTurnControl } from './index.ts';
+import { type Call, KEY, STANDS } from './testing/cli-stands.ts';
+import { GeminiStub } from './testing/gemini-stub.ts';
 import { rule } from './testing/run-fixture.ts';
 
 const choice = (permissionMode: AgentChoice['permissionMode']): AgentChoice => ({
@@ -145,3 +146,66 @@ it.each(['claude-code', 'codex'])(
     }
   },
 );
+
+it('antigravity: a subagent goes on as long as the command that it waits for, and a stop of that ends both', async () => {
+  const model = new GeminiStub();
+  const call = (name: string, args: object) => [{ functionCall: { name, args } }];
+  const agent = { TypeName: 'self', Role: 'Reader', Prompt: 'Run it.', Workspace: 'inherit' };
+  const question = { question: 'Which colour?', options: ['Red', 'Blue'], is_multi_select: false };
+  model.replies = [
+    call('invoke_subagent', agent),
+    [{ text: 'started' }],
+    // It ends its prompt with a question, whatever still runs.
+    call('ask_question', { questions: [question] }),
+  ];
+  model.agentReplies = [
+    call('run_command', { CommandLine: 'sleep 97', WaitMsBeforeAsync: 500, toolSummary: 'test' }),
+    [{ text: 'Waiting for it.' }],
+  ];
+  const secretEnv = { GEMINI_API_KEY: KEY, GOOGLE_GEMINI_BASE_URL: await model.start() };
+  const workdir = await mkdtemp(join(homedir(), 'background-'));
+  const input = {
+    ...{ turnId: 'turn', input: 'go', restore: null, harnessSessionId: null, gatewayUrl: null },
+    ...{ ...choice('auto'), secretEnv, workdir },
+  };
+  const adapter = createAntigravityHarness();
+  const told: string[] = [];
+  let command = '';
+  try {
+    await adapter.prepare(input);
+    const control = createTurnControl();
+    AbortSignal.timeout(60_000).addEventListener('abort', () => {
+      control.interrupt();
+    });
+    for await (const event of adapter.run(input, control)) {
+      if (event.type === 'activity.started') {
+        told.push(`+ ${event.activity.kind}`);
+        if (event.activity.kind === 'background_command') {
+          command = event.activity.id;
+          void sleep(2_000).then(() => {
+            control.sendMessage({ id: crypto.randomUUID(), text: 'ask me' });
+          });
+        }
+      }
+      if (event.type === 'question.asked') {
+        void sleep(4_000).then(() => {
+          told.push('stop');
+          control.stopActivity(command);
+        });
+      }
+      if (event.type === 'activity.ended') told.push(`- ${event.status}/${event.ending}`);
+      if (event.type === 'turn.completed' || event.type === 'turn.failed') told.push(event.type);
+    }
+    expect(told).toEqual([
+      '+ subagent',
+      '+ background_command',
+      'stop',
+      '- cancelled/stopped',
+      '- completed/finished',
+      'turn.completed',
+    ]);
+  } finally {
+    model.stop();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});

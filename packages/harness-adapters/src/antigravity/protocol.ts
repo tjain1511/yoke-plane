@@ -145,7 +145,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   let latest = 0;
   /** Subagents whose own session is open. */
   const opened = new Map<string, Promise<unknown>>();
-  /** One was stopped, of which the CLI tells the main agent nothing: it would wait for ever. */
+  /** One, or a command of one, was stopped, of which the CLI tells the main agent nothing: it would wait for ever. */
   let abandoned = false;
   let declined = false;
   let failure: string | undefined;
@@ -158,16 +158,20 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     else activities.expectFollowUp(id);
     activities.ended(id, end);
   };
+  const endedUnheard = (id: string, end: ActivityEnd) => {
+    abandoned = true;
+    activities.ended(id, end);
+  };
   const conversations = new Conversations(turn.home, {
     output,
     activities,
     ended,
+    endedUnheard,
     findCommand: (line) => io.findCommand(line),
     stopAgent: (id) => {
       toAgent(id, () => {
         io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: id } });
-        abandoned = true;
-        activities.ended(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
+        endedUnheard(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
       });
     },
   });

@@ -17,6 +17,8 @@ type Part = { text: string } | { functionCall: { name: string; args: object } } 
 export class GeminiStub {
   /** One entry per request of the main agent. */
   replies: Part[][] = [];
+  /** The same for subagents. Without any they take from those of the main agent. */
+  agentReplies: Part[][] | undefined;
   readonly prompts: string[] = [];
   /** The whole of each request of the main agent, with what the CLI tells the model by itself. */
   readonly requests: string[] = [];
@@ -45,7 +47,9 @@ export class GeminiStub {
     this.prompts.push(JSON.stringify(request.contents ?? []));
     if (request.tools?.length) this.requests.push(body);
     // Requests without tools are side tasks, such as naming the conversation.
-    const parts = (request.tools?.length ? this.replies.shift() : undefined) ?? [{ text: 'nothing' }];
+    const ofAgent = this.agentReplies && !JSON.stringify(request.contents).includes('<USER_REQUEST>');
+    const replies = ofAgent ? this.agentReplies : this.replies;
+    const parts = (request.tools?.length ? replies?.shift() : undefined) ?? [{ text: 'nothing' }];
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const [index, part] of parts.entries()) {
       if ('waitMs' in part) {

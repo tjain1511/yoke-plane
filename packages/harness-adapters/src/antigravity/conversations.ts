@@ -86,6 +86,8 @@ interface Conversation {
   calls: Map<number, Call>;
   /** What it said last. */
   said: string | null;
+  /** It said something and called nothing. */
+  idle: boolean;
   title: string;
   /** What kind of agent it is. */
   role: string | null;
@@ -106,6 +108,8 @@ export interface BackgroundTask {
 export interface ConversationsIo extends Pick<TurnIo, 'output' | 'findCommand'> {
   activities: Pick<TurnIo['activities'], 'has' | 'started' | 'reportOutput' | 'progress'>;
   ended(id: string, end: ActivityEnd): void;
+  /** The same, when the CLI tells no agent about it. */
+  endedUnheard(id: string, end: ActivityEnd): void;
   /** Stops one subagent. The main agent does not hear of it. */
   stopAgent(id: string): void;
 }
@@ -150,7 +154,6 @@ export class Conversations {
   /** Calls of subagents that the protocol told about first. */
   readonly #early = new Map<string, { callId: string; tool: string }[]>();
   readonly #used: ModelUsage[] = [];
-  readonly #stopped = new Set<string>();
   #main: Conversation | undefined;
   /** Which models gave the answers of the main agent in this turn, in their order. */
   readonly models: (string | null)[] = [];
@@ -202,9 +205,18 @@ export class Conversations {
     }
   }
 
-  /** The CLI ends its turn only once they are done. In case the record does not say so. */
+  /**
+   * The CLI ends its turn only once they are done, or wait for a command of their own, which wakes them. In case
+   * the record does not say so.
+   */
   endAgents(): void {
-    for (const { id } of this.#all.values()) if (id !== this.#main?.id) this.#agentEnded(id);
+    for (const conversation of this.#all.values()) {
+      if (conversation !== this.#main && !this.#hasCommand(conversation)) this.#agentEnded(conversation.id);
+    }
+  }
+
+  #hasCommand({ calls }: Conversation): boolean {
+    return [...calls.values()].some(({ callId }) => this.#io.activities.has(callId));
   }
 
   #add(id: string, parent: Conversation | null, start?: Call, callId: string | null = null): Conversation {
@@ -217,6 +229,7 @@ export class Conversations {
       title: textArg(start?.args ?? {}, 'Role') ?? 'Subagent',
       role: textArg(start?.args ?? {}, 'TypeName') ?? null,
       tokens: 0,
+      idle: false,
       detail: textArg(start?.args ?? {}, 'Prompt') ?? null,
       parentId: parent === null || parent === this.#main ? null : parent.id,
     };
@@ -245,6 +258,7 @@ export class Conversations {
       this.idle = line.tool_calls.length === 0;
       return;
     }
+    conversation.idle = line.tool_calls.length === 0;
     // One that was done can be given something else to do.
     this.#startAgent(conversation);
     this.#used.push({
@@ -325,7 +339,8 @@ export class Conversations {
     );
   }
 
-  #startCommand({ id: parentId }: Conversation, call: Call, { output }: BackgroundTask): void {
+  #startCommand(conversation: Conversation, call: Call, { output }: BackgroundTask): void {
+    const { id: parentId } = conversation;
     const { callId: id } = call;
     const line = textArg(call.args, 'CommandLine');
     const title = line ?? call.tool;
@@ -334,11 +349,20 @@ export class Conversations {
       { id, kind: 'background_command', title, detail: title, callId: id, parentId, reports: 'progress' },
       end &&
         (() => {
-          this.#stopped.add(id);
           end();
+          this.#commandStopped(conversation, call);
         }),
     );
     this.#io.activities.reportOutput(id, output);
+  }
+
+  /** The CLI tells nobody that a person ended a command of a subagent. One that waits for it would do so for ever. */
+  #commandStopped(conversation: Conversation, call: Call): void {
+    this.#complete(call, 'the command was ended', { status: 'CANCELED', exit_code: null });
+    this.#io.endedUnheard(call.callId, commandEnd(null, true));
+    const { id, idle, said: result } = conversation;
+    if (!idle || this.#hasCommand(conversation) || !this.#io.activities.has(id)) return;
+    this.#io.endedUnheard(id, { status: 'completed', ending: 'finished', exitCode: null, result });
   }
 
   /** What the CLI tells an agent: that one of its subagents or commands is done. */
@@ -348,10 +372,10 @@ export class Conversations {
     const task = endedTask(content);
     const conversation = this.#all.get(task?.agent ?? '');
     const call = task && conversation?.calls.get(task.step);
-    if (!call || conversation === this.#main) return;
+    if (!call || call.done || conversation === this.#main) return;
     const { exitCode } = commandResult(task.result);
     this.#complete(call, task.result, { status: 'DONE', exit_code: exitCode });
-    this.#io.ended(call.callId, commandEnd(exitCode, this.#stopped.delete(call.callId)));
+    this.#io.ended(call.callId, commandEnd(exitCode, false));
   }
 
   #startAgent({ id, title, role, detail, callId, parentId }: Conversation): void {
