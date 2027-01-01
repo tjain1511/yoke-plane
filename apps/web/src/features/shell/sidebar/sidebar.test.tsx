@@ -4,7 +4,7 @@ import { axeViolations, setWindowWidth } from '@yoke/ui/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { listed, machine, ME, projects, sessions } from '../../../demo/demo-data.ts';
 import { apiError, deferred, FakeServer, page } from '../../../testing/fake-server.ts';
-import { renderApp } from '../../../testing/render-app.tsx';
+import { renderApp, untilClickable } from '../../../testing/render-app.tsx';
 
 const LIST = 'GET /api/v1/orgs/acme/sessions';
 const PINNED = `${LIST}?pinned=only`;
@@ -281,10 +281,7 @@ describe('the menu of a session', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     first.resolve(Response.json({ ...busy, status: 'archived' }));
     const undo = await screen.findByRole('button', { name: 'Undo' });
-    // The dialog lets go of the page a moment after it has closed.
-    await waitFor(() => {
-      expect(document.body.style.pointerEvents).not.toBe('none');
-    });
+    await untilClickable(undo);
     await user.click(undo);
     expect(await session('Busy')).toBeInTheDocument();
     expect(server.callsTo(change).map(({ body }) => body)).toEqual([

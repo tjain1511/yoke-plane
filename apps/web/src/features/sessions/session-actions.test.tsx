@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openTurn, readableEvents } from '../../api/stored-events.ts';
 import { COLLEAGUE_ID, listed, machine, ME, sessions } from '../../demo/demo-data.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
-import { renderApp } from '../../testing/render-app.tsx';
+import { renderApp, untilClickable } from '../../testing/render-app.tsx';
 import { actionsOf, changeObstacle } from './session-actions.ts';
 
 const ORG = '/api/v1/orgs/acme/sessions';
@@ -195,9 +195,7 @@ describe('the menu of a row', () => {
     const undo = await screen.findByRole('button', { name: 'Undo' });
     expect(await titles()).toEqual(['Session 2']);
     expect(await more('Session 2')).toHaveFocus();
-    await waitFor(() => {
-      expect(document.body.style.pointerEvents).not.toBe('none');
-    });
+    await untilClickable(undo);
     await user.click(undo);
     await waitFor(async () => {
       expect(await titles()).toEqual(['Session 1', 'Session 2']);
