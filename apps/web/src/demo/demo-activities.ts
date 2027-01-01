@@ -19,6 +19,7 @@ export const ACTIVITY_SESSION_IDS = {
   agentAsks: id('004', 23),
   command: id('004', 24),
   allDone: id('004', 25),
+  questions: id('004', 36),
 } as const;
 type Name = keyof typeof ACTIVITY_SESSION_IDS;
 
@@ -117,7 +118,9 @@ const SCENES: Record<Name, Scene> = {
     asks: 'Review the billing change: correctness, security and tests.',
     events: (now) => {
       const { agent, is, ended, says, calls } = recorder(now);
-      const correct = agent('a', 'Check the amounts and the rounding', 3 * MINUTE);
+      const correct = agent('a', 'Check the amounts and the rounding', 3 * MINUTE, {
+        takesMessages: true,
+      });
       const secure = agent('b', 'Look for security problems', 3 * MINUTE);
       const tests = agent('c', 'Run the tests of the billing module', 3 * MINUTE);
       return [
@@ -157,6 +160,44 @@ const SCENES: Record<Name, Scene> = {
           approval: {
             ...{ ...call, id: id('009', 21), turnId: TURN_ID, activityId: writer.id, source: 'harness' },
             ...{ status: 'pending', expiresAt: at(9 * MINUTE), answeredAt: null },
+          },
+        },
+      ];
+    },
+  },
+  questions: {
+    title: 'Keep the sessions of visitors',
+    asks: 'Store the sessions of visitors somewhere else than in memory.',
+    asking: true,
+    events: (now) => {
+      const { at } = recorder(now);
+      const call = {
+        ...{ callId: 'q1', connector: 'claude-code', tool: 'AskUserQuestion', arguments: {} },
+      };
+      return [
+        ...started('Two things decide how I build this.'),
+        { ...turn, type: 'tool.requested', ...call },
+        {
+          ...{ ...turn, type: 'approval.required' },
+          approval: {
+            ...{ ...call, id: id('009', 26), turnId: TURN_ID, source: 'harness' },
+            ...{ status: 'pending', expiresAt: at(9 * MINUTE), answeredAt: null },
+            questions: [
+              {
+                ...{ id: 'store', header: 'Store', question: 'Where should they be kept?', multiple: false },
+                options: [
+                  { label: 'PostgreSQL', description: 'Runs already, and a restart loses nothing.' },
+                  { label: 'Redis', description: 'Faster, and one more service to look after.' },
+                ],
+              },
+              {
+                ...{ id: 'ends', header: null, question: 'What should end a session?', multiple: true },
+                options: [
+                  { label: 'A new password', description: null },
+                  { label: '30 days without a visit', description: null },
+                ],
+              },
+            ],
           },
         },
       ];

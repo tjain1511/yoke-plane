@@ -807,6 +807,32 @@ const PAGES = [
     },
   },
   {
+    name: 'background-agent-write',
+    milestone: 'm11',
+    path: `${chat(22)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page)
+        .getByRole('button', { name: /^Subagent: Check the amounts/ })
+        .click();
+      const box = sessionPanel(page).getByRole('textbox', { name: /^Write to Check the amounts/ });
+      await box.fill('Look at refunds too.');
+      return sessionPanel(page).getByRole('button', { name: 'Send' });
+    },
+  },
+  {
+    name: 'agent-questions',
+    milestone: 'm11',
+    path: chat(36),
+    mobile: true,
+    ready: async (page) => {
+      const form = page.getByRole('group', { name: 'The agent asks you' });
+      await form.getByRole('radio', { name: 'PostgreSQL' }).click();
+      await form.getByRole('checkbox', { name: 'A new password' }).click();
+      return form.getByRole('button', { name: 'Answer' });
+    },
+  },
+  {
     name: 'activity-done',
     milestone: 'm11',
     path: chat(25),

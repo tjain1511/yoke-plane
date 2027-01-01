@@ -1,5 +1,6 @@
 import {
   type Activity,
+  type AnswerApproval,
   type Approval,
   CreateProject,
   CreateSession,
@@ -397,13 +398,14 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     return { messageId: message.id, turnId };
   }
 
-  function answer(target: Conversation, approvalId: string, decision: 'allow' | 'deny') {
+  function answer(target: Conversation, approvalId: string, { decision, answers }: AnswerApproval) {
     const pending = pendingApprovals(target).find(({ id }) => id === approvalId);
     if (!pending) return failure(409, 'approval_not_pending', 'This request was already answered.');
     const approval: Approval = {
       ...pending,
       status: decision === 'allow' ? 'allowed' : 'denied',
       answeredAt: new Date().toISOString(),
+      ...(answers && { answers }),
     };
     send(target, { v: 1, type: 'approval.resolved', turnId: approval.turnId, approval });
     target.waitingForAnswer?.(decision);
@@ -585,8 +587,7 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       return json(post(target, message.body, message.attachmentIds), 202);
     }
     if (resource === 'approvals' && itemId) {
-      const { decision } = body as { decision: 'allow' | 'deny' };
-      return answer(target, itemId, decision);
+      return answer(target, itemId, body as AnswerApproval);
     }
     const activities = rest[2] === 'activities' ? activitiesOf(target.events) : [];
     const activity = activities.find(({ id }) => id === rest[3]);
