@@ -829,7 +829,7 @@ const PAGES = [
       const form = page.getByRole('group', { name: 'The agent asks you' });
       await form.getByRole('radio', { name: 'PostgreSQL' }).click();
       await form.getByRole('checkbox', { name: 'A new password' }).click();
-      return form.getByRole('button', { name: 'Answer' });
+      return form.getByRole('button', { name: 'Answer', exact: true });
     },
   },
   {

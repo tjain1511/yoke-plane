@@ -1511,6 +1511,8 @@ async function wakeAndClear(page) {
 
   await send(page, '/clear');
   const dialog = page.getByRole('alertdialog', { name: 'Clear the conversation?' });
+  // Half faded out it has too little contrast.
+  await page.getByText('The machine is pausing', { exact: true }).waitFor({ state: 'detached' });
   await look(page, 'm1-real-clear-dialog');
   await dialog.getByRole('button', { name: 'Clear conversation' }).click();
   await log(page).getByRole('separator', { name: 'Conversation cleared' }).waitFor();
