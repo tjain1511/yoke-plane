@@ -10,8 +10,12 @@ import { ConnectorSignInStatus } from './connector-sign-ins.ts';
 
 /** A port on the machine of whoever signs in. Nothing has to listen there: the address is copied. */
 export const CallbackPort = z.number().int().min(1_024).max(65_535);
+const ANTIGRAVITY_PAGE = 'https://antigravity.google/oauth-callback';
+/** Antigravity does not: it always uses a page of its vendor, which shows a code. */
+export const waitsAtPort = (harness: HarnessKind): boolean => harness !== 'antigravity';
 /** What a client has to be registered with at the server, for the program of a harness. */
-export const harnessRedirectAddress = (port: number): string => `http://localhost:${String(port)}/callback`;
+export const harnessRedirectAddress = (harness: HarnessKind, port: number): string =>
+  waitsAtPort(harness) ? `http://localhost:${String(port)}/callback` : ANTIGRAVITY_PAGE;
 
 /** How the caller is signed in for the sessions of one harness. Never holds a token. */
 export const ConnectorHarnessView = z.object({
@@ -34,7 +38,6 @@ export const ConnectorHarnessSignInStart = z.object({
 export type ConnectorHarnessSignInStart = z.infer<typeof ConnectorHarnessSignInStart>;
 
 const RETURN_PAGES = ['http://localhost', 'http://127.0.0.1'];
-const ANTIGRAVITY_PAGE = 'https://antigravity.google/oauth-callback';
 function isReturnAddress(text: string): boolean {
   const url = URL.parse(text);
   // The page of Antigravity shows the code by itself, without an address.

@@ -13,10 +13,10 @@ Then add a connector under **Settings → Connectors**, enter its address and ch
 Some servers let no program register itself; Slack is one. The page of the connector then says **This server needs an OAuth application of your own**, and asks for it before anybody can sign in:
 
 1. Create an application at the provider. For Slack this is an internal app of your workspace, with its MCP access and PKCE turned on.
-2. Give it the redirect address that the form shows, such as `http://localhost:28431/callback`. If it has another port already, enter that one in the form.
+2. Give it the redirect address that the form shows, such as `http://localhost:28431/callback`. If it has another port already, enter that one in the form. For Antigravity it is always `https://antigravity.google/oauth-callback`.
 3. Enter its client ID, and its client secret if it has one. The secret is stored encrypted, is never shown again, and does not get to a machine.
 
-Everybody who uses the connector signs in with this application. Two people cannot sign in at the same moment, because the port is taken for that time.
+Everybody who uses the connector signs in with this application. With Claude Code two people cannot sign in at the same moment, because the port is taken for that time.
 
 ## Sign in
 

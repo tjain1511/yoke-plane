@@ -7,14 +7,16 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import {
   HarnessEvent,
+  harnessRedirectAddress,
   type MachineServer,
   type PermissionMode,
   type RemoteServer,
+  type ServerOAuth,
   type ServerUse,
   type ToolRule,
   type TurnConnector,
 } from '@yoke/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { antigravityServerSignIns as signIns } from './antigravity/server-sign-ins.ts';
 import type { RenewConnector } from './cli/connectors.ts';
 import { createAntigravityHarness, createTurnControl } from './index.ts';
@@ -128,8 +130,8 @@ async function machine() {
   return { ...{ home, workdir, place, own, script, terminal, sh, write, turn } };
 }
 
-async function signIn(home?: string): Promise<string> {
-  const started = await signIns.start(designs, { home: home ?? (await directory()) });
+async function signIn(home?: string, oauth?: ServerOAuth): Promise<string> {
+  const started = await signIns.start(designs, { home: home ?? (await directory()) }, oauth);
   try {
     const address = await server.agree(started.authorizationUrl);
     expect(address).toMatch(/^https:\/\/antigravity\.google\/oauth-callback\?/);
@@ -353,11 +355,10 @@ it('renews in one place, and replaces an access that the server refuses before t
 
 it('says that a sign-in has ended, before a turn and during one', async () => {
   const connectors = [connector(await signIn())];
-  const { turn } = await machine();
-  const running = turn([run('sleep 4'), stamp('designs')], { connectors, mode: 'auto' });
-  setTimeout(() => {
-    server.revokeAll();
-  }, 4_500);
+  const { workdir, turn } = await machine();
+  const running = turn([run('echo runs > now.txt; sleep 2'), stamp('designs')], { connectors, mode: 'auto' });
+  await expect.poll(() => text(join(workdir, 'now.txt')), { timeout: 30_000 }).toBe('runs\n');
+  server.revokeAll();
   const { events } = await running;
   expect(ofType(events, 'tool.completed').map(({ ok }) => ok)).toEqual([true, false]);
   expect(ofType(events, 'connectors.reported')).toMatchObject([
@@ -395,4 +396,45 @@ it('takes what somebody signed in to on a machine, and leaves it there', async (
   const { events } = await turn([stamp('renamed')], { connectors });
   expect(ofType(events, 'tool.completed')).toMatchObject([{ ok: true }]);
   expect(await text(join(home, SIGN_INS))).toBe(before);
+});
+
+describe('a server that registers nobody', () => {
+  const clientSecret = 'synthetic-client-secret-0123456789';
+  const redirectAddress = harnessRedirectAddress('antigravity', 0);
+  const client = { clientId: 'own-application', clientSecret, callbackPort: null };
+
+  it.each([null, clientSecret])('takes an application of one’s own, with the secret %s', async (secret) => {
+    server.application = { clientId: client.clientId, clientSecret: secret, redirectAddress };
+    await expect(signIn()).rejects.toMatchObject({ problem: 'client_required' });
+    const own = { ...client, clientSecret: secret };
+    const credential = await signIn(undefined, { client: own, scopes: [] });
+    expect(signIns.clientOf(credential)).toEqual(own);
+    // Twice: what is renewed has to have all that the next renewal needs.
+    const renew = async (one: string) => signIns.renew(designs, one, { home: await directory() });
+    const renewed = await renew(await renew(credential));
+    expect(signIns.clientOf(renewed)).toEqual(own);
+    expect(signIns.forMachine(renewed)).not.toContain(clientSecret);
+    if (secret !== null) expect(signIns.secrets(renewed)).toContain(secret);
+    const { events, during } = await (
+      await machine()
+    ).turn([stamp('designs')], { connectors: [connector(renewed)] });
+    expect(ofType(events, 'tool.completed')).toMatchObject([{ ok: true }]);
+    expect(during).not.toContain(clientSecret);
+    expect(server.log).toEqual(['token', 'refresh', 'refresh', 'call']);
+  });
+
+  it('is asked for the scopes that somebody entered, and says that the client was wrong', async () => {
+    server.application = { clientId: client.clientId, clientSecret, redirectAddress };
+    const scopes = ['files:read', 'chat:write'];
+    const wrong = { client: { ...client, clientSecret: 'another' }, scopes };
+    const started = await signIns.start(designs, { home: await directory() }, wrong);
+    try {
+      expect(new URL(started.authorizationUrl).searchParams.get('scope')).toBe('files:read chat:write');
+      await expect(started.finish(await server.agree(started.authorizationUrl))).rejects.toMatchObject({
+        problem: 'client_required',
+      });
+    } finally {
+      await started.end();
+    }
+  });
 });

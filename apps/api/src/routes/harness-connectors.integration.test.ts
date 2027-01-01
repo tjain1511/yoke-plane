@@ -347,6 +347,11 @@ describe('a server that registers nobody', () => {
     const { callbackPort: _port, ...portless } = client;
     const invalid = { client: portless, scopes: [] };
     expect(await refusal(admin, 'PUT', `${path}/oauth`, invalid)).toEqual([400, 'validation_failed']);
+    // Its program waits at no port.
+    const ofAntigravity = { ...connector('personal'), harnesses: ['antigravity'] };
+    const { id } = await ask<ConnectorDetail>(member, 'POST', '/connectors', ofAntigravity);
+    const own = await ask<ConnectorDetail>(member, 'PUT', `/connectors/${id}/oauth`, invalid);
+    expect(own.oauth?.client).toMatchObject({ clientId: client.clientId, callbackPort: null });
     const saved = await ask<ConnectorDetail>(admin, 'PUT', `${path}/oauth`, put);
     const view = { clientId: client.clientId, source: 'entered', hasSecret: true, callbackPort };
     expect(saved.oauth?.client).toEqual(view);

@@ -6,6 +6,7 @@ import {
   type HarnessKind,
   harnessRedirectAddress,
   HarnessSignInProblem,
+  waitsAtPort,
 } from '@yoke/contracts';
 import {
   Alert,
@@ -371,7 +372,8 @@ function Finish({
   const open = useEndOnLeave(started.id, useCancelConnectorHarnessSignIn(slug, connector.id));
   const returned = returnedOf(harness);
   const [address, setAddress] = useState('');
-  const port = connector.oauth?.client?.callbackPort ?? null;
+  const client = connector.oauth?.client ?? null;
+  const port = client?.callbackPort ?? null;
   const [invalid, setInvalid] = useState<string>();
   if (finish.error !== null) {
     return (
@@ -426,11 +428,11 @@ function Finish({
             </Button>
           </div>
         </li>
-        {port !== null && (
+        {client && (port !== null || !waitsAtPort(harness)) && (
           <li>
             If the page says that the redirect address is wrong, your application at the server needs exactly{' '}
             <code className="font-mono text-xs wrap-anywhere">
-              {harnessRedirectAddress(port)}
+              {harnessRedirectAddress(harness, port ?? 0)}
             </code>
             .
           </li>

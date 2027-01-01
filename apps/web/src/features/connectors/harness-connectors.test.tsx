@@ -185,6 +185,21 @@ describe('a server that registers nobody', () => {
     expect(await screen.findByText(/needs exactly/)).toHaveTextContent('http://localhost:28431/callback');
   });
 
+  it('shows the page of the vendor as the redirect address for Antigravity, and asks for no port', async () => {
+    const view = { harness: 'antigravity', status: 'signed_out', signedInAt: null } as const;
+    const { server, user } = open(`/${signedIn.id}`, { ...signedOut, harnesses: [view] });
+    server.on(CHECK, () => Response.json({ kind: 'own_application' })).on(PUT, () => Response.json(entered));
+    await user.click(await screen.findByRole('button', { name: 'Enter a client ID' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('https://antigravity.google/oauth-callback')).toBeVisible();
+    expect(dialog.queryByRole('textbox', { name: 'Port' })).toBeNull();
+    await user.type(dialog.getByRole('textbox', { name: 'Client ID' }), 'own-application');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(server.callsTo(PUT)[0]?.body).toEqual({ client: { clientId: 'own-application' }, scopes: [] });
+    });
+  });
+
   it('tells whoever does not manage the connector who can', async () => {
     const { server } = open(`/${signedIn.id}`, { ...signedOut, scope: 'organization', manageable: false });
     server.on(CHECK, () => Response.json({ kind: 'own_application' }));
