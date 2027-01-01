@@ -234,6 +234,13 @@ function SessionView({ initial, onStreamEnded }: { initial: Session; onStreamEnd
                   onClose={() => {
                     setDesktopOpen(false);
                   }}
+                  onWindow={() => {
+                    const path = `/o/${slug}/sessions/${session.id}/desktop`;
+                    // A browser that blocks it leaves the desktop where it is.
+                    if (window.open(path, `desktop-${session.id}`, 'popup,width=1320,height=880')) {
+                      setDesktopOpen(false);
+                    }
+                  }}
                   onPicture={
                     access === 'write' && session.status !== 'archived'
                       ? (picture) => addImages.current?.([picture])

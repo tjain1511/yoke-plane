@@ -88,6 +88,12 @@ const sessionRoute = createRoute({
   validateSearch: WorkspaceSearch,
   component: lazyRouteComponent(() => import('./features/chat/session-page.tsx'), 'SessionPage'),
 });
+/** Without the shell: it is a window of its own. */
+const desktopRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: '/sessions/$sessionId/desktop',
+  component: lazyRouteComponent(() => import('./features/desktop/desktop-page.tsx'), 'DesktopPage'),
+});
 const newChatRoute = createRoute({
   getParentRoute: () => orgRoute,
   path: '/new',
@@ -342,6 +348,7 @@ const routeTree = rootRoute.addChildren([
     orgIndexRoute,
     sessionsRoute,
     sessionRoute,
+    desktopRoute,
     newChatRoute,
     auditLayoutRoute.addChildren([auditRoute]),
     settingsRoute.addChildren([
