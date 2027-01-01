@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AGENT_BROWSER_COMMAND, DESKTOP_INSTALLER } from './desktop-install.ts';
+import { AGENT_BROWSER_COMMAND, DESKTOP_INSTALLER, desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
 
 const run = promisify(execFile);
 
@@ -165,10 +165,45 @@ describe('agent-browser on the machine', () => {
       stderr: expect.stringMatching(/do not let agents/) as string,
     });
     expect(await command('', 'snapshot')).toMatchObject({
-      code: 1,
+      code: 69,
       stderr: expect.stringMatching(/unavailable/) as string,
     });
     expect(await command('4455', 'ask-person')).toMatchObject({ code: 2, heard: [] });
+  });
+});
+
+describe('the command for the agent', () => {
+  const own = () => readFile(join(root, 'commands/agent-browser'), 'utf8');
+  async function prepare(desktop: 'on_demand' | 'off') {
+    // What needs root, or stays.
+    await tool('install', 'for last; do :; done; mkdir -p "$last"');
+    for (const name of ['chown', 'mkfifo', 'setsid']) await tool(name, 'exit 0');
+    await mkdir(join(root, 'commands'));
+    await writeFile(join(root, 'commands/agent-browser'), 'that of the image');
+    const script = `${PREPARE_DESKTOP}\nprepare_desktop`.replaceAll('/opt/yoke', join(root, 'opt'));
+    const places = { DESKTOP_DIR: join(root, 'run'), COMMANDS: join(root, 'commands'), node_home: '/node' };
+    await run('/bin/sh', ['-euc', script], {
+      env: { ...desktopEnv({ desktop }), ...places, PATH: join(root, 'tools') },
+    });
+  }
+
+  it('is there where a desktop can be', async () => {
+    await prepare('on_demand');
+    expect(await own()).toContain('Session browser unavailable');
+    expect(await readlink(join(root, 'commands/xdg-open'))).toBe(join(root, 'run/user/open'));
+  });
+
+  it('leaves the one of an image alone where there can be no desktop', async () => {
+    await rm(join(root, 'tools/apt-get'));
+    await prepare('on_demand');
+    expect(await readFile(join(root, 'run/state'), 'utf8')).toBe('failed unsupported_system\n');
+    await expect(readlink(join(root, 'commands/xdg-open'))).rejects.toThrow();
+    expect(await own()).toBe('that of the image');
+  });
+
+  it('leaves it alone where the desktop is off', async () => {
+    await prepare('off');
+    expect(await own()).toBe('that of the image');
   });
 });
 

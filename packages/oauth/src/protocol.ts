@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as oauth from 'oauth4webapi';
 import { type AuthorizationServer, type OAuthOptions, requestOptions } from './discovery.ts';
-import { OAuthError, toOAuthError } from './errors.ts';
+import { isInvalidClient, isInvalidGrant, OAuthError, toOAuthError } from './errors.ts';
 import type { OAuthGrant } from './grant.ts';
 
 /** What the platform is to an authorization server. */
@@ -56,27 +56,25 @@ function authentications(
 }
 
 /**
- * Runs an exchange as the client. When the server refuses the client, it has not looked at the code or
- * the token yet, so they can be sent again with the other way to prove the secret.
+ * Runs an exchange as the client. When the server does not believe the secret, it has not looked at the code
+ * or the token yet, so they can be sent again, once, with the other way to prove it. After any other answer
+ * they may be used up, and are not sent again.
  */
 async function asClient<T>(
   server: AuthorizationServer,
   client: OAuthClient,
   exchange: (authentication: oauth.ClientAuth) => Promise<T>,
 ): Promise<T> {
-  const attempt = (way: oauth.ClientAuth) =>
-    exchange(way).catch((error: unknown) => {
-      throw toOAuthError(error);
-    });
   const [first, second] = authentications(server, client);
   try {
-    return await attempt(first);
+    return await exchange(first);
   } catch (refusal) {
-    const refused = refusal instanceof OAuthError && refusal.failure === 'client_refused';
-    if (!refused || second === undefined) throw refusal;
-    return await attempt(second).catch((error: unknown) => {
+    if (!isInvalidClient(refusal) || second === undefined) throw toOAuthError(refusal);
+    return await exchange(second).catch((problem: unknown) => {
+      const error = toOAuthError(problem);
       // Some servers call a wrong secret a bad request when it comes the other way. The first answer says more.
-      throw error instanceof OAuthError && error.failure === 'refused' ? refusal : error;
+      // But one that judges the code or the token has accepted the client.
+      throw error.failure === 'refused' && !isInvalidGrant(problem) ? toOAuthError(refusal) : error;
     });
   }
 }

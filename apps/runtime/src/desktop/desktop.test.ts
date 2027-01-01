@@ -115,6 +115,75 @@ exec sleep 600
     expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
   });
 
+  it('opens Firefox for people when the controller of the agent is missing', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    const made = desktop({ installerDir: root });
+    await made.enableBrowser();
+    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nexit 69\n', { mode: 0o755 });
+    await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$# $*" >>calls\n', { mode: 0o755 });
+    const launch = (args: string[]) =>
+      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
+    await launch([]);
+    await launch(['https://example.test/a']);
+    const calls = '0 \n1 https://example.test/a\n';
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === calls);
+  });
+
+  it('starts another browser while a program of the last one still holds its output', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    await writeFile(join(root, 'browser'), 'ready');
+    await writeFile(
+      join(bin, 'firefox'),
+      `#!/bin/sh
+echo start >>${root}/launches
+sleep 5 &
+echo "WebDriver BiDi listening on ws://127.0.0.1:4455$(wc -l <${root}/launches | tr -d ' ')" >&2
+while [ ! -e ${root}/end ]; do sleep 0.05; done
+rm ${root}/end
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${bin}:/bin:/usr/bin`);
+    const made = desktop({ installerDir: root });
+    await made.enableBrowser();
+    const ask = async () => {
+      const socket = connect(join(root, 'user/browser.sock'));
+      socket.write('{"kind":"use"}\n');
+      let result = '';
+      for await (const bytes of socket) result += String(bytes);
+      return result;
+    };
+    expect(await ask()).toBe('44551');
+    await writeFile(join(root, 'end'), '');
+    await vi.waitFor(() => {
+      expect(made.browserPort).toBeUndefined();
+    }, 2_000);
+    expect(await ask()).toBe('44552');
+  });
+
+  it('opens nothing but one web address', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    await desktop({ installerDir: root }).enableBrowser();
+    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\nprintf "%s|" "$@" >>calls\n', { mode: 0o755 });
+    const launch = (...args: string[]) =>
+      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
+    for (const hostile of ['file:///etc/passwd', 'javascript:alert(1)', '--cdp=1', ' https://a.test', '']) {
+      await expect(launch(hostile)).rejects.toThrow();
+    }
+    await expect(launch('https://a.test', '--session')).rejects.toThrow();
+    // What a shell would make something of stays one argument.
+    const url = `https://a.test/$(touch ${root}/owned)\n; touch ${root}/owned?${'x'.repeat(20_000)}`;
+    await launch(url);
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `open-link|${url}|`);
+    await expect(stat(join(root, 'owned'))).rejects.toThrow();
+  });
+
   it('opens sign-in URLs from desktop programs on the same display', async () => {
     const bin = join(root, 'bin');
     await installFakeDesktop(bin);

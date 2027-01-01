@@ -85,14 +85,6 @@ interface SessionTurn extends RunTurnOptions {
   emit: (event: TurnEvent) => Promise<void>;
 }
 
-/** The same for every harness: a command that is on the PATH of its shell. */
-const BROWSER_NOTE = [
-  'Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs.',
-  'Use agent-browser snapshot -i to inspect the page.',
-  'Never type passwords or codes, and do not try to solve a captcha: run agent-browser ask-person "what you need"',
-  'and the person does it in Desktop. When a command says that a person has the browser, run it again later.',
-].join(' ');
-
 /** For the turn, with variables for everything that runs in it. */
 type Introduced = Pick<RunTurnOptions, 'note' | 'toolPath'> & { env: Record<string, string> };
 
@@ -112,6 +104,14 @@ const ARTIFACT_TIMEOUT_MS = 20_000;
 /** For what a turn left behind. The turn is over for the person only after that. */
 const AFTER_TURN_LIMIT_MS = 45_000;
 const SKILL_TIMEOUT_MS = 15_000;
+
+/** The same for every harness: a command that is on the PATH of its shell. */
+const BROWSER_NOTE = `[${[
+  'Environment of this session, not written by the person: Use agent-browser for browser tasks.',
+  'It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.',
+  'Never type passwords or codes, and do not try to solve a captcha: run agent-browser ask-person "what you need",',
+  'and the person does it in Desktop. When a command says that a person has the browser, run it again later.',
+].join(' ')}]`;
 
 /** The gateway's address carries a token in its query. */
 const queryValues = (url: string | null): string[] =>
@@ -153,6 +153,7 @@ export class Runtime {
   readonly #unsentResults: string[] = [];
   /** The last report about the workspace, and whether the control plane has it. */
   #overview: { text: string; sent: boolean } | undefined;
+  #toldOfBrowser = false;
   /** Its secrets stay known until the next turn, because files can have them. */
   #lastTurnId: string | undefined;
   #heartbeat: NodeJS.Timeout | undefined;
@@ -770,15 +771,20 @@ export class Runtime {
 
   /** What the agent starts appears on the desktop, once there is one. A variable of the session wins. */
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
-    const { start } = options;
-    const secretEnv = { ...this.#options.desktop?.shellEnv, ...start.secretEnv };
-    const mayBrowse = start.agentBrowser !== false;
-    this.#options.desktop?.letAgentBrowse(mayBrowse);
-    const note =
-      this.#options.desktop?.offersBrowser && mayBrowse
-        ? [options.note, BROWSER_NOTE].filter(Boolean).join('\n')
-        : options.note;
-    return { ...options, ...(note && { note }), start: { ...start, secretEnv } };
+    this.#options.desktop?.letAgentBrowse(options.start.agentBrowser !== false);
+    const env = { ...this.#options.desktop?.shellEnv, ...options.env };
+    const note = [options.note, this.#browserNote(options.start)].filter(Boolean).join('\n\n');
+    return { ...options, env, ...(note !== '' && { note }) };
+  }
+
+  /** Once in each session of the harness, like the note about repositories. */
+  #browserNote({ harnessSessionId, input, agentBrowser }: TurnStart): string | undefined {
+    if (!this.#options.desktop?.offersBrowser || agentBrowser === false) return undefined;
+    if (this.#toldOfBrowser && harnessSessionId !== null) return undefined;
+    // A harness only takes its own commands at the start of a message. The next one is as good.
+    if (input.startsWith('/')) return undefined;
+    this.#toldOfBrowser = true;
+    return BROWSER_NOTE;
   }
 
   /** `runTurn`, with an endpoint for credentials next to it when the session has any. */

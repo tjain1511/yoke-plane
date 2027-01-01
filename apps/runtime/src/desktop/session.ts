@@ -6,16 +6,26 @@ const escape = (text: string): string =>
 const TERMINAL =
   "xterm -xrm 'XTerm*selectToClipboard: true' -fa 'DejaVu Sans Mono' -fs 11 -bg '#16181d' -fg '#e6e8ec' -geometry 100x28";
 
-/** The tray and OAuth links attach to the same Firefox as the agent. */
+/**
+ * The tray and OAuth links attach to the same Firefox as the agent. Without the controller, which may not
+ * have been installed, people still get Firefox, and only the agent cannot use it.
+ */
 export const MANAGED_BROWSER_SCRIPT = `#!/bin/sh
 if [ "$#" -eq 0 ]; then
+  command -v firefox >/dev/null 2>&1 ||
+    ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "The browser is being installed. It opens when it is ready."; sleep 6' &
   agent-browser open-link >/dev/null 2>&1 && exit 0
+  if command -v firefox >/dev/null 2>&1; then exec firefox; fi
   exec ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "Could not start the session browser. Try again."; sleep 6'
 fi
 [ "$#" -eq 1 ] || exit 1
 case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
 # What prints a sign-in link and waits for its callback goes on meanwhile.
-agent-browser open-link "$1" </dev/null >/dev/null 2>&1 &
+{
+  agent-browser open-link "$1"
+  # Nothing was opened: the controller is not there.
+  case $? in 69|127) firefox "$1" ;; esac
+} </dev/null >/dev/null 2>&1 &
 echo 'Opening the page in the browser of this session. Look at Desktop.' >&2
 `;
 

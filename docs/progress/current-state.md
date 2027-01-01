@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-01._
 
+## Review of the shared browser and the OAuth client secrets (2027-01-01)
+
+Fixed after a review of both changes below. The agent is told of `agent-browser` once in each session of the harness, and not in front of a command such as `/compact`, which no harness recognised any more. `BROWSER` is no longer masked like a secret. The Browser button and links open Firefox also where the controller could not be installed. Firefox starts again while a program that it opened still runs. An image without a desktop keeps an `agent-browser` of its own. An OAuth sign-in that ended is called that when the secret needed the second way, and a code is sent again only after `invalid_client`. The desktop says that the agent shares it. Tests now prove that the ports of Firefox and its controller are neither reported nor forwarded. Not verified: real machines and real OAuth servers, the memory that Firefox needs on a machine with 2 GB, and whether sites refuse a sign-in in a browser that says it is automated (`navigator.webdriver`).
+
 ## Secrets of entered OAuth clients (2027-01-01)
 
 Connectors with a client ID and secret that somebody entered could fail with "The server does not accept the client": the secret went only in the Basic header, with `-`, `_` and `.` encoded. Now each way that the server offers is tried, and the encoding is the plain one ([decision 0016](../architecture/decisions/0016-oauth-for-connectors.md)). The parts of the gate passed in Podman, each run on its own (2913 unit and component tests, the integration tests, builds). Not verified: a sign-in at Google with a valid client, and the hosted installation, which does not have this yet.

@@ -141,7 +141,8 @@ const LINK_OPENERS = 'xdg-open sensible-browser x-www-browser www-browser';
 /**
  * `agent-browser` on the machine: the CLI, attached to the Firefox that people see. The runtime starts that
  * with a clean environment, and says when a person has it. Two commands are ours: `ask-person` asks for one,
- * and `open-link` is for links of other programs, which wait for nobody (ADR 0052).
+ * and `open-link` is for links of other programs, which wait for nobody (ADR 0052). 69 says that nothing was
+ * opened, so that people can get Firefox without it.
  */
 export const AGENT_BROWSER_COMMAND = `#!/bin/sh
 set -eu
@@ -157,7 +158,8 @@ answer=$(/opt/yoke/desktop/node -e '
   const socket = require("node:net").connect("/run/yoke-desktop/user/browser.sock");
   socket.setTimeout(720000, () => socket.destroy(new Error("timeout")));
   socket.on("error", () => process.exit(1));
-  socket.write(JSON.stringify({ kind, text }) + "\\n");
+  // Enough to name the site of a link.
+  socket.write(JSON.stringify({ kind, text: text.slice(0, 4096) }) + "\\n");
   socket.pipe(process.stdout);
 ' "$kind" "$text") || answer=
 case "$answer" in
@@ -167,7 +169,7 @@ case "$answer" in
     else echo "A person is using the browser. Run the same command again later." >&2; fi
     exit 75 ;;
   off) echo "The settings of this organization do not let agents use the browser." >&2; exit 1 ;;
-  ""|*[!0-9]*) echo "Session browser unavailable. Check /run/yoke-desktop/log and retry." >&2; exit 1 ;;
+  ""|*[!0-9]*) echo "Session browser unavailable. Check /run/yoke-desktop/log and retry." >&2; exit 69 ;;
 esac
 sockets=/run/yoke-desktop/user/controller
 mkdir -p "$sockets"
@@ -190,17 +192,12 @@ ${DESKTOP_INSTALLER}INSTALLER
   mv /opt/yoke/desktop/install.sh.new /opt/yoke/desktop/install.sh
   install -d -m 0755 "$DESKTOP_DIR"
   install -d -o yoke -g yoke -m 0700 "$DESKTOP_DIR/user"
-  mkdir -p /usr/local/bin
+  mkdir -p "$COMMANDS"
   cat >/opt/yoke/desktop/command <<'COMMAND'
 ${AGENT_BROWSER_COMMAND}COMMAND
   ln -sf "$node_home/bin/node" /opt/yoke/desktop/node
   echo '{}' >/opt/yoke/desktop/browser.json
   chmod 0755 /opt/yoke/desktop/command
-  ln -sf /opt/yoke/desktop/command /usr/local/bin/agent-browser
-  # The runtime writes this one, when it can open links.
-  for name in ${LINK_OPENERS}; do
-    command -v "$name" >/dev/null || ln -s "$DESKTOP_DIR/user/open" "/usr/local/bin/$name"
-  done
   if [ ! -p "$DESKTOP_DIR/request" ]; then rm -f "$DESKTOP_DIR/request"; mkfifo "$DESKTOP_DIR/request"; fi
   chown root:yoke "$DESKTOP_DIR/request"
   chmod 0620 "$DESKTOP_DIR/request"
@@ -212,6 +209,12 @@ ${AGENT_BROWSER_COMMAND}COMMAND
     return 0
   elif [ ! -e "$DESKTOP_DIR/state" ]; then echo waiting >"$DESKTOP_DIR/state"
   fi
+  # Only now: it takes the place of one that the image has, which goes on working without a desktop.
+  ln -sf /opt/yoke/desktop/command "$COMMANDS/agent-browser"
+  # The runtime writes the script that they are.
+  for name in ${LINK_OPENERS}; do
+    command -v "$name" >/dev/null || ln -sf "$DESKTOP_DIR/user/open" "$COMMANDS/$name"
+  done
   setsid env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \\
     sh /opt/yoke/desktop/install.sh "$DESKTOP_DIR" "$desktop" "$FIREFOX_VERSION" "$FIREFOX_URL" \\
     "$FIREFOX_SHA_X64" "$FIREFOX_SHA_ARM64" </dev/null >>"$DESKTOP_DIR/log" 2>&1 9>&- &
@@ -221,6 +224,7 @@ ${AGENT_BROWSER_COMMAND}COMMAND
 export const desktopEnv = ({ desktop }: Pick<MachineSettings, 'desktop'>): Record<string, string> => ({
   DESKTOP: desktop,
   DESKTOP_DIR: DIRECTORY,
+  COMMANDS: '/usr/local/bin',
   FIREFOX_VERSION: FIREFOX.version,
   FIREFOX_URL: FIREFOX.downloadUrl,
   FIREFOX_SHA_X64: FIREFOX.sha256.x64,

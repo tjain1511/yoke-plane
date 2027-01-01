@@ -236,6 +236,11 @@ function OpenDesktop({
           </IconButton>
         </div>
       </div>
+      {!viewOnly && (
+        <p className="shrink-0 border-b border-border px-gutter py-1 text-xs text-muted-foreground max-md:px-3">
+          The agent shares this desktop and its browser, with every account that you sign in to here.
+        </p>
+      )}
       {browser?.asked && mayDrive && (
         <div
           role="status"
