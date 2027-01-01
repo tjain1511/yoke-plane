@@ -63,15 +63,16 @@ case "$*" in *tigervnc*) for name in Xvnc jwm xterm; do printf '#!/bin/sh\\n' >$
   await run('mkfifo', [join(root, 'run/request')]);
 });
 afterEach(async () => {
-  if (installer?.exitCode === null) {
+  if (installer?.pid !== undefined && installer.exitCode === null) {
     const exited = once(installer, 'exit');
-    installer.kill('SIGKILL');
+    // With all that it started, which would go on writing into the directory.
+    process.kill(-installer.pid, 'SIGKILL');
     await exited;
   }
   installer = undefined;
   server.closeAllConnections();
   server.close();
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 3 });
 });
 
 async function tool(name: string, script: string) {
@@ -92,6 +93,7 @@ async function start(mode: 'on_demand' | 'always', sum = createHash('sha256').up
       PATH: join(root, 'tools'),
     },
     stdio: 'ignore',
+    detached: true,
   });
 }
 const state = () => readFile(join(root, 'run/state'), 'utf8').catch(() => '');
