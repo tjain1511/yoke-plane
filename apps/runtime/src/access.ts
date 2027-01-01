@@ -17,6 +17,7 @@ import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
 import { runtimeUrl } from './connection.ts';
 import { type Desktop, DesktopError } from './desktop/desktop.ts';
+import { isBrowserControllerPort } from './listening-ports.ts';
 import { openProcess, type ProcessEnd } from './process.ts';
 import { openTerminal, terminalsWork } from './terminal.ts';
 
@@ -185,14 +186,14 @@ export class AccessTunnels {
     const { workdir, desktop } = this.#options;
     if (kind === 'terminal') {
       const { output, input, resize, close } = await openTerminal(workdir(), undefined, {
-        extraEnv: desktop?.env,
+        extraEnv: desktop?.shellEnv,
       });
       return { input, outputs: [{ stream: output }], resize, close };
     }
     if (kind === 'desktop') return openDesktop(desktop, request, onStep);
     if (kind === 'exec') {
       if (!start) throw new Error('nobody said what to run');
-      const { stdout, stderr, ...process } = await openProcess(start, workdir(), desktop?.env);
+      const { stdout, stderr, ...process } = await openProcess(start, workdir(), desktop?.shellEnv);
       return {
         ...process,
         outputs: [
@@ -202,6 +203,9 @@ export class AccessTunnels {
       };
     }
     if (port === null) throw new Error('a port grant has no port');
+    if (port === desktop?.browserPort || (desktop?.offersBrowser && isBrowserControllerPort(port))) {
+      throw new Error('private desktop browser port');
+    }
     return openPort(port);
   }
 }

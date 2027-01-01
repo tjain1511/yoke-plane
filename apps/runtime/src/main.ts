@@ -22,6 +22,9 @@ const desktop = new Desktop({
   env: shellEnv,
   log,
 });
+await desktop.enableBrowser().catch((error: unknown) => {
+  log.warn({ err: error }, 'desktop browser control unavailable');
+});
 const runtime = new Runtime({
   controlPlaneUrl: config.YOKE_CONTROL_PLANE_URL,
   token: config.YOKE_RUNTIME_TOKEN,

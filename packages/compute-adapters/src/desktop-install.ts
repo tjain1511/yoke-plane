@@ -27,7 +27,31 @@ say() { echo "$*" >"$dir/state.new"; mv "$dir/state.new" "$dir/state"; }
 timing() { echo "timing $1 $(($(now) - $2))"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 has_screen() { have Xvnc && have jwm && have xterm; }
-has_browser() { have firefox || have chromium || have chromium-browser || have google-chrome; }
+download() {
+  if have curl; then curl -fsSL --retry 3 --max-time 240 -o "$1" "$2"
+  else wget -q -T 60 -O "$1" "$2"
+  fi
+}
+controller() (
+  set -e
+  case $(uname -m) in
+    x86_64) cpu=x64 digest=1ef2edd9df1c5522ccc9b2d68ce3469e17815205025ca41929aee6291a74f7a6 ;;
+    aarch64) cpu=arm64 digest=1d3443581d2c1e6d8e25841235c8c32c22e4a6beb14be83df0400f4148e100a0 ;;
+    *) exit 1 ;;
+  esac
+  target="$home/agent-browser"
+  if [ -x "$target" ] && [ "$(cat "$home/controller.version" 2>/dev/null)" = "$digest" ]; then exit 0; fi
+  stage=$(mktemp -d "$home/.controller.XXXXXX") || exit 1
+  trap 'rm -rf "$stage"' EXIT
+  package="cli-linux-$cpu-gnu"
+  source="https://registry.npmjs.org/@agent-browser/$package/-/$package-0.45.1.tgz"
+  download "$stage/cli.tgz" "$source" || exit 1
+  echo "$digest  $stage/cli.tgz" | sha256sum -c - >/dev/null || exit 1
+  tar -xzOf "$stage/cli.tgz" package/bin/agent-browser >"$stage/cli" || exit 1
+  chmod 0755 "$stage/cli" || exit 1
+  mv "$stage/cli" "$target" || exit 1
+  echo "$digest" >"$home/controller.version"
+)
 get_packages() {
   timeout 300 apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends "$@"
 }
@@ -50,7 +74,7 @@ screen() {
 
 # The same Firefox everywhere: Ubuntu has browsers only as snaps, which containers cannot run.
 browser() {
-  if has_browser; then return 0; fi
+  if have firefox && firefox --version 2>/dev/null | grep -Eq "Firefox (1[5-9][0-9]|[2-9][0-9]{2})"; then return 0; fi
   if ldd --version 2>&1 | grep -qi musl; then return 1; fi
   case $(uname -m) in
     x86_64) arch=x86_64 sum=$sum_x64 ;;
@@ -67,9 +91,7 @@ browser() {
   mkdir -p "$home"
   work=$(mktemp -d "$home/.firefox.XXXXXX")
   file="$url/$version/linux-$arch/en-US/firefox-$version.tar.xz"
-  if have curl; then curl -fsSL --retry 3 --max-time 240 -o "$work/firefox.tar.xz" "$file"
-  else wget -q -T 60 -O "$work/firefox.tar.xz" "$file"
-  fi || { rm -rf "$work"; echo "could not download $file"; return 1; }
+  download "$work/firefox.tar.xz" "$file" || { rm -rf "$work"; echo "could not download $file"; return 1; }
   if ! echo "$sum  $work/firefox.tar.xz" | sha256sum -c - >/dev/null; then
     rm -rf "$work"
     echo 'the Firefox download has the wrong checksum'
@@ -102,13 +124,34 @@ while :; do
   problem=
   if screen; then
     # The desktop opens now. The browser follows a little later.
+    echo installing >"$dir/browser"
     say ready
-    if browser; then exit 0; fi
+    if browser && controller; then echo ready >"$dir/browser"; exit 0; fi
+    echo failed >"$dir/browser"
     echo 'there is no browser; the next one who opens the desktop tries again'
   else
     say failed "$problem"
   fi
 done
+`;
+
+/** The runtime starts Firefox with a clean environment. Only the loopback port crosses this socket. */
+export const AGENT_BROWSER_COMMAND = `#!/bin/sh
+set -eu
+port=$(/opt/yoke/desktop/node -e '
+  const socket = require("node:net").connect("/run/yoke-desktop/user/browser.sock");
+  socket.setTimeout(720000, () => socket.destroy(new Error("timeout")));
+  socket.on("error", () => process.exit(1));
+  socket.pipe(process.stdout);
+') || port=
+case "$port" in
+  ""|*[!0-9]*) echo "Session browser unavailable. Check /run/yoke-desktop/log and retry." >&2; exit 1 ;;
+esac
+sockets=/run/yoke-desktop/user/controller
+mkdir -p "$sockets"
+# The daemon lives beyond a turn. Give it neither turn credentials nor a repository's configuration.
+exec env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 AGENT_BROWSER_SOCKET_DIR="$sockets" \\
+  /opt/yoke/desktop/agent-browser --config /opt/yoke/desktop/browser.json --cdp "$port" "$@"
 `;
 
 /**
@@ -124,6 +167,14 @@ prepare_desktop() {
 ${DESKTOP_INSTALLER}INSTALLER
   mv /opt/yoke/desktop/install.sh.new /opt/yoke/desktop/install.sh
   install -d -m 0755 "$DESKTOP_DIR"
+  install -d -o yoke -g yoke -m 0700 "$DESKTOP_DIR/user"
+  mkdir -p /usr/local/bin
+  cat >/opt/yoke/desktop/command <<'COMMAND'
+${AGENT_BROWSER_COMMAND}COMMAND
+  ln -sf "$node_home/bin/node" /opt/yoke/desktop/node
+  echo '{}' >/opt/yoke/desktop/browser.json
+  chmod 0755 /opt/yoke/desktop/command
+  ln -sf /opt/yoke/desktop/command /usr/local/bin/agent-browser
   if [ ! -p "$DESKTOP_DIR/request" ]; then rm -f "$DESKTOP_DIR/request"; mkfifo "$DESKTOP_DIR/request"; fi
   chown root:yoke "$DESKTOP_DIR/request"
   chmod 0620 "$DESKTOP_DIR/request"

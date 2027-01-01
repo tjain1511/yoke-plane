@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -59,6 +60,63 @@ const WATCH = { viewOnly: true, clipboard: false };
 const nothing = () => undefined;
 
 describe('a desktop', () => {
+  it('starts the desktop on the first CLI request and shares one private browser with the viewer', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    await mkdir(join(root, 'user'));
+    await writeFile(join(root, 'browser'), 'ready');
+    await writeFile(
+      join(bin, 'firefox'),
+      `#!/bin/sh
+echo "$DISPLAY $*" >>${root}/launches
+echo 'WebDriver BiDi listening on ws://127.0.0.1:44556' >&2
+exec sleep 600
+`,
+      { mode: 0o755 },
+    );
+    const made = desktop({ installerDir: root });
+    await made.enableBrowser();
+    const ask = async () => {
+      const socket = connect(join(root, 'user/browser.sock'));
+      let result = '';
+      for await (const bytes of socket) result += String(bytes);
+      return result;
+    };
+    expect(made.env).toEqual({});
+    expect(made.shellEnv).toEqual({ BROWSER: join(root, 'user/open') });
+    expect(await Promise.all([ask(), ask()])).toEqual(['44556', '44556']);
+    await made.connect(DRIVE, nothing);
+    expect(await ask()).toBe('44556');
+    expect(made.browserPort).toBe(44556);
+    await writeFile(join(bin, 'agent-browser'), '#!/bin/sh\necho "$# $*" >>calls\n', { mode: 0o755 });
+    const launch = (args: string[]) =>
+      promisify(execFile)(join(root, 'user/open'), args, { cwd: root, env: { PATH: bin } });
+    const url = 'https://example.test/oauth?a=1&b=2';
+    await launch([]);
+    await launch([url]);
+    await expect(launch(['--help'])).rejects.toThrow();
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n3 tab new ${url}\n`);
+    expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
+  });
+
+  it('opens sign-in URLs from desktop programs on the same display', async () => {
+    const bin = join(root, 'bin');
+    await installFakeDesktop(bin);
+    const url = 'https://example.test/oauth?state=a&redirect_uri=http%3A%2F%2F127.0.0.1%3A1234';
+    await writeFile(join(bin, 'firefox'), '#!/bin/sh\necho "$DISPLAY $# $1" >>calls\n', { mode: 0o755 });
+    const launch = `xdg-open "${url}" && "$BROWSER" "${url}"`;
+    await writeFile(join(bin, 'jwm'), `#!/bin/sh\n${launch}\nexec sleep 600\n`);
+    const made = desktop();
+    expect(made.shellEnv).toEqual({});
+    await made.connect(DRIVE, nothing);
+    await promisify(execFile)('/bin/sh', ['-c', '"$BROWSER" "$1"', 'sh', url], {
+      cwd: root,
+      env: { PATH: bin, ...made.shellEnv },
+    });
+    const line = `:7 1 ${url}\n`;
+    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === line.repeat(3));
+  });
+
   it('starts when somebody opens it, only once, and is reached by nobody else', async () => {
     await installFakeDesktop(join(root, 'bin'));
     const log = join(root, 'starts');
@@ -74,6 +132,7 @@ describe('a desktop', () => {
     ]);
     expect(steps).toEqual(['starting']);
     expect(made.env).toEqual({ DISPLAY: ':7' });
+    expect(made.shellEnv).toEqual(made.env);
     const starts = (await readFile(log, 'utf8')).trim().split('\n');
     expect(starts).toHaveLength(1);
     expect(starts[0]).toContain('-nolisten tcp -rfbport -1');
