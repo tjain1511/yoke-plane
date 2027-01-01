@@ -52,6 +52,18 @@
   pointer-events: none;
   transform-origin: 0 0;
 }
+.sliding-mark-line {
+  background: none;
+  box-shadow: none;
+}
+/* On the border of the bar: the row is 4px higher than what is chosen in it, and the border is below that. */
+.sliding-mark-line::after {
+  position: absolute;
+  inset: auto 0 -5px;
+  height: 2px;
+  background: var(--brand);
+  content: '';
+}
 .sliding-mark[data-changed='a'] {
   animation: sliding-mark-a var(--duration-normal) var(--easing-standard);
 }

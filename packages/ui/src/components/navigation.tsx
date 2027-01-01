@@ -8,10 +8,18 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Tabs as RadixTabs } from 'radix-ui';
-import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef, type ReactNode, useId } from 'react';
+import {
+  type ComponentPropsWithoutRef,
+  type ComponentRef,
+  forwardRef,
+  type ReactNode,
+  useId,
+  useRef,
+} from 'react';
 import { cn } from '../lib/cn.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { Button } from './button.tsx';
+import { Tooltip } from './popover.tsx';
 import { SlidingMark } from './sliding-mark.tsx';
 
 /** What a row of choices lies in. The chosen one lies on a SlidingMark. */
@@ -46,20 +54,36 @@ export const TabsTrigger = withClass(
   'TabsTrigger',
 );
 /**
- * For a few places that are always the same, each with a picture and its name, across the top of what they
- * change. Give it an `aria-label`, and a parent with `@container/tabs`: where that is narrow the names are below
- * the pictures. In the smallest space only the pictures are visible.
+ * For a few places that are always the same, each with a picture beside its name, in one line across the top of
+ * what they change. Give it an `aria-label`, and a parent with `@container/tabs` and a border below it. Where
+ * that is narrow only the chosen one keeps its name, and the others say theirs in a tooltip.
  */
-export const IconTabsList = ({ className, ...props }: ComponentPropsWithoutRef<typeof TabsList>) => (
-  <TabsList
-    className={cn(
-      'h-14 w-auto min-w-0 flex-1 gap-0 rounded-none bg-transparent px-0 [scrollbar-width:none] pointer-coarse:h-14',
-      '@[25rem]/tabs:h-11 @[25rem]/tabs:pointer-coarse:h-13',
-      className,
-    )}
-    {...props}
-  />
-);
+export const IconTabsList = forwardRef<
+  ComponentRef<typeof RadixTabs.List>,
+  ComponentPropsWithoutRef<typeof RadixTabs.List>
+>(function IconTabsList({ className, children, ...props }, ref) {
+  return (
+    <RadixTabs.List
+      ref={ref}
+      className={cn(
+        'relative isolate flex h-10 min-w-0 items-center gap-0.5 pointer-coarse:h-13 pointer-coarse:gap-0',
+        className,
+      )}
+      {...props}
+    >
+      <SlidingMark line of="[role=tab][data-state=active]" />
+      {children}
+    </RadixTabs.List>
+  );
+});
+
+/** A tooltip around a tab has a `data-state` too, which must not replace the one of the tab. */
+const StatefulTab = forwardRef<
+  ComponentRef<typeof RadixTabs.Trigger>,
+  ComponentPropsWithoutRef<typeof RadixTabs.Trigger> & { 'data-state'?: string }
+>(function StatefulTab({ 'data-state': _, ...props }, ref) {
+  return <RadixTabs.Trigger ref={ref} {...props} />;
+});
 
 export interface IconTabsTriggerProps extends ComponentPropsWithoutRef<typeof RadixTabs.Trigger> {
   icon: LucideIcon;
@@ -80,32 +104,40 @@ export function IconTabsTrigger({
   ...props
 }: IconTabsTriggerProps) {
   const markId = useId();
-  const marked = mark !== false && mark !== 0;
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const meaning = mark !== false && mark !== 0 ? markLabel : undefined;
   return (
-    <RadixTabs.Trigger
-      {...props}
-      {...(marked && markLabel !== undefined && { 'aria-describedby': markId, title: markLabel })}
-      className={cn(
-        'flex h-full max-w-20 min-w-11 grow shrink-0 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground',
-        '@max-[18rem]/tabs:text-[0.6875rem]',
-        '@[25rem]/tabs:max-w-none @[25rem]/tabs:grow-0 @[25rem]/tabs:flex-row @[25rem]/tabs:gap-1.5 @[25rem]/tabs:px-1.5',
-        '@[30rem]/tabs:px-2',
-        'transition-colors hover:text-foreground focus-visible:-outline-offset-2',
-        'data-[state=active]:text-foreground data-[state=active]:[&_svg]:text-brand',
-        className,
-      )}
+    <Tooltip
+      side="bottom"
+      content={meaning === undefined ? children : `${children}: ${meaning}`}
+      // A name that is only there for screen readers is one pixel wide.
+      isNeeded={() => meaning !== undefined || (nameRef.current?.offsetWidth ?? 0) <= 1}
     >
-      <span className="relative">
-        <Icon aria-hidden className="size-4" />
-        {marked && <TabMark mark={mark} />}
-      </span>
-      <span className="@max-[16rem]/tabs:sr-only">{children}</span>
-      {marked && markLabel !== undefined && (
-        <span id={markId} hidden>
-          {markLabel}
+      <StatefulTab
+        {...props}
+        {...(meaning !== undefined && { 'aria-describedby': markId })}
+        className={cn(
+          'group/tab flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium whitespace-nowrap text-muted-foreground',
+          'pointer-coarse:h-11 pointer-coarse:min-w-11 pointer-coarse:px-1',
+          'transition-colors hover:text-foreground focus-visible:-outline-offset-2',
+          'data-[state=active]:shrink data-[state=active]:text-foreground',
+          className,
+        )}
+      >
+        <span className="relative shrink-0">
+          <Icon aria-hidden className="size-4" />
+          {mark !== false && mark !== 0 && <TabMark mark={mark} />}
         </span>
-      )}
-    </RadixTabs.Trigger>
+        <span ref={nameRef} className="truncate @max-[28.5rem]/tabs:group-data-[state=inactive]/tab:sr-only">
+          {children}
+        </span>
+        {meaning !== undefined && (
+          <span id={markId} hidden>
+            {meaning}
+          </span>
+        )}
+      </StatefulTab>
+    </Tooltip>
   );
 }
 
