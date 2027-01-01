@@ -49,6 +49,8 @@ export interface OAuthFaults {
   secretOnlyIn: 'header' | 'body' | null;
   /** Reads Basic credentials as they are, as some servers do, where RFC 6749 wants them form-encoded. */
   rawBasic: boolean;
+  /** Answers every token request of a client that it believes with this error, and uses up the code. */
+  tokenError: string | null;
   noPkce: boolean;
   noResourceMetadata: boolean;
   noRevocation: boolean;
@@ -67,6 +69,7 @@ const NO_FAULTS: OAuthFaults = {
   registrationForbidden: false,
   secretOnlyIn: null,
   rawBasic: false,
+  tokenError: null,
   noPkce: false,
   noResourceMetadata: false,
   noRevocation: false,
@@ -92,6 +95,8 @@ export interface OAuthCounts {
   /** Tool calls that ran, and requests that were refused with 401. */
   calls: number;
   refused: number;
+  /** Token requests whose client proved who it is. */
+  believed: number;
 }
 
 export interface OAuthFixture {
@@ -224,6 +229,12 @@ export async function startOAuthFixture({
     const clientId = clientOf(request, form);
     if (clientId === undefined) {
       oauthError(response, 'invalid_client', 401);
+      return;
+    }
+    fixture.counts.believed++;
+    if (fixture.faults.tokenError !== null) {
+      codes.delete(form.get('code') ?? '');
+      oauthError(response, fixture.faults.tokenError);
       return;
     }
     if (form.get('resource') !== fixture.url) {
@@ -406,7 +417,7 @@ export async function startOAuthFixture({
     url: `${base}/mcp`,
     issuer: `${base}/as`,
     faults: { ...NO_FAULTS },
-    counts: { registrations: 0, refreshes: 0, reuses: 0, revocations: 0, calls: 0, refused: 0 },
+    counts: { believed: 0, registrations: 0, refreshes: 0, reuses: 0, revocations: 0, calls: 0, refused: 0 },
     issued: [],
     tokenSeconds: 3_600,
     expireAccessTokens: () => {

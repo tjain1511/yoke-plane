@@ -155,6 +155,23 @@ describe('a sign-in', () => {
       },
     );
 
+    it('says that a sign-in has ended, and not that the client is refused, after the second way', async () => {
+      fixture.faults.secretOnlyIn = 'header';
+      const grant = await redeem(entered, await visit(entered));
+      fixture.endSignIns();
+      expect(await failureOf(refreshGrant(await context(entered), grant, options))).toBe('refused');
+    });
+
+    it.each([
+      ['unauthorized_client', 'client_refused'],
+      ['invalid_grant', 'refused'],
+      ['server_error', 'unreachable'],
+    ])('does not send a code again after %s, which may have used it up', async (tokenError, failure) => {
+      fixture.faults.tokenError = tokenError;
+      expect(await failureOf(redeem(entered, await visit(entered)))).toBe(failure);
+      expect(fixture.counts.believed).toBe(1);
+    });
+
     it('still says that the client is refused when its secret is wrong', async () => {
       const wrong = { ...entered, clientSecret: 'wrong' };
       expect(await failureOf(redeem(wrong, await visit(entered)))).toBe('client_refused');

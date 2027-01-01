@@ -168,13 +168,12 @@ ${DESKTOP_INSTALLER}INSTALLER
   mv /opt/yoke/desktop/install.sh.new /opt/yoke/desktop/install.sh
   install -d -m 0755 "$DESKTOP_DIR"
   install -d -o yoke -g yoke -m 0700 "$DESKTOP_DIR/user"
-  mkdir -p /usr/local/bin
+  mkdir -p "$COMMANDS"
   cat >/opt/yoke/desktop/command <<'COMMAND'
 ${AGENT_BROWSER_COMMAND}COMMAND
   ln -sf "$node_home/bin/node" /opt/yoke/desktop/node
   echo '{}' >/opt/yoke/desktop/browser.json
   chmod 0755 /opt/yoke/desktop/command
-  ln -sf /opt/yoke/desktop/command /usr/local/bin/agent-browser
   if [ ! -p "$DESKTOP_DIR/request" ]; then rm -f "$DESKTOP_DIR/request"; mkfifo "$DESKTOP_DIR/request"; fi
   chown root:yoke "$DESKTOP_DIR/request"
   chmod 0620 "$DESKTOP_DIR/request"
@@ -186,6 +185,8 @@ ${AGENT_BROWSER_COMMAND}COMMAND
     return 0
   elif [ ! -e "$DESKTOP_DIR/state" ]; then echo waiting >"$DESKTOP_DIR/state"
   fi
+  # Only now: it takes the place of one that the image has, which goes on working without a desktop.
+  ln -sf /opt/yoke/desktop/command "$COMMANDS/agent-browser"
   setsid env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \\
     sh /opt/yoke/desktop/install.sh "$DESKTOP_DIR" "$desktop" "$FIREFOX_VERSION" "$FIREFOX_URL" \\
     "$FIREFOX_SHA_X64" "$FIREFOX_SHA_ARM64" </dev/null >>"$DESKTOP_DIR/log" 2>&1 9>&- &
@@ -195,6 +196,7 @@ ${AGENT_BROWSER_COMMAND}COMMAND
 export const desktopEnv = ({ desktop }: Pick<MachineSettings, 'desktop'>): Record<string, string> => ({
   DESKTOP: desktop,
   DESKTOP_DIR: DIRECTORY,
+  COMMANDS: '/usr/local/bin',
   FIREFOX_VERSION: FIREFOX.version,
   FIREFOX_URL: FIREFOX.downloadUrl,
   FIREFOX_SHA_X64: FIREFOX.sha256.x64,
