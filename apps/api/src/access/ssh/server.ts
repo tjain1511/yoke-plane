@@ -265,8 +265,14 @@ class Visit {
     const grant = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, found.id));
     if (!grant) return undefined;
     const { end } = await sharedStanding(this.#deps, tenant, grant);
+    if (!end) return { tenant, grant };
+    // The look at all open grants does this too, but later. A name that was refused stays dead, also when names
+    // are turned on again before that.
+    await withTenant(db, tenant, (trx) =>
+      endShared(trx, tenant, { grantId: grant.id, reason: end, now: clock.now() }),
+    );
     if (end === 'disabled') await this.#recordRefusedName(found);
-    return end ? undefined : { tenant, grant };
+    return undefined;
   }
 
   /** Somebody still uses a name although names were turned off. The name itself is nowhere in it. */
