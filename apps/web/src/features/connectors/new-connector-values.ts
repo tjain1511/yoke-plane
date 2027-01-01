@@ -4,6 +4,7 @@ import {
   type ConnectorScope,
   type ConnectorTransport,
   CreateConnector,
+  type HarnessKind,
   type PluginRemoteServer,
   type PluginView,
 } from '@yoke/contracts';
@@ -14,6 +15,8 @@ export interface NewConnectorValues {
   scope: ConnectorScope;
   transport: ConnectorTransport;
   url: string;
+  /** Whose own program connects. Empty: the gateway does, for every harness. */
+  harnesses: HarnessKind[];
   command: string;
   /** One argument per line. */
   args: string;
@@ -33,6 +36,7 @@ export const EMPTY: NewConnectorValues = {
   scope: 'personal',
   transport: 'http',
   url: '',
+  harnesses: [],
   command: '',
   args: '',
   environment: '',
@@ -67,7 +71,7 @@ export function valuesFor({ plugin, server }: OfPlugin): NewConnectorValues {
 /** The steps before the connector exists, and what is asked in each. */
 export const FIELDS_OF_STEP: readonly (readonly NewConnectorField[])[] = [
   ['scope', 'credentialMode'],
-  ['transport', 'url', 'command', 'args', 'environment'],
+  ['transport', 'url', 'harnesses', 'command', 'args', 'environment'],
   ['auth', 'headerName', 'credentialVariable'],
   ['displayName', 'name'],
 ];
@@ -84,18 +88,20 @@ const variables = (text: string) =>
 
 function toCandidate(values: NewConnectorValues, of?: OfPlugin) {
   const { scope, transport, auth, displayName, name } = values;
+  const ofHarness = transport === 'http' && values.harnesses.length > 0;
   const common = {
     scope,
     auth,
     displayName,
     name,
-    credentialMode: scope === 'personal' || auth === 'none' ? 'per_user' : values.credentialMode,
+    credentialMode: scope === 'personal' || auth === 'none' || ofHarness ? 'per_user' : values.credentialMode,
   };
   return transport === 'http'
     ? {
         ...common,
         transport,
         url: values.url.trim(),
+        ...(ofHarness && { harnesses: values.harnesses }),
         ...(of && { plugin: { id: of.plugin.id, server: of.server.name } }),
         ...(auth === 'static_header' && { headerName: values.headerName.trim() }),
       }
@@ -132,7 +138,8 @@ export function check(
   for (const { path, message } of parsed.error.issues) {
     const [field] = path;
     if (!isField(field)) continue;
-    const empty = values[field].trim() === '';
+    const value = values[field];
+    const empty = typeof value === 'string' ? value.trim() === '' : value.length === 0;
     problems[field] ??= (empty ? MISSING[field] : undefined) ?? sentence(message);
   }
   return { ok: false, problems };

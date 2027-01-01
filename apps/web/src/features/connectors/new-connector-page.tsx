@@ -1,18 +1,22 @@
 import type {
+  ConnectorAddressKind,
   ConnectorAuth,
   ConnectorCredentialMode,
   ConnectorDetail,
   ConnectorScope,
   ConnectorTransport,
+  HarnessKind,
 } from '@yoke/contracts';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Field,
   FormSection,
   Input,
+  Label,
   PageHeader,
   Panel,
   RadioGroup,
@@ -20,13 +24,15 @@ import {
   SaveBar,
   Textarea,
 } from '@yoke/ui';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { errorMessage, hasCode, invalidFields } from '../../api/api-error.ts';
+import { useCheckConnectorAddress } from '../../api/harness-connectors-queries.ts';
 import { usePlugin } from '../../api/plugins-queries.ts';
 import { useConnector, useConnectors, useCreateConnector } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
+import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { Step } from '../settings/steps.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { NoPermission } from '../shell/no-permission.tsx';
@@ -35,6 +41,7 @@ import { canSetCredential, CredentialFields } from './connector-credential.tsx';
 import { SignInStep } from './connector-sign-in.tsx';
 import { credentialTitle, toolCount } from './connector-status.tsx';
 import { DEFAULT_HINTS, RefreshTools } from './connector-tools.tsx';
+import { HarnessSignInForm } from './harness-sign-in.tsx';
 import {
   check,
   EMPTY,
@@ -80,7 +87,9 @@ function LoadTransports() {
   const connectors = useConnectors(slug);
   return (
     <Loaded query={connectors} failure="What a connector can use could not be loaded">
-      {({ offeredTransports }) => <FirstSteps transports={offeredTransports} />}
+      {({ offeredTransports, offeredHarnesses }) => (
+        <FirstSteps transports={offeredTransports} offeredHarnesses={offeredHarnesses} />
+      )}
     </Loaded>
   );
 }
@@ -110,7 +119,15 @@ function LoadServer({ pluginId, server: name }: { pluginId: string; server: stri
 }
 
 /** What belongs to the connector itself. Nothing is stored before the end of the last of these. */
-function FirstSteps({ transports, of }: { transports: ConnectorTransport[]; of?: OfPlugin }) {
+function FirstSteps({
+  transports,
+  offeredHarnesses = [],
+  of,
+}: {
+  transports: ConnectorTransport[];
+  offeredHarnesses?: HarnessKind[];
+  of?: OfPlugin;
+}) {
   const { slug, access } = useOrg();
   const navigate = useNavigate();
   const create = useCreateConnector(slug);
@@ -187,6 +204,7 @@ function FirstSteps({ transports, of }: { transports: ConnectorTransport[]; of?:
       canRunCommands={
         transports.includes('stdio') && access.manageSharedConnectors && scope === 'organization'
       }
+      offeredHarnesses={offeredHarnesses}
       onChange={change}
     />,
     <SignInFields key="sign-in" values={values} problems={problems} onChange={change} />,
@@ -312,8 +330,9 @@ function ConnectionFields({
   values,
   problems,
   canRunCommands,
+  offeredHarnesses,
   onChange,
-}: FieldsProps & { canRunCommands: boolean }) {
+}: FieldsProps & { canRunCommands: boolean; offeredHarnesses: HarnessKind[] }) {
   const { transport, url, command, args, environment } = values;
   return (
     <>
@@ -335,27 +354,40 @@ function ConnectionFields({
         </Field>
       )}
       {transport === 'http' ? (
-        <Field
-          label="Address"
-          required
-          hint={
-            of
-              ? `From the plugin ${of.plugin.name}. Your credentials go there, so check that it is the server you expect.`
-              : 'Streamable HTTP. Everybody who can use the connector can read it, so put no key in it.'
-          }
-          error={problems.url}
-        >
-          <Input
-            type="url"
-            readOnly={of !== undefined}
-            autoComplete="off"
-            placeholder="https://mcp.example.com/mcp"
-            value={url}
-            onChange={(event) => {
-              onChange({ url: event.target.value });
-            }}
-          />
-        </Field>
+        <>
+          <Field
+            label="Address"
+            required
+            hint={
+              of
+                ? `From the plugin ${of.plugin.name}. Your credentials go there, so check that it is the server you expect.`
+                : 'Streamable HTTP. Everybody who can use the connector can read it, so put no key in it.'
+            }
+            error={problems.url}
+          >
+            <Input
+              type="url"
+              readOnly={of !== undefined}
+              autoComplete="off"
+              placeholder="https://mcp.example.com/mcp"
+              value={url}
+              onChange={(event) => {
+                onChange({ url: event.target.value });
+              }}
+            />
+          </Field>
+          {!of && (
+            <AddressCheck
+              key={url}
+              url={url}
+              offersHarness={offeredHarnesses.length > 0}
+              onChange={onChange}
+            />
+          )}
+          {!of && offeredHarnesses.length > 0 && (
+            <WhoConnects {...{ values, problems, offeredHarnesses, onChange }} />
+          )}
+        </>
       ) : (
         <>
           <Alert variant="warning" title="The command runs without a sandbox">
@@ -405,9 +437,137 @@ function ConnectionFields({
   );
 }
 
+/** What an address says, and what that means for the next steps. */
+const ADDRESS_KINDS: Record<ConnectorAddressKind, { title: string; text: string }> = {
+  open: { title: 'It needs no sign-in', text: 'The server answered without one.' },
+  sign_in: {
+    title: 'People sign in there with OAuth',
+    text: 'It lets programs register themselves. Some servers then still refuse programs that they do not know, which only shows at the first sign-in.',
+  },
+  own_application: {
+    title: 'It needs an application of your own',
+    text: 'People sign in there with OAuth, after somebody has made an application at the server. Its client ID is asked for in a later step.',
+  },
+  unknown: {
+    title: 'It does not say how to sign in',
+    text: 'The server answered, but not in a way that is known here. Its documentation should say what it needs, often a token.',
+  },
+  unreachable: { title: 'It did not answer', text: 'Check the address.' },
+};
+
+function AddressCheck({
+  url,
+  offersHarness,
+  onChange,
+}: {
+  url: string;
+  offersHarness: boolean;
+  onChange: FieldsProps['onChange'];
+}) {
+  const { slug } = useOrg();
+  const check = useCheckConnectorAddress(slug);
+  const kind = check.data?.kind;
+  const found = kind && ADDRESS_KINDS[kind];
+  const mayBeClosed = offersHarness && (kind === 'sign_in' || kind === 'own_application');
+  return (
+    <div className="grid grid-cols-1 justify-items-start gap-3">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!URL.canParse(url.trim())}
+        loading={check.isPending}
+        onClick={() => {
+          check.mutate(url.trim(), {
+            onSuccess: ({ kind: answer }) => {
+              if (answer === 'open') onChange({ auth: 'none' });
+              if (answer === 'sign_in' || answer === 'own_application') onChange({ auth: 'oauth' });
+            },
+          });
+        }}
+      >
+        Check the address
+      </Button>
+      {found && (
+        <Alert variant={kind === 'unreachable' ? 'warning' : 'info'} title={found.title} className="w-full">
+          {found.text}
+          {mayBeClosed &&
+            ' If it only admits official clients, let the harness connect instead of the gateway.'}
+        </Alert>
+      )}
+      {check.isError && (
+        <Alert variant="destructive" title="The address could not be checked" className="w-full">
+          {errorMessage(check.error)}
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+/** The gateway for all harnesses, or the own program of some. */
+function WhoConnects({
+  values: { harnesses },
+  problems,
+  offeredHarnesses,
+  onChange,
+}: FieldsProps & { offeredHarnesses: HarnessKind[] }) {
+  const id = useId();
+  const isHarness = harnesses.length > 0;
+  return (
+    <>
+      <Field label="Who connects" error={problems.harnesses}>
+        <RadioGroup
+          value={isHarness ? 'harness' : 'gateway'}
+          onValueChange={(value) => {
+            onChange(
+              value === 'harness'
+                ? { harnesses: offeredHarnesses, auth: 'oauth', credentialMode: 'per_user' }
+                : { harnesses: [] },
+            );
+          }}
+        >
+          <RadioGroupItem
+            value="gateway"
+            label="The gateway"
+            description="For every harness. The credential never reaches a machine, and every call is checked here."
+          />
+          <RadioGroupItem
+            value="harness"
+            label="The harness"
+            description="For servers that only admit official clients. People sign in once, and their own sessions get an access that the agent could read. The terms of the server may not allow it."
+          />
+        </RadioGroup>
+      </Field>
+      {isHarness && offeredHarnesses.length > 1 && (
+        <fieldset className="grid gap-2">
+          <legend className="mb-2 text-sm font-medium">For sessions with</legend>
+          {offeredHarnesses.map((harness) => (
+            <div key={harness} className="flex items-center gap-2">
+              <Checkbox
+                id={`${id}-${harness}`}
+                checked={harnesses.includes(harness)}
+                // The last one stays: without any, the gateway would connect.
+                disabled={harnesses.length === 1 && harnesses.includes(harness)}
+                onCheckedChange={(checked) => {
+                  onChange({
+                    harnesses: offeredHarnesses.filter((one) =>
+                      one === harness ? checked === true : harnesses.includes(one),
+                    ),
+                  });
+                }}
+              />
+              <Label htmlFor={`${id}-${harness}`}>{HARNESS_NAMES[harness]}</Label>
+            </div>
+          ))}
+        </fieldset>
+      )}
+    </>
+  );
+}
+
 function SignInFields({ values, problems, onChange }: FieldsProps) {
-  const { transport, auth, headerName, credentialVariable } = values;
+  const { transport, auth, headerName, credentialVariable, harnesses } = values;
   const http = transport === 'http';
+  const ofHarness = http && harnesses.length > 0;
   return (
     <>
       <Field label="Signs in with" error={problems.auth}>
@@ -424,16 +584,18 @@ function SignInFields({ values, problems, onChange }: FieldsProps) {
               description="People sign in at the server itself. Nobody pastes a key."
             />
           )}
-          <RadioGroupItem
-            value="bearer_token"
-            label={http ? 'Bearer token' : 'Token in a variable'}
-            description={
-              http
-                ? 'An API key or access token in the header Authorization.'
-                : 'The command gets the token in an environment variable.'
-            }
-          />
-          {http && (
+          {!ofHarness && (
+            <RadioGroupItem
+              value="bearer_token"
+              label={http ? 'Bearer token' : 'Token in a variable'}
+              description={
+                http
+                  ? 'An API key or access token in the header Authorization.'
+                  : 'The command gets the token in an environment variable.'
+              }
+            />
+          )}
+          {http && !ofHarness && (
             <RadioGroupItem
               value="static_header"
               label="Header with a key"
@@ -522,7 +684,7 @@ function SavedSteps({ connectorId }: { connectorId: string }) {
 /** The credential and the tools of a connector that exists. */
 function LastSteps({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
-  const { id, displayName, needsCredential, discovery, tools, auth } = connector;
+  const { id, displayName, needsCredential, discovery, tools, auth, harnesses } = connector;
   const steps = stepsFor(auth);
   const done = discovery.refreshedAt !== null && discovery.problem === null;
   const open = (label: string, variant: 'default' | 'outline') => (
@@ -532,6 +694,21 @@ function LastSteps({ connector }: { connector: ConnectorDetail }) {
       </Link>
     </Button>
   );
+  const [first] = harnesses ?? [];
+  if (needsCredential && first) {
+    return (
+      <Step steps={steps} index={4} title={`Sign in to ${displayName}`}>
+        <Panel>
+          <HarnessSignInForm
+            connector={connector}
+            harness={first.harness}
+            leave={open('Finish later', 'outline')}
+            onDone={() => undefined}
+          />
+        </Panel>
+      </Step>
+    );
+  }
   if (needsCredential && auth === 'oauth' && canSetCredential(connector)) {
     return (
       <Step steps={steps} index={4} title={`Sign in to ${displayName}`}>

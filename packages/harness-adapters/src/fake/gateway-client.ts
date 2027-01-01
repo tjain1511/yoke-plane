@@ -48,7 +48,8 @@ export async function callGatewayTool(
   { name, args }: { name: string; args: unknown },
   signal: AbortSignal,
   headers: Record<string, string> = {},
-): Promise<{ ok: boolean; text: string }> {
+): Promise<{ ok: boolean; text: string; refused?: boolean }> {
+  let status: number | undefined;
   const send = async (message: object, id?: number): Promise<Answer | undefined> => {
     const response = await fetch(url, {
       method: 'POST',
@@ -62,6 +63,7 @@ export async function callGatewayTool(
       signal,
     });
     if (!response.ok) {
+      ({ status } = response);
       await response.body?.cancel();
       throw new Error(`the gateway answered with HTTP status ${String(response.status)}`);
     }
@@ -84,7 +86,8 @@ export async function callGatewayTool(
     return { ok: !isError, text: content.map(({ text }) => text ?? '').join('\n') };
   } catch (error) {
     signal.throwIfAborted();
-    return { ok: false, text: error instanceof Error ? error.message : 'the gateway call failed' };
+    const text = error instanceof Error ? error.message : 'the gateway call failed';
+    return { ok: false, text, ...(status === 401 && { refused: true }) };
   }
 }
 

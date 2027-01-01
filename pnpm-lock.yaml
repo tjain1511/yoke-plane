@@ -394,6 +394,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@yoke/harness-adapters':
+        specifier: workspace:*
+        version: link:../../packages/harness-adapters
       '@yoke/testing':
         specifier: workspace:*
         version: link:../../packages/testing

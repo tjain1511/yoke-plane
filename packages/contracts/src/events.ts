@@ -17,6 +17,7 @@ import {
   SessionRepository,
 } from './git.ts';
 import { ModelChoice, TurnChoice } from './models.ts';
+import { ConnectorsReported } from './harness-connectors.ts';
 import { MachineServer, ServersReported } from './machine-servers.ts';
 import { AgentQuestions } from './questions.ts';
 import { PermissionMode } from './modes.ts';
@@ -139,6 +140,7 @@ export const HarnessEvent = z.discriminatedUnion('type', [
   /** The harness has the message of a `turn.message`, and answers it in this turn. */
   z.object({ type: z.literal('message.taken'), messageId: Id }),
   ServersReported,
+  ConnectorsReported,
   ...ActivityHarnessEvent.options,
   z.object({
     type: z.literal('turn.completed'),

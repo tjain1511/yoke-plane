@@ -67,6 +67,7 @@ describe('the catalogue', () => {
       expect.stringMatching(/^Customer databaseSharedEnabledSign-in ended/),
       expect.stringMatching(/^Design filesSharedEnabled/),
       expect.stringMatching(/^Team calendarSharedEnabledNot signed in/),
+      expect.stringMatching(/^SketchbookSharedEnabled.*2 tools/),
       expect.stringMatching(/^Delivery boardShared.*Of the plugin delivery/),
     ]);
     expect(rows[1]).not.toHaveTextContent('Tools changed');
@@ -252,7 +253,9 @@ describe('adding a connector', () => {
 
   it('does not offer commands when the installation does not', async () => {
     const { server, user } = open('/new');
-    server.on(CONNECTORS, () => Response.json({ items: [], nextCursor: null, offeredTransports: ['http'] }));
+    server.on(CONNECTORS, () =>
+      Response.json({ items: [], nextCursor: null, offeredTransports: ['http'], offeredHarnesses: [] }),
+    );
     await step('Who can use it?');
     await user.click(screen.getByRole('radio', { name: 'Everyone in the organization' }));
     await user.click(proceed());

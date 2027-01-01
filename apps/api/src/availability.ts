@@ -51,6 +51,8 @@ export async function connectorsForTurn(
 ): Promise<Availability> {
   const entries: Parameters<typeof sort>[0][number][] = [];
   for (const connector of await listSessionConnectors(trx, tenant, session.id)) {
+    // `harnessConnectorsForTurn` knows about these.
+    if (connector.harnesses !== null) continue;
     const { id, displayName: name, auth, disabledAt } = connector;
     const holder = credentialHolder(connector, session.ownerUserId);
     const stored =
@@ -103,7 +105,8 @@ export async function recordAvailability(
   return change;
 }
 
-async function changesOf(
+/** The same, with the events to store for it. */
+export async function changesOf(
   trx: Trx,
   tenant: TenantScope,
   { sessionId, turnId, found, now }: { sessionId: string; turnId: string; found: Availability; now: Date },

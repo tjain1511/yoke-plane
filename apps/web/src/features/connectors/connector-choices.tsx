@@ -1,4 +1,4 @@
-import type { ConnectorScope, ConnectorView } from '@yoke/contracts';
+import type { ConnectorScope, ConnectorView, HarnessKind } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Avatar, Badge, Checkbox, cn, Label } from '@yoke/ui';
 import { useId } from 'react';
@@ -15,20 +15,26 @@ export interface ConnectorChoice {
   /** The person can solve the problem by adding a credential, or by signing in. */
   canAddCredential: boolean;
   signsIn?: boolean;
+  /** The harness connects to it, and not the gateway. */
+  ofHarness?: boolean;
 }
 
-export const choiceOf = (connector: ConnectorView): ConnectorChoice => ({
-  id: connector.id,
-  name: connector.name,
-  displayName: connector.displayName,
-  scope: connector.scope,
-  problem: connectorProblem(connector),
-  signsIn: connector.auth === 'oauth',
-  canAddCredential:
-    connector.status === 'active' &&
-    connector.needsCredential &&
-    (connector.credentialMode === 'per_user' || connector.manageable),
-});
+/** `harness`: of the session that it is chosen for. */
+export function choiceOf(connector: ConnectorView, harness?: HarnessKind): ConnectorChoice {
+  const { id, name, displayName, scope, harnesses } = connector;
+  const problem = connectorProblem(connector, harness);
+  const fits = !harnesses || !harness || harnesses.some((one) => one.harness === harness);
+  return {
+    ...{ id, name, displayName, scope, problem },
+    signsIn: connector.auth === 'oauth',
+    ofHarness: harnesses !== null,
+    canAddCredential:
+      connector.status === 'active' &&
+      problem !== null &&
+      fits &&
+      (connector.credentialMode === 'per_user' || connector.manageable),
+  };
+}
 
 export interface ConnectorChoicesProps {
   label: string;
@@ -104,7 +110,7 @@ function Choice({
   inRow: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
-  const { name, displayName, scope, problem } = choice;
+  const { name, displayName, scope, problem, ofHarness } = choice;
   const inputId = useId();
   const hintId = `${inputId}-hint`;
   const box = (
@@ -130,6 +136,7 @@ function Choice({
         </Label>
         <p id={hintId} className="text-xs text-muted-foreground wrap-anywhere">
           <span className="font-mono">{name}</span>, {SCOPE_NAMES[scope].toLowerCase()}
+          {ofHarness && ', connects from the harness'}
           {problem && `, ${problem}`}
         </p>
         <CredentialLink choice={choice} />

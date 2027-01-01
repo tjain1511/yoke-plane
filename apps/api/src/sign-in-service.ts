@@ -5,6 +5,14 @@ import {
   LimitsServiceProblem,
   type LimitsServiceRequest,
   PlanLimits,
+  type RemoteServer,
+  type ServerRenewal,
+  ServerSignInDone,
+  type ServerSignInStart,
+  ServerSignInStarted,
+  type ServerTool,
+  ServerTools,
+  type ServerToolsRequest,
   SignInServiceProblem,
   type SignInServiceStart,
   SignInServiceStarted,
@@ -21,6 +29,8 @@ type Config = Pick<ApiConfig, 'YOKE_SIGN_IN_URL' | 'YOKE_SIGN_IN_TOKEN'>;
 const TIMEOUT_MS = 75_000;
 /** The same for reading limits. */
 const LIMITS_TIMEOUT_MS = 25_000;
+/** Shorter than the lease of whoever renews (`harness-access.ts`). */
+const RENEWAL_TIMEOUT_MS = 50_000;
 
 export const signInFailed = (reason: HarnessSignInProblem, message: string): ApiError =>
   new ApiError('harness_sign_in_failed', message, { details: { reason } });
@@ -45,16 +55,55 @@ export class SignInService {
 
   start(id: string, harness: HarnessKind): Promise<SignInServiceStarted> {
     const body: z.infer<typeof SignInServiceStart> = { harness };
-    return this.#ask('PUT', id, SignInServiceStarted, body);
+    return this.#ask('PUT', `/sign-ins/${id}`, SignInServiceStarted, body);
   }
 
   answer(id: string, answer: HarnessSignInAnswer): Promise<SignInServiceStep> {
-    return this.#ask('POST', id, SignInServiceStep, answer);
+    return this.#ask('POST', `/sign-ins/${id}`, SignInServiceStep, answer);
   }
 
   /** Ends the program. One that it cannot reach ends by itself in minutes. */
   async cancel(id: string): Promise<void> {
-    await this.#send('DELETE', id).catch(() => undefined);
+    await this.#call('DELETE', `/sign-ins/${id}`).catch(() => undefined);
+  }
+
+  /** The same three for an MCP server that only admits the program of a harness (ADR 0053). */
+  startServer(id: string, harness: HarnessKind, server: RemoteServer): Promise<ServerSignInStarted> {
+    const body: z.infer<typeof ServerSignInStart> = { harness, server };
+    return this.#ask('PUT', `/server-sign-ins/${id}`, ServerSignInStarted, body);
+  }
+
+  async finishServer(id: string, returnAddress: string): Promise<string> {
+    const path = `/server-sign-ins/${id}`;
+    return (await this.#ask('POST', path, ServerSignInDone, { returnAddress })).credential;
+  }
+
+  async cancelServer(id: string): Promise<void> {
+    await this.#call('DELETE', `/server-sign-ins/${id}`).catch(() => undefined);
+  }
+
+  /** `refused`: the server does not renew it any more. Never ask twice with the same credential. */
+  async renewServer(
+    harness: HarnessKind,
+    server: RemoteServer,
+    credential: string,
+  ): Promise<{ credential: string } | { refused: boolean; message: string }> {
+    const body: ServerRenewal = { harness, server, credential };
+    try {
+      return await this.#ask('POST', '/server-renewals', ServerSignInDone, body, RENEWAL_TIMEOUT_MS);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      return { refused: error.details?.['reason'] === 'refused', message: error.message };
+    }
+  }
+
+  async serverTools(
+    harness: HarnessKind,
+    server: RemoteServer,
+    credential: string | null,
+  ): Promise<ServerTool[]> {
+    const body: ServerToolsRequest = { harness, server, credential };
+    return (await this.#ask('POST', '/server-tools', ServerTools, body)).tools;
   }
 
   /** How much of a plan is used. Unlike the others it throws `LimitsUnavailableError`. */
@@ -76,14 +125,15 @@ export class SignInService {
 
   async #ask<Schema extends z.ZodType>(
     method: string,
-    id: string,
+    path: string,
     schema: Schema,
     body: object,
+    timeoutMs?: number,
   ): Promise<z.output<Schema>> {
     let answer: unknown;
     let ok: boolean;
     try {
-      const response = await this.#send(method, id, body);
+      const response = await this.#call(method, path, body, timeoutMs);
       ok = response.ok;
       answer = await response.json();
     } catch {
@@ -94,10 +144,6 @@ export class SignInService {
     const step = ok ? schema.safeParse(answer).data : undefined;
     if (step === undefined) throw signInFailed('failed', 'the sign-in did not work; start again');
     return step;
-  }
-
-  #send(method: string, id: string, body?: object): Promise<Response> {
-    return this.#call(method, `/sign-ins/${id}`, body);
   }
 
   #call(method: string, path: string, body?: object, timeoutMs = TIMEOUT_MS): Promise<Response> {

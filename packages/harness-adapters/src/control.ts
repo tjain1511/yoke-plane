@@ -1,4 +1,4 @@
-import type { ActivityOutput, AgentAnswers, AgentChoice } from '@yoke/contracts';
+import type { ActivityOutput, AgentAnswers, AgentChoice, ToolRule } from '@yoke/contracts';
 import type { TurnImage } from './adapter.ts';
 
 export type ApprovalDecision = 'allow' | 'deny';
@@ -31,6 +31,10 @@ export class TurnInterruptedError extends Error {
 export interface TurnControl {
   /** Caller side. The first decision for an approval wins; repeats are ignored. */
   resolveApproval(approvalId: string, decision: ApprovalDecision, answers?: AgentAnswers): void;
+  /** Caller side. Take the place of the rules for the same servers, until a message brings others. */
+  changeRules(rules: readonly ToolRule[]): void;
+  /** Adapter side. Those that count, of the rules that the turn has now. */
+  rulesNow(rules: readonly ToolRule[]): readonly ToolRule[];
   /** Caller side. Safe to call more than once. */
   interrupt(): void;
   /** Caller side. Stops one activity of the turn, if it can be stopped. */
@@ -69,10 +73,16 @@ export interface ActivityRequests {
   readOutput(activityId: string, maxBytes: number): ActivityOutput | undefined;
 }
 
+const without = (rules: readonly ToolRule[], others: readonly ToolRule[]): ToolRule[] =>
+  rules.filter(({ server }) => !others.some((other) => other.server === server));
+
 export function createTurnControl(): TurnControl {
   const abort = new AbortController();
   const decided = new Map<string, ApprovalAnswer>();
   const waiting = new Map<string, (answer: ApprovalAnswer) => void>();
+  let changed: readonly ToolRule[] = [];
+  /** The rules of the turn that they belong to. */
+  let changedFor: readonly ToolRule[] | undefined;
 
   let handler: ActivityRequests | undefined;
   const stops: string[] = [];
@@ -107,6 +117,14 @@ export function createTurnControl(): TurnControl {
 
   return {
     signal: abort.signal,
+    changeRules: (rules) => {
+      changed = [...without(changed, rules), ...rules];
+    },
+    rulesNow: (rules) => {
+      if (changedFor !== rules) changed = changedFor === undefined ? changed : [];
+      changedFor = rules;
+      return changed.length === 0 ? rules : [...without(rules, changed), ...changed];
+    },
     interrupt: () => {
       abort.abort(new TurnInterruptedError());
     },

@@ -13,9 +13,12 @@ import type {
   RemoveMachineServer,
   ServerUse,
   SkillPackage,
+  TurnConnector,
   TurnStart,
 } from '@yoke/contracts';
+import type { RenewConnector } from './cli/connectors.ts';
 import type { TurnControl } from './control.ts';
+import type { ServerSignIns } from './server-sign-ins.ts';
 import type { HarnessSignIn, SignInOptions } from './sign-in.ts';
 import type { ReadLimitsOptions, VendorFetch } from './vendor-limits.ts';
 
@@ -52,7 +55,8 @@ export interface TurnContext
     ModelChoice {
   /**
    * `toolRules` already say what `ask` and `auto` allow. In `plan` the adapter also refuses everything
-   * that does not only read, except for the tools of the gateway, which decides about its own.
+   * that does not only read, except for the tools of the gateway, which decides about its own, and those of
+   * `connectors`, about which the rules have decided.
    */
   permissionMode: PermissionMode;
   /** The directory the harness works in. It lives and dies with the machine. */
@@ -72,6 +76,8 @@ export interface TurnContext
   plugins?: readonly PluginPackage[];
   /** The servers of the harness's own configuration that the turn also uses. Missing: none of them. */
   servers?: ServerUse;
+  /** What the harness connects to itself, with the access of the person. None that is missing here is left. */
+  connectors?: readonly TurnConnector[];
 }
 
 /** Where a harness works, and where its own files are. */
@@ -95,6 +101,8 @@ export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'resto
   images?: readonly TurnImage[];
   /** What the agent should know about its machine. Goes in front of the message, for every harness alike. */
   note?: string;
+  /** Another access to one of `connectors`. Missing: there is none to get. */
+  renewConnector?: RenewConnector;
 }
 
 /** Turns one harness CLI into a common event stream. Runs inside the runtime. */
@@ -124,6 +132,8 @@ export interface HarnessAdapter {
   startSignIn?(options: SignInOptions): Promise<HarnessSignIn>;
   /** Absent: it uses no servers of its own configuration. */
   ownServers?: OwnServers;
+  /** Absent: it cannot connect to a connector itself. */
+  serverSignIns?: ServerSignIns;
   /** Writes harness configuration for this turn. Must not write `secretEnv` values to disk. */
   prepare(ctx: TurnContext): Promise<void>;
   /**

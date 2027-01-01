@@ -532,7 +532,7 @@ function RepositoryFields({ values: { repository }, problems, onChange }: Fields
   );
 }
 
-function ConnectorFields({ values: { connectorIds }, problems, onChange }: FieldsProps) {
+function ConnectorFields({ values: { connectorIds, harness }, problems, onChange }: FieldsProps) {
   const { slug } = useOrg();
   const connectors = useConnectors(slug);
   return (
@@ -548,7 +548,9 @@ function ConnectorFields({ values: { connectorIds }, problems, onChange }: Field
           ) : (
             <ConnectorChoices
               label="Connectors"
-              choices={items.filter(({ plugin }) => plugin === null).map(choiceOf)}
+              choices={items
+                .filter(({ plugin }) => plugin === null)
+                .map((connector) => choiceOf(connector, harness || undefined))}
               selected={connectorIds}
               onChange={(selected) => {
                 onChange({ connectorIds: selected });

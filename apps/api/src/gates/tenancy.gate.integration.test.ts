@@ -28,7 +28,7 @@ import { pathOf, type ResourceIds, resourceIds } from '../testing/resources.ts';
 
 interface Probe {
   /** For path parameters that are not the foreign ones. */
-  params?: Partial<ResourceIds> & { host?: string; version?: string; processId?: string };
+  params?: Partial<ResourceIds> & { host?: string; version?: string; processId?: string; harness?: string };
   query?: string;
   body?: object;
   /** Names nothing of the other organization, or only filters by it: may succeed. */
@@ -129,6 +129,14 @@ const CASES: Record<string, Case> = {
     { body: { level: 'user', tool: 't', effect: 'allow' } },
   ],
   'POST /connectors/:connectorId/refresh': plain,
+  'POST /connectors/:connectorId/harness-sign-ins': () => [{ body: { harness: 'fake' } }],
+  'POST /connectors/:connectorId/harness-sign-ins/:signInId': () => [
+    { body: { returnAddress: 'http://localhost:1/callback?code=probe' } },
+  ],
+  'DELETE /connectors/:connectorId/harness-sign-ins/:signInId': plain,
+  'DELETE /connectors/:connectorId/harnesses/:harness/sign-in': () => [{ params: { harness: 'fake' } }],
+  // Nothing of an organization is in the answer.
+  'POST /connector-address-checks': () => [{ body: { url: 'https://mcp.invalid/' }, allowed: true }],
   'GET /sessions/:sessionId/connectors': plain,
   'PUT /sessions/:sessionId/connectors': (them, us) => [
     { body: { connectorIds: [] } },
@@ -304,6 +312,10 @@ const CASES: Record<string, Case> = {
   'GET /sessions/:sessionId/processes': plain,
   'POST /sessions/:sessionId/processes/:processId/stop': () => [{ params: { processId: '1-1' } }],
   'GET /sessions/:sessionId/machine-servers': plain,
+  'GET /sessions/:sessionId/machine-sign-ins': plain,
+  'POST /sessions/:sessionId/machine-sign-ins': () => [
+    { body: { name: 'probe', url: 'https://mcp.test/', place: 'harness' } },
+  ],
   'POST /sessions/:sessionId/machine-servers/remove': () => [{ body: { name: 'probe', origin: 'user' } }],
   'PUT /sessions/:sessionId/repository-servers': () => [
     { body: { digests: ['0'.repeat(64)], enabled: true } },

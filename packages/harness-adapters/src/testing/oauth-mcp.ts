@@ -19,6 +19,8 @@ export class OAuthMcpServer {
   lifetimeSeconds = 3_600;
   /** What was done, in order: `register`, `token`, `refresh`, `reuse` and `call`. */
   readonly log: string[] = [];
+  /** Every code and token that it gave out. */
+  readonly issued: string[] = [];
   readonly #codes = new Map<string, { challenge: string; redirect: string }>();
   #grants: Grant[] = [];
   readonly #used = new Map<string, string>();
@@ -86,6 +88,7 @@ export class OAuthMcpServer {
     } else if (url.pathname === '/authorize') {
       const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
       const code = `code-${randomUUID()}`;
+      this.issued.push(code);
       this.#codes.set(code, {
         challenge: url.searchParams.get('code_challenge') ?? '',
         redirect: redirect.href,
@@ -104,6 +107,7 @@ export class OAuthMcpServer {
     const expiresAt = Date.now() + this.lifetimeSeconds * 1_000;
     const grant = { family, access: `access-${randomUUID()}`, refresh: `refresh-${randomUUID()}`, expiresAt };
     this.#grants = [...this.#grants.filter((one) => one.family !== family), grant];
+    this.issued.push(grant.access, grant.refresh);
     const { access: access_token, refresh: refresh_token } = grant;
     json({ token_type: 'Bearer', expires_in: this.lifetimeSeconds, access_token, refresh_token });
   }

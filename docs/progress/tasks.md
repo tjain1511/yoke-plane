@@ -90,8 +90,9 @@ Hardening found during M1 (with M1-40)
 - M3-05 · done · Secret sources (typed in, Vault, AWS role) read for every turn, and the credential endpoint in the machine; tried with a real Vault in development mode and a stand-in for AWS STS, not with AWS or a real harness (M3-01)
 - M3-06 · done · Pages for OAuth sign-in and secret sources: setup with a client form, sign-in and out per person, sources with their check, what sessions get, the choice per session — signed in through our own test server and used a typed-in value in a real browser; the forms for Vault and AWS were tested against a fake API and in the demo only (M3-04, M3-05)
 - M3-07 · review · Connectors ask in the mode Auto too, answers that count for the session or always, and the page of a connector shows what happens in each mode (reported by the owner, 2027-01-01) — [0022](../architecture/decisions/0022-auto-by-default.md). Missing: a real connector in a real session
-- M3-08 · review · MCP servers that a person adds to Claude Code on the machine work in chats, and those of a repository are offered. Decision 0053 (owner's request of 2027-01-01) — with the real CLI and a stand-in model. Missing: a real model and the hosted installation
-- M3-09 · todo · MCP servers that the harness connects to itself, with one sign-in per person for all their sessions; a sign-in on a machine can be kept. Claude Code first (owner's request of 2027-01-01). After M3-08
+- M3-08 · review · MCP servers that a person adds to Claude Code on the machine work in chats, and those of a repository are offered. Decision 0053 (owner's request of 2027-01-01) — with the real CLI and a stand-in model, and with a real model on the hosted installation at Daytona
+- M3-09 · review · Connectors that the harness connects to itself, with one sign-in per person for all their sessions; a sign-in on a machine can be kept. Claude Code. Decision 0053 (owner's request of 2027-01-01). After M3-08 — with the real CLI and a stand-in server. Missing: a real server that admits only official clients, and the hosted installation
+- M3-10 · todo · Both for Codex and Antigravity, as far as their programs can. After M3-09
 - M3-10 · todo · M3-08 and M3-09 for Codex and Antigravity, as far as their CLIs allow. After M3-09
 
 ## M4 · More providers

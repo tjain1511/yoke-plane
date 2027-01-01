@@ -6,6 +6,7 @@ import {
   type AgentAnswers,
   type AgentChoice,
   type AgentQuestion,
+  type ConnectorsReported,
   type HarnessEvent,
   type HookRun,
   type LimitHit,
@@ -24,6 +25,9 @@ import type { SkillReader } from './skills.ts';
 export const DENIED_BY_POLICY = 'denied by policy';
 export const DECLINED_BY_USER = 'declined by user';
 export const NOT_IN_PLAN_MODE = 'not possible in plan mode, which only reads';
+/** Whether a tool did not run because somebody or a rule said no. */
+export const isToolDenial = (error: string | undefined): boolean =>
+  error !== undefined && [DENIED_BY_POLICY, DECLINED_BY_USER, NOT_IN_PLAN_MODE].includes(error);
 /** The gateway's name in a harness's configuration. */
 export const GATEWAY = 'yoke';
 
@@ -194,6 +198,11 @@ export class TurnOutput {
     this.#emit({ type: 'servers.reported', servers });
   }
 
+  /** Which connectors of the turn the harness cannot connect to. */
+  connectors(missing: ConnectorsReported['missing']): void {
+    this.#emit({ type: 'connectors.reported', missing });
+  }
+
   commandUsed(command: string): void {
     this.#emit({ type: 'command.used', command });
   }
@@ -211,11 +220,11 @@ export class TurnOutput {
   /** Applies the mode and the tool rules, asking a person where they say so. Rejects if the turn is interrupted. */
   async authorize(call: ToolCall): Promise<Verdict> {
     this.toolRequested(call);
-    const effect = toolEffect(this.#turn.toolRules, call.server, call.tool);
+    const effect = toolEffect(this.#control.rulesNow(this.#turn.toolRules), call.server, call.tool);
     if (effect === 'deny') return this.refuse(call, DENIED_BY_POLICY);
     if (await this.#skills?.onlyReadsSkills(call)) return { allow: true };
     const planning = this.#turn.permissionMode === 'plan';
-    if (planning && call.server !== GATEWAY && !this.#reads(call)) {
+    if (planning && !this.#isDecided(call) && !this.#reads(call)) {
       return this.refuse(call, NOT_IN_PLAN_MODE);
     }
     if (effect === 'allow' && !this.#askAbout.has(call.callId)) return { allow: true };
@@ -224,6 +233,11 @@ export class TurnOutput {
     this.#emit({ type: 'approval.required', approvalId, ...shown(call) });
     const decision = await this.#control.waitForApproval(approvalId);
     return decision === 'allow' ? { allow: true } : this.refuse(call, DECLINED_BY_USER);
+  }
+
+  /** The rules for a connector know about plans already, and the gateway does. */
+  #isDecided({ server }: ToolCall): boolean {
+    return server === GATEWAY || (this.#turn.connectors ?? []).some(({ name }) => name === server);
   }
 
   /** The call wants answers of a person, and waits. Undefined: nobody gave any. Rejects like `authorize`. */

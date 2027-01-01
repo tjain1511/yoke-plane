@@ -20,6 +20,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@yoke/harness-adapters": "workspace:*",
     "@yoke/testing": "workspace:*"
   }
 }

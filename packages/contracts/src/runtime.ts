@@ -12,6 +12,12 @@ import { PackagesReported, UnavailableResource } from './availability.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
 import {
+  ConnectorCredentialRequest,
+  ConnectorCredentialResult,
+  MAX_TURN_CONNECTORS,
+  TurnConnector,
+} from './harness-connectors.ts';
+import {
   CloneProgress,
   CommitAuthor,
   GitCloneProblem,
@@ -148,6 +154,11 @@ export const TurnStart = z.object({
    * uses none, because the settings say so or the control plane does not know of them.
    */
   servers: ServerUse.optional(),
+  /**
+   * The connectors that the harness connects to itself. `toolRules` has rules for each, under its name.
+   * Only sent to a runtime that said in its hello that it can.
+   */
+  connectors: z.array(TurnConnector).max(MAX_TURN_CONNECTORS).optional(),
   /** Whether the agent may use the browser of the desktop. Missing: yes. */
   agentBrowser: z.boolean().optional(),
   /** The request that asked for the turn. The runtime only writes it in its log. */
@@ -326,6 +337,8 @@ export const ControlFrame = z.discriminatedUnion('type', [
     decision: z.enum(['allow', 'deny']),
     /** Of a question that was allowed. */
     answers: AgentAnswers.optional(),
+    /** Take the place of all rules for the same servers: the answer counts for more than this call. */
+    toolRules: z.array(ToolRule).optional(),
   }),
   z.object({
     type: z.literal('turn.interrupt'),
@@ -363,6 +376,7 @@ export const ControlFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
   CredentialsResult,
   GitCredentialsResult,
+  ConnectorCredentialResult,
   PullRequestResult,
   ImageResult,
   SkillResult,
@@ -402,6 +416,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
      * runtime from before there were any.
      */
     workspace: z.number().int().positive().optional(),
+    /** It takes `connectors` with a turn. Missing: a runtime from before there were any. */
+    connectors: z.boolean().optional(),
   }),
   /** `seq` starts at 1 per turn and has no gaps; resent after reconnect from the last ack. */
   z.object({
@@ -414,6 +430,7 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
       PackagesReported,
     ]),
   }),
+  ConnectorCredentialRequest,
   /** A process of the running turn wants values that are current. Sent at most once a second or so. */
   z.object({
     type: z.literal('credentials.request'),

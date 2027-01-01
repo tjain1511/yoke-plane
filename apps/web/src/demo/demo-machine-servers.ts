@@ -1,6 +1,7 @@
 import {
   type MachineServer,
   type MachineServersView,
+  type MachineSignIn,
   PutRepositoryServers,
   RemoveMachineServer,
   type Session,
@@ -31,6 +32,11 @@ export const MACHINE_SERVERS: readonly MachineServer[] = [
     target: 'DATABASE_URL=${DATABASE_URL} npx -y @example/database-mcp --read-only',
   }),
   server('docs', 'e', { ...offered, transport: 'http', target: 'https://docs.example.test/mcp' }),
+];
+
+/** Made by hand in a terminal. */
+export const MACHINE_SIGN_INS: readonly MachineSignIn[] = [
+  { name: 'sketches', url: 'https://sketches.example.test/mcp', place: 'harness' },
 ];
 
 export function createDemoMachineServers() {

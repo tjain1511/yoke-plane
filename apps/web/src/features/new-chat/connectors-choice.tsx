@@ -1,3 +1,4 @@
+import type { HarnessKind } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
 import { Popover, PopoverContent, PopoverTrigger, Skeleton } from '@yoke/ui';
 import { Blocks } from 'lucide-react';
@@ -8,6 +9,8 @@ import { useOrg } from '../shell/org-context.ts';
 import { Section } from './section.tsx';
 
 export interface ConnectorsChoiceProps {
+  /** Of the session to be. Some connectors are only for some. */
+  harness: HarnessKind | undefined;
   selected: string[];
   onChange: (selected: string[]) => void;
   /** The choice was refused. */
@@ -19,7 +22,7 @@ const countOf = (count: number) =>
   count === 0 ? 'No connectors' : `${String(count)} ${count === 1 ? 'connector' : 'connectors'}`;
 
 /** What the agent can call. Optional, so a session can start while they are loading or cannot be loaded. */
-export function ConnectorsChoice({ selected, onChange, invalid, className }: ConnectorsChoiceProps) {
+export function ConnectorsChoice({ harness, selected, onChange, invalid, className }: ConnectorsChoiceProps) {
   const { slug, access } = useOrg();
   const connectors = useConnectors(slug);
   if (!access.useConnectors) return null;
@@ -70,7 +73,7 @@ export function ConnectorsChoice({ selected, onChange, invalid, className }: Con
           ) : (
             <ConnectorChoices
               label="Connectors"
-              choices={items.map(choiceOf)}
+              choices={items.map((connector) => choiceOf(connector, harness))}
               selected={selected}
               onChange={onChange}
             />

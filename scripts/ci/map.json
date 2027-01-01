@@ -57,6 +57,7 @@
       "steps": ["chat", "repositories"]
     },
     "apps/web/src/api/machine-servers": { "demo": ["chat", "panel"], "steps": ["chat"] },
+    "apps/web/src/api/harness-connectors": { "demo": ["connector", "panel"], "steps": ["connectors"] },
     "apps/web/src/api/workspace": { "demo": ["workspace"], "steps": ["chat"] },
     "apps/web/src/api/automation": { "demo": ["token", "pool", "webhook", "event"], "steps": ["automation"] },
     "apps/web/src/api/git": {
@@ -124,6 +125,9 @@
     "apps/api/src/routes/ssh-keys": { "e2e": ["ports"] },
     "apps/api/src/routes/attachments": { "e2e": ["images"] },
     "apps/api/src/routes/connector": { "e2e": ["connectors"] },
+    "apps/api/src/harness-": { "e2e": ["connectors"] },
+    "apps/api/src/access/command": { "e2e": ["harness-connectors"] },
+    "apps/api/src/routes/machine-sign-ins": { "e2e": ["harness-connectors"] },
     "apps/api/src/routes/event-subscriptions": { "e2e": ["automation"] },
     "apps/api/src/routes/git": { "e2e": ["repositories"] },
     "apps/api/src/routes/harness-models": { "e2e": ["models"] },
@@ -162,7 +166,7 @@
     "apps/runtime/src/images.ts": { "e2e": ["images"] },
     "apps/runtime/src/skills.ts": { "e2e": ["skills", "plugins"] },
     "apps/runtime/src/repository": { "e2e": ["repositories"] },
-    "apps/sign-in/": { "hosted": true },
+    "apps/sign-in/": { "e2e": ["harness-connectors"], "hosted": true },
     "apps/worker/src/events/": { "e2e": ["automation"] },
     "packages/compute-adapters/": {},
     "packages/compute-adapters/src/local/": { "e2e": ["conversation", "move", "end"] },

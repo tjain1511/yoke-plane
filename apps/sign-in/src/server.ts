@@ -4,15 +4,23 @@ import {
   Id,
   type LimitsServiceProblem,
   LimitsServiceRequest,
+  ServerRenewal,
+  type ServerSignInDone,
+  ServerSignInFinish,
+  ServerSignInStart,
+  type ServerTools,
+  ServerToolsRequest,
   SignInServiceStart,
   type SignInServiceProblem,
+  type SignInServiceStep,
 } from '@yoke/contracts';
-import { LimitsUnavailableError, SignInError } from '@yoke/harness-adapters';
+import { LimitsUnavailableError, type SignInAnswer, SignInError } from '@yoke/harness-adapters';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { LimitReads } from './limits.ts';
-import { SignIns, type SignInsOptions } from './sign-ins.ts';
+import { ServerPrograms, type ServerProgramsOptions } from './server-sign-ins.ts';
+import { beginHarnessSignIn, SignIns, type SignInsOptions } from './sign-ins.ts';
 
 const Params = z.object({ id: Id });
 /** A login may have 100,000 characters, which are longer in JSON. */
@@ -23,23 +31,26 @@ export interface SignInServerDependencies {
   /** The api's, and nobody else's. */
   token: string;
   logger: NonNullable<FastifyServerOptions['logger']>;
-  options?: SignInsOptions;
+  options?: SignInsOptions & ServerProgramsOptions;
 }
 
 /**
- * Runs the vendors' own programs for the api only: to sign people in, and to read the limits of a plan
- * (ADR 0032). Nothing is kept: a login is in the answer to the last step of a sign-in, and the api stores
+ * Runs the vendors' own programs for the api only: to sign people in, also to the MCP servers that admit
+ * only these programs, and to read the limits of a plan (ADR 0032, 0053). Nothing is kept: a login is in the answer to the last step of a sign-in, and the api stores
  * it. Bodies are never logged.
  */
 export function buildServer({ token, logger, options }: SignInServerDependencies): FastifyInstance {
   const app = Fastify({ logger, bodyLimit: 16 * 1024 });
-  const signIns = new SignIns({
+  const waiting = {
     ...options,
-    onEnd: (signInId, how) => {
+    onEnd: (signInId: string, how: string) => {
       app.log.info({ signInId, how }, 'sign-in ended');
       options?.onEnd?.(signInId, how);
     },
-  });
+  };
+  const signIns = new SignIns<SignInAnswer, SignInServiceStep>(waiting);
+  const serverSignIns = new SignIns<string, string>(waiting);
+  const programs = new ServerPrograms(options);
   const limits = new LimitReads(options);
   const expected = digest(`Bearer ${token}`);
 
@@ -73,7 +84,7 @@ export function buildServer({ token, logger, options }: SignInServerDependencies
     scope.put('/sign-ins/:id', async (request) => {
       const { harness } = SignInServiceStart.parse(request.body);
       const { id } = Params.parse(request.params);
-      const started = await signIns.start(id, harness);
+      const started = await signIns.start(id, (home) => beginHarnessSignIn(harness, home, options));
       request.log.info({ signInId: id, harness }, 'sign-in started');
       return started;
     });
@@ -84,6 +95,29 @@ export function buildServer({ token, logger, options }: SignInServerDependencies
       await signIns.end(Params.parse(request.params).id, 'cancelled');
       return reply.code(204).send();
     });
+    scope.put('/server-sign-ins/:id', async (request) => {
+      const { harness, server } = ServerSignInStart.parse(request.body);
+      const { id } = Params.parse(request.params);
+      const started = await serverSignIns.start(id, (home) => programs.begin(harness, server, home));
+      request.log.info({ signInId: id, harness }, 'sign-in to a server started');
+      return started;
+    });
+    scope.post('/server-sign-ins/:id', async (request): Promise<ServerSignInDone> => {
+      const { returnAddress } = ServerSignInFinish.parse(request.body);
+      return { credential: await serverSignIns.answer(Params.parse(request.params).id, returnAddress) };
+    });
+    scope.delete('/server-sign-ins/:id', async (request, reply) => {
+      await serverSignIns.end(Params.parse(request.params).id, 'cancelled');
+      return reply.code(204).send();
+    });
+    scope.post('/server-renewals', { bodyLimit: LOGIN_BYTES }, async (request): Promise<ServerSignInDone> => {
+      const credential = await programs.renew(ServerRenewal.parse(request.body));
+      request.log.info('sign-in to a server renewed');
+      return { credential };
+    });
+    scope.post('/server-tools', { bodyLimit: LOGIN_BYTES }, async (request): Promise<ServerTools> => ({
+      tools: await programs.tools(ServerToolsRequest.parse(request.body)),
+    }));
     scope.post('/limits', { bodyLimit: LOGIN_BYTES }, async (request) => {
       const { harness, login } = LimitsServiceRequest.parse(request.body);
       const read = await limits.read(harness, login);
@@ -93,6 +127,9 @@ export function buildServer({ token, logger, options }: SignInServerDependencies
     done();
   });
 
-  app.addHook('onClose', () => signIns.close());
+  app.addHook('onClose', async () => {
+    await Promise.all([signIns.close(), serverSignIns.close()]);
+    await programs.close();
+  });
   return app;
 }

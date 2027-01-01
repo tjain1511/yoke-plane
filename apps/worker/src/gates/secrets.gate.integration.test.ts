@@ -12,6 +12,7 @@ import {
   type AccessOpened,
   type Attachment,
   type ConnectorDetail,
+  type ConnectorHarnessSignInStart,
   type CreatedApiToken,
   type GitAccountView,
   type RepositoryOperation,
@@ -27,6 +28,7 @@ import {
 import { withTenant } from '@yoke/db';
 import { dumpDatabase } from '@yoke/db/testing';
 import { systemClock } from '@yoke/domain';
+import { OAuthMcpServer } from '@yoke/harness-adapters/testing/oauth-mcp';
 import { createSecretStore, rewrapAll, signBody } from '@yoke/secrets';
 import { testKey, testKeyring } from '@yoke/secrets/testing';
 import { type GitHostFixture, startGitHostFixture } from '@yoke/testing/git-host';
@@ -36,6 +38,7 @@ import { type FakeAwsSso, startFakeAwsSso } from '@yoke/testing/aws-sso';
 import { type FakeSts, startFakeSts } from '@yoke/testing/sts';
 import { WebSocket } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildServer as buildSignIn } from '../../../sign-in/src/server.ts';
 import { type TestBrowser, until } from '../../../api/src/testing/api.ts';
 import { TestEventSource } from '../../../api/src/testing/event-source.ts';
 import { pathOf, resourceIds } from '../../../api/src/testing/resources.ts';
@@ -96,6 +99,10 @@ let sts: FakeSts;
 let sso: FakeAwsSso;
 let portalSource = '';
 let marker: MarkerServer;
+/** One that only the harness connects to, and the service that signs in to it. */
+const closed = new OAuthMcpServer();
+let signIn: ReturnType<typeof buildSignIn>;
+const signInLogs: string[] = [];
 let gitHost: GitHostFixture;
 let repositorySession = '';
 let daytona: FakeDaytona;
@@ -146,6 +153,14 @@ beforeAll(async () => {
     [SECRETS['own connector credential']]: 'own',
   });
   daytona = await FakeDaytona.start();
+  const serviceToken = 'synthetic-sign-in-token';
+  issued['token of the sign-in service'] = serviceToken;
+  signIn = buildSignIn({
+    token: serviceToken,
+    logger: { level: 'trace', stream: { write: (line: string) => signInLogs.push(line) } },
+    options: { allowPrivate: true },
+  });
+  const signInUrl = await signIn.listen({ host: '127.0.0.1', port: 0 });
   gitHost = await startGitHostFixture();
   sts = await startFakeSts();
   sso = await startFakeAwsSso();
@@ -176,6 +191,8 @@ beforeAll(async () => {
       YOKE_AWS_SSO_ENDPOINT: sso.url,
       YOKE_SSH_URL: `ssh://ssh.example.test:${String(sshPort)}`,
       YOKE_SSH_PORT: String(sshPort),
+      YOKE_SIGN_IN_URL: signInUrl,
+      YOKE_SIGN_IN_TOKEN: serviceToken,
     },
     computeAdapterFor: adapterFor,
   });
@@ -228,6 +245,8 @@ afterAll(async () => {
   await worker.stop();
   await gateway.close();
   await marker.stop();
+  await signIn.close();
+  closed.stop();
   await daytona.close();
   await gitHost.close();
   await sts.close();
@@ -266,7 +285,22 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       ask(admin, 'PUT', `/connectors/${id}/credential`, { credential: value });
     await credential(team.id, SECRETS['connector credential']);
     await credential(own.id, SECRETS['own connector credential']);
-    const connectorIds = [team.id, own.id];
+    await ask(admin, 'PUT', '/settings', {
+      scope: 'organization',
+      changes: [{ key: 'connector.allowHarness', value: true }],
+    });
+    const designs = await ask<ConnectorDetail>(admin, 'POST', '/connectors', {
+      ...{ name: 'designs', displayName: 'Designs', scope: 'organization', transport: 'http' },
+      ...{ url: await closed.start(), auth: 'oauth', credentialMode: 'per_user', harnesses: ['fake'] },
+      policy: { defaultEffect: 'allow', allowReadOnly: false, locked: false },
+    });
+    const signInPath = `/connectors/${designs.id}/harness-sign-ins`;
+    const signing = await ask<ConnectorHarnessSignInStart>(admin, 'POST', signInPath, { harness: 'fake' });
+    const returnAddress = await closed.agree(signing.authorizationUrl);
+    await ask(admin, 'POST', `${signInPath}/${signing.id}`, { returnAddress });
+    const connectorIds = [team.id, own.id, designs.id];
+    // So that the session gets another access while it runs.
+    closed.expire();
 
     const source = await ask<SecretSourceView>(admin, 'POST', '/secret-sources', {
       name: 'Database',
@@ -378,6 +412,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       '/tool yoke team__whoami_marker {"marker":"a"}',
       '/tool yoke own__whoami_marker {"marker":"b"}',
       '/tool yoke own__no_such_tool {}',
+      '/tool designs stamp {"text":"c"}',
     ].join('\n');
     const start = { projectId, harness: 'fake', harnessAccountId: account.id };
     const first = await ask<Session>(admin, 'POST', '/sessions', {
@@ -390,6 +425,11 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     const said = (await dumpDatabase(api.db.owner))['events']?.join('\n');
     expect(said).toContain('srv:team:a');
     expect(said).toContain('srv:own:b');
+    expect(said).toContain('signed-in:');
+    expect(closed.log).toContain('refresh');
+    closed.issued.forEach((value, index) => {
+      issued[`sign-in of a harness ${String(index)}`] = value;
+    });
     expect(said).toContain(
       createHash('sha256').update(SECRETS['value of a secret source']).digest('hex').slice(0, 8),
     );
@@ -592,6 +632,16 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       ['POST', '/harness-accounts', { harness: 'fake', mode: secret, credential: secret }],
       [
         'POST',
+        `/connectors/${ids.id}/harness-sign-ins/${randomUUID()}`,
+        { returnAddress: `http://localhost:1/callback?code=${encodeURIComponent(secret)}` },
+      ],
+      [
+        'POST',
+        `/connectors/${ids.id}/harness-sign-ins/${randomUUID()}`,
+        { returnAddress: `https://elsewhere.test/?code=${encodeURIComponent(secret)}` },
+      ],
+      [
+        'POST',
         '/provider-profiles',
         { kind: 'daytona', name: 'x', credentials: { apiKey: secret, more: secret } },
       ],
@@ -725,7 +775,10 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
     for (const [table, rows] of Object.entries(tables)) {
       expect(findLeaks(rows.join('\n'), secrets), table).toEqual([]);
     }
-    const logs = { api: api.logs, gateway: gateway.logs, worker: workerLogs, runtime: runtimeLogs };
+    const logs = {
+      ...{ api: api.logs, gateway: gateway.logs, worker: workerLogs, runtime: runtimeLogs },
+      'sign-in': signInLogs,
+    };
     for (const [service, lines] of Object.entries(logs)) {
       const text = lines.join('\n');
       expect(text.length, service).toBeGreaterThan(200);

@@ -381,6 +381,8 @@ The same over the API: register at `/api/v1/orgs/<org>/connectors`, `PUT …/cre
 
 The agent sees one MCP server called `yoke`, the gateway, with tools named `<connector>__<tool>`. The gateway checks access and policy for every call, asks for approval, and adds the credential of the session's owner. The machine never gets that credential.
 
+**Servers that admit only official clients** can be reached by the harness itself, see [Connectors that the harness connects to](../product/harness-connectors.md). That needs the sign-in service ([below](#real-harnesses) how to start it) and the setting `connector.allowHarness`.
+
 **Signing in with OAuth.** Choose OAuth in the setup of the connector. Each person signs in at the connector's server, or an admin once for everybody when the connector shares one credential. The platform finds that server by itself and registers there if it can. If it cannot, the setup asks for a client: make one at the server with the redirect address `<YOKE_PUBLIC_URL>/oauth/connectors/callback`, which the page shows, and enter its ID and secret there or later under **OAuth client** on the page of the connector (`PUT …/connectors/<id>/oauth`). `YOKE_PUBLIC_URL` therefore has to be the address in people's browsers, and a proxy in front of the product must forward `/oauth/` to the api, as the `web` image does. If the address changes, remove the old client at the server and choose **Register automatically** under **Change client**. The gateway renews tokens. When that is not possible any more, calls are refused until the person signs in again.
 
 Two settings are on in development and off elsewhere:

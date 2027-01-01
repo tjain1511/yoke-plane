@@ -172,6 +172,26 @@ export async function getLastTurnSeq(trx: Trx, tenant: TenantScope, turnId: stri
   return row.last ?? 0;
 }
 
+/** Which tool a call of a turn was for. */
+export async function getToolRequest(
+  trx: Trx,
+  tenant: TenantScope,
+  { turnId, callId }: { turnId: string; callId: string },
+): Promise<{ connector: string; tool: string } | undefined> {
+  return trx
+    .selectFrom('events')
+    .select([
+      sql<string>`payload ->> 'connector'`.as('connector'),
+      sql<string>`payload ->> 'tool'`.as('tool'),
+    ])
+    .where('organization_id', '=', tenant.organizationId)
+    .where('turn_id', '=', turnId)
+    .where('type', '=', 'tool.requested')
+    .where(sql<string>`payload ->> 'callId'`, '=', callId)
+    .limit(1)
+    .executeTakeFirst();
+}
+
 /** The tools that turns asked for, as `<connector>/<tool>`, each once and in the order of first use. */
 export async function listToolNames(
   trx: Trx,

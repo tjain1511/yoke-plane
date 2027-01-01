@@ -1,6 +1,7 @@
 import {
   type ActivityHarnessEvent,
   type AgentQuestion,
+  type ConnectorsReported,
   type LimitHit,
   type MachineServer,
   type PackagesReported,
@@ -29,6 +30,8 @@ export type Translation =
   | { kind: 'repository'; event: RepositoryEvent }
   /** Remember which skills and plugins the machine could not get. */
   | { kind: 'packages'; missing: PackagesReported['missing'] }
+  /** Remember which connectors the harness could not connect to. */
+  | { kind: 'connectors'; missing: ConnectorsReported['missing'] }
   /** Remember how the MCP servers of the harness's own configuration are. */
   | { kind: 'servers'; servers: MachineServer[] }
   /** An activity started, got on or ended. What it is now depends on what it was. */
@@ -93,6 +96,8 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
       return { kind: 'repository', event };
     case 'packages.reported':
       return { kind: 'packages', missing: event.missing };
+    case 'connectors.reported':
+      return { kind: 'connectors', missing: event.missing };
     case 'servers.reported':
       return { kind: 'servers', servers: event.servers };
     case 'activity.started':

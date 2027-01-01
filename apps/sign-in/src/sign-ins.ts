@@ -1,13 +1,8 @@
 import type { HarnessKind, SignInServiceStarted, SignInServiceStep } from '@yoke/contracts';
-import {
-  getHarnessAdapter,
-  type HarnessSignIn,
-  type SignInAnswer,
-  SignInError,
-} from '@yoke/harness-adapters';
+import { getHarnessAdapter, type SignInAnswer, SignInError } from '@yoke/harness-adapters';
 import { makeHome, wipe } from './home.ts';
 
-/** Each is a program that waits. The api allows one for each person and harness. */
+/** Each is a program that waits. The api allows one for each person and harness, or server. */
 const MAX_OPEN = 20;
 
 export interface SignInsOptions {
@@ -21,22 +16,58 @@ export interface SignInsOptions {
   onEnd?: (id: string, how: string) => void;
 }
 
-interface Open {
+/** A program that waits for a person. */
+export interface Waiting<Answer, Step> {
+  authorizationUrl: string;
+  waitsMs: number;
+  /** Not over: it asks again. Throws `SignInError`, after which it is over. */
+  answer(answer: Answer): Promise<{ step: Step; isOver: boolean }>;
+  /** Safe to repeat. */
+  end(): Promise<void>;
+}
+
+interface Open<Answer, Step> {
   home: string;
-  signIn: HarnessSignIn;
+  signIn: Waiting<Answer, Step>;
   waitsMs: number;
   timer: NodeJS.Timeout;
   busy: boolean;
+}
+
+/** Signs somebody in to the account of a harness. */
+export async function beginHarnessSignIn(
+  harness: HarnessKind,
+  home: string,
+  { commands, stepTimeoutMs }: SignInsOptions = {},
+): Promise<Waiting<SignInAnswer, SignInServiceStep>> {
+  const adapter = getHarnessAdapter(harness);
+  if (!adapter.startSignIn) {
+    throw new SignInError('unavailable', `there is no sign-in for the ${harness} harness`);
+  }
+  const signIn = await adapter.startSignIn({
+    home,
+    command: commands?.[harness],
+    ...(stepTimeoutMs !== undefined && { stepTimeoutMs }),
+  });
+  return {
+    authorizationUrl: signIn.authorizationUrl,
+    waitsMs: signIn.waitsMs,
+    answer: async (answer) => {
+      const step = await signIn.answer(answer);
+      return { step, isOver: step.step === 'done' };
+    },
+    end: () => signIn.end(),
+  };
 }
 
 /**
  * The sign-ins that wait for a person. Each is a program of the vendor with a HOME of its own in memory,
  * which is deleted with everything in it when the sign-in ends, however it ends.
  */
-export class SignIns {
+export class SignIns<Answer, Step> {
   readonly #options: SignInsOptions;
   /** Null while its program starts. */
-  readonly #open = new Map<string, Open | null>();
+  readonly #open = new Map<string, Open<Answer, Step> | null>();
 
   constructor(options: SignInsOptions = {}) {
     this.#options = options;
@@ -46,25 +77,19 @@ export class SignIns {
     return this.#open.size;
   }
 
-  async start(id: string, harness: HarnessKind): Promise<SignInServiceStarted> {
-    const adapter = getHarnessAdapter(harness);
-    if (!adapter.startSignIn) {
-      throw new SignInError('unavailable', `there is no sign-in for the ${harness} harness`);
-    }
+  async start(
+    id: string,
+    begin: (home: string) => Promise<Waiting<Answer, Step>>,
+  ): Promise<SignInServiceStarted> {
     if (this.#open.has(id)) throw new SignInError('failed', 'this sign-in has already started');
     if (this.#open.size >= MAX_OPEN) {
       throw new SignInError('unavailable', 'too many people are signing in at the moment; try again later');
     }
     this.#open.set(id, null);
-    const { commands, directory, stepTimeoutMs } = this.#options;
     let home: string | undefined;
     try {
-      home = await makeHome(directory);
-      const signIn = await adapter.startSignIn({
-        home,
-        command: commands?.[harness],
-        ...(stepTimeoutMs !== undefined && { stepTimeoutMs }),
-      });
+      home = await makeHome(this.#options.directory);
+      const signIn = await begin(home);
       // Cancelled while it started.
       if (!this.#open.has(id)) {
         await signIn.end();
@@ -82,7 +107,7 @@ export class SignIns {
   }
 
   /** Gives the person's answer to the program. Afterwards the sign-in is over, unless it asks again. */
-  async answer(id: string, answer: SignInAnswer): Promise<SignInServiceStep> {
+  async answer(id: string, answer: Answer): Promise<Step> {
     const open = this.#open.get(id);
     if (!open) throw new SignInError('expired', 'the sign-in took too long, or has ended; start again');
     if (open.busy) throw new SignInError('failed', 'the sign-in is still working on the last answer');
@@ -90,8 +115,8 @@ export class SignIns {
     // The time is for the person. The program has its own for each step.
     clearTimeout(open.timer);
     try {
-      const step = await open.signIn.answer(answer);
-      if (step.step === 'done') await this.end(id, 'done');
+      const { step, isOver } = await open.signIn.answer(answer);
+      if (isOver) await this.end(id, 'done');
       else if (this.#open.has(id)) open.timer = this.#expireIn(id, open.waitsMs);
       return step;
     } catch (error) {

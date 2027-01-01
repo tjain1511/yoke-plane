@@ -36,8 +36,8 @@ import {
   processesOf,
 } from './demo-activities.ts';
 import { createDemoAutomation } from './demo-automation.ts';
-import { createDemoConnectors } from './demo-connectors.ts';
-import { createDemoMachineServers } from './demo-machine-servers.ts';
+import { CONNECTOR_IDS, createDemoConnectors } from './demo-connectors.ts';
+import { createDemoMachineServers, MACHINE_SIGN_INS } from './demo-machine-servers.ts';
 import { createDemoPlugins } from './demo-plugins.ts';
 import { createDemoSkills } from './demo-skills.ts';
 import * as data from './demo-data.ts';
@@ -569,6 +569,10 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
         },
       });
       return found === undefined ? failure(404, 'not_found', 'There is no repository.') : json(found);
+    }
+    if (resource === 'machine-sign-ins') {
+      if (method === 'GET') return json({ items: MACHINE_SIGN_INS });
+      return json({ connectorId: CONNECTOR_IDS.sketches, created: true });
     }
     if (resource === 'machine-servers' || resource === 'repository-servers') {
       return machineServers(target.session, method, resource, body);

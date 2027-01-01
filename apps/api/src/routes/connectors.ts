@@ -55,6 +55,8 @@ import { grantConnectors, personalConnectorRefused, removeConnectors } from '../
 import { endGrants, type EndingGrant, takeGrants } from '../connector-oauth.ts';
 import { credentialView } from '../credential-view.ts';
 import type { ApiDependencies } from '../dependencies.ts';
+import { harnessViews, isForHarness, offeredHarnesses } from '../harness-connectors.ts';
+import { refreshHarnessTools, requireOffered } from '../harness-sign-in-store.ts';
 import { ApiError, notFound } from '../http/errors.ts';
 import { idempotent } from '../http/idempotency.ts';
 import {
@@ -95,6 +97,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
       return {
         items,
         nextCursor: null,
+        offeredHarnesses: offeredHarnesses(config, await loadSettings(call.trx, call.ctx, config)),
         offeredTransports: config.YOKE_ALLOW_STDIO_CONNECTORS ? ['http', 'stdio'] : ['http'],
       } satisfies ConnectorList;
     }),
@@ -142,6 +145,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
           locked: false,
         };
         requireEffect(settings, policy.defaultEffect);
+        if (http?.harnesses) requireOffered(config, settings, http.harnesses);
         const plugin = http?.plugin && (await pluginOfConnector(call, config, http, http.plugin));
         const created = await createConnector(trx, ctx, {
           ownerUserId: scope === 'personal' ? ctx.userId : null,
@@ -156,6 +160,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
           headerName: http?.headerName ?? null,
           credentialVariable: stdio?.credentialVariable ?? null,
           credentialMode,
+          harnesses: http?.harnesses,
           policy,
           plugin,
           now,
@@ -163,6 +168,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
         if (!created.ok) throw new ApiError('conflict', 'a connector with this name already exists');
         const detail = {
           ...{ name, scope, transport, auth, credentialMode, policy },
+          ...(http?.harnesses && { harnesses: http.harnesses }),
           ...(plugin && { plugin: plugin.id, server: plugin.server }),
         };
         await audit(call, 'create', created.value.id, detail);
@@ -269,23 +275,30 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
 
   // The gateway asks the server, because commands run there. No transaction stays open meanwhile.
   app.post('/connectors/:connectorId/refresh', async (request, reply) => {
-    const { connectorId, token } = await runInTenant(deps, request, reply, async (call) => {
+    const started = await runInTenant(deps, request, reply, async (call) => {
       const connector = await usableConnector(call);
       if ((await viewOf(call, connector)).needsCredential) {
         const first =
           connector.auth === 'oauth' ? 'sign in to the connector' : 'add a credential for the connector';
         throw new ApiError('conflict', `${first} first`);
       }
+      if (isForHarness(connector)) return { ctx: call.ctx, connector, token: undefined };
       const expiresAt = new Date(call.now.getTime() + REFRESH_TIMEOUT_MS);
       return {
-        connectorId: connector.id,
+        connector,
         token: await createConnectorRefresh(call.trx, call.ctx, { connectorId: connector.id, expiresAt }),
       };
     });
-    const answered = await askGateway(config, token).catch((error: unknown) => {
-      request.log.error({ err: error, connectorId }, 'the connector gateway did not answer');
-      return false;
-    });
+    const connectorId = started.connector.id;
+    let answered = true;
+    // The gateway never connects to one of a harness.
+    if (started.token === undefined) await refreshHarnessTools(deps, started.ctx, started.connector);
+    else {
+      answered = await askGateway(config, started.token).catch((error: unknown) => {
+        request.log.error({ err: error, connectorId }, 'the connector gateway did not answer');
+        return false;
+      });
+    }
     return runInTenant(deps, request, reply, async (call) => {
       if (!answered) {
         const problem = 'the connector gateway cannot be reached';
@@ -450,8 +463,9 @@ export async function credentialTarget(
 async function viewOf(call: TenantCall, connector: Connector): Promise<ConnectorView> {
   const { trx, ctx } = call;
   const holder = credentialHolder(connector, ctx.userId);
+  const harnesses = await harnessViews(trx, ctx, connector, ctx.userId);
   const stored =
-    connector.auth === 'none'
+    connector.auth === 'none' || harnesses
       ? undefined
       : await getConnectorCredential(trx, ctx, { connectorId: connector.id, holder });
   return {
@@ -472,8 +486,13 @@ async function viewOf(call: TenantCall, connector: Connector): Promise<Connector
     credentialMode: connector.credentialMode,
     policy: connector.policy,
     credential: stored ? credentialView(stored.credential) : null,
-    needsCredential: connector.auth !== 'none' && (!stored || stored.signInRequired),
-    ...(connector.auth === 'oauth' && { oauth: await oauthView(call, connector.id, stored) }),
+    needsCredential:
+      connector.auth !== 'none' &&
+      (harnesses
+        ? harnesses.every(({ status }) => status !== 'signed_in')
+        : !stored || stored.signInRequired),
+    harnesses,
+    ...(connector.auth === 'oauth' && !harnesses && { oauth: await oauthView(call, connector.id, stored) }),
     manageable: canManage(call, connector),
     discovery: {
       toolCount: connector.tools?.length ?? 0,
@@ -562,15 +581,20 @@ export async function saveToolRule(
 /** As the owner's calls would find them, whoever looks. */
 async function sessionConnectors(call: TenantCall, sessionId: string) {
   const { trx, ctx } = call;
-  const { ownerUserId } = await readableSession(call, sessionId);
+  const { ownerUserId, harness } = await readableSession(call, sessionId);
   const items: SessionConnectorView[] = [];
   for (const connector of await listSessionConnectors(trx, ctx, sessionId)) {
     const holder = credentialHolder(connector, ownerUserId);
+    const signIns = await harnessViews(trx, ctx, connector, ownerUserId);
     const stored =
-      connector.auth === 'none'
+      connector.auth === 'none' || signIns
         ? undefined
         : await getConnectorCredential(trx, ctx, { connectorId: connector.id, holder });
-    const needsCredential = connector.auth !== 'none' && (!stored || stored.signInRequired);
+    // Signing in for another harness than the session's would not help it.
+    const signIn = signIns?.find((one) => one.harness === harness);
+    const needsCredential =
+      connector.auth !== 'none' &&
+      (signIns ? signIn !== undefined && signIn.status !== 'signed_in' : !stored || stored.signInRequired);
     items.push({
       id: connector.id,
       name: connector.name,
@@ -578,6 +602,7 @@ async function sessionConnectors(call: TenantCall, sessionId: string) {
       scope: connector.ownerUserId === null ? 'organization' : 'personal',
       status: connector.disabledAt ? 'disabled' : 'active',
       plugin: connector.plugin,
+      harnesses: connector.harnesses,
       needsCredential,
       grantedAt: connector.grantedAt.toISOString(),
     });

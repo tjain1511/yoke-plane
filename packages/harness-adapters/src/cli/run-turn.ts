@@ -94,6 +94,10 @@ export interface CliHome {
   ) => Promise<JsonObject>;
   /** It has a hook before each tool, also without a plugin. */
   relaysCalls?: boolean;
+  /** Called once the CLI has exited. Takes away what the turn needed and nothing after it may have. */
+  cleanUp?: () => Promise<void>;
+  /** The secrets in the access to a connector. */
+  secretsOf?: (credential: string) => readonly string[];
 }
 
 /** What is known once the hooks before the message have run. */
@@ -143,11 +147,23 @@ export async function* runCliTurn(
   turn: TurnInput,
   control: TurnControl,
   options: CliHarnessOptions,
-  { kind, configFile, identifiers = {}, reads, skills, loginVariables, relayHook, relaysCalls }: CliHome,
+  {
+    kind,
+    configFile,
+    identifiers = {},
+    reads,
+    skills,
+    loginVariables,
+    relayHook,
+    relaysCalls,
+    cleanUp,
+    secretsOf = () => [],
+  }: CliHome,
   prepareTurn: (input: CliInput) => CliTurn | Promise<CliTurn>,
 ): AsyncGenerator<HarnessEvent> {
   const queue = new EventQueue();
-  const secrets = new SecretFilter(turn.secretEnv, identifiers);
+  const access = (turn.connectors ?? []).flatMap(({ credential }) => credential ?? []);
+  const secrets = new SecretFilter(turn.secretEnv, identifiers, access.flatMap(secretsOf));
   const output = new TurnOutput(turn, control, queue, secrets, reads, new SkillReader(turn, skills));
   const end: { event?: HarnessEvent } = {};
   const finish = (result: Outcome) => {
@@ -318,6 +334,7 @@ export async function* runCliTurn(
       await child?.stop(exitGraceMs, options.killGraceMs ?? 1_000);
     } finally {
       await relay?.stop();
+      await cleanUp?.();
       await removeHomeFiles(home, [{ path: configFile }, ...files]);
     }
   }

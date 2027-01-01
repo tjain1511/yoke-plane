@@ -8,10 +8,11 @@ import {
 } from '@yoke/contracts';
 import { Alert, Button, DialogFooter, Field, Input, RadioGroup, RadioGroupItem } from '@yoke/ui';
 import { ExternalLink } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import { useAnswerHarnessSignIn, useCancelHarnessSignIn } from '../../api/queries.ts';
 import { formatTime, sentence } from '../../lib/format.ts';
+import { useEndOnLeave } from '../../lib/use-end-on-leave.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 
 /** Whose page the person signs in on, and what it shows at the end. */
@@ -39,24 +40,7 @@ export function FinishSignIn({ org, harness, started, onDone, onBack }: FinishSi
   const [asked, setAsked] = useState<Plans>();
   const [plan, setPlan] = useState('0');
   /** Whether a program still waits for this person. */
-  const open = useRef(true);
-
-  // Closing the dialog in any way ends it. React runs effects twice in development, so not at once.
-  const latest = useRef(cancel);
-  useEffect(() => {
-    latest.current = cancel;
-  });
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    const { id } = started;
-    return () => {
-      mounted.current = false;
-      setTimeout(() => {
-        if (!mounted.current && open.current) latest.current(id);
-      });
-    };
-  }, [started]);
+  const open = useEndOnLeave(started.id, cancel);
 
   const send = (input: HarnessSignInAnswer) => {
     void answer.run(input, {

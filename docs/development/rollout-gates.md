@@ -34,12 +34,12 @@ All of it ran with the fake harness, the local provider (and a stand-in for Dayt
 
 ## 2 · Secret handling
 
-One run stores a harness credential, connector credentials (shared and personal), a webhook's signing secret, API tokens, a provider credential, a bound secret source, a personal git token and the secret of a GitHub App, and uses them in full sessions with a terminal and a page of a port.
+One run stores a harness credential, connector credentials (shared and personal), a webhook's signing secret, API tokens, a provider credential, a bound secret source, a personal git token, the secret of a GitHub App and a sign-in to a connector of a harness, and uses them in full sessions with a terminal and a page of a port.
 
 | Claim | Proven by |
 | --- | --- |
 | No table, event, audit entry, job, stored answer or delivery contains a secret, plain or as base64, base64url, hex, URL-encoded or JSON-escaped. Only the ciphertext in `secrets` is left out | `secrets.gate`, over every column of every table |
-| No log of api, worker, gateway or runtime does either | the same |
+| No log of api, worker, gateway, runtime or sign-in service does either | the same |
 | No GET of the OpenAPI document answers with one, whoever asks | the same, as an owner |
 | A refused request does not repeat the secret it contained | the same |
 | After a rotation of the key-encryption key everything is readable without the old key | the same |

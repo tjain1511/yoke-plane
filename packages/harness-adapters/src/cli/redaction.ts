@@ -35,8 +35,14 @@ export class SecretFilter {
   readonly #secrets: string[];
   #held = '';
 
-  constructor(secretEnv: Readonly<Record<string, string>>, identifiers: LoginIdentifiers = {}) {
-    const whole = Object.values(secretEnv).filter((value) => value.length >= MIN_VALUE_LENGTH);
+  constructor(
+    secretEnv: Readonly<Record<string, string>>,
+    identifiers: LoginIdentifiers = {},
+    others: readonly string[] = [],
+  ) {
+    const whole = [...Object.values(secretEnv), ...others].filter(
+      (value) => value.length >= MIN_VALUE_LENGTH,
+    );
     const found = new Set([...whole, ...secretValues(secretEnv, identifiers)]);
     // As they appear inside JSON text too. Longest first, so a secret containing another goes whole.
     for (const value of [...found]) found.add(JSON.stringify(value).slice(1, -1));

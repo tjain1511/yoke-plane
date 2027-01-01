@@ -14,6 +14,7 @@ import {
   CredentialLink,
 } from '../connectors/connector-choices.tsx';
 import { SCOPE_NAMES } from '../connectors/connectors.ts';
+import { KeepSignIn } from '../machine-servers/keep-sign-in.tsx';
 import { MachineServers } from '../machine-servers/machine-servers.tsx';
 import { hasProblem } from '../machine-servers/texts.ts';
 import { useOrg } from '../shell/org-context.ts';
@@ -29,6 +30,8 @@ interface ConnectorsRowProps extends RowState {
 export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowProps) {
   const connectors = useSessionConnectors(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
+  const catalogue = useConnectors(org, { enabled: canChange && row.open });
+  const canKeep = canChange && (catalogue.data?.offeredHarnesses.includes(session.harness) ?? false);
   const granted = connectors.data?.items;
   const onMachine = useMachineServers(org, session, row.open).data;
   const servers = onMachine?.servers ?? [];
@@ -63,13 +66,14 @@ export function ConnectorsRow({ org, session, access, ...row }: ConnectorsRowPro
       ) : !granted ? (
         <Loading />
       ) : canChange ? (
-        <Change org={org} sessionId={session.id} granted={granted} />
+        <Change org={org} session={session} granted={granted} />
       ) : (
         <Granted granted={granted} />
       )}
       {onMachine && servers.length > 0 && (
         <MachineServers {...{ org, session, canChange }} view={onMachine} />
       )}
+      {canKeep && <KeepSignIn org={org} session={session} />}
     </ExpandableRow>
   );
 }
@@ -94,7 +98,7 @@ const List = ({
   children?: (id: string) => ReactNode;
 }) => (
   <ul aria-label={label} className="grid gap-3">
-    {granted.map(({ id, name, displayName, scope, status, plugin, needsCredential }) => (
+    {granted.map(({ id, name, displayName, scope, status, plugin, needsCredential, harnesses }) => (
       <li key={id} className="flex items-start gap-2">
         <Avatar decorative size="sm" name={displayName} />
         <div className="grid min-w-0 gap-0.5 pt-0.5">
@@ -102,7 +106,10 @@ const List = ({
           <span className="text-xs text-muted-foreground wrap-anywhere">
             <span className="font-mono">{name}</span>, {SCOPE_NAMES[scope].toLowerCase()}
             {plugin && `, of the plugin ${plugin.name}`}
-            {status === 'disabled' ? ', disabled' : needsCredential && ', without a credential'}
+            {harnesses && ', connects from the harness'}
+            {status === 'disabled'
+              ? ', disabled'
+              : needsCredential && (harnesses ? ', without a sign-in' : ', without a credential')}
           </span>
           {children?.(id)}
         </div>
@@ -113,11 +120,11 @@ const List = ({
 
 function Change({
   org,
-  sessionId,
+  session: { id: sessionId, harness },
   granted: all,
 }: {
   org: string;
-  sessionId: string;
+  session: Session;
   granted: SessionConnectorView[];
 }) {
   const { slug } = useOrg();
@@ -131,7 +138,7 @@ function Change({
   const connectors = catalogue.data?.items ?? [];
   const known = connectors.filter(({ plugin }) => plugin === null);
   const choices: ConnectorChoice[] = [
-    ...known.map(choiceOf),
+    ...known.map((connector) => choiceOf(connector, harness)),
     // The catalogue may not have loaded. What the session has can be taken away all the same.
     ...granted
       .filter(({ id }) => !known.some((connector) => connector.id === id))
@@ -177,7 +184,7 @@ function Change({
         <List label="Connectors of plugins" granted={ofPlugins}>
           {(id) => {
             const connector = connectors.find((one) => one.id === id);
-            return connector && <CredentialLink choice={choiceOf(connector)} />;
+            return connector && <CredentialLink choice={choiceOf(connector, harness)} />;
           }}
         </List>
       )}

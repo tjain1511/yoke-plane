@@ -206,7 +206,8 @@ export async function decideCall(
   const asked = exposedName.slice(connectorName.length + 2);
 
   const granted = await listSessionConnectors(trx, caller, caller.sessionId);
-  const connector = granted.find(({ name }) => name === connectorName);
+  // One that the harness connects to itself is not here (ADR 0053).
+  const connector = granted.find(({ name, harnesses }) => name === connectorName && harnesses === null);
   // A personal connector of someone else cannot be granted. This holds if one ever is.
   if (!connector || (connector.ownerUserId !== null && connector.ownerUserId !== caller.userId)) {
     return refuse(asked, 'not_granted', 'this session has no access to the connector');

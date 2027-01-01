@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { ConnectorIds, Id, Timestamp, ToolEffect } from './common.ts';
+import { ConnectorIds, HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
+import { ConnectorSignInStatus } from './connector-sign-ins.ts';
+import { ConnectorHarnessView } from './harness-connectors.ts';
 import { PermissionMode } from './modes.ts';
 import { CredentialView } from './providers.ts';
 
@@ -110,6 +112,15 @@ const HttpConnector = z.strictObject({
    * personal plugin, and otherwise the organization's.
    */
   plugin: z.strictObject({ id: Id, server: z.string().min(1).max(100) }).optional(),
+  /**
+   * The program of these harnesses connects to the server itself, and the gateway does not. For servers
+   * that only admit official clients. Needs the setting `connector.allowHarness`.
+   */
+  harnesses: z
+    .array(HarnessKind)
+    .min(1)
+    .refine((kinds) => new Set(kinds).size === kinds.length, { error: 'must not name a harness twice' })
+    .optional(),
 });
 
 const StdioConnector = z.strictObject({
@@ -125,6 +136,23 @@ const StdioConnector = z.strictObject({
   credentialVariable: VariableName.optional(),
 });
 
+/** Names that the harnesses use for servers and tools of their own. */
+export const NAMES_OF_HARNESSES: readonly string[] = ['yoke', ...HarnessKind.options];
+
+function refuseForHarness(input: z.infer<typeof HttpConnector>, context: z.RefinementCtx): void {
+  const refuse = (path: string, message: string) => {
+    context.addIssue({ code: 'custom', path: [path], message });
+  };
+  if (input.auth !== 'none' && input.auth !== 'oauth') {
+    refuse('auth', 'a connector of a harness is signed in to by people, or not at all');
+  }
+  if (input.credentialMode === 'shared') {
+    refuse('credentialMode', 'everybody signs in to a connector of a harness for themselves');
+  }
+  if (input.plugin) refuse('plugin', 'a server of a plugin cannot be a connector of a harness');
+  if (NAMES_OF_HARNESSES.includes(input.name)) refuse('name', 'this name is used by the platform');
+}
+
 export const CreateConnector = z
   .discriminatedUnion('transport', [HttpConnector, StdioConnector])
   .superRefine((input, context) => {
@@ -135,6 +163,7 @@ export const CreateConnector = z
     };
     if (input.transport === 'http') {
       require('headerName', input.auth === 'static_header', input.headerName !== undefined);
+      if (input.harnesses) refuseForHarness(input, context);
     } else {
       require('credentialVariable', input.auth === 'bearer_token', input.credentialVariable !== undefined);
     }
@@ -216,10 +245,6 @@ export const ConnectorDiscovery = z.object({
   problem: z.string().nullable(),
 });
 export type ConnectorDiscovery = z.infer<typeof ConnectorDiscovery>;
-
-/** `sign_in_again`: the sign-in ended at the server and could not be renewed. Calls are refused. */
-export const ConnectorSignInStatus = z.enum(['signed_out', 'signed_in', 'sign_in_again']);
-export type ConnectorSignInStatus = z.infer<typeof ConnectorSignInStatus>;
 
 const OAuthScopes = z
   .array(z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/, { error: 'not a valid scope' }))
@@ -323,8 +348,13 @@ export const ConnectorView = z.object({
   credential: CredentialView.nullable(),
   /** Whether the caller's calls would be refused for lack of a credential. */
   needsCredential: z.boolean(),
-  /** Only with `auth: 'oauth'`. */
+  /** Only with `auth: 'oauth'`, and not for a connector of a harness. */
   oauth: ConnectorOAuthView.optional(),
+  /**
+   * The harnesses whose own program connects to it, and how the caller is signed in for each. Null: the
+   * gateway connects, for every harness.
+   */
+  harnesses: z.array(ConnectorHarnessView).nullable(),
   /** Whether the caller may change the connector, and not only use it. */
   manageable: z.boolean(),
   discovery: ConnectorDiscovery,
@@ -338,6 +368,8 @@ export const ConnectorList = z.object({
   nextCursor: z.null(),
   /** What a new connector can use on this installation. */
   offeredTransports: z.array(ConnectorTransport),
+  /** The harnesses that a new connector can leave the connection to. Empty: that is turned off. */
+  offeredHarnesses: z.array(HarnessKind),
 });
 export type ConnectorList = z.infer<typeof ConnectorList>;
 
@@ -384,6 +416,8 @@ export const SessionConnectorView = z.object({
   status: ConnectorStatus,
   /** Set when the session has it because it has the plugin. It cannot be taken away by itself. */
   plugin: ConnectorPlugin.nullable(),
+  /** The harnesses whose own program connects to it. Null: the gateway does. */
+  harnesses: z.array(HarnessKind).nullable(),
   needsCredential: z.boolean(),
   grantedAt: Timestamp,
 });

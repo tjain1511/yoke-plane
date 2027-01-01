@@ -81,7 +81,7 @@ export async function startRuntime(api: TestApi, token: string) {
     runtimeVersion: 'test',
     workdir,
     harnesses: registeredHarnessKinds(),
-    access: ['terminal', 'port'],
+    access: ['terminal', 'port', 'exec'],
     getAdapter: getHarnessAdapter,
     redactor,
     log: createLogger('trace', redactor, (line) => logs.push(line)),

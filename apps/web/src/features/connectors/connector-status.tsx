@@ -1,7 +1,7 @@
 import type { ConnectorSignInStatus, ConnectorView } from '@yoke/contracts';
 import { Alert, Badge, type BadgeProps, type Fact, LoadingLine } from '@yoke/ui';
 import { Fingerprint, LastUsed } from '../settings/provider-status.tsx';
-import { AUTH_NAMES, TRANSPORT_NAMES } from './connectors.ts';
+import { AUTH_NAMES, harnessNames, TRANSPORT_NAMES } from './connectors.ts';
 
 /** Whose credential the calls of the person use. */
 export const credentialTitle = ({ credentialMode, auth }: Pick<ConnectorView, 'credentialMode' | 'auth'>) =>
@@ -25,7 +25,15 @@ export function SignInBadge({ status }: { status: ConnectorSignInStatus }) {
 }
 
 /** Only when the calls of the person would fail without doing something about it. */
-export function CredentialBadge({ connector: { auth, credential, oauth } }: { connector: ConnectorView }) {
+export function CredentialBadge({
+  connector: { auth, credential, oauth, harnesses, needsCredential },
+}: {
+  connector: ConnectorView;
+}) {
+  if (harnesses) {
+    const hasEnded = harnesses.some(({ status }) => status === 'sign_in_again');
+    return needsCredential ? <SignInBadge status={hasEnded ? 'sign_in_again' : 'signed_out'} /> : null;
+  }
   if (auth === 'oauth') {
     const status = oauth?.status ?? 'signed_out';
     return status === 'signed_in' ? null : <SignInBadge status={status} />;
@@ -59,8 +67,9 @@ export function credentialFacts(connector: ConnectorView): Fact[] {
   ];
 }
 
-export const connectionFacts = ({ transport, auth }: ConnectorView): Fact[] => [
+export const connectionFacts = ({ transport, auth, harnesses }: ConnectorView): Fact[] => [
   { name: 'Transport', value: TRANSPORT_NAMES[transport] },
+  ...(harnesses ? [{ name: 'Connects from', value: `The harness: ${harnessNames(harnesses)}` }] : []),
   { name: 'Signs in with', value: AUTH_NAMES[auth] },
 ];
 

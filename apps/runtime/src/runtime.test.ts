@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { AgentChoice, ToolRule, TurnEvent, TurnPlugin, TurnSkill } from '@yoke/contracts';
 import { getHarnessAdapter, registeredHarnessKinds, type HarnessAdapter } from '@yoke/harness-adapters';
+import { OAuthMcpServer } from '@yoke/harness-adapters/testing/oauth-mcp';
 import {
   FakeControlPlane,
   type FakeControlPlaneOptions,
@@ -168,6 +169,7 @@ describe('turns', () => {
       skills: true,
       plugins: true,
       repositories: true,
+      connectors: true,
     });
 
     plane.startTurn(T1, 'one two three');
@@ -535,6 +537,62 @@ describe('secrets', () => {
     expect(env['AWS_CONTAINER_CREDENTIALS_FULL_URI']).toBeUndefined();
     // Nobody listens there once the turn is over.
     await expect(read(env['YOKE_CREDENTIALS_URL'] ?? '')).rejects.toThrow();
+  });
+
+  it('gives the harness access to a connector, and another one when that is refused', async () => {
+    const server = new OAuthMcpServer();
+    cleanups.push(() => {
+      server.stop();
+      return Promise.resolve();
+    });
+    const designs = { name: 'designs', url: await server.start() };
+    const { serverSignIns } = getHarnessAdapter('fake');
+    if (!serverSignIns) throw new Error('no sign-ins');
+    const signIn = await serverSignIns.start(designs, { home: '/nowhere' });
+    let credential = await signIn.finish(await server.agree(signIn.authorizationUrl));
+    const asked: unknown[] = [];
+    const plane = await startPlane({
+      onEvent: ({ turnId, event }, p) => {
+        // Nothing is acknowledged, so the spool files can be searched. The answer is for the next call too.
+        if (event.type !== 'approval.required') return;
+        const toolRules: ToolRule[] = [{ server: 'designs', tool: '*', effect: 'allow' }];
+        const { approvalId } = event;
+        p.send({ type: 'approval.resolve', turnId, approvalId, decision: 'allow', toolRules });
+      },
+      onConnector: ({ requestId, connectorId, version, refused }, p) => {
+        asked.push({ connectorId, version, refused });
+        void serverSignIns.renew(designs, credential, { home: '/nowhere' }).then((renewed) => {
+          credential = renewed;
+          const answer = { version: version + 1, credential: serverSignIns.forMachine(renewed) };
+          const result = { ok: true, ...answer, expiresAt: null } as const;
+          p.send({ type: 'connector.result', requestId, result });
+        });
+      },
+    });
+    const { workdir, logs } = await startRuntime(plane, {
+      spoolLimits: { memoryBytes: 1, diskBytes: 1_000_000 },
+    });
+    const connectors = [
+      { id: T3, ...designs, credential: serverSignIns.forMachine(credential), version: 4, expiresAt: null },
+    ];
+    server.expire();
+    plane.startTurn(T1, '/tool designs stamp {"text":"a"}\n/tool designs stamp {"text":"b"}', {
+      connectors,
+      toolRules: [{ server: 'designs', tool: '*', effect: 'ask' }],
+    });
+    const frames = await plane.turnEnd(T1);
+    expect(asked).toEqual([{ connectorId: T3, version: 4, refused: true }]);
+    const seen = events(frames);
+    expect(seen.filter(({ type }) => type === 'approval.required')).toHaveLength(1);
+    expect(seen.flatMap((e) => (e.type === 'tool.completed' ? [e.text] : []))).toEqual([
+      'signed-in:{"text":"a"}',
+      'signed-in:{"text":"b"}',
+    ]);
+    expect(seen.filter(({ type }) => type === 'connectors.reported')).toEqual([
+      { type: 'connectors.reported', missing: [] },
+    ]);
+    const written = logs.join('') + (await inFiles(workdir)) + JSON.stringify(frames);
+    expect(written).not.toMatch(/(access|refresh)-[0-9a-f]{8}-/);
   });
 
   it('opens no endpoint for a session without bindings', async () => {

@@ -16,8 +16,11 @@ import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
 import { cliVersion } from '../cli/version.ts';
 import { CLAUDE_CODE_MODELS } from './models.ts';
 import { adoptOldConfig, configEnv, ownServers, planned, planTurn, withoutVariables } from './own-servers.ts';
+import { deliver } from './connectors.ts';
 import { HOOK_EVENTS, NATIVE_PLUGINS, writeNativePlugins } from './plugins.ts';
 import { connectClaudeCode, contentOf, QUESTIONS } from './protocol.ts';
+import { secretsOf } from './server-entry.ts';
+import { claudeCodeServerSignIns } from './server-sign-ins.ts';
 
 const KIND = 'claude-code';
 const NAME = { label: 'Claude Code', binary: 'claude' };
@@ -130,7 +133,7 @@ const reads =
   };
 
 const mcpConfig = (turn: TurnContext, { used }: Pick<ServerPlan, 'used'>): string => {
-  const { gatewayUrl } = turn;
+  const { gatewayUrl, connectors = [] } = turn;
   const servers = pluginServers(turn, KIND).map(
     ({ key, ...start }) => [key, { type: 'stdio', ...start }] as const,
   );
@@ -143,6 +146,7 @@ const mcpConfig = (turn: TurnContext, { used }: Pick<ServerPlan, 'used'>): strin
     mcpServers: {
       ...Object.fromEntries<unknown>(own),
       ...Object.fromEntries<unknown>(servers),
+      ...Object.fromEntries<unknown>(connectors.map(({ name, url }) => [name, { type: 'http', url }])),
       ...(gatewayUrl !== null && { yoke: { type: 'http', url: gatewayUrl } }),
     },
   });
@@ -174,9 +178,11 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
         isRemote(definition) ? [] : [{ name, ...definition }],
       );
       await writeServers(turn, { kind: KIND, login: LOGIN_VARIABLES, others });
+      await deliver(turn, turn.connectors ?? []);
       await writeHomeFiles(home, [{ path: MCP_CONFIG, content: mcpConfig(turn, plan) }]);
     },
     ownServers: ownServers(options),
+    serverSignIns: claudeCodeServerSignIns,
     run: (turn, control) =>
       runCliTurn(
         turn,
@@ -185,12 +191,19 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
         {
           ...{ kind: KIND, configFile: MCP_CONFIG, reads: reads(turn), skills: SKILLS },
           loginVariables: LOGIN_VARIABLES,
+          // Nobody needs them between two turns.
+          cleanUp: () => deliver(turn, []),
+          secretsOf,
         },
         async ({ text, hooks }) => {
           if (!LOGIN_VARIABLES.some((name) => turn.secretEnv[name])) missingLogin(NAME, LOGIN_VARIABLES);
           const content = await contentOf(turn.images, text);
           const servers = await planned(turn);
-          const own = servers.filter(({ state }) => state === 'new').map(({ name }) => name);
+          const { connectors = [] } = turn;
+          const own = [
+            ...servers.filter(({ state }) => state === 'new').map(({ name }) => name),
+            ...connectors.map(({ name }) => name),
+          ];
           return {
             name: NAME,
             args: args(turn, own),
@@ -207,6 +220,11 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
                 ...{ hooks, events: nativeEvents(turn), permissionMode: turn.permissionMode },
                 ...{ savesPlan: savesPlan(turn), change: change(turn, own) },
                 servers,
+                connectors: {
+                  connectors,
+                  renew: turn.renewConnector,
+                  write: (now) => deliver(turn, now),
+                },
                 report: async (now) => {
                   if (!turn.servers) return;
                   await reportServers(harnessHome(turn, KIND), now, (all) => {
