@@ -1002,7 +1002,10 @@ describe('harness accounts', () => {
       await user.paste(` ${SECRET} `);
       await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
       expect(await screen.findByText('My Google plan was added')).toBeInTheDocument();
-      expect(screen.getByText(/You signed in as person@example.test/)).toBeInTheDocument();
+      // All of the text, because for a moment it is also part of what a screen reader gets.
+      expect(
+        screen.getByText('You signed in as person@example.test. New sessions can use it.'),
+      ).toBeInTheDocument();
       expect(server.callsTo(`POST ${ONE}`)[0]?.body).toEqual({ code: SECRET });
       expect(kept(queryClient)).not.toContain(SECRET);
       // It is over already.
