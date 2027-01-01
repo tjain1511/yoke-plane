@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing/google-stub": "./src/testing/google-stub.ts"
+    "./testing/google-stub": "./src/testing/google-stub.ts",
+    "./testing/oauth-mcp": "./src/testing/oauth-mcp.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

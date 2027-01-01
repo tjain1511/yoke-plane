@@ -1,5 +1,11 @@
 import type { HarnessEvent, HarnessKind, PluginPackage, SkillPackage, TurnStart } from '@yoke/contracts';
-import { INTERRUPTED, type HarnessAdapter, type TurnControl, type TurnImage } from '@yoke/harness-adapters';
+import {
+  INTERRUPTED,
+  type HarnessAdapter,
+  type RenewConnector,
+  type TurnControl,
+  type TurnImage,
+} from '@yoke/harness-adapters';
 import type { Logger } from 'pino';
 
 export interface RunTurnOptions {
@@ -17,6 +23,8 @@ export interface RunTurnOptions {
   images?: readonly TurnImage[];
   skills?: readonly SkillPackage[];
   plugins?: readonly PluginPackage[];
+  /** Another access to one of the connectors of `start`. */
+  renewConnector?: RenewConnector;
   control: TurnControl;
   getAdapter: (kind: HarnessKind) => HarnessAdapter;
   /** Resolves when the turn may continue, which is later if the spool is full. */
@@ -32,7 +40,7 @@ export interface RunTurnOptions {
  */
 export async function runTurn(options: RunTurnOptions): Promise<void> {
   const { start, workdir, stateDir = workdir, env, toolPath, note, images } = options;
-  const { skills = [], plugins = [], control, getAdapter } = options;
+  const { skills = [], plugins = [], control, getAdapter, renewConnector } = options;
   const { emit, interruptGraceMs, log } = options;
   let graceTimer: NodeJS.Timeout | undefined;
   const overdue = new Promise<never>((_, reject) => {
@@ -60,6 +68,7 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
       ...{ model, reasoningEffort, permissionMode, workdir, stateDir },
       ...{ skills, plugins },
       ...(start.servers && { servers: start.servers }),
+      ...(start.connectors && { connectors: start.connectors }),
       ...(env && { env }),
       ...(toolPath && { toolPath }),
     };
@@ -67,6 +76,7 @@ export async function runTurn(options: RunTurnOptions): Promise<void> {
     control.signal.throwIfAborted();
     const turn = {
       ...{ ...context, input, restore, ...(images && { images }), ...(note !== undefined && { note }) },
+      ...(renewConnector && { renewConnector }),
     };
     events = adapter.run(turn, control)[Symbol.asyncIterator]();
     for (;;) {

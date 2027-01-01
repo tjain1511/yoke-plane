@@ -19,6 +19,8 @@ export type HeartbeatFrame = Extract<RuntimeFrame, { type: 'heartbeat' }>;
 
 export type CredentialsRequestFrame = Extract<RuntimeFrame, { type: 'credentials.request' }>;
 
+export type ConnectorRequestFrame = Extract<RuntimeFrame, { type: 'connector.request' }>;
+
 export type GitCredentialsRequestFrame = Extract<RuntimeFrame, { type: 'git.credentials.request' }>;
 
 export type PullRequestRequestFrame = Extract<RuntimeFrame, { type: 'pull_request.request' }>;
@@ -36,6 +38,8 @@ export interface FakeControlPlaneOptions {
   onEvent?: (frame: TurnEventFrame, plane: FakeControlPlane) => void;
   /** Called when the machine asks for credentials. No answer by default. */
   onCredentials?: (frame: CredentialsRequestFrame, plane: FakeControlPlane) => void;
+  /** Called when a harness wants another access to a connector. No answer by default. */
+  onConnector?: (frame: ConnectorRequestFrame, plane: FakeControlPlane) => void;
   /** Called when git on the machine wants to sign in. No answer by default. */
   onGitCredentials?: (frame: GitCredentialsRequestFrame, plane: FakeControlPlane) => void;
   /** Called when the agent asks about its pull request. No answer by default. */
@@ -59,6 +63,7 @@ export class FakeControlPlane {
   readonly #server: WebSocketServer;
   readonly #onEvent: NonNullable<FakeControlPlaneOptions['onEvent']>;
   readonly #onCredentials: FakeControlPlaneOptions['onCredentials'];
+  readonly #onConnector: FakeControlPlaneOptions['onConnector'];
   readonly #onGitCredentials: FakeControlPlaneOptions['onGitCredentials'];
   readonly #onPullRequest: FakeControlPlaneOptions['onPullRequest'];
   readonly #onImage: FakeControlPlaneOptions['onImage'];
@@ -77,6 +82,7 @@ export class FakeControlPlane {
         this.ack(frame.turnId, frame.seq);
       });
     this.#onCredentials = options.onCredentials;
+    this.#onConnector = options.onConnector;
     this.#onGitCredentials = options.onGitCredentials;
     this.#onPullRequest = options.onPullRequest;
     this.#onImage = options.onImage;
@@ -220,6 +226,8 @@ export class FakeControlPlane {
         this.#onEvent(frame, this);
       } else if (frame.type === 'credentials.request') {
         this.#onCredentials?.(frame, this);
+      } else if (frame.type === 'connector.request') {
+        this.#onConnector?.(frame, this);
       } else if (frame.type === 'git.credentials.request') {
         this.#onGitCredentials?.(frame, this);
       } else if (frame.type === 'pull_request.request') {

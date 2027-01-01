@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ConnectorIds, Id, Timestamp, ToolEffect } from './common.ts';
+import { ConnectorSignInStatus } from './connector-sign-ins.ts';
 import { PermissionMode } from './modes.ts';
 import { CredentialView } from './providers.ts';
 
@@ -216,10 +217,6 @@ export const ConnectorDiscovery = z.object({
   problem: z.string().nullable(),
 });
 export type ConnectorDiscovery = z.infer<typeof ConnectorDiscovery>;
-
-/** `sign_in_again`: the sign-in ended at the server and could not be renewed. Calls are refused. */
-export const ConnectorSignInStatus = z.enum(['signed_out', 'signed_in', 'sign_in_again']);
-export type ConnectorSignInStatus = z.infer<typeof ConnectorSignInStatus>;
 
 const OAuthScopes = z
   .array(z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/, { error: 'not a valid scope' }))

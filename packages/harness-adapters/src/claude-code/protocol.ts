@@ -15,6 +15,7 @@ import type { TurnImage } from '../adapter.ts';
 import { hookOutput, type PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { PAUSED, type TurnIo, type TurnProtocol } from '../cli/run-turn.ts';
+import { type ConnectorState, ConnectorWatch, type ConnectorWatchOptions } from '../cli/connectors.ts';
 import { plainProblem } from '../cli/machine-servers.ts';
 import { readFileTail } from '../cli/file-tail.ts';
 import type { ToolCall, ToolResult } from '../cli/turn-output.ts';
@@ -178,6 +179,8 @@ const Questions = z.object({
 const CHOICE = 'yoke-choice-';
 /** Asks how the MCP servers are. */
 const SERVERS = 'yoke-servers';
+/** The same for the connectors that it connects to itself. */
+const CONNECTORS = 'yoke-connectors';
 const ServerStatus = z.object({
   mcpServers: z.array(
     z.object({
@@ -234,6 +237,8 @@ export interface ClaudeCodeTurn {
   change: (choice: AgentChoice) => JsonObject[];
   /** The servers of the CLI's own configuration. Those that are `new` are used. */
   servers: readonly MachineServer[];
+  /** What it connects to with the access of the person. */
+  connectors: Pick<ConnectorWatchOptions, 'connectors' | 'renew' | 'write'>;
   /** Called once, with how they are in this turn. */
   report: (servers: MachineServer[]) => Promise<void>;
 }
@@ -256,11 +261,20 @@ function withStatus(server: MachineServer, { mcpServers }: z.infer<typeof Server
   }
 }
 
+function connectorState({
+  status,
+  error,
+}: z.infer<typeof ServerStatus>['mcpServers'][number]): ConnectorState {
+  if (status === 'connected' || status === 'pending') return { state: status };
+  if (status === 'needs-auth') return { state: 'refused' };
+  return { state: 'failed', problem: plainProblem(error ?? '') };
+}
+
 /** The stream-json protocol of `claude -p`, including its permission requests. */
 export function connectClaudeCode(
   io: TurnIo,
   content: UserContent,
-  { hooks, events, permissionMode, savesPlan, change, servers, report }: ClaudeCodeTurn,
+  { hooks, events, permissionMode, savesPlan, change, servers, connectors, report }: ClaudeCodeTurn,
 ): TurnProtocol {
   const { output, activities } = io;
   let mode = permissionMode;
@@ -277,16 +291,33 @@ export function connectClaudeCode(
   /** Tasks by the call that started them. */
   const taskOf = new Map<string, string>();
   let askedAboutServers = false;
+  const watch = new ConnectorWatch({
+    ...connectors,
+    look: () => {
+      io.send({ type: 'control_request', request_id: CONNECTORS, request: { subtype: 'mcp_status' } });
+    },
+    reconnect: ({ name: serverName }) => {
+      const request = { subtype: 'mcp_reconnect', serverName };
+      io.send({ type: 'control_request', request_id: `${CONNECTORS}-${serverName}`, request });
+    },
+    report: (missing) => {
+      output.connectors(missing);
+    },
+    background: (work) => {
+      io.background(work);
+    },
+  });
   /** Once it has started them, which is before the first step. */
   const onStarted = () => {
     if (askedAboutServers) return;
     askedAboutServers = true;
+    watch.start();
     if (servers.some(({ state }) => state === 'new')) {
       io.send({ type: 'control_request', request_id: SERVERS, request: { subtype: 'mcp_status' } });
     } else io.background(() => report([...servers]));
   };
   /** What was called, and by which task. */
-  const calls = new Map<string, { input: unknown; activityId: string | undefined }>();
+  const calls = new Map<string, { input: unknown; server: string; activityId: string | undefined }>();
   const ofAgent = (from: { parent_tool_use_id?: string | null | undefined; agent_id?: string | undefined }) =>
     from.agent_id ?? (from.parent_tool_use_id ? taskOf.get(from.parent_tool_use_id) : undefined);
   /** Each result says what was used since the one before. */
@@ -349,9 +380,10 @@ export function connectClaudeCode(
       const used = ToolUse.safeParse(block);
       if (!used.success) continue;
       const { id: callId, name, input } = used.data;
-      calls.set(callId, { input, activityId });
+      const call = toolCall(callId, name, input);
+      calls.set(callId, { input, server: call.server, activityId });
       output.toolRequested({
-        ...toolCall(callId, name, input),
+        ...call,
         ...(activityId !== undefined && { activityId }),
       });
     }
@@ -570,7 +602,11 @@ export function connectClaudeCode(
         case 'user':
           for (const block of message.message.content) {
             const result = ToolResultBlock.safeParse(block);
-            if (result.success) output.toolCompleted(result.data.tool_use_id, toolResult(result.data));
+            if (!result.success) continue;
+            const { tool_use_id: callId, is_error: isError } = result.data;
+            output.toolCompleted(callId, toolResult(result.data));
+            const server = calls.get(callId)?.server;
+            if (isError && server !== undefined) watch.toolFailed(server);
           }
           {
             const written = BackgroundOutput.safeParse(message.tool_use_result);
@@ -597,6 +633,10 @@ export function connectClaudeCode(
           if (request_id === SERVERS) {
             const status = ServerStatus.safeParse(message.response.response).data ?? { mcpServers: [] };
             io.background(() => report(servers.map((server) => withStatus(server, status))));
+          }
+          if (request_id === CONNECTORS) {
+            const status = ServerStatus.safeParse(message.response.response).data ?? { mcpServers: [] };
+            watch.seen(new Map(status.mcpServers.map((server) => [server.name, connectorState(server)])));
           }
           // It would go on with what it may no longer do.
           if (request_id.startsWith(CHOICE) && subtype === 'error') {
@@ -629,6 +669,9 @@ export function connectClaudeCode(
         hurried.add(id);
         release();
       });
+    },
+    close: () => {
+      watch.close();
     },
     pause: () => {
       pausing = true;

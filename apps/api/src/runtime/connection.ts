@@ -382,6 +382,12 @@ export class RuntimeConnection {
       return;
     }
 
+    if (frame.data.type === 'connector.request') {
+      const result = { ok: false, ended: false, error: 'there is no such connector' } as const;
+      await this.#send({ type: 'connector.result', requestId: frame.data.requestId, result });
+      return;
+    }
+
     if (frame.data.type === 'git.credentials.request') {
       this.#answerGit(this.#binding, frame.data);
       return;

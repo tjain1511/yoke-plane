@@ -23,6 +23,8 @@ import {
   type LateMessage,
   INTERRUPTED,
   type HarnessAdapter,
+  type RenewConnector,
+  type RenewedAccess,
   type TurnControl,
   type TurnImage,
 } from '@yoke/harness-adapters';
@@ -124,6 +126,8 @@ const CREDENTIALS_TIMEOUT_MS = 20_000;
 /** Longer than the control plane takes to renew an account and ask its host. */
 const GIT_CREDENTIALS_TIMEOUT_MS = 45_000;
 /** Longer than the host takes to open one. */
+/** A program of the vendor renews it, after one that does so already. */
+const CONNECTOR_TIMEOUT_MS = 75_000;
 const PULL_REQUEST_TIMEOUT_MS = 60_000;
 /** For one part of an image. */
 const IMAGE_TIMEOUT_MS = 15_000;
@@ -163,6 +167,8 @@ export class Runtime {
   readonly #asking = new Map<string, (answer: CredentialsAnswer) => void>();
   /** The same for git, which people at a terminal use between turns too. */
   readonly #gitAsking = new Map<string, (answer: GitCredentialsAnswer) => void>();
+  /** The harness of the active turn, which waits for another access to a connector. */
+  readonly #connectorAsking = new Map<string, (answer: RenewedAccess) => void>();
   /** Commands of the active turn that wait for the control plane, by request. */
   readonly #pullRequestAsking = new Map<string, (answer: PullRequestAnswer) => void>();
   readonly #commands: AgentCommands;
@@ -349,6 +355,7 @@ export class Runtime {
         break;
       case 'approval.resolve':
         if (this.#active?.turnId === frame.turnId) {
+          if (frame.toolRules) this.#active.control.changeRules(frame.toolRules);
           this.#active.control.resolveApproval(frame.approvalId, frame.decision, frame.answers);
         }
         break;
@@ -373,6 +380,9 @@ export class Runtime {
         break;
       case 'git.credentials.result':
         this.#gitAsking.get(frame.requestId)?.(frame.result);
+        break;
+      case 'connector.result':
+        this.#connectorAsking.get(frame.requestId)?.(frame.result);
         break;
       case 'pull_request.result':
         this.#pullRequestAsking.get(frame.requestId)?.(frame.result);
@@ -464,7 +474,11 @@ export class Runtime {
     const control = createTurnControl();
     if (this.#lastTurnId !== undefined) redactor.forget(this.#lastTurnId);
     this.#lastTurnId = turnId;
-    redactor.remember(turnId, [...Object.values(start.secretEnv), ...queryValues(start.gatewayUrl)]);
+    redactor.remember(turnId, [
+      ...Object.values(start.secretEnv),
+      ...queryValues(start.gatewayUrl),
+      ...(start.connectors ?? []).flatMap(({ credential }) => this.#secretsIn(start.harness, credential)),
+    ]);
     log.info('turn started');
     let reporting = Promise.resolve();
     const logged = (error: unknown) => {
@@ -478,6 +492,7 @@ export class Runtime {
       start,
       workdir,
       env,
+      renewConnector: (connector, refused) => this.#askForConnector(start, connector, refused),
       control,
       getAdapter,
       interruptGraceMs: interruptGraceMs ?? 10_000,
@@ -974,6 +989,37 @@ export class Runtime {
     this.#asking.delete(requestId);
     if (this.#active?.turnId !== turnId) return { ok: false, error: 'the turn is over' };
     if (answer.ok) this.#options.redactor.add(turnId, Object.values(answer.values));
+    return answer;
+  }
+
+  #secretsIn(harness: HarnessKind, credential: string | null): string[] {
+    if (credential === null) return [];
+    return this.#options.getAdapter(harness).serverSignIns?.secrets(credential) ?? [];
+  }
+
+  /** The same for one connector that the harness connects to itself. */
+  async #askForConnector(
+    { turnId, harness }: TurnStart,
+    { id: connectorId, version }: Parameters<RenewConnector>[0],
+    refused: boolean,
+  ): Promise<RenewedAccess> {
+    const fail = (error: string): RenewedAccess => ({ ok: false, ended: false, error });
+    if (!this.#connection.ready) return fail('the control plane cannot be reached now');
+    const requestId = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    const answer = await new Promise<RenewedAccess>((resolve) => {
+      this.#connectorAsking.set(requestId, resolve);
+      timer = setTimeout(() => {
+        resolve(fail('the control plane did not answer in time'));
+      }, CONNECTOR_TIMEOUT_MS);
+      const asked = { turnId, requestId, connectorId, version, refused };
+      const frame: RuntimeFrame = { type: 'connector.request', ...asked };
+      void this.#connection.send(JSON.stringify(frame));
+    });
+    clearTimeout(timer);
+    this.#connectorAsking.delete(requestId);
+    if (this.#active?.turnId !== turnId) return fail('the turn is over');
+    if (answer.ok) this.#options.redactor.add(turnId, this.#secretsIn(harness, answer.credential));
     return answer;
   }
 

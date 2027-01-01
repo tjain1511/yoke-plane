@@ -283,6 +283,9 @@ async function store(
       // No news, but something has to take its place.
       return last ?? { v: 1, type: 'session.updated', session: await requireSession(trx, binding) };
     }
+    case 'connectors':
+      // No turn is given one yet.
+      return { v: 1, type: 'session.updated', session: await requireSession(trx, binding) };
     case 'servers':
       return recordMachineServers(trx, binding, { turnId, servers: translation.servers });
     case 'answer': {

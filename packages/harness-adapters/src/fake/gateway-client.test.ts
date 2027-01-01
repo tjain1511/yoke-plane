@@ -56,7 +56,11 @@ it('finds the answer in a stream with keepalives and progress', async () => {
 
 it('reports failures without the address, which holds a token', async () => {
   const refused = await gateway(() => ({ status: 401 }));
-  expect(await call(refused.url)).toEqual({ ok: false, text: 'the gateway answered with HTTP status 401' });
+  expect(await call(refused.url)).toEqual({
+    ok: false,
+    refused: true,
+    text: 'the gateway answered with HTTP status 401',
+  });
   server?.close();
   const nobody = await call('http://127.0.0.1:9/mcp?token=synthetic-token');
   expect(nobody.ok).toBe(false);
