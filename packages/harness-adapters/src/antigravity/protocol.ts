@@ -152,7 +152,13 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   let idleSince = 0;
   const closing = new AbortController();
 
+  /** A person stopped the turn, and with it all that runs. */
+  let interrupting = false;
   const ended = (id: string, end: ActivityEnd) => {
+    if (interrupting) {
+      activities.ended(id, commandEnd(null, true));
+      return;
+    }
     // The agent hears of it, and goes on by itself: in this prompt, or without one.
     if (prompting) activities.working();
     else activities.expectFollowUp(id);
@@ -557,6 +563,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       if (update.success) onUpdate(update.data);
     },
     interrupt: () => {
+      interrupting = true;
       if (session === undefined) io.finish({ ok: false, error: 'interrupted' });
       else io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: session } });
       // Between two prompts there is nothing that would confirm it.

@@ -718,6 +718,26 @@ describe('antigravity', () => {
     ]);
   });
 
+  it('ends everything with a stop of the turn, and calls nothing of it finished', async () => {
+    const events = await run(createAntigravityHarness, {
+      transcript: [
+        ...begin,
+        ...startsAgent,
+        agentSays('Looking.', 1),
+        { in: { method: 'session/cancel', params: { sessionId: main } } },
+        // It confirms, and only then is over.
+        result(3, { stopReason: 'cancelled' }),
+      ],
+      onEvent: on(
+        (event) => event.type === 'activity.message',
+        (control) => {
+          control.interrupt();
+        },
+      ),
+    });
+    expect(story(events)).toEqual(['+ Reader', '- cancelled/stopped', 'turn.failed']);
+  });
+
   it('lets a person talk to a subagent, and shows once what it says', async () => {
     const events = await run(createAntigravityHarness, {
       transcript: [
