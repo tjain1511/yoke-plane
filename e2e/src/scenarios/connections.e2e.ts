@@ -36,9 +36,11 @@ it('goes on without a connection whose sign-in ended, says so, and has it again 
   });
   expect(chosen).toBe('ok');
   expect(await conversation.ask('/env STAGING_SESSION')).toBe('set');
+  // Another scenario has a skill on by default for a moment, and then disables it.
   const news = () =>
     conversation.stream
       .all('resource.changed')
+      .filter(({ resource }) => resource.kind === 'connection')
       .map(({ resource, problem }) => [resource.name, problem?.reason]);
   expect(news()).toEqual([]);
 
