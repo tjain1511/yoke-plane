@@ -44,6 +44,8 @@ export interface Outgoing {
   attachments: readonly Attachment[];
   /** The subagent or the command that it is about. */
   about?: MessageAbout | undefined;
+  /** It answers a question of the agent, which may wait for nothing else. */
+  sendNow?: boolean | undefined;
 }
 
 /** The message a session was started with, so that it is on screen before the session's events are. */

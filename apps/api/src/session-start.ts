@@ -6,16 +6,20 @@ import type {
   PostMessageAccepted,
   Session,
   SessionDefaults,
+  TurnChoice,
 } from '@yoke/contracts';
 import {
   appendEvent,
   createSession,
   getActivity,
+  getJoinedChoice,
   getProject,
   getProviderProfile,
   getTurn,
   getTurnInput,
+  hurryTurn,
   listProviderProfiles,
+  listUnfinishedTurns,
   newId,
   type NewSessionRepository,
   postMessage,
@@ -26,6 +30,8 @@ import {
 import {
   defaultProfile,
   isLiveMachine,
+  isSameChoice,
+  isTurnActive,
   profileProblem,
   type ProfileWish,
   reachesProject,
@@ -265,7 +271,7 @@ export async function sendMessage(
   call: Action,
   { config, attachments: store }: StartDeps,
   session: Session,
-  { body, attachmentIds: ids, about, ...change }: PostMessage,
+  { body, attachmentIds: ids, about, sendNow = false, ...change }: PostMessage,
 ): Promise<PostMessageAccepted> {
   const { trx, ctx, now } = call;
   if (session.status !== 'open') {
@@ -291,7 +297,19 @@ export async function sendMessage(
     sessionId: session.id,
     event: { v: 1, type: 'message.created', message },
   });
+  if (sendNow) await hurry(call, { sessionId, turnId, choice: used });
   return { messageId: message.id, turnId };
+}
+
+/** Lets the agent read a message in the turn that runs, if it can do that (ADR 0051). */
+async function hurry(
+  { trx, ctx, now }: Action,
+  { sessionId, turnId, choice }: { sessionId: string; turnId: string; choice: TurnChoice },
+): Promise<void> {
+  const active = (await listUnfinishedTurns(trx, ctx, sessionId)).find(({ status }) => isTurnActive(status));
+  if (!active || !isSameChoice(choice, (await getJoinedChoice(trx, ctx, active.id)) ?? active)) return;
+  await hurryTurn(trx, ctx, { turnId, now });
+  await appendEvent(trx, ctx, { sessionId, event: { v: 1, type: 'turn.hurried', turnId } });
 }
 
 /** What a message is about, with its name for people. */

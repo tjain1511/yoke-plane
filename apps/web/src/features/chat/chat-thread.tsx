@@ -226,12 +226,13 @@ export function ChatThread({
 
   const sendNote = nextMessageNote(timeline);
 
-  const post = (key: string, { body, attachments, about }: Outgoing) => {
+  const post = (key: string, { body, attachments, about, sendNow }: Outgoing) => {
     const attachmentIds = attachments.map(({ id }) => id);
     const input = {
       body,
       ...(attachmentIds.length > 0 && { attachmentIds }),
       ...(about && { about: { turnId: about.turnId, activityId: about.activityId } }),
+      ...(sendNow && { sendNow }),
     };
     api.postMessage(org, session.id, input, key).then(
       ({ messageId, turnId }) => {
@@ -242,8 +243,10 @@ export function ChatThread({
       },
     );
   };
-  const send = (message: Outgoing) => {
+  const asked = openQuestions(timeline);
+  const send = (outgoing: Outgoing) => {
     const key = crypto.randomUUID();
+    const message = { ...outgoing, ...(asked.length > 0 && { sendNow: true }) };
     dispatch({ type: 'send', key, message });
     post(key, message);
   };
@@ -274,7 +277,6 @@ export function ChatThread({
 
   const isStopping =
     stopped !== null && stopped.turnId === turn?.id && !(stopped.keepBackground && turn.waiting === true);
-  const asked = openQuestions(timeline);
 
   const chat: ChatContextValue = {
     session,
