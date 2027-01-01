@@ -21,9 +21,8 @@ let archive: Buffer;
 let installer: ChildProcess | undefined;
 
 /** All that the installer finds, so that nothing of the image of the tests counts. */
-const NEEDED = 'awk cat chmod cp curl date grep id ln mkdir mktemp mv rm sh sha256sum tail uname wget'.split(
-  ' ',
-);
+const NEEDED =
+  'awk cat chmod cp curl date env grep id ln mkdir mktemp mv rm sh sha256sum tail uname wget'.split(' ');
 
 /** Machines of its own, whose `apt-get` puts the programs into a directory. */
 beforeEach(async () => {
@@ -44,10 +43,17 @@ beforeEach(async () => {
     'apt-get',
     `echo "$*" >>${root}/asked
 [ ! -e ${root}/broken ] || exit 100
+case "$*" in
+  *recommends' chromium') cp ${root}/pack/chromium ${root}/tools/chromium;;
+  *install*chrome.deb*) cp ${root}/pack/chromium ${root}/tools/google-chrome-stable;;
+  'purge -y '*) rm ${root}/tools/$3;;
+esac
 case "$*" in *tigervnc*) for name in Xvnc jwm xterm; do printf '#!/bin/sh\\n' >${root}/tools/$name; chmod +x ${root}/tools/$name; done;; esac`,
   );
   await writeFile(join(root, 'pack/firefox/firefox'), '#!/bin/sh\necho browser\n');
   await chmod(join(root, 'pack/firefox/firefox'), 0o755);
+  await writeFile(join(root, 'pack/chromium'), `#!/bin/sh\necho "$*" >>${root}/trials\necho it-works\n`);
+  await chmod(join(root, 'pack/chromium'), 0o755);
   // Not every image of the tests has `xz`, so this one unpacks without looking.
   await tool(
     'tar',
@@ -88,8 +94,10 @@ async function start(mode: 'on_demand' | 'always', sum = createHash('sha256').up
     `source="${url}/controller"`,
   );
   await writeFile(join(root, 'install.sh'), script);
-  installer = spawn('/bin/sh', [join(root, 'install.sh'), join(root, 'run'), mode, '1.2.3', url, sum, sum], {
+  const versions = ['1.2.3', url, sum, sum, '4.5.6-1', url, sum, sum];
+  installer = spawn('/bin/sh', [join(root, 'install.sh'), join(root, 'run'), mode, ...versions], {
     env: {
+      YOKE_DESKTOP_SETTINGS: join(root, 'etc'),
       YOKE_DESKTOP_HOME: join(root, 'home'),
       YOKE_DESKTOP_LINKS: join(root, 'tools'),
       PATH: join(root, 'tools'),
@@ -98,6 +106,12 @@ async function start(mode: 'on_demand' | 'always', sum = createHash('sha256').up
     detached: true,
   });
 }
+const POLICY = 'policies/recommended/yoke.json';
+const browser = () => readFile(join(root, 'run/browser'), 'utf8');
+const installed = () =>
+  vi.waitFor(() => {
+    expect(installer?.exitCode).toBe(0);
+  }, 5_000);
 const state = () => readFile(join(root, 'run/state'), 'utf8').catch(() => '');
 const asked = () => readFile(join(root, 'asked'), 'utf8').catch(() => '');
 const ask = () => writeFile(join(root, 'run/request'), 'desktop\n');
@@ -145,6 +159,8 @@ describe('agent-browser on the machine', () => {
     expect(snapshot).toMatchObject({ code: 0, stdout: '2:snapshot -i:\n' });
     expect(snapshot.heard).toEqual([{ kind: 'use', text: '' }]);
     const url = 'https://example.test/?a=1&b=it\'s "2"';
+    // Nothing is left to do where the browser took it.
+    expect(await command('opened', 'open-link', url)).toMatchObject({ code: 0, stdout: '', stderr: '' });
     const link = await command('4455', 'open-link', url);
     expect(link).toMatchObject({ code: 0, stdout: `3:tab new ${url}:\n` });
     expect(link.heard).toEqual([{ kind: 'open', text: url }]);
@@ -236,9 +252,55 @@ describe('the installer of a desktop', () => {
       expect(installer?.exitCode).toBe(0);
     }, 5_000);
     expect(await asked()).toMatch(/tigervnc-standalone-server tigervnc-common jwm xterm/);
-    expect((await run(join(root, 'tools/firefox'))).stdout).toBe('browser\n');
+    // This one has no Chromium of its own.
+    expect(await asked()).toMatch(/install .*\/chrome\.deb/);
+    expect(await browser()).toBe(`ready chromium ${join(root, 'tools/google-chrome-stable')}\n`);
+    expect(await readFile(join(root, 'etc/default/google-chrome'), 'utf8')).toBe('repo_add_once="false"\n');
+    expect(JSON.parse(await readFile(join(root, 'etc/opt/chrome', POLICY), 'utf8'))).toMatchObject({
+      RestoreOnStartup: 1,
+    });
     expect((await run(join(root, 'home/agent-browser'))).stdout).toBe('controller\n');
-    expect(await readFile(join(root, 'run/browser'), 'utf8')).toBe('ready\n');
+    await expect(readFile(join(root, 'tools/firefox'))).rejects.toThrow();
+  });
+
+  it('takes the Chromium of a distribution that has one', async () => {
+    await tool('apt-cache', '[ "$2" = chromium ] && echo "Version: 156.0-1~deb13u1"');
+    await start('always');
+    await installed();
+    expect(await browser()).toBe(`ready chromium ${join(root, 'tools/chromium')}\n`);
+    expect(await asked()).not.toMatch(/chrome\.deb|libgtk/);
+  });
+
+  it('does not take a package that only leads to a snap', async () => {
+    await tool('apt-cache', '[ "$2" = chromium ] && echo "Version: 2:1snap1-0ubuntu2"');
+    await start('always');
+    await installed();
+    expect(await browser()).toBe(`ready chromium ${join(root, 'tools/google-chrome-stable')}\n`);
+  });
+
+  it('never goes without the sandbox, and takes Firefox where that does not start', async () => {
+    await writeFile(
+      join(root, 'pack/chromium'),
+      `#!/bin/sh\necho "$*" >>${root}/trials\necho 'No usable sandbox!' >&2\nexit 133\n`,
+    );
+    await start('always');
+    await installed();
+    expect(await browser()).toBe('ready firefox firefox\n');
+    expect((await run(join(root, 'tools/firefox'))).stdout).toBe('browser\n');
+    expect(await asked()).toMatch(/purge -y google-chrome-stable/);
+    const trials = await readFile(join(root, 'trials'), 'utf8');
+    expect(trials).toContain('--headless');
+    expect(trials).not.toContain('sandbox');
+  });
+
+  it('leaves a machine the Firefox that it has, with the sign-ins in its profile', async () => {
+    await mkdir(join(root, 'home/firefox'));
+    await writeFile(join(root, 'home/firefox/firefox'), '', { mode: 0o755 });
+    await tool('firefox', 'echo Mozilla Firefox 153.9.0esr');
+    await start('always');
+    await installed();
+    expect(await browser()).toBe('ready firefox firefox\n');
+    expect(await asked()).not.toMatch(/chrom/);
   });
 
   it('rejects a corrupted controller without launching another browser', async () => {

@@ -8,6 +8,9 @@ export function signInSteps(harness: string, name: string): { command: string; t
   switch (harness) {
     case 'claude-code':
       return { command: `claude mcp login ${name}` };
+    case 'codex':
+      // Without the flag it waits for a browser on the machine.
+      return { command: `codex mcp login ${name} --no-browser` };
     case 'antigravity':
       return { command: 'agy', then: `, then type /mcp, choose ${name} and Authenticate` };
     default:

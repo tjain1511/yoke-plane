@@ -37,7 +37,7 @@ After an upgrade of a CLI, read its list again and change `models.ts`, its `test
 
 | | `claude-code` | `codex` | `antigravity` |
 | --- | --- | --- | --- |
-| `auto` | `--permission-mode bypassPermissions`. As root, or if a rule holds something back: as `ask`, and the rules answer | `approvalPolicy: never`; if a rule holds something back: as `ask` | the rules, as `permissions` in its settings |
+| `auto` | `--permission-mode bypassPermissions`. As root, or if a rule holds something back: as `ask`, and the rules answer | `approvalPolicy: never`; if a rule holds something back, or with a connector that Codex connects to: as `ask` | the rules, as `permissions` in its settings |
 | `ask` | `--permission-mode manual` and an `ask` rule for every tool | `approvalPolicy: untrusted` | the same, with what asks in the list `ask` |
 | `plan` | `--permission-mode plan` and the same `ask` rules; the adapter answers | `approvalPolicy: untrusted` and the collaboration mode `plan`; the adapter answers | changes are denied, commands ask, and the adapter answers |
 

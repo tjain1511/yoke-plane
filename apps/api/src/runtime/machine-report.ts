@@ -60,12 +60,13 @@ async function noteBrowser(
   const isOpened = browser.opened !== null && browser.opened.id !== before?.opened?.id;
   const isSame =
     before?.held === browser.held &&
+    (before.driving ?? false) === (browser.driving ?? false) &&
     before.asked?.id === browser.asked?.id &&
     before.opened?.id === browser.opened?.id;
   if (isSame) return;
   await updateMachine(trx, binding, binding.machineId, { browser });
   // The first report of a machine whose browser nobody has used yet.
-  if (before === null && !browser.held && !isAsked && !isOpened) return;
+  if (before === null && !browser.held && !browser.driving && !isAsked && !isOpened) return;
   await appendEvent(trx, binding, {
     sessionId: binding.sessionId,
     event: { v: 1, type: 'browser.changed', browser, news: isAsked ? 'asked' : isOpened ? 'opened' : null },

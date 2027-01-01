@@ -14,5 +14,6 @@ it('supports the versions that the images and the Antigravity releases have', as
   }
   const signIn = await readFile('deploy/containers/Containerfile.prod', 'utf8');
   expect(signIn).toContain(`@anthropic-ai/claude-code@${SUPPORTED_HARNESS_VERSIONS['claude-code']} `);
+  expect(signIn).toContain(`@openai/codex@${SUPPORTED_HARNESS_VERSIONS.codex} `);
   expect(Object.keys(ANTIGRAVITY_RELEASES)).toContain(SUPPORTED_HARNESS_VERSIONS.antigravity);
 });

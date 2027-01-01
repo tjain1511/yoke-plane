@@ -374,6 +374,7 @@ function Finish({
   const [address, setAddress] = useState('');
   const client = connector.oauth?.client ?? null;
   const port = client?.callbackPort ?? null;
+  const callbackPath = connector.harnesses?.find((view) => view.harness === harness)?.callbackPath;
   const [invalid, setInvalid] = useState<string>();
   if (finish.error !== null) {
     return (
@@ -432,7 +433,7 @@ function Finish({
           <li>
             If the page says that the redirect address is wrong, your application at the server needs exactly{' '}
             <code className="font-mono text-xs wrap-anywhere">
-              {harnessRedirectAddress(harness, port ?? 0)}
+              {harnessRedirectAddress(harness, port ?? 0, callbackPath)}
             </code>
             .
           </li>

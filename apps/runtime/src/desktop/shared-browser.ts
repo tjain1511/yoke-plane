@@ -18,6 +18,8 @@ export class SharedBrowser {
   readonly #listeners = new Set<() => void>();
   /** The connections of people who took it. */
   readonly #holders = new Set<object>();
+  /** The agent used it since a person last had it, in this turn. */
+  #driving = false;
   #asked: MachineBrowser['asked'] = null;
   #opened: MachineBrowser['opened'] = null;
   /** What a person did while the agent was not listening. */
@@ -28,7 +30,7 @@ export class SharedBrowser {
   }
 
   get state(): MachineBrowser {
-    return { held: this.#holders.size > 0, asked: this.#asked, opened: this.#opened };
+    return { held: this.#holders.size > 0, driving: this.#driving, asked: this.#asked, opened: this.#opened };
   }
 
   onChange(listener: () => void): void {
@@ -39,6 +41,7 @@ export class SharedBrowser {
   take(holder: object): void {
     if (this.#holders.has(holder)) return;
     this.#holders.add(holder);
+    this.#driving = false;
     this.#changed();
   }
 
@@ -68,6 +71,16 @@ export class SharedBrowser {
     return this.#holders.size === 0 ? 'free' : 'held';
   }
 
+  /** The agent goes on with it. False: a person has it. */
+  drive(): boolean {
+    if (this.#holders.size > 0) return false;
+    if (!this.#driving) {
+      this.#driving = true;
+      this.#changed();
+    }
+    return true;
+  }
+
   /** The agent needs a person. The same words again go on waiting, and are said only once. */
   async ask(words: string): Promise<Turnout> {
     const text = words.trim().slice(0, MAX_TEXT);
@@ -78,6 +91,7 @@ export class SharedBrowser {
     if (this.#asked?.text !== text) {
       this.#asked = { id: randomUUID(), text, at: new Date().toISOString() };
       this.#done = undefined;
+      this.#driving = false;
       this.#changed();
     }
     await this.#until(() => this.#done === text);
@@ -86,11 +100,12 @@ export class SharedBrowser {
     return 'free';
   }
 
-  /** The turn is over, so nobody waits for an answer. */
+  /** The turn is over, so nobody waits for an answer, and the agent is done with the browser. */
   forget(): void {
     this.#done = undefined;
-    if (this.#asked === null) return;
+    if (this.#asked === null && !this.#driving) return;
     this.#asked = null;
+    this.#driving = false;
     this.#changed();
   }
 

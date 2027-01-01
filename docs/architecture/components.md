@@ -545,7 +545,7 @@ sequenceDiagram
         R-->>B: preparing(installing)
         I->>I: apt-get: Xvnc, JWM, xterm
         I-->>R: state: ready
-        I->>I: Firefox, beside it
+        I->>I: the browser, beside it
     end
     opt it is not on
         R-->>B: preparing(starting)
@@ -562,8 +562,8 @@ sequenceDiagram
 
 - `hello.access` has `desktop` when the programs are there, or an installer that can get them.
 - `Desktop` in the runtime starts one display for all who look, and keeps it until the machine ends. When it dies, the next one who opens it starts another.
-- [Agent browser control](decisions/0049-shared-session-browser.md) can request the same display before a viewer connects. The first command waits for Firefox and the controller. A closed Firefox restarts on the next request.
-- `SharedBrowser` (`apps/runtime/src/desktop/shared-browser.ts`) knows who has that browser ([ADR 0052](decisions/0052-taking-the-browser-of-a-session.md)). `BROWSER`, `xdg-open` and the like are one script there, which opens links in it and returns at once.
+- [Agent browser control](decisions/0049-shared-session-browser.md) can request the same display before a viewer connects. The first command waits for the browser and the controller. A closed browser restarts on the next request. `SessionBrowser` (`apps/runtime/src/desktop/browser.ts`) starts it, hands it links, closes it in good order, and ends the agent's connection when a person takes it or the turn is over.
+- `SharedBrowser` (`apps/runtime/src/desktop/shared-browser.ts`) knows who has that browser, and whether the agent uses it ([ADR 0052](decisions/0052-taking-the-browser-of-a-session.md)). `BROWSER`, `xdg-open` and the like are one script there, which opens links in it and returns at once.
 - From the next turn on, the harness has `DISPLAY`, so that what the agent starts is on the desktop.
 - In the web app `desktop-panel.tsx` is the bar and the connection, `desktop-screen.tsx` the VNC client, `desktop-menu.tsx` what is not needed all the time, and `desktop-page.tsx` the desktop in a window of its own.
 
@@ -663,7 +663,7 @@ sequenceDiagram
     API-->>API: servers.changed in the conversation
 ```
 
-- `cli/machine-servers.ts` decides what is used, `own-servers.ts` of each adapter knows the files and commands of its CLI. An adapter without `ownServers` has none of this.
+- `cli/machine-servers.ts` decides what is used, `own-servers.ts` of each adapter knows the files and commands of its CLI. Codex has a folder for terminals and another for turns; `codex/connectors.ts` copies sign-ins between them. An adapter without `ownServers` has none of this.
 - The runtime gives `shellEnv` of the adapter to terminals, SSH and editors. What was decided and last reported is in `yoke-servers.json` in the home of the harness.
 - The panel asks the machine through `workspace.request` (`servers`, `remove_server`), from version 3 of it on. Without an answer it shows the last report.
 

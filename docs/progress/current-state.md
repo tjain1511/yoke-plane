@@ -42,7 +42,8 @@ Most features were tried at Daytona only. At EC2 and Railway these were: turns w
 - A push, a pull request and everything of GitLab; a GitHub App. Reading at GitHub with a fine-grained token works.
 - API keys of harness vendors, and with them cost against an invoice, budgets and pools of accounts.
 - A sign-in of a connector (OAuth) at a real provider. Discovery and registration met two real servers.
-- A connector that the harness connects to: seen with the real Claude Code and Antigravity, and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
+- A connector that the harness connects to: seen with the real Claude Code, Codex and Antigravity, and a stand-in server and model. No sign-in at a real server that admits only official clients yet.
+- MCP servers that somebody added to Codex on the machine, and those of a repository for Codex: tried with the real CLI, and a stand-in server and model, not on the installation.
 - AWS roles and the Identity Center. Vault and private networks ran for real.
 - Somebody signing in with a Google account. It was checked up to Google's own page.
 - VS Code on a person's own computer. VS Code for Linux in a container opened a session.
@@ -83,7 +84,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 ### Connectors, plugins, skills and connections
 
 - Plugins: a hook is not a security control, because a call goes on when the hook breaks or takes too long. Hooks and servers can read what the agent can read, also the login that Codex keeps in a file during a turn. A plugin cannot be renamed or change its scope, and older versions cannot be restored. The model that a subagent names is not used. An older runtime runs turns without plugins.
-- MCP servers added on the machine: with Claude Code and Antigravity. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
+- MCP servers added on the machine: with Claude Code, Codex and Antigravity. They end with the machine, and a machine that ran before this was installed needs a new one. One that does not answer can delay a turn by up to 30 seconds ([decision 0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md)).
 - Skills: a skill cannot be renamed or change its scope. An import is only refreshed by hand. Skills that a repository has itself are found by the CLIs and not shown in the app. Sessions that webhooks start have those that are on by default.
 - OAuth: servers without RFC 9728 metadata or PKCE S256 are refused, and one that registers only clients it knows needs a client ID by hand. A lost answer to a token refresh means signing in again.
 - Connections: a Vault token that was entered is not renewed. AWS does not say when a login ends that renews itself, so nothing warns before. A source that does not answer delays each turn by up to ten seconds. Whatever runs in the machine during a turn can read the values.
@@ -108,7 +109,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Smooth terminals (M7-08): measured on one laptop with an added delay and on Daytona from one place, never with packet loss, on a real phone, or on EC2 and Railway. Prediction covers typing, Backspace and the arrows inside a line; the first key at a new prompt, history, completion and editors take the real time.
 - A one-time SSH name works from anywhere until its grant ends (8 hours by default, decision 0039). The SSH endpoint has no limit per address.
 - Pages of ports share the certificate limit of the default address of an installation. A domain of its own avoids that.
-- The Firefox of the desktop says that it is automated (`navigator.webdriver`), and a site can refuse a sign-in for that. At EC2 it is closed after a pause.
+- The browser of the desktop is Chromium or Chrome on new machines. Machines that have Firefox keep it until they are replaced, and that one still says that it is automated, so a site can refuse a sign-in. The same goes for a machine whose kernel does not allow Chromium's sandbox. At EC2 a pause shuts the machine down, and the browser is not asked first: a sign-in of its last 30 seconds can be lost. Not yet tried at a provider: the installation as the product does it, EC2's sandbox with it, and a paused machine.
 - A session that ends while its desktop is open asks for the machine once more, which is refused and only seen in the console. A letter typed right after the first click into a new window of the desktop can be lost.
 - A path in inline code, without a link, is not clickable in a message.
 - If the api stops between a revocation and its audit entry, the log has `access.revoked` without `access.ended` (decision 0018).
@@ -179,6 +180,10 @@ Measured on the hosted installation before the change, with machines made for it
 
 **Not verified:** the change on the hosted installation, which needs a deployment; the setting of TCP on real machines; pictures of a busy desktop over the real way.
 
+### 2027-01-01 · MCP servers and connectors of Codex
+
+Codex 0.179.0 with a stand-in model and stand-in MCP servers, in a container (`codex-servers.live.test.ts`, and `server-sign-ins.live.test.ts` through the proxy of the sign-in service). A server added with `codex mcp add` in a terminal was used in the next turn, and a sign-in made there was renewed in a turn and given back. A server of `.codex/config.toml` was not started in any mode until it was enabled, and was offered again after it changed. A connector that Codex connects to followed allow, ask and deny in Plan, Ask and Auto; the file with credentials that Codex had in the turn held no refresh token, and a turn went on with a new access after the server had refused the old one. With the approval policy `never` Codex called MCP tools unasked, so the adapter does not use it with such a connector. At a server that registers nobody it signed in and renewed with a client ID of one's own, with and without a secret. These tests do not run in CI; those of reading the definitions and of lending sign-ins do. Not tried on the hosted installation, nor with a real model or a real server.
+
 ### 2027-01-01 · MCP servers and connectors of Antigravity
 
 The real CLI 1.6.6 with a stand-in model and a stand-in MCP server, in a container (`antigravity-servers.live.test.ts`, 15 tests, not in CI): a server added with `agy mcp add` was used in the next turn after the question, without the login in its environment, and the one of a repository only after it was agreed to. A sign-in on the screen `/mcp` was used and renewed by turn and terminal from one file. The sign-in service signed in, renewed and listed tools through its proxy. Rules of a connector held in Plan, Ask and Auto, also for a tool that the agent calls directly. An access that the server refused was replaced before the turn; one that ended during it was not, and the chat said so. Not tried: a real MCP server, a real login of Google, the hosted installation. [0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md#amendment-of-2027-01-01-antigravity) has the differences to Claude Code.
@@ -232,7 +237,20 @@ On the hosted installation, with a real model at Daytona (`machine-servers.live.
 
 Claude Code 2.1.358 with a stand-in model, in a container (`machine-servers.live.test.ts`): a server added with `claude mcp add` was used in the next turn after the question, without the login of the harness in its environment. A sign-in with OAuth on a pseudo-terminal was used by the next turn, and removing the server took its tokens away. The server of a repository was not started until it was enabled, and was offered again after it changed. A connector with the same name won.
 
+### 2027-01-02 · Chromium as the browser of a session
+
+`e2e/desktop-browser.sh`, arm64, 1.9 GB of memory, in containers on a laptop, with the real installer, runtime, browser and CLI, and a small site on the machine. Chromium 156 on Debian 13 and Chrome 159 on Ubuntu 26.04, both with their sandbox:
+
+- The agent began a sign-in with a state that counts once and typed half a form. A person took control, typed the rest in the same page over VNC and sent it. Nothing of the agent was attached after 6 ms at most. A link of a program opened as a tab meanwhile. After **Hand back** the waiting command went on within 0.3 s.
+- `navigator.webdriver` was `false` for the agent, for the person, and without a port.
+- After a crash two commands at once started one browser. After a stop of the runtime the cookies were there, also those that last until the browser is closed. With the setting off there was no port.
+- Installation 62 to 75 s, of which the browser 32 to 44 s. 440 to 470 MB with five small tabs.
+
+At the providers, before this was built, with the browser unpacked in the home of a session on amd64: the sandbox worked at Daytona (Debian 13) and Railway (Ubuntu 26.04). One tab took 448 and 460 MB, three real sites more 586 and 605 MB. At EC2 Chrome did not start that way, because Ubuntu's AppArmor lets only programs in known places use user namespaces. **Not verified:** whether it does when it is installed as a package.
+
 ### 2027-01-01 · The shared browser at the three providers
+
+With Firefox, which new machines had until 2027-01-02.
 
 On new amd64 machines, by hand from a terminal. All of it worked at all three: a first `agent-browser open` that installs everything, `ask-person` with taking and handing back, `xdg-open`, `sensible-browser`, `$BROWSER` and `python3 -m webbrowser`, a login that waits for its callback on a port of the machine, and a second start of Firefox.
 

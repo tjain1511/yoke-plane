@@ -58,7 +58,7 @@ interface Running {
 
 const SERVER = 'Xvnc';
 const WINDOW_MANAGER = 'jwm';
-const BROWSERS = ['firefox', 'chromium', 'chromium-browser', 'google-chrome'];
+const BROWSERS = ['chromium', 'google-chrome-stable', 'google-chrome', 'firefox', 'chromium-browser'];
 
 const onPath = (name: string): boolean =>
   (process.env['PATH'] ?? '').split(delimiter).some((directory) => {
@@ -206,7 +206,8 @@ export class Desktop {
 
   async close(): Promise<void> {
     this.#closed = true;
-    this.#browser?.close();
+    // Before the display, without which it would end at once.
+    await this.#browser?.close();
     // What is being installed is of no use any more, and ends with the machine.
     const running = this.#running;
     if (running) await this.#end(running);

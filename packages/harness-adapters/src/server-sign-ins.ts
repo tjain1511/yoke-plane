@@ -17,6 +17,8 @@ export interface ServerSignIns {
   renew(server: RemoteServer, credential: string, options: ServerSignInOptions): Promise<string>;
   /** The same. What the program finds there. Null: without a sign-in. Throws `SignInError`. */
   tools(server: RemoteServer, credential: string | null, options: ServerSignInOptions): Promise<ServerTool[]>;
+  /** In the control plane. The path of the redirect address, where it is not `/callback`. */
+  callbackPath?(server: RemoteServer): string;
   /** In the control plane. When the access ends. Null: not known. */
   expiresAt(credential: string): Date | null;
   /** In the control plane. Without what renews the access, which no machine gets. */

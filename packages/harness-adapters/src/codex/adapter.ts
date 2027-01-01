@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { stringify } from 'smol-toml';
 import type { HarnessAdapter, TurnContext } from '../adapter.ts';
 import { harnessHome, removeHomeFiles, writeHomeFiles } from '../cli/home.ts';
 import { filesShown, onlyReads, unwrapShell } from '../cli/reading.ts';
 import { writeRelay } from '../cli/hook-relay.ts';
-import { directoriesOf } from '../cli/machine-servers.ts';
+import { directoriesOf, reportServers } from '../cli/machine-servers.ts';
 import { writePlugins, writeServers } from '../cli/plugins.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import type { ToolCall } from '../cli/turn-output.ts';
@@ -18,8 +19,19 @@ import { cliVersion } from '../cli/version.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { readCodexLimits } from './live-limits.ts';
 import { CODEX_MODELS } from './models.ts';
-import { codexEvents, HOOK_EVENTS, pluginConfig, relayCodexHook, writeCodexAgents } from './plugins.ts';
+import { deliver, giveBack, lend } from './connectors.ts';
+import { ownServers, planned, planTurn, type UsedServers } from './own-servers.ts';
+import {
+  codexEvents,
+  HOOK_EVENTS,
+  hooksConfig,
+  pluginServerConfig,
+  relayCodexHook,
+  writeCodexAgents,
+} from './plugins.ts';
 import { connectCodex } from './protocol.ts';
+import { secretsOf } from './server-entry.ts';
+import { codexServerSignIns } from './server-sign-ins.ts';
 
 const KIND = 'codex';
 const NAME = { label: 'Codex', binary: 'codex' };
@@ -51,6 +63,8 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
     version: () => cliVersion(NAME, options),
     readLimits: readCodexLimits,
     prepare,
+    ownServers: ownServers(options),
+    serverSignIns: codexServerSignIns,
     run: (turn, control) =>
       runCliTurn(
         turn,
@@ -59,22 +73,41 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
         {
           ...{ kind: KIND, configFile: CONFIG_FILE, identifiers: CODEX_IDENTIFIERS, reads, skills: SKILLS },
           ...{ loginVariables: LOGIN_VARIABLES, relayHook: relayCodexHook },
+          cleanUp: () => giveBack(turn),
+          secretsOf,
         },
-        ({ text }) => ({
-          name: NAME,
-          args: ['app-server'],
-          login: login(turn.secretEnv),
-          connect: (io) =>
-            connectCodex(io, {
-              text,
-              images: (turn.images ?? []).map(({ path }) => path),
-              cwd: turn.workdir,
-              hooksIn: codexEvents(turn).length > 0 ? harnessHome(turn, KIND) : null,
-              threadId: turn.harnessSessionId,
-              choice: turn,
-              subscribed: Boolean(turn.secretEnv[AUTH_JSON]),
-            }),
-        }),
+        async ({ text }) => {
+          const servers = await planned(turn);
+          return {
+            name: NAME,
+            args: ['app-server'],
+            login: login(turn.secretEnv),
+            connect: (io) =>
+              connectCodex(io, {
+                text,
+                images: (turn.images ?? []).map(({ path }) => path),
+                cwd: turn.workdir,
+                hooksIn: codexEvents(turn).length > 0 ? harnessHome(turn, KIND) : null,
+                threadId: turn.harnessSessionId,
+                choice: turn,
+                subscribed: Boolean(turn.secretEnv[AUTH_JSON]),
+                servers: {
+                  servers,
+                  connectors: {
+                    connectors: turn.connectors ?? [],
+                    renew: turn.renewConnector,
+                    write: (now) => deliver(turn, now),
+                  },
+                  report: async (now) => {
+                    if (!turn.servers) return;
+                    await reportServers(harnessHome(turn, KIND), now, (all) => {
+                      io.output.servers(all);
+                    });
+                  },
+                },
+              }),
+          };
+        },
       ),
   };
 }
@@ -86,13 +119,17 @@ async function prepare(turn: TurnContext): Promise<void> {
   await writeCodexAgents(turn);
   await writeServers(turn, { kind: KIND, login: LOGIN_VARIABLES });
   if (codexEvents(turn).length > 0) await writeRelay(home);
+  // A turn before this one may have had no end.
+  await giveBack(turn);
+  const own = await planTurn(turn);
+  await lend(turn, Object.keys(own), turn.connectors ?? []);
   // The configuration of a repository can start servers, allow commands and set variables, in no mode with a
   // question. So no repository is trusted, and nothing in its `.codex` counts.
   const directories = await directoriesOf(turn.workdir);
   const untrusted = [...new Set([...directories, turn.workdir])].map(
     (directory) => `[projects.${JSON.stringify(directory)}]\ntrust_level = "untrusted"\n`,
   );
-  const content = [config(turn), ...untrusted].join('');
+  const content = [config(turn, own), ...untrusted].join('');
   // Codex then skips the instructions of the repository too. As the user's own they are read.
   const instructions = await instructionsIn(directories);
   await removeHomeFiles(home, [{ path: HOME_INSTRUCTIONS }]);
@@ -149,11 +186,12 @@ function login(secretEnv: Readonly<Record<string, string>>): Login {
 }
 
 /** Strings are written as JSON, which is also valid TOML. */
-function config(turn: TurnContext): string {
-  const { gatewayUrl, toolRules } = turn;
+function config(turn: TurnContext, own: UsedServers): string {
+  const { toolRules } = turn;
   const allowed = (tool: string) => toolEffect(toolRules, KIND, tool) === 'allow';
   return [
     'cli_auth_credentials_store = "file"',
+    'mcp_oauth_credentials_store = "file"',
     // Runs without asking, so anything short of `allow` has to turn it off.
     `web_search = ${JSON.stringify(allowed('web_search') ? 'live' : 'disabled')}`,
     '[features]',
@@ -168,15 +206,26 @@ function config(turn: TurnContext): string {
     `hooks = ${String(codexEvents(turn).length > 0)}`,
     // Writes the environment, and with it the turn's secrets, to a file.
     'shell_snapshot = false',
-    ...(gatewayUrl === null
-      ? []
-      : [
-          '[mcp_servers.yoke]',
-          `url = ${JSON.stringify(gatewayUrl)}`,
-          'default_tools_approval_mode = "prompt"',
-          `tool_timeout_sec = ${String(CONNECTOR_CALL_LIMIT_SECONDS)}`,
-        ]),
-    ...pluginConfig(turn, harnessHome(turn, KIND)),
+    ...hooksConfig(turn, harnessHome(turn, KIND)),
+    stringify({ mcp_servers: servers(turn, own) }),
     '',
   ].join('\n');
+}
+
+/** All of them ask before each call. Those of the platform win over others with the same name. */
+function servers(turn: TurnContext, own: UsedServers): Record<string, object> {
+  const { gatewayUrl, connectors = [] } = turn;
+  const all: Record<string, object> = {
+    ...own,
+    ...pluginServerConfig(turn),
+    ...Object.fromEntries(connectors.map(({ name, url }) => [name, { url }])),
+    ...(gatewayUrl !== null && { yoke: { url: gatewayUrl } }),
+  };
+  const common = { tool_timeout_sec: CONNECTOR_CALL_LIMIT_SECONDS };
+  return Object.fromEntries(
+    Object.entries(all).map(([name, server]) => [
+      name,
+      { ...common, ...server, default_tools_approval_mode: 'prompt' },
+    ]),
+  );
 }
