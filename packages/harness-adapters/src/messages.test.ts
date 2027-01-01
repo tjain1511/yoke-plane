@@ -107,6 +107,10 @@ describe('claude-code', () => {
   const result = (subtype = 'success', text = '') => ({
     out: { type: 'result', subtype, is_error: subtype !== 'success', result: text, usage: {} },
   });
+  /** What it says to the end of something in the background. */
+  const resultOf = (runId: string, text: string) => ({
+    out: { ...result('success', text).out, num_turns: 1, origin: { kind: 'task-notification', runId } },
+  });
   const lifecycle = (state: string) => ({
     out: { type: 'command_lifecycle', command_uuid: message.id, state },
   });
@@ -184,6 +188,104 @@ describe('claude-code', () => {
     expect(story(events)).toContain(`took ${message.id}`);
     expect(story(events)).toContain('The tests too.');
     expect(events.at(-1)?.type).toBe('turn.completed');
+  });
+
+  const longCall = [
+    calls('t3', 'Bash', { command: 'make', description: 'Build' }),
+    {
+      out: {
+        ...{ type: 'system', subtype: 'task_started', task_id: 'b3', tool_use_id: 't3' },
+        ...{ description: 'Build', is_backgrounded: false, task_type: 'local_bash' },
+      },
+    },
+  ];
+  const release = {
+    in: { type: 'control_request', request: { subtype: 'background_tasks', tool_use_id: 't3' } },
+  };
+  const released = [
+    {
+      out: {
+        ...{ type: 'system', subtype: 'task_updated', task_id: 'b3' },
+        patch: { is_backgrounded: true },
+      },
+    },
+    lifecycle('started'),
+    says('The tests too.'),
+    result('success', 'The tests too.'),
+    { quiet: 50 },
+    {
+      out: {
+        ...{ type: 'system', subtype: 'task_notification', task_id: 'b3', run_id: 'r3' },
+        ...{ tool_use_id: 't3', status: 'completed', summary: 'Background command completed (exit code 0)' },
+      },
+    },
+    says('Built.'),
+    resultOf('r3', 'Built.'),
+  ];
+  const beside = [
+    '+ Build',
+    `took ${message.id}`,
+    'The tests too.',
+    'waiting',
+    '- completed/finished',
+    'working',
+    'Built.',
+    'turn.completed',
+  ];
+
+  it('lets a command go on alone when a message comes that is for the work at hand', async () => {
+    const events = await run(createClaudeCodeHarness, {
+      transcript: [
+        { in: { type: 'user' } },
+        init,
+        ...longCall,
+        begins('.'),
+        { in: { type: 'user', uuid: message.id } },
+        release,
+        ...released,
+      ],
+      onEvent: on((event) => event.type === 'message.delta', send),
+    });
+    expect(story(events).slice(-beside.length)).toEqual(beside);
+  });
+
+  it('does so too when the command is new and only then said to run', async () => {
+    const events = await run(createClaudeCodeHarness, {
+      transcript: [
+        { in: { type: 'user' } },
+        init,
+        begins('.'),
+        { in: { type: 'user', uuid: message.id } },
+        ...longCall,
+        release,
+        ...released,
+      ],
+      onEvent: on((event) => event.type === 'message.delta', send),
+    });
+    expect(story(events).slice(-beside.length)).toEqual(beside);
+  });
+
+  it('says when Claude Code ended a command at its time limit, and hears what the agent says to that', async () => {
+    const summary = 'Background command "server" was stopped after reaching its background time limit';
+    const events = await run(createClaudeCodeHarness, {
+      transcript: [
+        { in: { type: 'user' } },
+        init,
+        ...server,
+        result('success', 'Started.'),
+        { out: { type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { status: 'killed' } } },
+        { out: { ...serverEnds.out, run_id: 'r1', summary } },
+        { quiet: 50 },
+        says('I start it again.'),
+        resultOf('r1', 'I start it again.'),
+      ],
+    });
+    expect(story(events).slice(-4)).toEqual([
+      '- cancelled/time_limit',
+      'working',
+      'I start it again.',
+      'turn.completed',
+    ]);
   });
 
   const change = (subtype: string, more: object) => ({

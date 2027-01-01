@@ -85,3 +85,63 @@ it.each(Object.keys(STANDS))('%s: no message ends a command, whatever mode it wa
     await rm(workdir, { recursive: true, force: true });
   }
 });
+
+it.each(['claude-code', 'codex'])(
+  '%s: a message that cannot wait is read beside what the agent waits for, and a stop ends that',
+  async (kind) => {
+    const stand = await STANDS[kind]?.();
+    if (!stand) throw new Error(kind);
+    const workdir = await mkdtemp(join(homedir(), 'background-'));
+    const input = {
+      ...{ turnId: 'turn', input: 'go', restore: null, harnessSessionId: null, gatewayUrl: null },
+      ...{ ...choice('auto'), secretEnv: stand.secretEnv, workdir },
+    };
+    const made = (name: string) => existsSync(join(workdir, name));
+    const until = async (name: string) => {
+      for (let tries = 0; tries < 150 && !made(name); tries++) await sleep(100);
+      expect(made(name), name).toBe(true);
+    };
+    const events: HarnessEvent[] = [];
+    /** When the agent had the message, whether what it waited for was still running. */
+    let tookEarly = false;
+    let stops = 0;
+    try {
+      await stand.adapter.prepare(input);
+      stand.plan({ run: 'touch first-began; sleep 6; touch first-done' });
+      const control = createTurnControl();
+      AbortSignal.timeout(60_000).addEventListener('abort', () => {
+        control.interrupt();
+      });
+      for await (const event of stand.adapter.run(input, control)) {
+        events.push(HarnessEvent.parse(event));
+        if (event.type === 'tool.requested' && JSON.stringify(event.args).includes('first-began')) {
+          void until('first-began').then(() => {
+            control.sendMessage({ id: crypto.randomUUID(), text: 'now' });
+          });
+        }
+        if (event.type === 'message.taken' && stops === 0) tookEarly = !made('first-done');
+        if (event.type === 'tool.requested' && JSON.stringify(event.args).includes('second-began')) {
+          void until('second-began').then(() => {
+            control.pause();
+          });
+        }
+        if (event.type !== 'agent.state' || event.state !== 'waiting' || stops > 0) continue;
+        if (!made('first-done')) {
+          stops++;
+          stand.plan({ run: 'touch second-began; sleep 6; touch second-done' });
+          control.sendMessage({ id: crypto.randomUUID(), text: 'again', choice: choice('auto') });
+        }
+      }
+      const story = JSON.stringify(events.filter(({ type }) => type !== 'usage.reported'));
+      expect(tookEarly, story).toBe(true);
+      // The one went on, and the other did not.
+      await until('first-done');
+      await sleep(7_000);
+      expect(made('second-began'), story).toBe(true);
+      expect(made('second-done'), story).toBe(false);
+    } finally {
+      stand.stop();
+      await rm(workdir, { recursive: true, force: true });
+    }
+  },
+);

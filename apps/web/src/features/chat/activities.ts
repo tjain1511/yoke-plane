@@ -40,7 +40,7 @@ const ENDINGS: Record<Exclude<ActivityEnding, 'finished'>, string> = {
   stopped_by_agent: 'Stopped by the agent',
   interrupted: 'Stopped with the turn',
   next_message: 'Ended for the next message',
-  time_limit: 'Ended after the idle time',
+  time_limit: 'Ended at the time limit',
   turn_ended: 'Ended with the turn',
   machine_ended: 'Ended with the machine',
 };
