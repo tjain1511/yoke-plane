@@ -6,6 +6,7 @@ import {
   type LimitsServiceRequest,
   PlanLimits,
   type RemoteServer,
+  type ServerOAuth,
   type ServerRenewal,
   ServerSignInDone,
   type ServerSignInStart,
@@ -68,8 +69,13 @@ export class SignInService {
   }
 
   /** The same three for an MCP server that only admits the program of a harness (ADR 0053). */
-  startServer(id: string, harness: HarnessKind, server: RemoteServer): Promise<ServerSignInStarted> {
-    const body: z.infer<typeof ServerSignInStart> = { harness, server };
+  startServer(
+    id: string,
+    harness: HarnessKind,
+    server: RemoteServer,
+    oauth?: ServerOAuth,
+  ): Promise<ServerSignInStarted> {
+    const body: z.infer<typeof ServerSignInStart> = { harness, server, oauth };
     return this.#ask('PUT', `/server-sign-ins/${id}`, ServerSignInStarted, body);
   }
 

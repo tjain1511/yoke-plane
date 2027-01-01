@@ -492,7 +492,7 @@ async function viewOf(call: TenantCall, connector: Connector): Promise<Connector
         ? harnesses.every(({ status }) => status !== 'signed_in')
         : !stored || stored.signInRequired),
     harnesses,
-    ...(connector.auth === 'oauth' && !harnesses && { oauth: await oauthView(call, connector.id, stored) }),
+    ...(connector.auth === 'oauth' && { oauth: await oauthView(call, connector.id, stored) }),
     manageable: canManage(call, connector),
     discovery: {
       toolCount: connector.tools?.length ?? 0,
@@ -522,6 +522,7 @@ async function oauthView(
           clientId: oauth.client.clientId,
           source: oauth.client.source,
           hasSecret: oauth.client.secretId !== null,
+          callbackPort: oauth.client.callbackPort,
         }
       : null,
   };

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { RemoteServer } from '@yoke/contracts';
+import type { RemoteServer, ServerOAuth } from '@yoke/contracts';
 import { z } from 'zod';
 
 /**
@@ -15,6 +15,8 @@ const Entry = z.looseObject({
   refreshToken: z.string().optional(),
   expiresAt: z.number().optional(),
   clientId: z.string().optional(),
+  clientSecret: z.string().optional(),
+  redirectUri: z.string().optional(),
   issuer: z.string().optional(),
 });
 export type ServerEntry = z.infer<typeof Entry>;
@@ -23,6 +25,17 @@ const Kept = z.strictObject({ key: z.string(), entry: Entry });
 export type KeptEntry = z.infer<typeof Kept>;
 
 export const Credentials = z.looseObject({ mcpOAuth: z.record(z.string(), z.unknown()).optional() });
+
+/**
+ * The client that a sign-in belongs to. A document that describes a client has an address for an ID, and is
+ * registered nowhere.
+ */
+export function clientOf({ clientId, clientSecret, redirectUri }: ServerEntry): ServerOAuth['client'] {
+  if (!clientId || URL.canParse(clientId)) return null;
+  const port = Number(URL.parse(redirectUri ?? '')?.port);
+  const callbackPort = port >= 1_024 ? port : null;
+  return { clientId, clientSecret: clientSecret ?? null, callbackPort };
+}
 
 /** The CLI's own: its name, and the address with everything else that is sent there. */
 export const keyOf = ({ name, url }: RemoteServer): string => {

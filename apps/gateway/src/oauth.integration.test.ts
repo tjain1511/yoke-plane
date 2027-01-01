@@ -246,7 +246,7 @@ describe('a client that an admin entered', () => {
       status: 'signed_out',
       issuer: null,
       scopes: ['mcp:tools', 'extra'],
-      client: { clientId: 'entered', source: 'entered', hasSecret: true },
+      client: { clientId: 'entered', source: 'entered', hasSecret: true, callbackPort: null },
     });
     const { authorizationUrl } = await start(member, one.id);
     expect(new URL(authorizationUrl).searchParams.get('scope')).toBe('mcp:tools extra');

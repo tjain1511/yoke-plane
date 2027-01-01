@@ -17,6 +17,7 @@ import {
   FormSection,
   Input,
   Label,
+  LoadingLine,
   PageHeader,
   Panel,
   RadioGroup,
@@ -41,7 +42,8 @@ import { canSetCredential, CredentialFields } from './connector-credential.tsx';
 import { SignInStep } from './connector-sign-in.tsx';
 import { credentialTitle, toolCount } from './connector-status.tsx';
 import { DEFAULT_HINTS, RefreshTools } from './connector-tools.tsx';
-import { HarnessSignInForm } from './harness-sign-in.tsx';
+import { HarnessSignInForm, useNeedsClient } from './harness-sign-in.tsx';
+import { ClientForm, redirectAddress } from './oauth-client.tsx';
 import {
   check,
   EMPTY,
@@ -376,11 +378,17 @@ function ConnectionFields({
               }}
             />
           </Field>
+          {!of && <SameAddress url={url} />}
           {!of && (
             <AddressCheck
               key={url}
               url={url}
               offersHarness={offeredHarnesses.length > 0}
+              redirect={
+                values.harnesses.length > 0
+                  ? 'http://localhost:<port>/callback, with a port that you choose in that step'
+                  : redirectAddress()
+              }
               onChange={onChange}
             />
           )}
@@ -437,6 +445,27 @@ function ConnectionFields({
   );
 }
 
+/** Two of the same are seldom what somebody wants: each has its own sign-in and rules. */
+function SameAddress({ url }: { url: string }) {
+  const { slug } = useOrg();
+  const { data } = useConnectors(slug);
+  const other = data?.items.find((one) => one.url !== null && one.url === url.trim());
+  if (!other) return null;
+  return (
+    <Alert title="There is a connector with this address already">
+      It is{' '}
+      <Link
+        to="/o/$orgSlug/settings/connectors/$connectorId"
+        params={{ orgSlug: slug, connectorId: other.id }}
+        className="rounded-sm underline underline-offset-4"
+      >
+        {other.displayName}
+      </Link>
+      . Another one has a sign-in and rules of its own.
+    </Alert>
+  );
+}
+
 /** What an address says, and what that means for the next steps. */
 const ADDRESS_KINDS: Record<ConnectorAddressKind, { title: string; text: string }> = {
   open: { title: 'It needs no sign-in', text: 'The server answered without one.' },
@@ -445,8 +474,8 @@ const ADDRESS_KINDS: Record<ConnectorAddressKind, { title: string; text: string 
     text: 'It lets programs register themselves. Some servers then still refuse programs that they do not know, which only shows at the first sign-in.',
   },
   own_application: {
-    title: 'It needs an application of your own',
-    text: 'People sign in there with OAuth, after somebody has made an application at the server. Its client ID is asked for in a later step.',
+    title: 'This server needs an OAuth application of your own',
+    text: 'It lets no program register itself. Create an application at the provider, and enter its client ID in a later step.',
   },
   unknown: {
     title: 'It does not say how to sign in',
@@ -458,10 +487,13 @@ const ADDRESS_KINDS: Record<ConnectorAddressKind, { title: string; text: string 
 function AddressCheck({
   url,
   offersHarness,
+  redirect,
   onChange,
 }: {
   url: string;
   offersHarness: boolean;
+  /** What an application there has to be registered with. */
+  redirect: string;
   onChange: FieldsProps['onChange'];
 }) {
   const { slug } = useOrg();
@@ -490,6 +522,7 @@ function AddressCheck({
       {found && (
         <Alert variant={kind === 'unreachable' ? 'warning' : 'info'} title={found.title} className="w-full">
           {found.text}
+          {kind === 'own_application' && ` Its redirect address has to be ${redirect}.`}
           {mayBeClosed &&
             ' If it only admits official clients, let the harness connect instead of the gateway.'}
         </Alert>
@@ -681,6 +714,41 @@ function SavedSteps({ connectorId }: { connectorId: string }) {
   );
 }
 
+/** With a client first, where the server registers nobody. */
+function SignInWithHarness({
+  connector,
+  harness,
+  leave,
+}: {
+  connector: ConnectorDetail;
+  harness: HarnessKind;
+  leave: ReactNode;
+}) {
+  const needsClient = useNeedsClient(connector);
+  if (needsClient === 'asking') return <LoadingLine>Asking the server how to sign in.</LoadingLine>;
+  if (needsClient) {
+    return (
+      <>
+        <Alert title="This server needs an OAuth application of your own">
+          It lets no program register itself. Create an application at the provider, and enter it here.
+        </Alert>
+        <ClientForm
+          mustEnter
+          connector={connector}
+          submitLabel="Continue"
+          leave={leave}
+          onSaved={() => undefined}
+        />
+      </>
+    );
+  }
+  return (
+    <Panel>
+      <HarnessSignInForm {...{ connector, harness, leave }} onDone={() => undefined} />
+    </Panel>
+  );
+}
+
 /** The credential and the tools of a connector that exists. */
 function LastSteps({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
@@ -698,14 +766,11 @@ function LastSteps({ connector }: { connector: ConnectorDetail }) {
   if (needsCredential && first) {
     return (
       <Step steps={steps} index={4} title={`Sign in to ${displayName}`}>
-        <Panel>
-          <HarnessSignInForm
-            connector={connector}
-            harness={first.harness}
-            leave={open('Finish later', 'outline')}
-            onDone={() => undefined}
-          />
-        </Panel>
+        <SignInWithHarness
+          connector={connector}
+          harness={first.harness}
+          leave={open('Finish later', 'outline')}
+        />
       </Step>
     );
   }
