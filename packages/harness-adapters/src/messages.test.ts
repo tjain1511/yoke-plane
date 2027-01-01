@@ -718,7 +718,7 @@ describe('antigravity', () => {
     ]);
   });
 
-  it('ends everything with a stop of the turn, and calls nothing of it finished', async () => {
+  it('ends everything with a stop of the turn, and leaves it to the turn to say how', async () => {
     const events = await run(createAntigravityHarness, {
       transcript: [
         ...begin,
@@ -735,7 +735,7 @@ describe('antigravity', () => {
         },
       ),
     });
-    expect(story(events)).toEqual(['+ Reader', '- cancelled/stopped', 'turn.failed']);
+    expect(story(events)).toEqual(['+ Reader', 'turn.failed']);
   });
 
   it('lets a person talk to a subagent, and shows once what it says', async () => {
