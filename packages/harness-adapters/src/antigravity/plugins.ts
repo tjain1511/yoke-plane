@@ -6,7 +6,7 @@ import type { PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { nativeEvents, writeAgents } from '../cli/plugins.ts';
 import type { ToolCall, Verdict } from '../cli/turn-output.ts';
-import { toolCall } from './calls.ts';
+import type { ReadCall } from './calls.ts';
 import { ANTIGRAVITY } from './permissions.ts';
 
 /** The first two are run by the platform, before the message. */
@@ -88,6 +88,7 @@ export const relayAntigravityHook = async (
   input: JsonObject,
   hooks: PluginHooks,
   authorize: (input: JsonObject) => Promise<Verdict>,
+  readCall: ReadCall,
 ): Promise<JsonObject> => {
   if (event === 'Stop') {
     const { block } = await hooks.ended('Stop', {});
@@ -95,7 +96,7 @@ export const relayAntigravityHook = async (
   }
   if (event !== 'PreToolUse' && event !== 'PostToolUse') return {};
   const { id, name, args } = objectOf(input['toolCall']);
-  const call = shownCall(toolCall(String(id), String(name), objectOf(args)));
+  const call = shownCall(readCall(String(id), String(name), objectOf(args)));
   const fields = { tool_name: call.name, tool_input: call.input, tool_use_id: id };
   if (event === 'PreToolUse') {
     const { block, ask } = await hooks.run('PreToolUse', fields, call.subjects);
