@@ -100,6 +100,37 @@ describe('what runs in the background', () => {
     expect(audited[0]?.detail).toEqual({ processId: process?.id });
   });
 
+  it('is asked for again when the machine connects anew, and nothing is ended twice', async () => {
+    const session = await api.createSession(member);
+    const { token } = await bootMachine(api, session.id);
+    const before = await RawRuntime.connect(api, token, { workspace: 2 });
+    const { resumeToken } = await before.next('welcome');
+    const listed = member.get(at(session, 'processes'));
+    // As right after a pause: the questions go into a connection that no longer leads anywhere.
+    const lost = await before.next('workspace.request');
+    const ending = member.post(at(session, 'processes/1-1/stop'));
+    await before.next('workspace.request', 2);
+    const after = await RawRuntime.connect(api, resumeToken, { workspace: 2 });
+    cleanups.push(async () => {
+      after.drop();
+      await Promise.resolve();
+    });
+    const again = await after.next('workspace.request');
+    expect(again).toMatchObject({ requestId: lost.requestId, task: { kind: 'processes' } });
+    after.send({
+      ...{ type: 'workspace.result', requestId: again.requestId },
+      outcome: { ok: true, answer: { kind: 'processes', processes: [] } },
+    });
+    expect(await listed).toMatchObject({ status: 200, body: { items: [] } });
+    expect(after.all('workspace.request')).toHaveLength(1);
+    const { requestId } = await before.next('workspace.request', 2);
+    after.send({
+      ...{ type: 'workspace.result', requestId },
+      outcome: { ok: true, answer: { kind: 'end_process' } },
+    });
+    expect((await ending).status).toBe(204);
+  });
+
   it('is not asked of a machine that does not run, or does not know the question', async () => {
     const session = await api.createSession(member);
     expect(await member.get(at(session, 'processes'))).toMatchObject({

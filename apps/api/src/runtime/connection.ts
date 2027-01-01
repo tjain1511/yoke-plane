@@ -237,19 +237,22 @@ export class RuntimeConnection {
     for (const request of due) await this.#send(request);
   }
 
-  /** Tells the runtime what somebody wants to know about its files. */
-  askWorkspace(): void {
+  /**
+   * Tells the runtime what somebody wants to know about its files. `repeat`: also what was sent over the
+   * connection before this one and has no answer. After a pause that one leads nowhere.
+   */
+  askWorkspace({ repeat = false } = {}): void {
     const binding = this.#binding;
-    if (!binding || !this.#hasWorkspace) return;
-    this.#sendWorkspaceRequests(binding).catch((error: unknown) => {
+    if (!binding || !this.#hasWorkspace || !this.#isOpen) return;
+    this.#sendWorkspaceRequests(binding, repeat).catch((error: unknown) => {
       this.#log.error({ err: error }, 'could not ask the runtime about its files');
     });
   }
 
-  async #sendWorkspaceRequests(binding: RuntimeBinding): Promise<void> {
+  async #sendWorkspaceRequests(binding: RuntimeBinding, repeat: boolean): Promise<void> {
     const { db, clock } = this.#deps;
     const now = clock.now();
-    const due = await withTenant(db, binding, (trx) => takeWorkspaceRequests(trx, binding, now));
+    const due = await withTenant(db, binding, (trx) => takeWorkspaceRequests(trx, binding, { now, repeat }));
     for (const { id: requestId, task, expiresAt } of due) {
       const maxSeconds = secondsToAnswer(expiresAt, now);
       await this.#send({ type: 'workspace.request', requestId, task, maxSeconds });
@@ -686,7 +689,7 @@ export class RuntimeConnection {
     // Right after a pause the connection before this one was dead, and the page already had its machine back.
     this.openAccess({ repeat: true });
     this.workOnRepository();
-    this.askWorkspace();
+    this.askWorkspace({ repeat: true });
     this.dispatch({ reconnected: true, awake: true });
   }
 
