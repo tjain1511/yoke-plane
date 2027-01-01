@@ -24,10 +24,13 @@ export type Translation =
   | { kind: 'limits'; limits: PlanLimits }
   /** Remember what became of the session's repository. */
   | { kind: 'repository'; event: RepositoryEvent }
-  /** An activity started or ended. What it is now depends on what it was. */
+  /** An activity started, got on or ended. What it is now depends on what it was. */
   | {
       kind: 'activity';
-      event: Extract<ActivityHarnessEvent, { type: 'activity.started' | 'activity.ended' }>;
+      event: Extract<
+        ActivityHarnessEvent,
+        { type: 'activity.started' | 'activity.progress' | 'activity.ended' }
+      >;
     }
   /** Remember whether the main agent waits for what it left running. */
   | { kind: 'state'; state: 'working' | 'waiting' }
@@ -79,6 +82,7 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
     case 'repository.changes':
       return { kind: 'repository', event };
     case 'activity.started':
+    case 'activity.progress':
     case 'activity.ended':
       return { kind: 'activity', event };
     case 'activity.message': {

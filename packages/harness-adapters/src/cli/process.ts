@@ -1,6 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readJsonLines, type JsonObject } from './json-lines.ts';
 
+/** The CLIs that run now. What they start is the agent's work, and they are not. */
+const running = new Set<number>();
+export const isHarnessProcess = (pid: number): boolean => running.has(pid);
+
 const STDERR_TAIL_CHARS = 16 * 1024;
 
 export interface CliExit {
@@ -27,6 +31,8 @@ export class CliProcess {
   constructor({ command, args, cwd, env }: CliCommand) {
     const child = spawn(command, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.#child = child;
+    const { pid } = child;
+    if (pid !== undefined) running.add(pid);
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.#stderr = (this.#stderr + chunk).slice(-STDERR_TAIL_CHARS);
     });
@@ -35,6 +41,7 @@ export class CliProcess {
     this.exited = new Promise((resolve) => {
       const settle = (exit: CliExit) => {
         this.#running = false;
+        if (pid !== undefined) running.delete(pid);
         resolve(exit);
       };
       child.once('error', (startError) => {

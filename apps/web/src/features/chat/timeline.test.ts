@@ -239,6 +239,10 @@ const says = (activityId: string, text: string): StoredSessionEvent => ({
   ...{ v: 1, type: 'activity.message', turnId: TURN },
   ...{ activityId, text },
 });
+const gotOn = (activityId: string, tokens: number): StoredSessionEvent => ({
+  ...{ v: 1, type: 'activity.progress', turnId: TURN },
+  ...{ activityId, tokens, model: 'small', at: '2027-01-01T12:00:00.000Z' },
+});
 const prints = (activityId: string, tail: string): StoredSessionEvent => ({
   ...{ v: 1, type: 'activity.output', turnId: TURN },
   ...{ activityId, tail },
@@ -270,6 +274,7 @@ it('has a rule for every event type of the contract', () => {
     activity('x'),
     says('x', 'Looking'),
     prints('x', 'line 1'),
+    gotOn('x', 10),
     agentIs('waiting'),
     budgetWarning,
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
@@ -737,9 +742,11 @@ describe('live and after a reload', () => {
       activity('y', { parentId: 'x', kind: 'background_command' }),
       says('x', 'Looking'),
       prints('y', 'one'),
+      gotOn('x', 10),
       agentIs('waiting'),
       inside('x', requested('x2')),
       prints('y', 'one\ntwo'),
+      gotOn('x', 25),
       activity('y', { parentId: 'x', kind: 'background_command', ...ended }),
       activity('x', { callId: 'x1', ...ended, status: 'cancelled', ending: 'machine_ended' }),
     ].map((event) => inTurn(event, OTHER_TURN)),

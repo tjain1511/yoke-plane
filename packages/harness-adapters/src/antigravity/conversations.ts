@@ -2,7 +2,7 @@ import type { ModelUsage } from '@yoke/contracts';
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { readFileTail } from '../cli/file-tail.ts';
+import { type OutputReader, readFileTail } from '../cli/file-tail.ts';
 import { parseObject } from '../cli/json-lines.ts';
 import type { TurnIo } from '../cli/run-turn.ts';
 import type { ActivityEnd } from '../cli/running-activities.ts';
@@ -87,6 +87,10 @@ interface Conversation {
   /** What it said last. */
   said: string | null;
   title: string;
+  /** What kind of agent it is. */
+  role: string | null;
+  /** What it used until now. */
+  tokens: number;
   detail: string | null;
   callId: string | null;
   parentId: string | null;
@@ -96,12 +100,11 @@ interface Conversation {
 export interface BackgroundTask {
   args: Args;
   tool: string;
-  /** Its newest output. */
-  output: () => string;
+  output: OutputReader;
 }
 
 export interface ConversationsIo extends Pick<TurnIo, 'output' | 'findCommand'> {
-  activities: Pick<TurnIo['activities'], 'has' | 'started' | 'reportOutput'>;
+  activities: Pick<TurnIo['activities'], 'has' | 'started' | 'reportOutput' | 'progress'>;
   ended(id: string, end: ActivityEnd): void;
 }
 
@@ -210,6 +213,8 @@ export class Conversations {
       said: null,
       callId,
       title: textArg(start?.args ?? {}, 'Role') ?? 'Subagent',
+      role: textArg(start?.args ?? {}, 'TypeName') ?? null,
+      tokens: 0,
       detail: textArg(start?.args ?? {}, 'Prompt') ?? null,
       parentId: parent === null || parent === this.#main ? null : parent.id,
     };
@@ -245,6 +250,11 @@ export class Conversations {
       inputTokens: line.input_tokens,
       cacheReadTokens: line.cache_read_tokens,
       outputTokens: line.output_tokens,
+    });
+    conversation.tokens += line.input_tokens + line.cache_read_tokens + line.output_tokens;
+    this.#io.activities.progress(conversation.id, {
+      tokens: conversation.tokens,
+      ...(line.model !== null && { model: line.model }),
     });
     const said = line.content.trim();
     if (said !== '') {
@@ -287,7 +297,10 @@ export class Conversations {
       const task = {
         args: call.args,
         tool: call.tool,
-        output: () => readFileTail(log).replaceAll('\r\n', '\n'),
+        output: (bytes: number) => {
+          const { text, bytes: size } = readFileTail(log)(bytes);
+          return { text: text.replaceAll('\r\n', '\n'), bytes: size };
+        },
       };
       if (main) this.tasks.push(task);
       else this.#startCommand(conversation, call, task);
@@ -339,10 +352,10 @@ export class Conversations {
     this.#io.ended(call.callId, commandEnd(exitCode, this.#stopped.delete(call.callId)));
   }
 
-  #startAgent({ id, title, detail, callId, parentId }: Conversation): void {
+  #startAgent({ id, title, role, detail, callId, parentId }: Conversation): void {
     if (this.#io.activities.has(id)) return;
     this.#io.activities.started({
-      ...{ id, kind: 'subagent', title, detail, callId, parentId },
+      ...{ id, kind: 'subagent', title, role, detail, callId, parentId },
       reports: 'progress',
     });
   }

@@ -45,6 +45,24 @@ it('gives the same list however the events arrive', () => {
   }
 });
 
+it('keeps how far an agent is once, and apart from its output', () => {
+  const at = '2027-01-01T12:00:00.000Z';
+  const progress = (tokens: number): StoredSessionEvent => ({
+    ...{ v: 1, type: 'activity.progress', turnId: turn(1), activityId: 'one', tokens, at },
+  });
+  const output: StoredSessionEvent = {
+    ...{ v: 1, type: 'activity.output', turnId: turn(1), activityId: 'one', tail: 'x' },
+  };
+  const folded = foldEvents(numbered(progress(1), output, delta('a'), progress(2), delta('b')));
+  expect(folded.map(({ event }) => event.type)).toEqual([
+    'activity.output',
+    'message.delta',
+    'activity.progress',
+    'message.delta',
+  ]);
+  expect(folded.at(-2)?.event).toMatchObject({ tokens: 2 });
+});
+
 it('keeps only the newest output of each activity, however the events arrive', () => {
   const output = (activityId: string, tail: string): StoredSessionEvent => ({
     ...{ v: 1, type: 'activity.output', turnId: turn(1), activityId, tail },

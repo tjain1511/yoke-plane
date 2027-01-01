@@ -1,3 +1,5 @@
+import type { ActivityOutput } from '@yoke/contracts';
+
 export type ApprovalDecision = 'allow' | 'deny';
 
 /** The error text of a turn that ended because it was interrupted. */
@@ -18,6 +20,8 @@ export interface TurnControl {
   interrupt(): void;
   /** Caller side. Stops one activity of the turn, if it can be stopped. */
   stopActivity(activityId: string): void;
+  /** Caller side. What an activity of the turn has written until now. Undefined: nothing is known of it. */
+  readOutput(activityId: string, maxBytes: number): ActivityOutput | undefined;
   /**
    * Caller side. Another turn waits: this one ends as soon as its agents are done, whatever else runs.
    * Safe to call more than once.
@@ -33,6 +37,7 @@ export interface TurnControl {
 
 export interface ActivityRequests {
   stopActivity(activityId: string): void;
+  readOutput(activityId: string, maxBytes: number): ActivityOutput | undefined;
   finishSoon(): void;
 }
 
@@ -54,6 +59,7 @@ export function createTurnControl(): TurnControl {
       if (handler) handler.stopActivity(activityId);
       else stops.push(activityId);
     },
+    readOutput: (activityId, maxBytes) => handler?.readOutput(activityId, maxBytes),
     finishSoon: () => {
       if (finishing) return;
       finishing = true;

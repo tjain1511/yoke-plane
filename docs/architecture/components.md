@@ -132,6 +132,7 @@ type HarnessEvent =
   | { type: 'activity.started'; activity: ActivityStart }
   | { type: 'activity.message'; activityId: string; text: string }
   | { type: 'activity.output'; activityId: string; tail: string }
+  | { type: 'activity.progress'; activityId: string; tokens?: number; model?: string }
   | { type: 'activity.ended'; activityId: string; status; ending; exitCode; result }
   | { type: 'agent.state'; state: 'working' | 'waiting' }
   | { type: 'limits.reported'; limits: PlanLimits }
@@ -161,6 +162,8 @@ The fake harness is scripted: it echoes, asks for a tool, waits for approval, ca
 ### What runs next to the agent
 
 Subagents and commands in the background are **activities** ([0031](decisions/0031-activities-next-to-the-agent.md)). Each adapter turns what its CLI says into the same events; `RunningActivities` in `packages/harness-adapters` decides from them when the turn is over. What each harness reports is in the [README of the package](../../packages/harness-adapters/README.md#what-runs-next-to-the-agent).
+
+The runtime also sees what runs without being told: every harness gets `YOKE_AGENT_WORKDIR` in its environment, which all that it starts inherits, and `apps/runtime/src/processes.ts` lists the process groups that have it. Their list, the whole output of a command and the end of a process are questions to the machine like those about its files ([0051](decisions/0051-background-work.md)).
 
 ```mermaid
 sequenceDiagram

@@ -38,6 +38,7 @@ export type ActivityEnding = z.infer<typeof ActivityEnding>;
 export const ActivityId = z.string().min(1).max(200);
 
 const TITLE_CHARS = 200;
+const NAME_CHARS = 200;
 const DETAIL_CHARS = 2_000;
 const TEXT_CHARS = 8_000;
 /** How much of the newest output of a command is kept. */
@@ -58,6 +59,12 @@ export const ActivityStart = z.object({
   stoppable: z.boolean(),
   /** `start_only`: the harness says that it started, but not what it does or when it ends. */
   reports: z.enum(['progress', 'start_only']),
+  /** What kind of agent it is, as its harness calls it. */
+  role: z.string().max(NAME_CHARS).nullish(),
+  /** What answers it, when that is known from the start. */
+  model: z.string().max(NAME_CHARS).nullish(),
+  /** Where a command runs. */
+  cwd: z.string().max(DETAIL_CHARS).nullish(),
 });
 export type ActivityStart = z.infer<typeof ActivityStart>;
 
@@ -74,8 +81,18 @@ export const Activity = z.object({
   stopping: z.boolean(),
   startedAt: Timestamp,
   endedAt: Timestamp.nullable(),
+  /** What an agent used until now. Missing: its harness does not say. */
+  tokens: z.number().int().nonnegative().nullish(),
+  /** When its harness last told something about it. Missing in older ones. */
+  lastActivityAt: Timestamp.optional(),
 });
 export type Activity = z.infer<typeof Activity>;
+
+export const ActivityProgress = z.object({
+  tokens: z.number().int().nonnegative().optional(),
+  model: z.string().max(NAME_CHARS).optional(),
+});
+export type ActivityProgress = z.infer<typeof ActivityProgress>;
 
 /** What adapters report about activities. Calls of tools and questions carry an `activityId` instead. */
 export const ActivityHarnessEvent = z.discriminatedUnion('type', [
@@ -88,6 +105,8 @@ export const ActivityHarnessEvent = z.discriminatedUnion('type', [
     activityId: ActivityId,
     tail: z.string().max(ACTIVITY_OUTPUT_CHARS),
   }),
+  /** An agent got on. What is left out is as before. */
+  z.object({ type: z.literal('activity.progress'), activityId: ActivityId, ...ActivityProgress.shape }),
   z.object({
     type: z.literal('activity.ended'),
     activityId: ActivityId,

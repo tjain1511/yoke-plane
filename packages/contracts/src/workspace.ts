@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Attachment } from './attachments.ts';
+import { BackgroundAnswer, BackgroundTask } from './background.ts';
 import { Id, Timestamp } from './common.ts';
 import { GitCommit } from './git.ts';
 import { PreviewNetwork } from './preview-network.ts';
@@ -10,7 +11,7 @@ import { PreviewNetwork } from './preview-network.ts';
  */
 
 /** What a runtime says in its hello when it answers `workspace.request`. A later one can do more. */
-export const WORKSPACE_VERSION = 1;
+export const WORKSPACE_VERSION = 2;
 
 /** The most of a file that travels in one answer, and in one part of an artifact. */
 export const FILE_CHUNK_BYTES = 512 * 1024;
@@ -309,7 +310,7 @@ export const Artifact = z.object({
 });
 export type Artifact = z.infer<typeof Artifact>;
 
-/** Something for the runtime to do. Besides questions, keeping a file as an artifact. */
+/** Something for the runtime to do. Besides questions, keeping a file as an artifact and ending a process. */
 export const WorkspaceTask = z.union([
   WorkspaceQuery,
   /** `path` is absolute, or from where the turn works. */
@@ -319,13 +320,18 @@ export const WorkspaceTask = z.union([
     title: ArtifactTitle.nullable(),
     turnId: Id,
   }),
+  BackgroundTask,
 ]);
 export type WorkspaceTask = z.infer<typeof WorkspaceTask>;
 
 export const WorkspaceOutcome = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
-    answer: z.union([WorkspaceAnswer, z.object({ kind: z.literal('keep'), artifact: Artifact })]),
+    answer: z.union([
+      WorkspaceAnswer,
+      z.object({ kind: z.literal('keep'), artifact: Artifact }),
+      BackgroundAnswer,
+    ]),
   }),
   Refused,
 ]);
