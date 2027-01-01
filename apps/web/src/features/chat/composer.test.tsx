@@ -17,12 +17,12 @@ const NO_IMAGES: ComposerImages = {
 
 function Example({ onSend, ...props }: { onSend: (text: string) => void } & Partial<ComposerProps>) {
   const runtime = useChatRuntime({
-    ...{ items: [], isRunning: props.isRunning ?? false, isDisabled: false, onSend },
+    ...{ items: [], isRunning: false, isDisabled: false, onSend },
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <Composer
-        {...{ draftKey: 'test', images: NO_IMAGES, disabledReason: null, isRunning: false, onStop: null }}
+        {...{ draftKey: 'test', images: NO_IMAGES, disabledReason: null, onStop: null }}
         {...{ stopping: false, suggestDirectives: false, choices: null }}
         {...props}
       />
@@ -149,17 +149,17 @@ it('keeps the lines and the indentation of pasted code', async () => {
 });
 
 it('goes on in a code block while the agent works', async () => {
-  const { user, sent, input } = open({ isRunning: true });
+  const { user, sent, input } = open({ isSending: true });
   await user.type(input, '```{Enter}a');
   expect(input).toHaveValue('```\na');
   expect(sent).not.toHaveBeenCalled();
-  expect(input).toHaveAccessibleDescription(/^It can be sent when the agent is done/);
+  expect(input).toHaveAccessibleDescription(/^It can be sent in a moment/);
 });
 
 it('sends while something that an answered turn left goes on, and can stop that too', async () => {
   const onStop = vi.fn();
-  const { user, sent, input } = open({ sendNote: 'Your message ends the background tasks', onStop });
-  expect(input).toHaveAccessibleDescription('Your message ends the background tasks');
+  const { user, sent, input } = open({ sendNote: 'The agent gets this now', onStop });
+  expect(input).toHaveAccessibleDescription('The agent gets this now');
   await user.type(input, 'And now?');
   await user.click(screen.getByRole('button', { name: 'Send' }));
   expect(sent.mock.calls).toEqual([['And now?']]);

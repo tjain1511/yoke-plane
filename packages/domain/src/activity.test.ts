@@ -1,6 +1,14 @@
 import type { Activity, ActivityHarnessEvent, ActivityStart } from '@yoke/contracts';
 import { describe, expect, it } from 'vitest';
-import { activityEndingOf, endActivity, nextActivity, requestActivityStop } from './activity.ts';
+import {
+  ABOUT_CHARS,
+  activityEndingOf,
+  endActivity,
+  messageAbout,
+  nextActivity,
+  requestActivityStop,
+  takeOverActivity,
+} from './activity.ts';
 
 const turnId = '0193f3a0-0000-7000-8000-000000000001';
 const at = (second: number) => new Date(Date.UTC(2026, 11, 30, 12, 0, second));
@@ -125,4 +133,31 @@ it('stops only what runs and can be stopped, once', () => {
   });
   const over = endActivity(running, { by: 'harness', outcome: 'completed' }, at(1));
   expect(requestActivityStop(over)).toEqual({ ok: false, error: 'ended' });
+});
+
+describe('what a person says about it', () => {
+  it('goes to an agent that runs and can be talked to', () => {
+    const open = begin({ ...start, takesMessages: true });
+    expect(takeOverActivity(open)).toMatchObject({ value: { takenOver: true, status: 'running' } });
+    expect(takeOverActivity(begin())).toEqual({ ok: false, error: 'takes_no_messages' });
+    const over = endActivity(open, { by: 'harness', outcome: 'completed' }, at(2));
+    expect(takeOverActivity(over)).toEqual({ ok: false, error: 'ended' });
+  });
+
+  it('is put behind what is known of it', () => {
+    const over = nextActivity(begin(), ended(), { turnId, now: at(9) });
+    if (!over.ok || !over.value) throw new Error('did not end');
+    // The result is also what it said last.
+    const text = messageAbout(over.value, ['Looking.', 'Read 3 files'], 'Which files?');
+    expect(text).toContain('the subagent "Read the docs", which ended (completed)');
+    expect(text.match(/Read 3 files/g)).toHaveLength(1);
+    expect(text.endsWith('\nWhich files?')).toBe(true);
+  });
+
+  it('keeps the end of much that it wrote', () => {
+    const text = messageAbout(begin(), [`first ${'x'.repeat(ABOUT_CHARS)} last`], 'Well?');
+    expect(text).toContain(' last');
+    expect(text).not.toContain('first');
+    expect(text).toContain('still runs');
+  });
 });

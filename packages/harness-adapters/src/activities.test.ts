@@ -69,12 +69,17 @@ const story = (events: HarnessEvent[]): string[] =>
     }
   });
 /** Does something once the main agent has answered and waits, with the ID of what runs. */
-const whenWaiting = (act: (control: TurnControl, id: string) => void) => {
+const whenWaiting = (act: (control: TurnControl, id: string, answers: number) => void) => {
   let running = '';
+  let answers = 0;
   return (event: HarnessEvent, control: TurnControl) => {
     if (event.type === 'activity.started') running = event.activity.id;
-    if (event.type === 'agent.state' && event.state === 'waiting') act(control, running);
+    if (event.type === 'agent.state' && event.state === 'waiting') act(control, running, ++answers);
   };
+};
+/** What Claude Code says of a command that it was told to stop. */
+const killed = {
+  out: { type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { status: 'killed' } },
 };
 const started = (events: HarnessEvent[]) =>
   events.flatMap((event) => (event.type === 'activity.started' ? [event.activity] : []));
@@ -155,8 +160,8 @@ describe('claude-code', () => {
   it('takes a command that a subagent waits for as a call, not as something in the background', async () => {
     const { events } = await run(claude, {
       transcript: 'claude-code-agent-command',
-      onEvent: whenWaiting((control) => {
-        control.finishSoon();
+      onEvent: whenWaiting((control, id, answers) => {
+        if (answers === 2) control.stopActivity(id);
       }),
     });
     expect(story(events)).toMatchInlineSnapshot(`
@@ -170,7 +175,8 @@ describe('claude-code', () => {
         "- completed/finished null alpha",
         "working",
         "answer The subagent finished and reported **alpha**. The \`sleep 600\` background command is still running; I'll report when it completes.",
-        "- cancelled/next_message null null",
+        "waiting",
+        "- cancelled/stopped null null",
         "turn.completed",
       ]
     `);
@@ -203,16 +209,17 @@ describe('claude-code', () => {
         },
         { out: { type: 'result', subtype: 'success', result: 'It builds.' } },
         { in: { type: 'control_request', request: { subtype: 'stop_task', task_id: 'b1' } } },
+        killed,
       ],
-      onEvent: whenWaiting((control) => {
-        control.finishSoon();
+      onEvent: whenWaiting((control, id) => {
+        control.stopActivity(id);
       }),
     });
     expect(story(events)).toEqual([
       '+ background_command "Build"',
       'answer It builds.',
       'waiting',
-      '- cancelled/next_message null null',
+      '- cancelled/stopped null null',
       'turn.completed',
     ]);
   });
@@ -339,15 +346,18 @@ const endless = (outputPath: string) => {
     says({ type: 'text', text: 'It runs.' }),
     { out: { type: 'result', subtype: 'success', result: 'It runs.' } },
     { in: { type: 'control_request', request: { subtype: 'stop_task', task_id: 'b1' } } },
+    killed,
   ];
 };
 
 describe('a command that does not end by itself', () => {
-  it('is ended by the next message', async () => {
+  it('runs until somebody stops it', async () => {
     const { events } = await run(claude, {
       transcript: endless('/no/such/file'),
       onEvent: whenWaiting((control) => {
-        control.finishSoon();
+        setTimeout(() => {
+          control.stopActivity('b1');
+        }, 300);
       }),
     });
     expect(story(events)).toMatchInlineSnapshot(`
@@ -355,25 +365,10 @@ describe('a command that does not end by itself', () => {
         "+ background_command "Dev server"",
         "answer It runs.",
         "waiting",
-        "- cancelled/next_message null null",
+        "- cancelled/stopped null null",
         "turn.completed",
       ]
     `);
-  });
-
-  it('is ended with the answer when a message waits already', async () => {
-    const { events } = await run(claude, {
-      transcript: endless('/no/such/file'),
-      onEvent: (event, control) => {
-        if (event.type === 'session.started') control.finishSoon();
-      },
-    });
-    expect(story(events).slice(-2)).toEqual(['- cancelled/next_message null null', 'turn.completed']);
-  });
-
-  it('is ended after the time that the turn allows', async () => {
-    const { events } = await run(claude, { transcript: endless('/no/such/file'), backgroundMs: 50 });
-    expect(story(events).slice(-2)).toEqual(['- cancelled/time_limit null null', 'turn.completed']);
   });
 
   it('shows the end of what it prints, without a secret', async () => {
@@ -382,7 +377,12 @@ describe('a command that does not end by itself', () => {
     await writeFile(path, `${'x'.repeat(50_000)}\ntoken synthetic-claude-token-value\nready\n`);
     try {
       const { events } = await run(claude, {
-        ...{ transcript: endless(path), backgroundMs: 200, harness: { outputMs: 20 } },
+        ...{ transcript: endless(path), harness: { outputMs: 20 } },
+        onEvent: whenWaiting((control, id) => {
+          setTimeout(() => {
+            control.stopActivity(id);
+          }, 200);
+        }),
       });
       const printed = events.flatMap((event) => (event.type === 'activity.output' ? [event.tail] : []));
       // Once: nothing new came after it.
@@ -512,7 +512,10 @@ describe('antigravity', () => {
     const { events } = await run(agy, {
       ...{ transcript: 'antigravity-agents', toolRules: [rule('*', '*', 'ask')], decide: 'allow' },
     });
-    expect(story(events)).toMatchInlineSnapshot(`
+    // The subagent works while the main agent waits, so neither has a place in the order of the other.
+    const ofAgent = /^(?: {2}|[+-] )/;
+    const all = story(events);
+    expect(all.filter((line) => ofAgent.test(line))).toMatchInlineSnapshot(`
       [
         "+ subagent "Reader"",
         "  said Looking.",
@@ -521,13 +524,19 @@ describe('antigravity', () => {
         "  tool.requested antigravity/list_dir",
         "  said Child report.",
         "- completed/finished null Child report.",
-        "text Waiting for it.",
+      ]
+    `);
+    expect(all.filter((line) => !ofAgent.test(line))).toMatchInlineSnapshot(`
+      [
+        "answer Waiting for it.",
+        "waiting",
+        "working",
         "answer All done.",
         "turn.completed",
       ]
     `);
     const agent = started(events)[0];
-    expect(agent).toMatchObject({ reports: 'progress', stoppable: false });
+    expect(agent).toMatchObject({ reports: 'progress', stoppable: true, takesMessages: true });
     const asked = events.find((event) => event.type === 'approval.required');
     expect(asked).toMatchObject({ tool: 'run_command', activityId: agent?.id });
     // One card for the call, although the CLI has two names for it.

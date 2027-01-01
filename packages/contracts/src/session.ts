@@ -7,6 +7,7 @@ import { SessionRepository, SessionRepositoryInput, SessionRepositoryInputs } fr
 import { TurnChange, TurnChoice } from './models.ts';
 import { SecretBindingIds } from './secret-sources.ts';
 import { PluginIds } from './plugins.ts';
+import { AgentAnswers, AgentQuestions } from './questions.ts';
 import { SkillIds } from './skills.ts';
 import { ResolvedSetting, SETTING_VALUES, SettingKey } from './settings.ts';
 
@@ -36,6 +37,8 @@ export const TurnStatus = z.enum([
   'failed',
   'interrupted',
   'cancelled',
+  /** Its message went to the agent while another turn ran, which has the answer. */
+  'joined',
 ]);
 export type TurnStatus = z.infer<typeof TurnStatus>;
 
@@ -285,8 +288,26 @@ export const TurnView = z.object({
   ...TurnChoice.shape,
   /** The model that the harness says it used. */
   reportedModel: z.string().nullable(),
+  /** Set when it is `joined`: the turn to look at instead. */
+  joinedTurnId: Id.optional(),
 });
 export type TurnView = z.infer<typeof TurnView>;
+
+/** Left out: everything that the turn has started ends with it. */
+export const InterruptTurn = z.object({
+  /** Stops the main agent only. Refused where the harness cannot do that. */
+  keepBackground: z.boolean().default(false),
+});
+export type InterruptTurn = z.infer<typeof InterruptTurn>;
+
+/** A subagent or a command that a message is about. The agent gets what is known of it. */
+export const MessageAbout = z.object({
+  turnId: Id,
+  activityId: ActivityId,
+  /** As people know it. The control plane fills it in. */
+  title: z.string().max(200).optional(),
+});
+export type MessageAbout = z.infer<typeof MessageAbout>;
 
 export const MessageRole = z.enum(['user', 'assistant', 'system']);
 export const Message = z.object({
@@ -298,6 +319,7 @@ export const Message = z.object({
   createdAt: Timestamp,
   /** Missing when it has none. */
   attachments: z.array(Attachment).optional(),
+  about: MessageAbout.optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -306,6 +328,7 @@ export const PostMessage = z
     /** Only empty when there are images. */
     body: z.string().max(100_000),
     attachmentIds: AttachmentIds.optional(),
+    about: MessageAbout.omit({ title: true }).optional(),
     /** Changes the choice of the session, from this message on. */
     ...TurnChange.shape,
   })
@@ -331,6 +354,10 @@ export const Approval = z.object({
   connector: z.string(),
   tool: z.string(),
   arguments: z.unknown(),
+  /** The agent wants answers and no permission: `allow` needs them, `deny` is to go on without. */
+  questions: AgentQuestions.optional(),
+  /** What a person answered. */
+  answers: AgentAnswers.optional(),
   status: ApprovalStatus,
   expiresAt: Timestamp,
   answeredAt: Timestamp.nullable(),
@@ -349,6 +376,8 @@ export const AnswerApproval = z
     decision: z.enum(['allow', 'deny']),
     /** Only with `allow`, for an approval that is `rememberable`. When left out: this call only. */
     remember: RememberAnswer.optional(),
+    /** Only for one with `questions`, and then required to allow it. */
+    answers: AgentAnswers.optional(),
   })
   .refine(({ decision, remember }) => remember === undefined || decision === 'allow', {
     path: ['remember'],

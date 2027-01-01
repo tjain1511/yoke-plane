@@ -227,7 +227,7 @@ function NewChat() {
           images={images}
           autoFocus
           disabledReason={null}
-          isRunning={sending !== null}
+          isSending={sending !== null}
           onStop={null}
           stopping={false}
           suggestDirectives={harness?.kind === 'fake'}

@@ -1414,10 +1414,7 @@ async function nextToTheAgent(page) {
   const panel = page.getByRole('dialog', { name: 'Activity in this session' });
   await look(page, 'm11-real-activity', '[role=dialog]');
   await panel.getByRole('button', { name: 'Stop pnpm dev' }).click();
-  await panel
-    .getByRole('list', { name: 'Ended' })
-    .getByText(/^Stopped/)
-    .waitFor();
+  await panel.getByRole('button', { name: 'Stop pnpm dev' }).waitFor({ state: 'detached' });
   await panel.getByRole('button', { name: 'Subagent: Read the guide' }).click();
   await panel.waitFor({ state: 'detached' });
   await log(page).getByText('Read the guide is done: All read.').waitFor({ timeout: START });
@@ -1430,14 +1427,17 @@ async function nextToTheAgent(page) {
   assert.equal(await button(page, '1 subagent').count(), 0);
   await look(page, 'm11-real-activity-done');
 
-  // A server never ends, so it must not keep the next message back.
+  // A server never ends. It neither keeps the next message back nor ends for it.
   await send(page, '/background {"command":"pnpm start","seconds":600}\nIt serves.');
   await log(page).getByText('Answered. Still running: 1 background task').waitFor();
-  await send(page, 'Go on without it');
-  await log(page).getByText('Echo: Go on without it').waitFor();
+  await send(page, 'Go on beside it');
+  await log(page).getByText('Echo: Go on beside it').waitFor();
+  await button(page, '1 background task').click();
+  await panel.getByRole('button', { name: 'Stop pnpm start' }).click();
   await log(page)
-    .getByRole('button', { name: /^Background task: pnpm start.*Ended for the next message/ })
+    .getByRole('button', { name: /^Background task: pnpm start.*Stopped/ })
     .waitFor();
+  await panel.waitFor({ state: 'detached' });
   await button(page, 'Stop').waitFor({ state: 'detached' });
 }
 
@@ -1511,6 +1511,8 @@ async function wakeAndClear(page) {
 
   await send(page, '/clear');
   const dialog = page.getByRole('alertdialog', { name: 'Clear the conversation?' });
+  // Half faded out it has too little contrast.
+  await page.getByText('The machine is pausing', { exact: true }).waitFor({ state: 'detached' });
   await look(page, 'm1-real-clear-dialog');
   await dialog.getByRole('button', { name: 'Clear conversation' }).click();
   await log(page).getByRole('separator', { name: 'Conversation cleared' }).waitFor();

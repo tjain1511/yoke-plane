@@ -6,14 +6,16 @@ import { useProcesses } from '../../api/background-queries.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { activityState, isRunning, KIND_LABELS } from '../chat/activities.ts';
 import { ActivityDetails, ActivityStatusIcon, Elapsed } from '../chat/activity-card.tsx';
-import { StopActivity } from '../chat/activity-stop.tsx';
+import { BringIn, StopActivity, useActivityControls } from '../chat/activity-controls.tsx';
 import { type ActivityPart, activeTurn, findActivity, type Timeline } from '../chat/timeline.ts';
+import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
 import { formatTokens } from '../usage/amounts.ts';
 import { Quiet } from '../workspace/parts.tsx';
 import type { WorkspaceContextValue } from '../workspace/workspace-context.ts';
-import { processFacts } from './background-section.tsx';
+import { PortsLink, processFacts } from './process-line.tsx';
 import { CommandOutput } from './command-output.tsx';
 import { ReadingChat } from './reading-chat.tsx';
+import { WriteToAgent } from './write-to-agent.tsx';
 import { useFollow } from './use-follow.ts';
 
 interface ActivityViewProps {
@@ -101,61 +103,85 @@ function Contents({
   if (activity.tokens != null) facts.push(['Tokens', formatTokens(activity.tokens)]);
   if (directory !== null) facts.push(['Directory', <span className="font-mono text-xs">{directory}</span>]);
   if (process) facts.push(['Uses', processFacts(process).join(' · ')]);
+  if (process && process.ports.length > 0) facts.push(['Listens on', <PortsLink ports={process.ports} />]);
   if (isAgent && running && activity.lastActivityAt !== undefined) {
     facts.push(['Last active', <RelativeTime value={activity.lastActivityAt} />]);
   }
   // Its turn can go on after it has ended, and the machine has the output for as long.
   const live = activeTurn(timeline)?.id === activity.turnId && session.machine?.status === 'running';
   return (
-    <div
-      ref={ref}
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
-      {...(isAgent && { onScroll })}
-    >
-      <p className="flex items-center gap-2 text-muted-foreground">
-        {running ? <StatusText>{activityState(activity)}</StatusText> : activityState(activity)}
-        <Elapsed startedAt={activity.startedAt} endedAt={activity.endedAt} />
+    <>
+      <div
+        ref={ref}
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 text-sm"
+        {...(isAgent && { onScroll })}
+      >
+        <p className="flex items-center gap-2 text-muted-foreground">
+          {running ? <StatusText>{activityState(activity)}</StatusText> : activityState(activity)}
+          <Elapsed startedAt={activity.startedAt} endedAt={activity.endedAt} />
+        </p>
+        {facts.length > 0 && (
+          <dl className="grid grid-cols-1 gap-2">
+            {facts.map(([name, value]) => (
+              <div key={name} className="flex items-baseline justify-between gap-4">
+                <dt className="shrink-0 text-muted-foreground">{name}</dt>
+                <dd className="min-w-0 text-right wrap-anywhere">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {directory !== null && openTerminal && session.machine?.status === 'running' && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="justify-self-start self-start"
+            onClick={() => {
+              openTerminal(directory);
+            }}
+          >
+            <SquareTerminal aria-hidden />
+            Open a terminal there
+          </Button>
+        )}
+        {isAgent ? (
+          <ReadingChat {...{ org, session, access }}>
+            {shown.parts.length === 0 && timeline.hasMore && (
+              <p className="text-muted-foreground">
+                What it did is further up in the conversation, which is not loaded yet.
+              </p>
+            )}
+            <ActivityDetails part={shown} alone />
+          </ReadingChat>
+        ) : (
+          <CommandOutput
+            key={activity.id}
+            {...{ org, activity, live }}
+            sessionId={session.id}
+            tail={shown.output}
+          />
+        )}
+      </div>
+      <Talk activity={activity} harness={session.harness} />
+    </>
+  );
+}
+
+/** How a person can go on with it: by writing to it, or else by telling the main agent about it. */
+function Talk({ activity, harness }: { activity: Activity; harness: Session['harness'] }) {
+  const controls = useActivityControls();
+  if (controls === null) return null;
+  const isAgent = activity.kind === 'subagent';
+  if (isAgent && isRunning(activity) && activity.takesMessages && !activity.stopping) {
+    return <WriteToAgent activity={activity} onWrite={controls.writeTo} />;
+  }
+  return (
+    <div className="grid shrink-0 justify-items-start gap-2 border-t border-border px-4 py-3 text-sm">
+      <p className="text-xs text-muted-foreground">
+        {isAgent && isRunning(activity)
+          ? `${HARNESS_NAMES[harness]} lets only its main agent write to a subagent. Bring this one into the conversation, and the main agent gets what it did so far with your next message.`
+          : 'The main agent gets what it did, and how it ended, with your next message.'}
       </p>
-      {facts.length > 0 && (
-        <dl className="grid grid-cols-1 gap-2">
-          {facts.map(([name, value]) => (
-            <div key={name} className="flex items-baseline justify-between gap-4">
-              <dt className="shrink-0 text-muted-foreground">{name}</dt>
-              <dd className="min-w-0 text-right wrap-anywhere">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {directory !== null && openTerminal && session.machine?.status === 'running' && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="justify-self-start self-start"
-          onClick={() => {
-            openTerminal(directory);
-          }}
-        >
-          <SquareTerminal aria-hidden />
-          Open a terminal there
-        </Button>
-      )}
-      {isAgent ? (
-        <ReadingChat {...{ org, session, access }}>
-          {shown.parts.length === 0 && timeline.hasMore && (
-            <p className="text-muted-foreground">
-              What it did is further up in the conversation, which is not loaded yet.
-            </p>
-          )}
-          <ActivityDetails part={shown} alone />
-        </ReadingChat>
-      ) : (
-        <CommandOutput
-          key={activity.id}
-          {...{ org, activity, live }}
-          sessionId={session.id}
-          tail={shown.output}
-        />
-      )}
+      <BringIn activity={activity} />
     </div>
   );
 }

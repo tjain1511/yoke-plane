@@ -1,5 +1,7 @@
 import type {
   Activity,
+  AgentAnswers,
+  AgentQuestion,
   AccessEndReason,
   AccessKind,
   AccountLimits,
@@ -31,6 +33,7 @@ import type {
   MachineNetworkState,
   MachineStatus,
   Message,
+  MessageAbout,
   PublicEventType,
   PermissionMode,
   PullRequest,
@@ -362,6 +365,12 @@ export interface Database {
     interrupt_delivered_at: Date | null;
     waiting_since: Date | null;
     finish_delivered_at: Date | null;
+    joined_turn_id: string | null;
+    send_now_at: Date | null;
+    join_delivered_at: Date | null;
+    pause_requested_at: Date | null;
+    pause_delivered_at: Date | null;
+    stopped_at: Date | null;
     request_id: string | null;
     model: string | null;
     reasoning_effort: ReasoningEffort | null;
@@ -378,7 +387,19 @@ export interface Database {
     role: Message['role'];
     body: string;
     turn_id: string | null;
+    about: Json<MessageAbout | null>;
     created_at: Generated<Date>;
+  };
+  activity_messages: {
+    id: string;
+    organization_id: string;
+    session_id: string;
+    turn_id: string;
+    activity_id: string;
+    body: string;
+    sent_by: string;
+    created_at: Date;
+    delivered_at: Date | null;
   };
   attachments: {
     id: string;
@@ -423,6 +444,8 @@ export interface Database {
     tool: string;
     /** Any JSON value, not only an object. */
     arguments: Json;
+    questions: Json<AgentQuestion[] | null>;
+    answers: Json<AgentAnswers | null>;
     status: Approval['status'];
     answered_by: string | null;
     answered_at: Date | null;

@@ -36,6 +36,7 @@ import { registerAuditRoutes } from './routes/audit.ts';
 import { registerBackgroundRoutes } from './routes/background.ts';
 import { registerConnectorOAuthCallback, registerConnectorOAuthRoutes } from './routes/connector-oauth.ts';
 import { registerConnectorRoutes } from './routes/connectors.ts';
+import { registerBackgroundControlRoutes } from './routes/background-control.ts';
 import { registerConversationRoutes } from './routes/conversation.ts';
 import { registerEventSubscriptionRoutes } from './routes/event-subscriptions.ts';
 import { registerEventRoutes } from './routes/events.ts';
@@ -155,6 +156,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
           registerSessionDefaultRoutes(organization, tenant, config);
           registerAccessRoutes(organization, tenant, config, sshAt);
           registerConversationRoutes(organization, tenant, deps);
+          registerBackgroundControlRoutes(organization, tenant);
           registerAttachmentRoutes(organization, tenant, deps);
           registerTimelineRoutes(organization, tenant);
           registerAuditRoutes(organization, tenant);

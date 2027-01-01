@@ -1,8 +1,8 @@
 # 0051 · Background work is shown, read and controlled from outside of its agent
 
-**Status:** accepted · 2027-01-01 · asked for by the owner · builds on [0031](0031-activities-next-to-the-agent.md), [0034](0034-antigravity-over-acp.md), [0037](0037-workspace-viewers.md) · corrects 0034 in one point
+**Status:** accepted · 2027-01-01 · asked for by the owner · builds on [0031](0031-activities-next-to-the-agent.md), [0034](0034-antigravity-over-acp.md), [0037](0037-workspace-viewers.md) · corrects 0034 in one point and 0031 in two
 
-**Context.** People want to see every subagent and every command that runs, read what it writes, stop it, talk to the main agent meanwhile, and go on themselves where a subagent is. [0031](0031-activities-next-to-the-agent.md) has the chat lines for it, with the last 4000 characters of an output, and ends commands when the next message comes.
+**Context.** People want to see every subagent and every command that runs, read what it writes, stop it, talk to the main agent meanwhile, and go on themselves where a subagent is. [0031](0031-activities-next-to-the-agent.md) has the chat lines for it, with the last 4000 characters of an output, and ends commands when the next message comes. The owner's rule is that a new message never stops what runs.
 
 **What the harnesses offer.** Found out on 2027-01-01 with the unmodified CLIs in containers without network, with stand-ins that play the model. No real model and no account were involved.
 
@@ -34,6 +34,20 @@ What a client can send to Claude Code is described by its vendor through the SDK
   | Gain | | the start of the CLI, some seconds for a message |
 
   What would change this is a harness that loses its background work with a new message. None does.
+- **No message waits for background work, and none ends it.** While the main agent has nothing to do and something runs next to it, a message goes into the open turn at once (`turn.message`, then `message.taken`) and its own turn becomes `joined`. This holds for every message: also with images, in another model, effort or permission mode, and while a subagent waits for an approval. `turn.finish` and the limit for commands are gone. `next_message` and `time_limit` are endings of older turns only.
+- **While the main agent works, a message waits for the agent, and for nothing else.** A person can say **Send now**; then the agent reads it after its step. Not with another model, effort or mode: the work at hand would change in the middle. That one goes in as soon as the agent has answered.
+- **Another choice without another process.** Checked with the real CLIs while a command ran on:
+
+  | | Claude Code | Codex | Antigravity |
+  | --- | --- | --- | --- |
+  | Model and effort | `set_model`, `apply_flag_settings` | `turn/start` takes them | `session/set_model` |
+  | Permission mode | `set_permission_mode`, and the settings of the mode with `apply_flag_settings` | `approvalPolicy` of `turn/start` | its permissions are read once, so it asks about all that any mode could hold back, and the platform answers |
+
+- **Antigravity is refused by a hook.** When the answer to its own question is no, this CLI breaks the prompt off, and cancels a subagent that asked. A refusal by the hook before a tool is a tool that failed, and the agent goes on. So that hook is always there and decides first. The CLI's question stays as the second gate, also for a hook that breaks.
+- **Only a person ends background work, or the end of the machine.** Stop beside the message stops the main agent alone. With Antigravity that is not possible; the page says before that everything ends. **Stop all** is in the list. When the main agent fails, the rest goes on, and the turn says so at its end. An open turn is work, so the idle clock does not run; the longest life of the machine still does.
+- **The list has what runs now and nothing else.** Background in the panel and the line above the composer count subagents, commands and processes that run at this moment. Both are gone when nothing does. What has ended is in the conversation, with its result or its output. A step that an agent waits for and the helpers of a harness are processes too, and are left out: they hang on a harness that runs.
+- **What stays as the process was started** until the background work ends: the skills, plugins and connectors of the session, the hooks of the repository, and web search of Codex.
+- **Files while a command runs.** The workspace and the state of the repositories are reported each time the agent has answered, and people can commit and push while only commands run.
 - **Secrets that a command was started with** stay in that command as long as it runs, and with that no longer than its turn. What gets away from its harness, such as a server that made itself a daemon, keeps them in its environment. That is why it is now shown and can be ended.
 - **More facts, all optional.** An activity has the kind of its agent, its model, its tokens and its directory where the harness says so. `activity.progress` changes them, at most every five seconds, and folding keeps the newest. A page that does not know it goes on without.
 - **The whole output is asked for, not sent.** The stream keeps its window of 4000 characters. A page that shows an output asks the machine for its end, up to 1 MiB, over the way of questions that [0037](0037-workspace-viewers.md) made. The runtime reads somewhat more than it returns, so that a secret at the cut is whole when it is looked for. Once the turn is over, the last window is what remains.
@@ -44,4 +58,4 @@ What a client can send to Claude Code is described by its vendor through the SDK
 
 **Alternatives.** *Stream all output as events*: a noisy build would fill the journal, and every page would carry it. *Find leftovers by their parent*: a process that outlives its shell has the init process as its parent. *A list of processes from a shell of the harness*: differs for each, and says nothing about what it forgot.
 
-**Consequences.** The version of the questions to a machine is 2; an older machine says that it is too old for these and answers the others as before. A program that clears its environment is not in the list. The list exists on Linux, which every machine runs.
+**Consequences.** A server that an agent started keeps its turn open and its machine awake until somebody stops it or the machine reaches its longest life, which costs money. `turn.completed`, and with it an automation that waits for it, comes only then. A machine with a runtime of before this has the old behaviour until it is replaced. The version of the questions to a machine is 2; an older machine says that it is too old for these and answers the others as before. A program that clears its environment is not in the list. The list exists on Linux, which every machine runs.

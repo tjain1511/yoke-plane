@@ -88,3 +88,39 @@ export function requestActivityStop(activity: Activity): Result<Activity, StopRe
   if (!activity.stoppable) return err('not_stoppable');
   return activity.stopping ? err('already_stopping') : ok({ ...activity, stopping: true });
 }
+
+export type MessageRefusal = 'ended' | 'takes_no_messages';
+
+/** A person writes to one agent, which from then on also works for them. */
+export function takeOverActivity(activity: Activity): Result<Activity, MessageRefusal> {
+  if (activity.status !== 'running') return err('ended');
+  return activity.takesMessages ? ok({ ...activity, takenOver: true }) : err('takes_no_messages');
+}
+
+/** What the main agent is told of something that a person's message is about. */
+export const ABOUT_CHARS = 12_000;
+
+/**
+ * Puts what is known of a subagent or a command in front of a message about it. Of much that it said, the
+ * end is what counts.
+ */
+export function messageAbout(
+  { kind, title, detail, status, result }: Activity,
+  /** What it said, or the end of its output. */
+  said: readonly string[],
+  body: string,
+): string {
+  const what = kind === 'subagent' ? 'subagent' : 'background command';
+  const state = status === 'running' ? 'still runs' : `ended (${status})`;
+  const all = [...said, ...(result !== null && result !== said.at(-1) ? [result] : [])].join('\n\n');
+  const kept = all.length > ABOUT_CHARS ? `[…]\n${all.slice(-ABOUT_CHARS)}` : all;
+  return [
+    `<about_background_work>`,
+    `The message below is about the ${what} "${title}", which ${state}.`,
+    ...(detail !== null && detail !== title ? [`It was told: ${detail}`] : []),
+    kept === '' ? 'Nothing is known of what it wrote.' : `What it wrote:\n${kept}`,
+    `</about_background_work>`,
+    '',
+    body,
+  ].join('\n');
+}

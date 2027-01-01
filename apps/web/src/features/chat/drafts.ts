@@ -1,4 +1,4 @@
-import type { Attachment } from '@yoke/contracts';
+import type { Attachment, MessageAbout } from '@yoke/contracts';
 import { clearImages } from '../attachments/image-drafts.ts';
 
 /** Unsent text per composer, kept while the page is open. Forgotten when the person signs out. */
@@ -42,6 +42,8 @@ export function clearDrafts() {
 export interface Outgoing {
   body: string;
   attachments: readonly Attachment[];
+  /** The subagent or the command that it is about. */
+  about?: MessageAbout | undefined;
 }
 
 /** The message a session was started with, so that it is on screen before the session's events are. */

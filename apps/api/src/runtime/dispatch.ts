@@ -1,14 +1,15 @@
-import type { ControlFrame, Message, ToolRule } from '@yoke/contracts';
+import type { ControlFrame, Message } from '@yoke/contracts';
 import {
   type Db,
-  findTurnToFinish,
   getClearedThrough,
   getMachine,
   getSession,
   getTurnInput,
+  listDueActivityMessages,
   listDueActivityStops,
   listDueApprovalAnswers,
   listDueInterrupts,
+  listDuePauses,
   listMessages,
   listSessionConnectors,
   listSessionUnavailable,
@@ -18,10 +19,12 @@ import {
   listUnfinishedTurns,
   lockSession,
   type Machine,
+  markActivityMessageDelivered,
   markActivityStopDelivered,
   markApprovalDelivered,
-  markFinishDelivered,
   markInterruptDelivered,
+  markJoinDelivered,
+  markPauseDelivered,
   mintGatewayToken,
   type RuntimeBinding,
   type Trx,
@@ -30,11 +33,9 @@ import {
 } from '@yoke/db';
 import {
   type Availability,
-  builtinEffectIn,
   buildRestoreContext,
   type Clock,
   canRunTurns,
-  heldSetting,
   isLiveMachine,
   isTurnActive,
   type ResolvedSettings,
@@ -53,18 +54,13 @@ import { loadSettings, type SettingsConfig, withLoginSettings } from '../setting
 import { networksForTurn } from '../private-networks.ts';
 import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '../session-secrets.ts';
 import type { SourceReader } from '../source-reader.ts';
-import { modeOf } from '../turn-choice.ts';
+import { choiceForAgent, GATEWAY_TOOL_RULE } from '../turn-choice.ts';
 import { failTurn, moveTurn } from '../turns.ts';
+import { lateMessages, textOf } from './late-messages.ts';
 import { markRuntimeConnected } from './machine-status.ts';
 
 type TurnStart = Extract<ControlFrame, { type: 'turn.start' }>;
 type TurnInterrupt = Extract<ControlFrame, { type: 'turn.interrupt' }>;
-
-/**
- * The gateway decides about connector tools and asks for approvals itself. The harness must neither
- * ask a second time nor deny: refused calls have to reach the gateway, which tells the user why.
- */
-const GATEWAY_TOOL_RULE: ToolRule = { server: 'yoke', tool: '*', effect: 'allow' };
 
 export interface DispatchContext {
   db: Db;
@@ -77,8 +73,10 @@ export interface DispatchContext {
   binding: RuntimeBinding;
   /** The runtime at the other end can fetch the images of a message. */
   takesImages: boolean;
-  /** It reports activities, can stop one, and can be told to finish. */
+  /** It reports activities, and can stop one. */
   hasActivities: boolean;
+  /** It takes messages for a turn that runs, and can stop the main agent alone. */
+  takesMessages: boolean;
   /** It reports its repositories, and hands over artifacts. */
   hasWorkspace: boolean;
   /** It can fetch skills and give them to its harnesses. */
@@ -122,7 +120,7 @@ async function withSecrets<T>(
 
 /**
  * Sends a runtime everything that is due, in order: answers to its approvals, interrupts, stops of single
- * activities, that another message waits, and the next turn when none is active. Returns `gone` when the machine is being removed.
+ * activities, messages for the turn that runs, and the next turn when none is active. Returns `gone` when the machine is being removed.
  */
 export async function sendDue(
   context: DispatchContext,
@@ -146,6 +144,7 @@ export async function sendDue(
       turnId: approval.turnId,
       approvalId: harnessApprovalId,
       decision: approval.status === 'allowed' ? 'allow' : 'deny',
+      ...(approval.answers && { answers: approval.answers }),
     });
     if (!sent) return 'ok';
     // Marked after sending: a crash in between sends it twice, never not at all.
@@ -157,15 +156,34 @@ export async function sendDue(
     await inTenant((trx) => markInterruptDelivered(trx, binding, { turnId, now: now() }));
   }
 
+  // An older runtime knows only the whole turn.
+  const keepBackground = context.takesMessages && { keepBackground: true };
+  for (const turnId of await inTenant((trx) => listDuePauses(trx, binding, query))) {
+    if (!(await send({ type: 'turn.interrupt', turnId, ...keepBackground }))) return 'ok';
+    await inTenant((trx) => markPauseDelivered(trx, binding, { turnId, now: now() }));
+  }
+
   if (context.hasActivities) {
     for (const { turnId, id } of await inTenant((trx) => listDueActivityStops(trx, binding, query))) {
       if (!(await send({ type: 'activity.stop', turnId, activityId: id }))) return 'ok';
       await inTenant((trx) => markActivityStopDelivered(trx, binding, { turnId, id, now: now() }));
     }
-    const holding = await inTenant((trx) => findTurnToFinish(trx, binding, query));
-    if (holding !== undefined) {
-      if (!(await send({ type: 'turn.finish', turnId: holding }))) return 'ok';
-      await inTenant((trx) => markFinishDelivered(trx, binding, { turnId: holding, now: now() }));
+  }
+  if (context.takesMessages) {
+    const { config } = context;
+    const late = await inTenant((trx) =>
+      lateMessages(trx, binding, { config, redeliver: reconnected, now: now() }),
+    );
+    for (const { waitingTurnId, frame } of late) {
+      // Marked before sending, because only then may the machine ask for its images. If it is lost, the
+      // next connection repeats it.
+      await inTenant((trx) => markJoinDelivered(trx, binding, { turnId: waitingTurnId, now: now() }));
+      if (!(await send(frame))) return 'ok';
+    }
+    for (const message of await inTenant((trx) => listDueActivityMessages(trx, binding, query))) {
+      const { id, turnId, activityId, body: text } = message;
+      if (!(await send({ type: 'activity.message', turnId, activityId, messageId: id, text }))) return 'ok';
+      await inTenant((trx) => markActivityMessageDelivered(trx, binding, { id, now: now() }));
     }
   }
 
@@ -313,6 +331,7 @@ async function buildTurnStart(
   const plugged = context.takesPlugins
     ? await pluginsForTurn(trx, binding, settings, { sessionId, turnId: turn.id })
     : undefined;
+  const choice = choiceForAgent(config, session, turn);
   const found = together(
     joined,
     ...(bound ? [bound] : []),
@@ -321,23 +340,15 @@ async function buildTurnStart(
     ...(packed ? [packed.found] : []),
     ...(plugged ? [plugged.found] : []),
   );
-  const permissionMode = modeOf(turn);
-  const held = heldSetting(session.effective, 'tools.builtinEffect');
-  const toolRules = config.YOKE_DEV_TOOL_RULES ?? [
-    { server: '*', tool: '*', effect: builtinEffectIn(permissionMode, held) },
-  ];
   const frame: TurnStart = {
     type: 'turn.start',
     turnId: turn.id,
     harness: session.harness,
-    input: input.body,
+    input: await textOf(trx, binding, sessionId, input),
     restore: history.length > 0 ? await restoreFrom(trx, binding, settings, history) : null,
     harnessSessionId: machine.harnessSessionRef,
-    // Decided when the turn was queued.
-    model: turn.model,
-    reasoningEffort: turn.reasoningEffort,
-    permissionMode,
-    toolRules: gatewayUrl === null ? toolRules : [...toolRules, GATEWAY_TOOL_RULE],
+    ...choice,
+    toolRules: gatewayUrl === null ? choice.toolRules : [...choice.toolRules, GATEWAY_TOOL_RULE],
     gatewayUrl,
     // Bindings cannot name what signs a harness in; if one ever did, the login would still win.
     secretEnv: { ...bound?.environment, ...login.secretEnv },
@@ -356,8 +367,6 @@ async function buildTurnStart(
     ...(plugged && { plugins: plugged.plugins }),
     unavailable: turn.status === 'queued' ? found.missing : await knownMissing(trx, binding),
     ...(found.unknown.some(({ kind }) => kind === 'skill' || kind === 'plugin') && { reportPackages: true }),
-    // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.
-    backgroundSeconds: session.effective.idleTimeoutSeconds,
     agentBrowser: settings['access.agentBrowser'].value,
     ...(turn.requestId !== null && { requestId: turn.requestId }),
   };

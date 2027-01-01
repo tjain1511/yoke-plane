@@ -11,7 +11,7 @@
 - **A message that starts with `/` is a command of the CLI**, also after a space. A zero-width space in front prevents it.
 - **A repository can bring hooks** (`.agents/hooks.json`) that run commands at each step, and nobody is asked. No setting turns them off, but a hook of the same name in HOME that is not enabled does.
 - **An error of the model arrives as text** (`⚠ agent executor error: …`) in a turn that ended well.
-- **Subagents** are in the protocol only when they ask. The CLI's own records, which [0033](0033-models-of-antigravity.md) already reads for the model, have all that they say, call and use. One subagent cannot be stopped: a cancel with its ID does nothing.
+- **Subagents** are in the protocol only when they ask. The CLI's own records, which [0033](0033-models-of-antigravity.md) already reads for the model, have all that they say, call and use. One subagent cannot be stopped: a cancel with its ID does nothing (it can, once its conversation was resumed: [0051](0051-background-work.md)).
 - **Commands in the background** end their turn's prompt late or not at all, and there is no request to stop one. Each is a child of the CLI and leads its own process group.
 - **Limits** are not in the protocol. `agy usage --json` prints them for a stored login and uses nothing of the plan.
 

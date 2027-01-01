@@ -13,8 +13,10 @@ const ACTIONS: Record<string, readonly string[]> = {
   read_url: ['read_url'],
   execute_url: ['execute_url'],
 };
-/** What the plan mode refuses outright. Of commands it allows those that only read, so it is asked. */
-const WRITING = ['write_file', 'execute_url'];
+
+/** Whether a call is one that a person or the plan mode can hold back. */
+export const mayBeHeld = ({ server, tool }: Pick<ToolCall, 'server' | 'tool'>): boolean =>
+  server !== ANTIGRAVITY || Object.values(ACTIONS).some((tools) => tools.includes(tool));
 
 type Effect = ToolRule['effect'];
 export type Permissions = Record<Effect, string[]>;
@@ -25,11 +27,12 @@ const strictest = (effects: readonly Effect[]): Effect =>
 
 /**
  * Tool rules as Antigravity permissions, where `deny` beats `ask` and `ask` beats `allow`. Each permission is
- * in one of them: without a rule Antigravity decides itself, for example to write files unasked.
+ * in one of them: without a rule Antigravity decides itself, for example to write files unasked. It reads them
+ * when it starts and never again, so it asks about all that another mode would hold back, and the rules answer.
+ * Otherwise a message in another mode could not go to an agent whose background work goes on.
  */
 export function permissions(
   rules: readonly ToolRule[],
-  planning = false,
   /** MCP servers of plugins. */
   servers: readonly string[] = [],
 ): Permissions {
@@ -37,12 +40,13 @@ export function permissions(
   for (const [action, tools] of Object.entries(ACTIONS)) {
     // One permission for two tools: a refusal of one refuses both, a question names the tool.
     const effect = strictest(tools.map((tool) => toolEffect(rules, ANTIGRAVITY, tool)));
-    if (planning && WRITING.includes(action)) all.deny.push(`${action}(*)`);
-    else if (planning && action === 'command' && effect === 'allow') all.ask.push(`${action}(*)`);
-    else all[effect].push(`${action}(*)`);
+    all[effect === 'deny' ? 'deny' : 'ask'].push(`${action}(*)`);
   }
 
-  for (const server of ['yoke', ...servers]) addServer(all, rules, server);
+  // The gateway decides about its own tools, in every mode.
+  addServer(all, rules, 'yoke');
+  const held = rules.map((rule) => (rule.effect === 'allow' ? { ...rule, effect: 'ask' as const } : rule));
+  for (const server of servers) addServer(all, held, server);
   return all;
 }
 

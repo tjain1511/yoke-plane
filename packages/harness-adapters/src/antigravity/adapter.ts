@@ -16,13 +16,7 @@ import { readAntigravityLimits } from './live-limits.ts';
 import { CLI_ENV, loginFiles } from './login-file.ts';
 import { ANTIGRAVITY_MODELS } from './models.ts';
 import { filesRead, permissions, reads } from './permissions.ts';
-import {
-  antigravityEvents,
-  HOOK_EVENTS,
-  hookGroup,
-  relayAntigravityHook,
-  writeAntigravityAgents,
-} from './plugins.ts';
+import { HOOK_EVENTS, hookGroup, relayAntigravityHook, writeAntigravityAgents } from './plugins.ts';
 import { connectAntigravity } from './protocol.ts';
 import { startAntigravitySignIn } from './sign-in.ts';
 
@@ -48,6 +42,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
       authModes: ['api_key', 'subscription_stored'],
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
+      background: { messages: true, keepsBackground: false },
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
     }),
     models: () => ANTIGRAVITY_MODELS,
@@ -61,7 +56,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
       await writeSkills(turn, SKILLS);
       await writeAntigravityAgents(turn);
       await writeServers(turn, { kind: KIND, login: LOGIN_VARIABLES });
-      if (antigravityEvents(turn).length > 0) await writeRelay(home);
+      await writeRelay(home);
       await writeHomeFiles(home, [
         connectorConfig(turn.gatewayUrl, pluginServers(turn, KIND)),
         { path: SETTINGS_FILE, content: JSON.stringify(settings(turn)) },
@@ -78,7 +73,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
         options,
         {
           ...{ kind: KIND, configFile: CONFIG_FILE, reads, skills: SKILLS },
-          ...{ loginVariables: LOGIN_VARIABLES, relayHook: relayAntigravityHook },
+          ...{ loginVariables: LOGIN_VARIABLES, relayHook: relayAntigravityHook, relaysCalls: true },
         },
         ({ text }) => ({
           name: NAME,
@@ -91,9 +86,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
               cwd: turn.workdir,
               home: harnessHome(turn, KIND),
               sessionId: turn.harnessSessionId,
-              model: turn.model,
-              effort: turn.reasoningEffort,
-              rules: turn.toolRules,
+              choice: turn,
               servers: [
                 ...(turn.gatewayUrl === null ? [] : ['yoke']),
                 ...pluginServers(turn, KIND).map(({ key }) => key),
@@ -120,7 +113,6 @@ const settings = (turn: TurnContext) => ({
   sharedServer: 'off',
   permissions: permissions(
     turn.toolRules,
-    turn.permissionMode === 'plan',
     pluginServers(turn, KIND).map(({ key }) => key),
   ),
   // The key alone has no effect.

@@ -1,5 +1,13 @@
 import { IMAGE_CHUNK_BYTES, type ImageResult, type RuntimeFrame } from '@yoke/contracts';
-import { getMachine, getTurn, getTurnInput, type RuntimeBinding, withTenant } from '@yoke/db';
+import {
+  getMachine,
+  getTurn,
+  getTurnInput,
+  listUnfinishedTurns,
+  type RuntimeBinding,
+  type Turn,
+  withTenant,
+} from '@yoke/db';
 import { isLiveMachine, isTurnActive } from '@yoke/domain';
 import type { RuntimeDeps } from './connection.ts';
 
@@ -17,10 +25,14 @@ export async function answerImageRequest(
   return withTenant(db, binding, async (trx) => {
     const machine = await getMachine(trx, binding, binding.machineId);
     const turn = await getTurn(trx, binding, turnId);
+    // A message that was given to the agent of the turn that runs. One that only waits was not.
+    const runs = (one: Turn) => isTurnActive(one.status) && one.generation === binding.generation;
     const isGiven =
       turn?.sessionId === binding.sessionId &&
-      turn.generation === binding.generation &&
-      isTurnActive(turn.status);
+      (runs(turn) ||
+        (turn.status === 'queued' &&
+          turn.joinDeliveredAt !== null &&
+          (await listUnfinishedTurns(trx, binding, binding.sessionId)).some(runs)));
     if (!isGiven || !machine || !isLiveMachine(machine.status)) {
       return { ok: false, error: 'the turn does not run on this machine' };
     }

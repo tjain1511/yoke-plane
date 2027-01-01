@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HarnessEvent } from '@yoke/contracts';
+import type { AgentChoice, HarnessEvent } from '@yoke/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeHarness, createTurnControl, type TurnControl, type TurnInput } from '../index.ts';
 
@@ -32,7 +32,7 @@ async function play(
   }
   return events;
 }
-const line = (kind: 'agent' | 'background', value: object) => `/${kind} ${JSON.stringify(value)}`;
+const line = (kind: 'agent' | 'background' | 'ask', value: object) => `/${kind} ${JSON.stringify(value)}`;
 
 describe('progress', () => {
   beforeEach(() => {
@@ -52,7 +52,7 @@ describe('progress', () => {
       agentState: () => undefined,
     };
     const running = new RunningActivities(output as never, () => undefined, {
-      ...{ followUpMs: 1, outputMs: 1, limitMs: 1_000_000 },
+      ...{ followUpMs: 1, outputMs: 1 },
     });
     running.started({
       ...{ id: 'a', kind: 'subagent', title: 'A', detail: null, callId: null, parentId: null },
@@ -110,5 +110,84 @@ describe('the scripted harness', () => {
       },
     );
     expect(events.find((event) => event.type === 'activity.ended')).toMatchObject({ status: 'cancelled' });
+  });
+
+  const typesOf = (events: HarnessEvent[]) =>
+    events.flatMap((event) =>
+      event.type === 'message.completed' ? [event.text] : event.type === 'message.taken' ? ['took it'] : [],
+    );
+
+  it('takes a message while an agent runs, and between two steps', async () => {
+    const beside = await play(
+      line('agent', { title: 'Look', do: [{ wait: 1 }, 'one'] }),
+      (event, control) => {
+        if (event.type === 'agent.state' && event.state === 'waiting') {
+          control.sendMessage({ id: 'm1', text: 'And the tests?' });
+        }
+      },
+    );
+    expect(typesOf(beside)).toContain('took it');
+    expect(typesOf(beside).some((text) => text.includes('And the tests?'))).toBe(true);
+    const between = await play('/slow 1\n/slow 1', (event, control) => {
+      if (event.type === 'message.delta') control.sendMessage({ id: 'm1', text: 'And the tests?' });
+    });
+    // In front of what was still to do.
+    expect(typesOf(between).indexOf('took it')).toBe(1);
+    expect(typesOf(between)).toHaveLength(4);
+  });
+
+  it('has a command and an agent that outlive every message', async () => {
+    const sent = ['one', '/model', '/mode'];
+    const choice: AgentChoice = {
+      ...{ model: 'fake-deep', reasoningEffort: null, permissionMode: 'plan' },
+      toolRules: [],
+    };
+    const events = await play(
+      [
+        line('background', { command: 'serve', seconds: 3 }),
+        line('agent', { title: 'Look', do: [{ wait: 2 }, 'found it'] }),
+      ].join('\n'),
+      (event, control) => {
+        if (event.type !== 'agent.state' || event.state !== 'waiting') return;
+        const text = sent.shift();
+        if (text !== undefined) control.sendMessage({ id: text, text, ...(text !== 'one' && { choice }) });
+      },
+    );
+    const ends = events.flatMap((event) => (event.type === 'activity.ended' ? [event.ending] : []));
+    expect(ends).toEqual(['finished', 'finished']);
+    const lastAnswer = events.findIndex(
+      (event) => event.type === 'message.completed' && event.text === 'Mode: plan',
+    );
+    expect(lastAnswer).toBeGreaterThan(0);
+    expect(events.findIndex((event) => event.type === 'activity.ended')).toBeGreaterThan(lastAnswer);
+    expect(typesOf(events).join()).toContain('Model: fake-deep');
+    expect(typesOf(events).at(-1)).toBe('Look is done: found it');
+  });
+
+  it('stops alone, while its agent goes on and hears what a person says', async () => {
+    const events = await play(
+      `${line('agent', { title: 'Look', do: [{ wait: 1 }, 'one', { wait: 1 }, 'two'] })}\n/slow 60`,
+      (event, control) => {
+        if (event.type === 'message.delta') control.pause();
+        if (event.type === 'activity.started') {
+          control.messageActivity(event.activity.id, { id: 'm2', text: 'Be quick' });
+        }
+      },
+    );
+    expect(events).toContainEqual({ type: 'agent.state', state: 'waiting', stopped: true });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'activity.message', text: 'Told: Be quick' }),
+    );
+    expect(events.find((event) => event.type === 'activity.ended')).toMatchObject({ status: 'completed' });
+  });
+
+  it('asks a person, and has the answer', async () => {
+    const ask = line('ask', { question: 'Which colour?', options: ['Red', 'Blue'] });
+    const events = await play(ask, (event, control) => {
+      if (event.type === 'approval.required') {
+        control.resolveApproval(event.approvalId, 'allow', { q1: ['Blue'] });
+      }
+    });
+    expect(typesOf(events)).toEqual(['Answered: Blue']);
   });
 });

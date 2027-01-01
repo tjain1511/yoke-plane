@@ -11,7 +11,7 @@ import {
   toast,
 } from '@yoke/ui';
 import { Ban, Check, CircleSlash, type LucideIcon, ShieldQuestion, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { errorMessage, hasCode } from '../../api/api-error.ts';
 import type { SessionAccess } from '../../lib/access.ts';
 import { describeDenial } from '../../lib/connector-denials.ts';
@@ -19,8 +19,10 @@ import { type ToolLabel, toolLabel } from '../connectors/connectors.ts';
 import { toolOwner } from '../harnesses/harnesses.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { useChat } from './chat-context.ts';
-import { approvalCardId, focusNextApproval } from './focus.ts';
+import { approvalCardId } from './focus.ts';
+import { AskedApproval } from './question-card.tsx';
 import type { DeniedPart, ToolPart } from './timeline.ts';
+import { useQuestionFocus } from './use-question-focus.ts';
 
 const TOOL_STATES: Record<ToolPart['status'], { label: string; icon: LucideIcon | null; tone: string }> = {
   running: { label: 'Running', icon: null, tone: 'text-info' },
@@ -115,15 +117,6 @@ const WHO_CAN_ANSWER: Record<Exclude<SessionAccess, 'write'>, string> = {
   not_owner: 'Only the owner of this session can answer.',
 };
 
-/** Whether moving the focus would take it away from something the person is doing. */
-function isIdle(element: Element | null) {
-  return (
-    element === null ||
-    element === document.body ||
-    (element instanceof HTMLTextAreaElement && element.value === '')
-  );
-}
-
 interface ApprovalCardProps {
   approval: Approval;
   /** The subagent that asks. Missing: the agent itself. */
@@ -131,6 +124,8 @@ interface ApprovalCardProps {
 }
 
 export function ApprovalCard({ approval, asker }: ApprovalCardProps) {
+  const { questions } = approval;
+  if (questions) return <AskedApproval {...{ approval, questions, asker }} />;
   if (approval.status === 'pending') return <PendingApproval approval={approval} asker={asker} />;
   return (
     <div className="arrive flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
@@ -155,21 +150,8 @@ function PendingApproval({ approval, asker }: { approval: Approval; asker: strin
   const titleId = useId();
   const harness = toolOwner(approval.connector);
   const { connector, tool } = toolLabel(approval, connectors);
-  const card = useRef<HTMLDivElement>(null);
+  const card = useQuestionFocus();
   const [answer, setAnswer] = useState<keyof typeof ANSWERS | null>(null);
-  const canAnswer = access === 'write';
-
-  useEffect(() => {
-    if (canAnswer && isIdle(document.activeElement)) card.current?.focus({ preventScroll: true });
-  }, [canAnswer]);
-
-  // A layout effect is cleaned up while the card is still in the page, so it can tell who had the focus.
-  useLayoutEffect(() => {
-    const element = card.current;
-    return () => {
-      if (element?.contains(document.activeElement)) queueMicrotask(focusNextApproval);
-    };
-  }, []);
 
   const send = (choice: keyof typeof ANSWERS) => {
     if (answer !== null) return;

@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  BackgroundSupport,
   HarnessAuthMode,
   HarnessEvent,
   ModelCatalogue,
@@ -29,6 +30,8 @@ export interface HarnessCapabilities {
   images: boolean;
   /** What it makes of plugins. Every harness gets their skills, commands and MCP servers. See ADR 0047. */
   plugins: PluginSupport;
+  /** What a person can do while something runs next to the main agent. See ADR 0051. */
+  background: BackgroundSupport;
 }
 
 /** An image of the message, in a file that is deleted after the turn. */
@@ -71,8 +74,6 @@ export interface TurnInput extends TurnContext, Pick<TurnStart, 'input' | 'resto
   images?: readonly TurnImage[];
   /** What the agent should know about its machine. Goes in front of the message, for every harness alike. */
   note?: string;
-  /** How long commands may keep the turn open once nothing else in it runs. */
-  backgroundMs?: number;
 }
 
 /** Turns one harness CLI into a common event stream. Runs inside the runtime. */

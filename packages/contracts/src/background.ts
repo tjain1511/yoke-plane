@@ -27,6 +27,8 @@ export const MachineProcess = z.object({
   memoryBytes: z.number().int().nonnegative(),
   /** Where it waits for connections. */
   ports: z.array(AccessPort).max(50),
+  /** It hangs on a harness that runs now: a step of an agent, a helper of the harness, or an activity. */
+  attached: z.boolean().optional(),
 });
 export type MachineProcess = z.infer<typeof MachineProcess>;
 
@@ -64,7 +66,7 @@ export type BackgroundAnswerOf<Kind extends BackgroundTask['kind']> = Extract<
 >;
 
 /** As clients see it. */
-export const BackgroundProcess = MachineProcess.extend({
+export const BackgroundProcess = MachineProcess.omit({ attached: true }).extend({
   /** The activity that it is, when its harness told about it. Null: nobody but the machine knows of it. */
   activity: z.object({ turnId: Id, id: ActivityId }).nullable(),
 });

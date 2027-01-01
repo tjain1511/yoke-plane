@@ -5,7 +5,7 @@ import { relayCommand } from '../cli/hook-relay.ts';
 import type { PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { nativeEvents, writeAgents } from '../cli/plugins.ts';
-import type { ToolCall } from '../cli/turn-output.ts';
+import type { ToolCall, Verdict } from '../cli/turn-output.ts';
 import { toolCall } from './calls.ts';
 import { ANTIGRAVITY } from './permissions.ts';
 
@@ -20,13 +20,13 @@ export const antigravityEvents = (turn: Pick<TurnContext, 'plugins'>): PluginHoo
   nativeEvents(turn).filter((event) => HOOK_EVENTS.includes(event));
 
 /**
- * The hooks that ask us. A repository can have a group of the same name, whose hooks would then run too, so
+ * The hooks that ask us. The one before a tool is always there: a refusal as its answer is a tool that failed,
+ * while a refusal of the question that the CLI asks ends the prompt, or the subagent. A repository can have a group of the same name, whose hooks would then run too, so
  * nobody can know the name before the turn.
  */
 export function hookGroup(turn: TurnContext, home: string): Record<string, object> {
-  const events = antigravityEvents(turn);
-  if (events.length === 0) return {};
-  const group = events.map((event) => {
+  const events = new Set<PluginHookEvent>(['PreToolUse', ...antigravityEvents(turn)]);
+  const group = [...events].map((event) => {
     const hook = { type: 'command', command: relayCommand(home, event), timeout: RELAY_SECONDS };
     return [event, event === 'Stop' ? [hook] : [{ matcher: '', hooks: [hook] }]];
   });
@@ -87,6 +87,7 @@ export const relayAntigravityHook = async (
   event: string,
   input: JsonObject,
   hooks: PluginHooks,
+  authorize: (input: JsonObject) => Promise<Verdict>,
 ): Promise<JsonObject> => {
   if (event === 'Stop') {
     const { block } = await hooks.ended('Stop', {});
@@ -101,7 +102,8 @@ export const relayAntigravityHook = async (
     if (block !== undefined) return { decision: 'deny', reason: block };
     // Its question goes through the rules of the session like any other, which could answer it.
     if (ask !== undefined) return { decision: 'deny', reason: `A person has to do this themselves: ${ask}` };
-    return { decision: 'allow' };
+    const verdict = await authorize(input);
+    return verdict.allow ? { decision: 'allow' } : { decision: 'deny', reason: verdict.reason };
   }
   const { result, error } = input;
   const text = typeof result === 'string' ? result : '';

@@ -83,6 +83,7 @@ export class Connection {
         access,
         images: true,
         activities: true,
+        messages: true,
         workspace: WORKSPACE_VERSION,
         skills: true,
         plugins: true,

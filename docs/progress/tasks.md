@@ -259,7 +259,7 @@ Owner's request of 2026-12-30. The decisions will be in records 0035 and 0036.
 ## Without a milestone
 
 - review · Background work, first part (owner's request of 2027-01-01): agents and commands with what they use, the whole output of a command, and what the machine itself sees running — [decision 0051](../architecture/decisions/0051-background-work.md). Checked with real child processes, recordings of the CLIs and the scripted harness. Missing: real sessions.
-- doing · Background work, second part: a message to the main agent while it runs, keeping it when the main agent is stopped, stopping a subagent of Antigravity, and going on in the place of a subagent.
+- review · Background work, second part (owner's rule of 2027-01-01): a message never waits for background work and never ends it, with any harness, model or mode; Stop ends the main agent alone; only what runs now is listed. Also stopping a subagent of Antigravity, **Stop all**, writing to a subagent of Antigravity, **Bring into the conversation**, and the questions of an agent as a form. Missing: real models on the hosted installation.
 - todo · Enforce selected-repository GitHub access for sessions using pasted personal access tokens. Keep the token in the control plane and verify the VM can clone selected private repositories and is refused access to other private repositories the token can reach. Deploy the combined changes after verification.
 
 - review · Connectors ask in the mode Auto too, answers that count for the session or always, and the page of a connector shows what happens in each mode (reported by the owner, 2027-01-01) — [0022](../architecture/decisions/0022-auto-by-default.md). Missing: a real connector in a real session

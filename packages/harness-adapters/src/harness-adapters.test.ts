@@ -333,20 +333,14 @@ describe('fake harness', () => {
     expect(events.at(-1)?.type).toBe('turn.completed');
   });
 
-  it('lets one activity be stopped, and a waiting message end what only runs', async () => {
+  it('lets one activity be stopped', async () => {
     const forever = (command: string) => `/background ${JSON.stringify({ command, seconds: 600 })}`;
     const stopped = await runTurn(forever('a'), {}, (event, control) => {
       if (event.type === 'agent.state') control.stopActivity('command-1');
     });
     const end = (events: HarnessEvent[]) => events.find((e) => e.type === 'activity.ended');
     expect(end(stopped)).toMatchObject({ status: 'cancelled', ending: 'stopped' });
-    const finished = await runTurn(forever('b'), {}, (event, control) => {
-      if (event.type === 'agent.state') control.finishSoon();
-    });
-    expect(end(finished)).toMatchObject({ status: 'cancelled', ending: 'next_message' });
-    const limited = await runTurn(forever('c'), { backgroundMs: 30 });
-    expect(end(limited)).toMatchObject({ status: 'cancelled', ending: 'time_limit' });
-    for (const events of [stopped, finished, limited]) expect(events.at(-1)?.type).toBe('turn.completed');
+    expect(stopped.at(-1)?.type).toBe('turn.completed');
   });
 
   it('asks for a subagent, and ends it with an interrupted turn', async () => {

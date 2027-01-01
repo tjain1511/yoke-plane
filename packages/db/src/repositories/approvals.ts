@@ -1,4 +1,4 @@
-import type { AnswerApproval, Approval } from '@yoke/contracts';
+import type { AgentQuestion, AnswerApproval, Approval } from '@yoke/contracts';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
 import type { Database } from '../schema.ts';
@@ -26,6 +26,8 @@ const toRecord = (row: Selectable<Database['approvals']>): ApprovalRecord => ({
     connector: row.connector,
     tool: row.tool,
     arguments: row.arguments,
+    ...(row.questions && { questions: row.questions }),
+    ...(row.answers && { answers: row.answers }),
     status: row.status,
     expiresAt: row.expires_at.toISOString(),
     answeredAt: isoOrNull(row.answered_at),
@@ -48,6 +50,8 @@ export interface NewApproval {
   connector: string;
   tool: string;
   arguments: unknown;
+  /** The harness wants answers, and no permission. */
+  questions?: AgentQuestion[] | undefined;
   expiresAt: Date;
   /** Set when the answer may be remembered for the tool of this connector. */
   rememberConnectorId?: string | undefined;
@@ -73,6 +77,7 @@ export async function createApproval(
       connector: input.connector,
       tool: input.tool,
       arguments: toJson(input.arguments),
+      questions: input.questions ? toJson(input.questions) : null,
       status: 'pending',
       expires_at: input.expiresAt,
       remember_connector_id: input.rememberConnectorId ?? null,
@@ -130,13 +135,14 @@ export async function listPendingApprovals(
 export async function answerApproval(
   trx: Trx,
   ctx: TenantContext,
-  input: { approvalId: string; decision: AnswerApproval['decision']; now: Date },
+  input: AnswerApproval & { approvalId: string; now: Date },
 ): Promise<{ record: ApprovalRecord; changed: boolean } | undefined> {
   const row = await trx
     .updateTable('approvals')
     .set({
       status: input.decision === 'allow' ? 'allowed' : 'denied',
       answered_by: ctx.userId,
+      answers: input.answers ? toJson(input.answers) : null,
       answered_at: input.now,
     })
     .where('organization_id', '=', ctx.organizationId)
@@ -188,12 +194,15 @@ export async function markApprovalDelivered(
     .execute();
 }
 
-/** Closes the open questions of a turn that ended, or of one activity in it, so nobody answers them any more. */
+/**
+ * Closes the open questions of a turn that ended, or of one activity in it, so nobody answers them any more.
+ * `null`: those of its main agent.
+ */
 export async function expireTurnApprovals(
   trx: Trx,
   tenant: TenantScope,
   turnId: string,
-  activityId?: string,
+  activityId?: string | null,
 ): Promise<ApprovalRecord[]> {
   const rows = await trx
     .updateTable('approvals')
@@ -201,7 +210,9 @@ export async function expireTurnApprovals(
     .where('organization_id', '=', tenant.organizationId)
     .where('turn_id', '=', turnId)
     .where('status', '=', 'pending')
-    .$if(activityId !== undefined, (qb) => qb.where('activity_id', '=', activityId ?? ''))
+    .$if(activityId !== undefined, (qb) =>
+      qb.where('activity_id', 'is not distinct from', activityId ?? null),
+    )
     .returningAll()
     .execute();
   return rows.map(toRecord);

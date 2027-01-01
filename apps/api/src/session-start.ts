@@ -1,6 +1,7 @@
 import type {
   CreateSession,
   HarnessKind,
+  MessageAbout,
   PostMessage,
   PostMessageAccepted,
   Session,
@@ -9,8 +10,10 @@ import type {
 import {
   appendEvent,
   createSession,
+  getActivity,
   getProject,
   getProviderProfile,
+  getTurn,
   getTurnInput,
   listProviderProfiles,
   newId,
@@ -262,7 +265,7 @@ export async function sendMessage(
   call: Action,
   { config, attachments: store }: StartDeps,
   session: Session,
-  { body, attachmentIds: ids, ...change }: PostMessage,
+  { body, attachmentIds: ids, about, ...change }: PostMessage,
 ): Promise<PostMessageAccepted> {
   const { trx, ctx, now } = call;
   if (session.status !== 'open') {
@@ -281,6 +284,7 @@ export async function sendMessage(
   const input = {
     ...{ sessionId, body, attachments, uses: used },
     ...{ trigger: triggerOf(ctx), requestId: call.requestId, now },
+    about: about && (await knownActivity(call, sessionId, about)),
   };
   const { message, turnId } = await postMessage(trx, ctx, input);
   await appendEvent(trx, ctx, {
@@ -288,4 +292,16 @@ export async function sendMessage(
     event: { v: 1, type: 'message.created', message },
   });
   return { messageId: message.id, turnId };
+}
+
+/** What a message is about, with its name for people. */
+async function knownActivity(
+  { trx, ctx }: Action,
+  sessionId: string,
+  { turnId, activityId }: MessageAbout,
+): Promise<MessageAbout> {
+  const turn = await getTurn(trx, ctx, turnId);
+  const activity = await getActivity(trx, ctx, { turnId, id: activityId });
+  if (turn?.sessionId !== sessionId || !activity) throw notFound('activity');
+  return { turnId, activityId, title: activity.title.slice(0, 200) };
 }

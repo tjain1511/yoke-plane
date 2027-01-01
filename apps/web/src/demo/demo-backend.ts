@@ -1,5 +1,6 @@
 import {
   type Activity,
+  type AnswerApproval,
   type Approval,
   CreateProject,
   CreateSession,
@@ -343,6 +344,22 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
     send(target, { v: 1, type: 'turn.completed', turnId, denied: [], cost: data.TURN_COST });
   }
 
+  /** What runs next to the agent goes on, and the agent answers in the turn that is open for it. */
+  async function join(
+    target: Conversation,
+    running: NonNullable<Conversation['activeTurn']>,
+    turnId: string,
+    body: string,
+  ) {
+    target.activeTurn = { ...running, waiting: false };
+    await later(target, 300);
+    send(target, { v: 1, type: 'agent.state', turnId: running.id, state: 'working' });
+    send(target, { v: 1, type: 'turn.joined', turnId, into: running.id });
+    await say(target, running.id, `Echo: ${body}`);
+    target.activeTurn = { ...running, waiting: true };
+    send(target, { v: 1, type: 'agent.state', turnId: running.id, state: 'waiting' });
+  }
+
   /** Changes what the next turns use, as the API does it. */
   function choose(target: Conversation, change: TurnChange) {
     const { model = null, reasoningEffort = null, permissionMode = null } = target.session;
@@ -370,21 +387,25 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       ...newMessage(target, 'user', body, turnId),
       ...(attachments.length > 0 && { attachments }),
     };
-    target.activeTurn = { id: turnId, status: 'queued' };
+    const names = attachments.map(({ name }) => name).join(', ');
+    const asked = body === '' ? `an image called ${names}` : body;
+    const running = target.activeTurn;
+    if (!running) target.activeTurn = { id: turnId, status: 'queued' };
     target.session = { ...target.session, lastActivityAt: message.createdAt };
     send(target, { v: 1, type: 'message.created', message });
-    const names = attachments.map(({ name }) => name).join(', ');
-    void runTurn(target, turnId, body === '' ? `an image called ${names}` : body);
+    if (!running) void runTurn(target, turnId, asked);
+    else if (running.waiting) void join(target, running, turnId, asked);
     return { messageId: message.id, turnId };
   }
 
-  function answer(target: Conversation, approvalId: string, decision: 'allow' | 'deny') {
+  function answer(target: Conversation, approvalId: string, { decision, answers }: AnswerApproval) {
     const pending = pendingApprovals(target).find(({ id }) => id === approvalId);
     if (!pending) return failure(409, 'approval_not_pending', 'This request was already answered.');
     const approval: Approval = {
       ...pending,
       status: decision === 'allow' ? 'allowed' : 'denied',
       answeredAt: new Date().toISOString(),
+      ...(answers && { answers }),
     };
     send(target, { v: 1, type: 'approval.resolved', turnId: approval.turnId, approval });
     target.waitingForAnswer?.(decision);
@@ -566,11 +587,20 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
       return json(post(target, message.body, message.attachmentIds), 202);
     }
     if (resource === 'approvals' && itemId) {
-      const { decision } = body as { decision: 'allow' | 'deny' };
-      return answer(target, itemId, decision);
+      return answer(target, itemId, body as AnswerApproval);
     }
-    const activity = activitiesOf(target.events).find(({ id }) => rest[2] === 'activities' && id === rest[3]);
-    if (activity) {
+    const activities = rest[2] === 'activities' ? activitiesOf(target.events) : [];
+    const activity = activities.find(({ id }) => id === rest[3]);
+    if (activity && rest[4] === 'messages') {
+      const { body: text } = body as { body: string };
+      const { id: activityId, turnId } = activity;
+      send(target, { ...{ v: 1, type: 'activity.message', turnId, activityId, text }, from: 'person' });
+      return json({}, 202);
+    }
+    const stopping =
+      rest[3] === 'stop' ? activities.filter(({ status }) => status === 'running') : [activity];
+    for (const activity of stopping) {
+      if (!activity) continue;
       const { turnId } = activity;
       const tell = (activity: Activity) => {
         send(target, { v: 1, type: 'activity.updated', turnId, activity });
@@ -580,10 +610,17 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
         const endedAt = new Date().toISOString();
         tell({ ...activity, status: 'cancelled', ending: 'stopped_by_user', endedAt });
       });
-      return json({ ...activity, stopping: true }, 202);
     }
+    if (activities.length > 0) return json({}, 202);
     if (resource === 'turns' && target.activeTurn) {
       const turnId = target.activeTurn.id;
+      const runs = activitiesOf(target.events).some(({ status }) => status === 'running');
+      if ((body as { keepBackground?: boolean } | null)?.keepBackground && runs) {
+        target.run += 1;
+        target.activeTurn = { id: turnId, status: 'running', waiting: true };
+        send(target, { v: 1, type: 'agent.state', turnId, state: 'waiting', stopped: true });
+        return json({}, 202);
+      }
       target.run += 1;
       target.activeTurn = null;
       send(target, { v: 1, type: 'turn.interrupted', turnId, reason: 'user' });

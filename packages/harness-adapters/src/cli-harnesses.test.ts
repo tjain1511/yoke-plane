@@ -435,11 +435,15 @@ describe('built-in tools', () => {
         ...{ transcript: 'antigravity-stream', permissionMode, toolRules: ALLOW_ALL },
         repository: { '.agents/hooks.json': content },
       });
-      return cli.files['.gemini/config/hooks.json']?.content;
+      const groups = JSON.parse(cli.files['.gemini/config/hooks.json']?.content ?? '{}') as object;
+      // Ours decides about each tool, under a name that nobody can know.
+      const [ours, ...more] = Object.keys(groups).filter((name) => /^yoke-[0-9a-f]{16}$/.test(name));
+      expect([typeof ours, more]).toEqual(['string', []]);
+      return Object.fromEntries(Object.entries(groups).filter(([name]) => name !== ours));
     };
-    expect(await hooks('ask')).toBe('{"a":{"enabled":false},"b":{"enabled":false}}');
-    expect(await hooks('ask', 'no JSON')).toBe('{}');
-    expect(await hooks('auto')).toBe('{}');
+    expect(await hooks('ask')).toEqual({ a: { enabled: false }, b: { enabled: false } });
+    expect(await hooks('ask', 'no JSON')).toEqual({});
+    expect(await hooks('auto')).toEqual({});
   });
 
   it('antigravity: rules become permissions, each in one of three lists', () => {
@@ -456,8 +460,9 @@ describe('built-in tools', () => {
       rule('antigravity', 'write_file', 'allow'),
     ]);
     // Files are written with either of two tools, and one of them has no rule.
-    expect(mixed.allow).toEqual(['read_file(*)', 'mcp(yoke/*)']);
-    expect(mixed.ask).toEqual(['mcp(yoke/delete)']);
+    expect(mixed.allow).toEqual(['mcp(yoke/*)']);
+    // It reads them only once, so what may come to be asked about is asked about, and the rules answer.
+    expect(mixed.ask).toEqual(['read_file(*)', 'mcp(yoke/delete)']);
     expect(mixed.deny).toContain('write_file(*)');
     // A stricter one for all others would cover the milder one. Antigravity then asks, and the rules answer.
     const some = permissions([rule('yoke', 'read', 'allow'), rule('yoke', 'delete', 'deny')]);
@@ -788,19 +793,17 @@ describe('permission modes', () => {
     expect(await start({})).not.toHaveProperty('collaborationMode');
   });
 
-  it('antigravity: plan leaves only what reads', async () => {
+  it('antigravity: asks about the same in every mode, and plan leaves only what reads', async () => {
     const lists = async (permissionMode: 'plan' | 'auto') => {
       const options = { transcript: 'antigravity-stream', permissionMode, toolRules: ALLOW_ALL };
       const { cli } = await run(agy, options);
       const content = cli.files['.gemini/antigravity-cli/settings.json']?.content ?? '';
       return (JSON.parse(content) as { permissions: Record<string, string[]> }).permissions;
     };
-    expect(await lists('plan')).toEqual({
-      allow: ['read_file(*)', 'read_url(*)', 'mcp(yoke/*)'],
-      ask: ['command(*)'],
-      deny: ['write_file(*)', 'execute_url(*)'],
-    });
-    expect((await lists('auto'))['allow']).toHaveLength(6);
+    const everything = ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'];
+    for (const mode of ['plan', 'auto'] as const) {
+      expect(await lists(mode)).toEqual({ allow: ['mcp(yoke/*)'], ask: everything, deny: [] });
+    }
 
     const { events } = await run(agy, {
       ...{ transcript: 'antigravity-plan', permissionMode: 'plan', toolRules: ALLOW_ALL },

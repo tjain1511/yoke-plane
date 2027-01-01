@@ -9,6 +9,7 @@ import {
   expireTurnApprovals,
   getActivity,
   getLastTurnSeq,
+  getMessage,
   getSession,
   getTurn,
   listPendingApprovals,
@@ -84,7 +85,9 @@ export async function ingestTurnEvent(
     if (seq > last + 1) return { status: 'gap', throughSeq: last };
 
     let payer: Pick<Session, 'projectId' | 'ownerUserId'> | undefined;
-    const translation = translate(turnId, event, turn.interruptRequestedAt !== null);
+    const { interruptRequestedAt, pauseRequestedAt, stoppedAt } = turn;
+    const byUser = [interruptRequestedAt, pauseRequestedAt, stoppedAt].some((at) => at !== null);
+    const translation = translate(turnId, event, byUser);
     let status: TurnStatus = turn.status;
     const move = async (turnEvent: TurnEvent, extra?: Parameters<typeof moveTurn>[5]) => {
       status = await moveTurn(trx, binding, { id: turnId, status }, turnEvent, now, extra);
@@ -146,7 +149,9 @@ export async function ingestTurnEvent(
       source: { turnId, turnSeq: seq },
     });
     if (payer) await warnOfBudgets(trx, binding, { ...payer, turn, now });
-    return { status: 'ok', throughSeq: seq, dispatch: connected || translation.kind === 'end' };
+    // A message that waited can go to the agent now.
+    const isFree = translation.kind === 'state' && translation.state === 'waiting';
+    return { status: 'ok', throughSeq: seq, dispatch: connected || isFree || translation.kind === 'end' };
   });
   if (ended) turnDuration.observe({ harness: ended.harness, outcome: ended.outcome }, ended.seconds);
   return result;
@@ -196,11 +201,18 @@ async function requireSession(trx: Trx, binding: RuntimeBinding): Promise<Sessio
 async function store(
   trx: Trx,
   binding: RuntimeBinding,
-  { id: turnId, account, waitingSince }: Turn,
+  { id: turnId, account, waitingSince, stoppedAt }: Turn,
   translation: Translation,
   now: Date,
 ): Promise<StoredSessionEvent> {
   const { sessionId } = binding;
+  const state = (is: 'working' | 'waiting', stopped: boolean): StoredSessionEvent => ({
+    ...{ v: 1, type: 'agent.state', turnId, state: is },
+    ...(stopped && { stopped }),
+  });
+  // Says nothing new. Every harness event is one stored event, and refusing one would make the runtime send it
+  // again for ever.
+  const unchanged = () => state(waitingSince ? 'waiting' : 'working', stoppedAt !== null);
   switch (translation.kind) {
     case 'relay':
     case 'end':
@@ -229,10 +241,8 @@ async function store(
       const current = await getActivity(trx, binding, { turnId, id });
       const next = nextActivity(current, event, { turnId, now });
       const activity = next.ok ? (next.value ?? current) : undefined;
-      // The end of something that never started. An event that says nothing new takes its place, because
-      // refusing it would make the runtime send it again for ever.
-      if (!activity)
-        return { v: 1, type: 'agent.state', turnId, state: waitingSince ? 'waiting' : 'working' };
+      // The end of something that never started.
+      if (!activity) return unchanged();
       if (event.type === 'activity.progress' && next.ok && next.value) {
         await saveActivityProgress(trx, binding, activity);
         const { type, activityId, tokens, model } = event;
@@ -247,9 +257,16 @@ async function store(
       return { v: 1, type: 'activity.updated', turnId, activity };
     }
     case 'state': {
-      const { state } = translation;
-      await setTurnWaiting(trx, binding, { turnId, waitingSince: state === 'waiting' ? now : null });
-      return { v: 1, type: 'agent.state', turnId, state };
+      const { state: is, stopped } = translation;
+      await setTurnWaiting(trx, binding, { turnId, waitingSince: is === 'waiting' ? now : null, stopped });
+      return state(is, stopped);
+    }
+    case 'taken': {
+      const message = await getMessage(trx, binding, translation.messageId);
+      const own = message?.turnId ? await getTurn(trx, binding, message.turnId) : undefined;
+      if (own?.sessionId !== sessionId || own.status !== 'queued') return unchanged();
+      await moveTurn(trx, binding, own, 'joined', now, { joinedTurnId: turnId });
+      return { v: 1, type: 'turn.joined', turnId: own.id, into: turnId };
     }
     case 'repository':
       return (
@@ -275,12 +292,13 @@ async function store(
       return { v: 1, type: 'message.completed', turnId, message };
     }
     case 'approval': {
-      const { harnessApprovalId, callId, connector, tool, activityId } = translation;
+      const { harnessApprovalId, callId, connector, tool, activityId, questions } = translation;
       const { effective } = await requireSession(trx, binding);
       const timeoutSeconds = heldSetting(effective, 'session.approvalTimeoutSeconds');
       const { record } = await createApproval(trx, binding, {
         harnessApprovalId,
         activityId,
+        questions,
         callId,
         connector,
         tool,

@@ -20,6 +20,16 @@ export interface Turn extends TurnChoice {
   interruptRequestedAt: Date | null;
   /** Since when its main agent has answered while something in the background still runs. */
   waitingSince: Date | null;
+  /** The turn whose agent got its message. Set when it is `joined`. */
+  joinedTurnId: string | null;
+  /** Since when a person wants its message to be read in the turn that runs. */
+  sendNowAt: Date | null;
+  /** The runtime was given its message for the turn that runs. */
+  joinDeliveredAt: Date | null;
+  /** A person wants its main agent to stop, and nothing else. Null again once it has. */
+  pauseRequestedAt: Date | null;
+  /** Since when its main agent does nothing because of that. */
+  stoppedAt: Date | null;
   /** The request that asked for it, which the logs of every service name. */
   requestId: string | null;
   /** The model that the harness says it used. */
@@ -41,6 +51,11 @@ const toTurn = (row: Selectable<Database['turns']>): Turn => ({
   endedAt: row.ended_at,
   interruptRequestedAt: row.interrupt_requested_at,
   waitingSince: row.waiting_since,
+  joinedTurnId: row.joined_turn_id,
+  sendNowAt: row.send_now_at,
+  joinDeliveredAt: row.join_delivered_at,
+  pauseRequestedAt: row.pause_requested_at,
+  stoppedAt: row.stopped_at,
   requestId: row.request_id,
   model: row.model,
   reasoningEffort: row.reasoning_effort,
@@ -120,6 +135,8 @@ export async function setTurnStatus(
     generation?: number;
     error?: string;
     usage?: Record<string, number>;
+    /** For `joined`. */
+    joinedTurnId?: string;
   },
 ): Promise<Result<Turn, 'stale_status'>> {
   const row = await trx
@@ -129,6 +146,7 @@ export async function setTurnStatus(
       generation: change.generation,
       error: change.error === undefined ? undefined : storableText(change.error),
       usage: change.usage && toJson(change.usage),
+      joined_turn_id: change.joinedTurnId,
       ...(isTurnFinished(change.to)
         ? { ended_at: change.now }
         : { started_at: sql<Date>`coalesce(started_at, ${change.now})` }),
@@ -169,59 +187,20 @@ export async function setReportedModel(
     .execute();
 }
 
-/** Records whether the main agent of a turn waits for what it left running. */
+/** Records whether the main agent of a turn waits for what it left running, and whether a person stopped it. */
 export async function setTurnWaiting(
   trx: Trx,
   tenant: TenantScope,
-  { turnId, waitingSince }: { turnId: string; waitingSince: Date | null },
+  { turnId, waitingSince, stopped }: { turnId: string; waitingSince: Date | null; stopped: boolean },
 ): Promise<void> {
   await trx
     .updateTable('turns')
-    .set({ waiting_since: waitingSince })
-    .where('organization_id', '=', tenant.organizationId)
-    .where('id', '=', turnId)
-    .execute();
-}
-
-/**
- * The active turn on a machine generation that a queued one waits for, unless its runtime was told so.
- * After a reconnect pass `redeliver`.
- */
-export async function findTurnToFinish(
-  trx: Trx,
-  tenant: TenantScope,
-  query: { sessionId: string; generation: number; redeliver: boolean },
-): Promise<string | undefined> {
-  const row = await trx
-    .selectFrom('turns')
-    .select('id')
-    .where('organization_id', '=', tenant.organizationId)
-    .where('session_id', '=', query.sessionId)
-    .where('generation', '=', query.generation)
-    .where('status', 'in', ['dispatched', 'running', 'awaiting_approval'])
-    .$if(!query.redeliver, (qb) => qb.where('finish_delivered_at', 'is', null))
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('turns as next')
-          .select('next.id')
-          .where('next.organization_id', '=', tenant.organizationId)
-          .where('next.session_id', '=', query.sessionId)
-          .where('next.status', '=', 'queued'),
-      ),
-    )
-    .executeTakeFirst();
-  return row?.id;
-}
-
-export async function markFinishDelivered(
-  trx: Trx,
-  tenant: TenantScope,
-  { turnId, now }: { turnId: string; now: Date },
-): Promise<void> {
-  await trx
-    .updateTable('turns')
-    .set({ finish_delivered_at: now })
+    .set({
+      waiting_since: waitingSince,
+      stopped_at: stopped ? waitingSince : null,
+      // Nothing is left to stop.
+      ...(waitingSince && { pause_requested_at: null }),
+    })
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', turnId)
     .execute();
@@ -294,4 +273,104 @@ export async function listTurnGenerations(
     .where('generation', 'is not', null)
     .execute();
   return rows.flatMap(({ generation }) => (generation === null ? [] : [generation]));
+}
+
+/** Records that a person wants the main agent of an active turn to stop, and everything else to go on. */
+export async function requestTurnPause(
+  trx: Trx,
+  tenant: TenantScope,
+  { turnId, now }: { turnId: string; now: Date },
+): Promise<void> {
+  await trx
+    .updateTable('turns')
+    .set({ pause_requested_at: now, pause_delivered_at: null })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', turnId)
+    .where('pause_requested_at', 'is', null)
+    .execute();
+}
+
+/** Like `listDueInterrupts`, for main agents that are to stop alone. */
+export async function listDuePauses(
+  trx: Trx,
+  tenant: TenantScope,
+  query: { sessionId: string; generation: number; redeliver: boolean },
+): Promise<string[]> {
+  const rows = await trx
+    .selectFrom('turns')
+    .select('id')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('session_id', '=', query.sessionId)
+    .where('generation', '=', query.generation)
+    .where('status', 'in', ['dispatched', 'running', 'awaiting_approval'])
+    .where('pause_requested_at', 'is not', null)
+    .$if(!query.redeliver, (qb) => qb.where('pause_delivered_at', 'is', null))
+    .orderBy('id')
+    .execute();
+  return rows.map(({ id }) => id);
+}
+
+export async function markPauseDelivered(
+  trx: Trx,
+  tenant: TenantScope,
+  { turnId, now }: { turnId: string; now: Date },
+): Promise<void> {
+  await trx
+    .updateTable('turns')
+    .set({ pause_delivered_at: now })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', turnId)
+    .execute();
+}
+
+/** Records that the message of a queued turn is to be read in the turn that runs. */
+export async function hurryTurn(
+  trx: Trx,
+  tenant: TenantScope,
+  { turnId, now }: { turnId: string; now: Date },
+): Promise<void> {
+  await trx
+    .updateTable('turns')
+    .set({ send_now_at: now })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', turnId)
+    .where('status', '=', 'queued')
+    .execute();
+}
+
+/** What the main agent of a turn uses since the last message that it was given there. Undefined: none was. */
+export async function getJoinedChoice(
+  trx: Trx,
+  tenant: TenantScope,
+  turnId: string,
+): Promise<TurnChoice | undefined> {
+  const row = await trx
+    .selectFrom('turns')
+    .select(['model', 'reasoning_effort', 'permission_mode'])
+    .where('organization_id', '=', tenant.organizationId)
+    .where('joined_turn_id', '=', turnId)
+    .orderBy('ended_at', 'desc')
+    .orderBy('id', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  return (
+    row && {
+      model: row.model,
+      reasoningEffort: row.reasoning_effort,
+      permissionMode: row.permission_mode,
+    }
+  );
+}
+
+export async function markJoinDelivered(
+  trx: Trx,
+  tenant: TenantScope,
+  { turnId, now }: { turnId: string; now: Date },
+): Promise<void> {
+  await trx
+    .updateTable('turns')
+    .set({ join_delivered_at: now })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', turnId)
+    .execute();
 }

@@ -1,4 +1,5 @@
 import type {
+  AgentChoice,
   HarnessKind,
   HarnessModelsView,
   ModelCatalogue,
@@ -6,11 +7,13 @@ import type {
   Session,
   StoredSessionEvent,
   ToolEffect,
+  ToolRule,
   TurnChange,
   TurnChoice,
 } from '@yoke/contracts';
 import { appendEvent, updateSession } from '@yoke/db';
 import {
+  builtinEffectIn,
   changedChoice,
   checkChoice,
   checkMode,
@@ -30,6 +33,7 @@ import {
 } from '@yoke/domain';
 import { getHarnessAdapter } from '@yoke/harness-adapters';
 import { appendUserAction } from './audit.ts';
+import type { ApiConfig } from './config.ts';
 import { ApiError, notFound } from './http/errors.ts';
 import type { Action } from './http/tenant.ts';
 import { offerImages } from './images.ts';
@@ -61,12 +65,13 @@ const builtinOf = ({
 /** The models and modes of a harness as somebody may use them in a new session. */
 export function viewHarness(settings: ResolvedSettings, harness: HarnessKind): HarnessModelsView {
   const { catalogue, models, modes } = offerOf(settings, harness);
-  const { liveApproval } = getHarnessAdapter(harness).capabilities();
+  const { liveApproval, background } = getHarnessAdapter(harness).capabilities();
   return {
     ...viewModels(catalogue, models),
     ...viewModes(modes),
     liveApproval,
     images: offerImages(settings, harness),
+    background,
   };
 }
 
@@ -192,3 +197,22 @@ export async function applyChoice(
 /** Turns from before there were modes asked. */
 export const modeOf = ({ permissionMode }: { permissionMode: PermissionMode | null }): PermissionMode =>
   permissionMode ?? 'ask';
+
+/**
+ * The gateway decides about connector tools and asks for approvals itself. The harness must neither
+ * ask a second time nor deny: refused calls have to reach the gateway, which tells the user why.
+ */
+export const GATEWAY_TOOL_RULE: ToolRule = { server: 'yoke', tool: '*', effect: 'allow' };
+
+/** What the agent uses for a message, as it was decided when that was sent, and the rules that follow from it. */
+export function choiceForAgent(
+  { YOKE_DEV_TOOL_RULES }: Pick<ApiConfig, 'YOKE_DEV_TOOL_RULES'>,
+  { effective }: Session,
+  turn: TurnChoice,
+): AgentChoice {
+  const { model, reasoningEffort } = turn;
+  const permissionMode = modeOf(turn);
+  const effect = builtinEffectIn(permissionMode, heldSetting(effective, 'tools.builtinEffect'));
+  const toolRules = YOKE_DEV_TOOL_RULES ?? [{ server: '*', tool: '*', effect }];
+  return { model, reasoningEffort, permissionMode, toolRules };
+}

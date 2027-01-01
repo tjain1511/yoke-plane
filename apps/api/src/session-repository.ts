@@ -34,6 +34,7 @@ import {
   type HeldRepository,
   insertSessionRepository,
   listOpenRepositoryOperations,
+  listRunningActivities,
   listUnfinishedTurns,
   lockSession,
   releasePullRequest,
@@ -222,7 +223,7 @@ export async function askRepository(
   const settings = await settingsFor(trx, ctx, config, session);
   const changesIt = action.kind === 'commit' || action.kind === 'push';
   if (changesIt) {
-    if ((await listUnfinishedTurns(trx, ctx, session.id)).length > 0) {
+    if (await isAgentAtWork(trx, ctx, session.id)) {
       throw new ApiError('session_busy', 'the agent is working; wait until it is done, or stop it');
     }
     // Before the machine finds out: it would get no credential.
@@ -312,7 +313,7 @@ export async function removeRepository(
     if (machine?.status !== 'running') {
       throw new ApiError('machine_not_running', 'files can only be deleted while the machine runs');
     }
-    if ((await listUnfinishedTurns(trx, ctx, session.id)).length > 0) {
+    if (await isAgentAtWork(trx, ctx, session.id)) {
       throw new ApiError('session_busy', 'the agent is working; wait until it is done, or stop it');
     }
   }
@@ -653,4 +654,14 @@ export async function refreshPullRequest(
     if (held.pullRequest?.number !== number) return;
     await keepPullRequest(trx, tenant, place, { pullRequest, now: clock.now() });
   });
+}
+
+/** A command that runs on next to an agent that has nothing to do, such as a server, does not count. */
+async function isAgentAtWork(trx: Trx, tenant: TenantScope, sessionId: string): Promise<boolean> {
+  for (const { id, waitingSince } of await listUnfinishedTurns(trx, tenant, sessionId)) {
+    if (waitingSince === null) return true;
+    const running = await listRunningActivities(trx, tenant, id);
+    if (running.some(({ kind }) => kind === 'subagent')) return true;
+  }
+  return false;
 }

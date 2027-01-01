@@ -1,8 +1,19 @@
-import type { ActivityKind, ImageMediaType, LimitHit, ModelUsage, PluginHookEvent } from '@yoke/contracts';
+import {
+  type ActivityKind,
+  type AgentChoice,
+  type AgentQuestion,
+  type ImageMediaType,
+  type LimitHit,
+  type ModelUsage,
+  type PermissionMode,
+  type PluginHookEvent,
+} from '@yoke/contracts';
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import type { TurnImage } from '../adapter.ts';
 import { hookOutput, type PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
-import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
+import { PAUSED, type TurnIo, type TurnProtocol } from '../cli/run-turn.ts';
 import { readFileTail } from '../cli/file-tail.ts';
 import type { ToolCall, ToolResult } from '../cli/turn-output.ts';
 import {
@@ -107,6 +118,10 @@ const Message = z.discriminatedUnion('type', [
     }),
   }),
   z.object({
+    type: z.literal('control_response'),
+    response: z.object({ request_id: z.string(), subtype: z.string(), error: z.string().optional() }),
+  }),
+  z.object({
     type: z.literal('result'),
     subtype: z.string(),
     is_error: z.boolean().optional(),
@@ -125,12 +140,37 @@ const Message = z.discriminatedUnion('type', [
       .catch(undefined),
   }),
   z.object({ type: z.literal('rate_limit_event'), rate_limit_info: RateLimitInfo }),
+  /** What becomes of a message that came with an ID: `queued`, `started` once the agent has it, `completed`. */
+  z.object({ type: z.literal('command_lifecycle'), command_uuid: z.string(), state: z.string() }),
 ]);
 type Message = z.infer<typeof Message>;
 type Of<T extends Message['type']> = Extract<Message, { type: T }>;
 
 /** What the CLI names as the model of messages that it wrote itself, such as errors. */
 const NO_MODEL = '<synthetic>';
+
+/** The tool with which the agent asks a person, in every permission mode. */
+export const QUESTIONS = 'AskUserQuestion';
+const Questions = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string(),
+        header: z.string().nullish(),
+        multiSelect: z.boolean().default(false),
+        options: z
+          .array(z.object({ label: z.string(), description: z.string().nullish() }))
+          .max(50)
+          .default([]),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+/** In front of the IDs of requests that change the model or the permissions. */
+const CHOICE = 'yoke-choice-';
+const NO_ANSWER =
+  'Nobody answered. Go on with what seems best to you and say what you assumed, or end your turn if you cannot go on.';
 
 const KINDS: Record<string, ActivityKind> = {
   local_agent: 'subagent',
@@ -151,14 +191,36 @@ export type UserContent =
       | { type: 'image'; source: { type: 'base64'; media_type: ImageMediaType; data: string } }
     )[];
 
+/** Images go in front of the text, where the vendor advises to have them. The API takes no empty text. */
+export async function contentOf(images: readonly TurnImage[] = [], text: string): Promise<UserContent> {
+  if (images.length === 0) return text;
+  const blocks = await Promise.all(
+    images.map(async ({ path, mediaType }) => ({
+      type: 'image' as const,
+      source: { type: 'base64' as const, media_type: mediaType, data: await readFile(path, 'base64') },
+    })),
+  );
+  return [...blocks, ...(text === '' ? [] : [{ type: 'text' as const, text }])];
+}
+
+export interface ClaudeCodeTurn {
+  hooks: PluginHooks;
+  events: readonly PluginHookEvent[];
+  permissionMode: PermissionMode;
+  /** For the plan mode. */
+  savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean;
+  /** The control requests that make the process go on with another choice. */
+  change: (choice: AgentChoice) => JsonObject[];
+}
+
 /** The stream-json protocol of `claude -p`, including its permission requests. */
 export function connectClaudeCode(
   io: TurnIo,
   content: UserContent,
-  savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean,
-  { hooks, events }: { hooks: PluginHooks; events: readonly PluginHookEvent[] },
+  { hooks, events, permissionMode, savesPlan, change }: ClaudeCodeTurn,
 ): TurnProtocol {
   const { output, activities } = io;
+  let mode = permissionMode;
   // It then asks us at each of these events. The hooks of settings and repositories stay as they are.
   if (events.length > 0) {
     const asked = events.map((event) => [
@@ -184,10 +246,13 @@ export function connectClaudeCode(
     const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
     if (server && tool) return { callId, server, tool, args };
     const call = { callId, server: 'claude-code', tool: name, args };
-    return savesPlan(call) ? { ...call, shownAs: SAVE_PLAN } : call;
+    return mode === 'plan' && savesPlan(call) ? { ...call, shownAs: SAVE_PLAN } : call;
   };
   /** Whether the message of this turn has its answer. */
   let replied = false;
+  /** Messages that came later, until the agent has them. */
+  const late = new Map<string, () => void>();
+  let pausing = false;
   /** Set when the vendor refuses a request because a limit is reached. */
   let hit: LimitHit = { window: null, minutes: null, resetsAt: null };
 
@@ -252,6 +317,17 @@ export function connectClaudeCode(
       io.send({ type: 'control_response', response });
       return;
     }
+    const asked = tool_name === QUESTIONS ? Questions.safeParse(input) : undefined;
+    if (asked?.success) {
+      io.background(async () => {
+        const response = await answerQuestions(output, asked.data, {
+          ...toolCall(tool_use_id ?? request_id, tool_name, input),
+          ...(activityId !== undefined && { activityId }),
+        });
+        io.send({ type: 'control_response', response: { subtype: 'success', request_id, response } });
+      });
+      return;
+    }
     io.background(async () => {
       const verdict = await output.authorize({
         ...toolCall(tool_use_id ?? request_id, tool_name, input),
@@ -280,10 +356,16 @@ export function connectClaudeCode(
       // A turn that broke off can end with nothing but zeros. What was counted on the way is better.
       if (!used.every(isEmpty)) output.usage(used);
     }
+    if (pausing) {
+      // Whatever it says about being interrupted. What it did not wait for goes on.
+      pausing = false;
+      activities.answered(PAUSED);
+      return;
+    }
     if (result.subtype !== 'success' || result.is_error) {
       const error = result.result ?? result.errors?.join('; ') ?? '';
       const limited = result.api_error === 'usage_limit_reached' || result.api_error_status === 429;
-      io.finish({
+      activities.failed({
         ok: false,
         error: error || `Claude Code failed: ${result.subtype}`,
         ...(limited && { limit: hit }),
@@ -412,6 +494,19 @@ export function connectClaudeCode(
         case 'rate_limit_event':
           onLimits(message.rate_limit_info);
           break;
+        case 'command_lifecycle':
+          if (message.state === 'queued') break;
+          late.get(message.command_uuid)?.();
+          late.delete(message.command_uuid);
+          break;
+        case 'control_response': {
+          const { request_id, subtype, error = subtype } = message.response;
+          // It would go on with what it may no longer do.
+          if (request_id.startsWith(CHOICE) && subtype === 'error') {
+            io.finish({ ok: false, error: `Claude Code did not take the new choice: ${error}` });
+          }
+          return;
+        }
         case 'result':
           onResult(message);
       }
@@ -420,6 +515,53 @@ export function connectClaudeCode(
       const request = { subtype: 'interrupt' };
       io.send({ type: 'control_request', request_id: 'yoke-interrupt', request });
     },
+    // Read after the step that the agent is at, or at once when it has nothing to do.
+    message: ({ id, text, images, choice }, taken) => {
+      late.set(id, taken);
+      io.background(async () => {
+        const message = { role: 'user', content: await contentOf(images, text) };
+        mode = choice?.permissionMode ?? mode;
+        for (const [index, request] of (choice ? change(choice) : []).entries()) {
+          io.send({ type: 'control_request', request_id: `${CHOICE}${id}-${String(index)}`, request });
+        }
+        io.send({ type: 'user', uuid: id, message });
+      });
+    },
+    pause: () => {
+      pausing = true;
+      const request = { subtype: 'interrupt', spare_background_tasks: true };
+      io.send({ type: 'control_request', request_id: 'yoke-pause', request });
+    },
+  };
+}
+
+/** What the tool gets for its questions. It knows them by their words, and takes several answers in one. */
+async function answerQuestions(
+  output: TurnIo['output'],
+  input: z.infer<typeof Questions>,
+  call: ToolCall,
+): Promise<JsonObject> {
+  const questions = input.questions.map(
+    ({ question, header, multiSelect, options }, index): AgentQuestion => ({
+      id: String(index + 1),
+      header: header?.slice(0, 200) ?? null,
+      question: question.slice(0, 4_000),
+      options: options.map(({ label, description }) => ({
+        label: label.slice(0, 1_000),
+        description: description?.slice(0, 4_000) ?? null,
+      })),
+      multiple: multiSelect,
+    }),
+  );
+  const given = await output.ask(call, questions);
+  if (given === undefined) return { behavior: 'deny', message: NO_ANSWER };
+  const answers = input.questions.flatMap(({ question }, index) => {
+    const answer = given[String(index + 1)] ?? [];
+    return [[question, answer.length === 0 ? '(no answer)' : answer.join(', ')] as const];
+  });
+  return {
+    behavior: 'allow',
+    updatedInput: { ...(call.args as JsonObject), answers: Object.fromEntries(answers) },
   };
 }
 

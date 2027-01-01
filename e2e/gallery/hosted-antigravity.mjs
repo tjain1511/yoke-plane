@@ -421,12 +421,9 @@ export function antigravity(context, tools) {
       await page.getByRole('button', { name: /^1 background task/ }).click();
       const panel = page.getByRole('dialog', { name: 'Activity in this session' });
       await panel.getByRole('button', { name: `Stop ${one.title}`, exact: true }).click();
-      await panel
-        .getByRole('list', { name: 'Ended' })
-        .getByText(/^Stopped/)
-        .waitFor({ timeout: 30_000 });
+      // The list goes away with the last one in it.
+      await panel.waitFor({ state: 'detached', timeout: 30_000 });
       await look(page, picture('command-stopped'));
-      await page.keyboard.press('Escape');
       await ended(turnId, 'one stopped');
       assert.equal(await left('[s]leep 600'), 'left-0');
     });

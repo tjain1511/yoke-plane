@@ -285,6 +285,18 @@ const CASES: Record<string, Case> = {
     {},
     { params: { sessionId: us.sessionId } },
   ],
+  'POST /sessions/:sessionId/turns/:turnId/activities/stop': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+  ],
+  'POST /sessions/:sessionId/turns/:turnId/activities/:activityId/messages': (_them, us) => [
+    { body: { body: 'x' } },
+    { params: { sessionId: us.sessionId }, body: { body: 'x' } },
+  ],
+  'POST /sessions/:sessionId/turns/:turnId/send-now': (_them, us) => [
+    {},
+    { params: { sessionId: us.sessionId } },
+  ],
   'GET /sessions/:sessionId/turns/:turnId/activities/:activityId/output': (_them, us) => [
     {},
     { params: { sessionId: us.sessionId } },

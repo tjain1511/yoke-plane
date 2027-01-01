@@ -48,7 +48,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     <textarea
       ref={element}
       rows={rows}
-      className={cn(controlClassName, 'py-2', autoGrow && 'resize-none', className)}
+      className={cn(controlClassName, 'py-2 pointer-coarse:min-h-11', autoGrow && 'resize-none', className)}
       onInput={(event) => {
         fit();
         onInput?.(event);

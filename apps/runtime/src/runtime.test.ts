@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import type { ToolRule, TurnEvent, TurnPlugin, TurnSkill } from '@yoke/contracts';
+import type { AgentChoice, ToolRule, TurnEvent, TurnPlugin, TurnSkill } from '@yoke/contracts';
 import { getHarnessAdapter, registeredHarnessKinds, type HarnessAdapter } from '@yoke/harness-adapters';
 import {
   FakeControlPlane,
@@ -22,6 +22,11 @@ import { Runtime, type RuntimeOptions } from './runtime.ts';
 const TOKEN = 'synthetic-runtime-token-0001';
 const turnIds = Array.from({ length: 3 }, (_, i) => `0193f3a0-0000-7000-8000-00000000000${String(i)}`);
 const [T1 = '', T2 = '', T3 = ''] = turnIds;
+
+const CHOICE: AgentChoice = {
+  ...{ model: 'fake-deep', reasoningEffort: null, permissionMode: 'ask' },
+  toolRules: [],
+};
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -158,6 +163,7 @@ describe('turns', () => {
       access: ['port'],
       images: true,
       activities: true,
+      messages: true,
       workspace: 2,
       skills: true,
       plugins: true,
@@ -187,29 +193,89 @@ describe('turns', () => {
     expect(reply(await plane.turnEnd(T2))).toEqual(['Model: default, effort: default']);
   });
 
-  it('stops one activity, and does not wait for commands when a message waits', async () => {
+  it('takes a message for the turn that runs, and stops its main agent alone', async () => {
+    const messageId = '0193f3a0-0000-7000-8000-0000000000aa';
+    const seen: string[] = [];
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq, event }, p) => {
+        p.ack(turnId, seq);
+        if (event.type === 'activity.started') {
+          p.send({ type: 'turn.interrupt', turnId, keepBackground: true });
+          p.send({
+            type: 'activity.message',
+            turnId,
+            activityId: 'agent-1',
+            messageId: T2,
+            text: 'Be quick',
+          });
+        }
+        if (event.type === 'agent.state') {
+          seen.push(event.stopped ? 'stopped' : event.state);
+          if (event.stopped) {
+            p.send({ type: 'turn.message', turnId, messageId, text: 'Something else', choice: CHOICE });
+          }
+        }
+        if (event.type === 'message.taken') seen.push(event.messageId);
+        if (event.type === 'activity.message') seen.push(event.text);
+      },
+    });
+    await startRuntime(plane);
+    plane.startTurn(T1, '/agent {"title":"Look","do":[{"wait":1},"one"]}\n/slow 600');
+    await plane.turnEnd(T1);
+    expect(seen[0]).toBe('stopped');
+    expect(seen).toContain(messageId);
+    expect(seen).toContain('Told: Be quick');
+  });
+
+  it('stops one activity', async () => {
     const plane = await startPlane({
       onEvent: ({ turnId, seq, event }, p) => {
         p.ack(turnId, seq);
         if (event.type !== 'agent.state') return;
-        if (turnId === T1) {
-          // The first is for another turn, and does nothing.
-          p.send({ type: 'activity.stop', turnId: T3, activityId: 'command-1' });
-          p.send({ type: 'activity.stop', turnId, activityId: 'command-1' });
-        }
-        if (turnId === T2) p.send({ type: 'turn.finish', turnId });
+        // The first is for another turn, and does nothing.
+        p.send({ type: 'activity.stop', turnId: T3, activityId: 'command-1' });
+        p.send({ type: 'activity.stop', turnId, activityId: 'command-1' });
       },
     });
     await startRuntime(plane);
-    const input = '/background {"command":"pnpm dev","seconds":600}';
-    const ending = async (turnId: string) =>
-      events(await plane.turnEnd(turnId)).flatMap((e) => (e.type === 'activity.ended' ? [e.ending] : []));
-    plane.startTurn(T1, input);
-    expect(await ending(T1)).toEqual(['stopped']);
-    plane.startTurn(T2, input);
-    expect(await ending(T2)).toEqual(['next_message']);
-    plane.startTurn(T3, input, { backgroundSeconds: 0 });
-    expect(await ending(T3)).toEqual(['time_limit']);
+    plane.startTurn(T1, '/background {"command":"pnpm dev","seconds":600}');
+    const ended = events(await plane.turnEnd(T1)).filter((e) => e.type === 'activity.ended');
+    expect(ended).toMatchObject([{ ending: 'stopped' }]);
+  });
+
+  it('gives a message its images and its choice, while a command and an agent go on', async () => {
+    const image = Buffer.from('a picture');
+    const messageId = '0193f3a0-0000-7000-8000-0000000000ab';
+    let sent = false;
+    const plane = await startPlane({
+      onEvent: ({ turnId, seq, event }, p) => {
+        p.ack(turnId, seq);
+        if (event.type !== 'agent.state' || event.state !== 'waiting' || sent) return;
+        sent = true;
+        const item = {
+          ...{ id: T3, name: 'a.png', mediaType: 'image/png' as const, bytes: image.length },
+          ...{ width: 1, height: 1 },
+        };
+        const images = { turnId: T2, items: [item] };
+        p.send({ type: 'turn.message', turnId, messageId, text: '/images\n/model', images, choice: CHOICE });
+      },
+      onImage: (frame, p) => {
+        expect(frame).toMatchObject({ turnId: T2, attachmentId: T3 });
+        const result = { ok: true as const, data: image.toString('base64') };
+        p.send({ type: 'image.result', requestId: frame.requestId, result });
+      },
+    });
+    await startRuntime(plane);
+    plane.startTurn(
+      T1,
+      '/background {"command":"pnpm dev","seconds":3}\n/agent {"title":"Look","do":[{"wait":2},"one"]}',
+    );
+    const told = events(await plane.turnEnd(T1));
+    const ends = told.flatMap((event) => (event.type === 'activity.ended' ? [event.ending] : []));
+    expect(ends).toEqual(['finished', 'finished']);
+    const texts = told.flatMap((event) => (event.type === 'message.completed' ? [event.text] : []));
+    expect(texts.join()).toContain('image/png');
+    expect(texts).toContain('Model: fake-deep, effort: default');
   });
 
   it('relays approvals and honours tool rules', async () => {

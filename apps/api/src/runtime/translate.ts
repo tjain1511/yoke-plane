@@ -1,5 +1,6 @@
 import {
   type ActivityHarnessEvent,
+  type AgentQuestion,
   type LimitHit,
   type PackagesReported,
   type PlanLimits,
@@ -36,7 +37,9 @@ export type Translation =
       >;
     }
   /** Remember whether the main agent waits for what it left running. */
-  | { kind: 'state'; state: 'working' | 'waiting' }
+  | { kind: 'state'; state: 'working' | 'waiting'; stopped: boolean }
+  /** The agent has a message that waited for a turn of its own. */
+  | { kind: 'taken'; messageId: string }
   /** An answer of the main agent: becomes a message of the conversation. */
   | { kind: 'answer'; body: string }
   /** Becomes an approval for the user to answer. */
@@ -48,6 +51,7 @@ export type Translation =
       tool: string;
       arguments: unknown;
       activityId?: string;
+      questions?: AgentQuestion[];
     }
   /** The last event of a turn. */
   | {
@@ -99,7 +103,13 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
       return { kind: 'relay', event: { ...base, type, activityId, tail } };
     }
     case 'agent.state':
-      return { kind: 'state', state: event.state };
+      return { kind: 'state', state: event.state, stopped: event.stopped ?? false };
+    case 'message.taken':
+      return { kind: 'taken', messageId: event.messageId };
+    case 'question.asked': {
+      const { type, callId, questions } = event;
+      return { kind: 'relay', event: { ...base, type, callId, questions, ...byActivity(event) } };
+    }
     case 'message.delta':
       return { kind: 'relay', event: { ...base, type: 'message.delta', text: event.text } };
     case 'message.completed':
@@ -149,6 +159,7 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
         tool: event.tool,
         arguments: event.args,
         ...byActivity(event),
+        ...(event.questions && { questions: event.questions }),
       };
     case 'turn.completed': {
       const used = { ...usageOf(event), ...(event.usage && { usage: event.usage }) };

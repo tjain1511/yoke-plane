@@ -807,6 +807,32 @@ const PAGES = [
     },
   },
   {
+    name: 'background-agent-write',
+    milestone: 'm11',
+    path: `${chat(22)}?view=overview`,
+    mobile: true,
+    ready: async (page) => {
+      await sessionPanel(page)
+        .getByRole('button', { name: /^Subagent: Check the amounts/ })
+        .click();
+      const box = sessionPanel(page).getByRole('textbox', { name: /^Write to Check the amounts/ });
+      await box.fill('Look at refunds too.');
+      return sessionPanel(page).getByRole('button', { name: 'Send' });
+    },
+  },
+  {
+    name: 'agent-questions',
+    milestone: 'm11',
+    path: chat(36),
+    mobile: true,
+    ready: async (page) => {
+      const form = page.getByRole('group', { name: 'The agent asks you' });
+      await form.getByRole('radio', { name: 'PostgreSQL' }).click();
+      await form.getByRole('checkbox', { name: 'A new password' }).click();
+      return form.getByRole('button', { name: 'Answer', exact: true });
+    },
+  },
+  {
     name: 'activity-done',
     milestone: 'm11',
     path: chat(25),
@@ -831,7 +857,7 @@ const PAGES = [
     path: chat(24),
     mobile: true,
     ready: async (page) => {
-      await page.getByRole('button', { name: '2 background tasks' }).click();
+      await page.getByRole('button', { name: '2 background tasks · 1 process' }).click();
       return page.getByRole('dialog').getByRole('button', { name: 'Stop pnpm test --run' });
     },
   },

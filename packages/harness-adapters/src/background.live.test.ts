@@ -1,0 +1,87 @@
+// Messages next to a command in the background with the real CLIs. Only the model is a stand-in, so this needs
+// neither an account nor a budget, but an image with the CLIs in it.
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { type AgentChoice, HarnessEvent } from '@yoke/contracts';
+import { expect, it } from 'vitest';
+import { createTurnControl } from './index.ts';
+import { type Call, STANDS } from './testing/cli-stands.ts';
+import { rule } from './testing/run-fixture.ts';
+
+const choice = (permissionMode: AgentChoice['permissionMode']): AgentChoice => ({
+  ...{ model: null, reasoningEffort: null, permissionMode },
+  toolRules: [rule('*', '*', permissionMode === 'ask' ? 'ask' : 'allow')],
+});
+const FOREVER = 'while true; do echo beat >> beats.txt; sleep 0.2; done';
+
+it.each(Object.keys(STANDS))('%s: no message ends a command, whatever mode it wants', async (kind) => {
+  const stand = await STANDS[kind]?.();
+  if (!stand) throw new Error(kind);
+  const workdir = await mkdtemp(join(homedir(), 'background-'));
+  const beats = async () => (await stat(join(workdir, 'beats.txt'))).size;
+  const made = (name: string) => existsSync(join(workdir, name));
+  const messages: { calls: Call[]; choice: AgentChoice }[] = [
+    { calls: [{ run: 'touch asked.txt' }], choice: choice('ask') },
+    { calls: [{ run: 'touch declined.txt' }], choice: choice('ask') },
+    { calls: [{ run: 'touch planned.txt' }], choice: choice('plan') },
+    { calls: [{ run: 'touch free.txt' }], choice: choice('auto') },
+  ];
+  const input = {
+    ...{ turnId: 'turn', input: 'go', restore: null, harnessSessionId: null, gatewayUrl: null },
+    ...{ ...choice('auto'), secretEnv: stand.secretEnv, workdir },
+  };
+  const events: HarnessEvent[] = [];
+  const beaten: number[] = [];
+  let command = '';
+  /** Messages that the agent has. */
+  let taken = 0;
+  let sent = 0;
+  try {
+    await stand.adapter.prepare(input);
+    stand.plan({ background: FOREVER });
+    const control = createTurnControl();
+    // It would run for ever, like its command.
+    AbortSignal.timeout(60_000).addEventListener('abort', () => {
+      control.interrupt();
+    });
+    for await (const event of stand.adapter.run(input, control)) {
+      events.push(HarnessEvent.parse(event));
+      if (event.type === 'activity.started') command = event.activity.id;
+      if (event.type === 'approval.required') {
+        const declined = JSON.stringify(event.args).includes('declined');
+        control.resolveApproval(event.approvalId, declined ? 'deny' : 'allow');
+      }
+      if (event.type === 'message.taken') taken++;
+      if (event.type !== 'agent.state' || event.state !== 'waiting' || taken < sent) continue;
+      await sleep(500);
+      beaten.push(await beats());
+      const next = messages[sent];
+      if (next) {
+        stand.plan(...next.calls);
+        sent++;
+        control.sendMessage({
+          id: crypto.randomUUID(),
+          text: `message ${String(sent)}`,
+          choice: next.choice,
+        });
+      } else control.stopActivity(command);
+    }
+    const story = JSON.stringify(events.filter(({ type }) => type !== 'usage.reported'));
+    expect(taken, story).toBe(4);
+    expect(events.filter(({ type }) => type === 'approval.required')).toHaveLength(2);
+    const files = ['asked.txt', 'declined.txt', 'planned.txt', 'free.txt'];
+    expect(files.filter(made), story).toEqual(['asked.txt', 'free.txt']);
+    // It went on all the time.
+    expect(beaten.length).toBeGreaterThanOrEqual(5);
+    expect(beaten.every((size, index) => index === 0 || size > (beaten[index - 1] ?? 0))).toBe(true);
+    const ends = events.flatMap((event) => (event.type === 'activity.ended' ? [event.ending] : []));
+    expect(ends).toEqual(['stopped']);
+    expect(events.at(-1), story).toMatchObject({ type: 'turn.completed' });
+  } finally {
+    stand.stop();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});

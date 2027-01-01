@@ -211,10 +211,21 @@ export class PluginHooks {
         mode: 0o600,
       });
     }
-    const said = await this.run('UserPromptSubmit', { prompt });
-    this.#signal.throwIfAborted();
+    const said = await this.#submitted(prompt);
     if (said.block !== undefined) throw new Error(`a plugin refused the message: ${said.block}`);
     return [...context, ...said.context];
+  }
+
+  /** The same for one that comes while the turn runs. Undefined: a plugin does not want the agent to get it. */
+  async beforeLateMessage(prompt: string): Promise<string[] | undefined> {
+    const said = await this.#submitted(prompt);
+    return said.block === undefined ? said.context : undefined;
+  }
+
+  async #submitted(prompt: string) {
+    const said = await this.run('UserPromptSubmit', { prompt });
+    this.#signal.throwIfAborted();
+    return said;
   }
 
   /** The harness has shortened the conversation. */

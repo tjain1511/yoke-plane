@@ -10,11 +10,10 @@ import { EventQueue } from '../cli/event-queue.ts';
 import { SecretFilter } from '../cli/redaction.ts';
 import { RunningActivities } from '../cli/running-activities.ts';
 import { TurnOutput, type Outcome } from '../cli/turn-output.ts';
-import type { TurnControl } from '../control.ts';
+import { INTERRUPTED, type LateMessage, type TurnControl } from '../control.ts';
 
 const LINE_MS = 250;
 const OUTPUT_CHARS = 512 * 1024;
-const DEFAULT_LIMIT_MS = 30 * 60_000;
 /** The names of tools that change nothing. */
 const READING = /^(read|list|get|search)/;
 
@@ -83,11 +82,17 @@ export class FakeActivities {
   readonly #queue: EventQueue;
   readonly #output: TurnOutput;
   readonly #running: RunningActivities;
-  /** Resolves when nothing runs any more, or nothing that is worth waiting for. */
+  /** Resolves when nothing runs any more. */
   readonly #finished: Promise<Outcome>;
   #answered = false;
   #calls = 0;
   #count = 0;
+  /** Messages that came while the turn ran, until the main agent reads them. */
+  readonly #inbox: LateMessage[] = [];
+  /** What people wrote to the agents that run, until they read it. */
+  readonly #told = new Map<string, string[]>();
+  #wake: () => void = () => undefined;
+  #pause = new AbortController();
 
   constructor(turn: TurnInput, control: TurnControl, queue: EventQueue) {
     this.#turn = turn;
@@ -100,16 +105,59 @@ export class FakeActivities {
       finish = resolve;
     });
     this.#running = new RunningActivities(this.#output, finish, {
-      ...{ limitMs: turn.backgroundMs ?? DEFAULT_LIMIT_MS, followUpMs: 3_000, outputMs: LINE_MS },
+      ...{ followUpMs: 3_000, outputMs: LINE_MS },
     });
     control.onRequest(this.#running);
+    control.onMessage({
+      sendMessage: (message) => {
+        this.#inbox.push(message);
+        this.#running.expectFollowUp(message.id);
+        this.#wake();
+      },
+      messageActivity: (id, { text }) => {
+        this.#told.get(id)?.push(text);
+      },
+      pause: () => {
+        if (!this.#answered) this.#pause.abort(new Error(INTERRUPTED));
+      },
+    });
   }
 
-  /** The main agent has answered. Resolves when the turn may end. */
-  async settled(): Promise<void> {
+  /** Aborted when the main agent is to stop, with the turn or without it. */
+  get signal(): AbortSignal {
+    return AbortSignal.any([this.#control.signal, this.#pause.signal]);
+  }
+  isPaused(): boolean {
+    return this.#pause.signal.aborted && !this.#control.signal.aborted;
+  }
+
+  /** The next message that the main agent has not read. It has by now. */
+  nextMessage(): LateMessage | undefined {
+    const message = this.#inbox.shift();
+    if (!message) return undefined;
+    this.#pause = new AbortController();
+    this.#answered = false;
+    if (message.choice) this.#output.choose(message.choice);
+    this.#running.working();
+    this.#running.followedUp(message.id);
+    return message;
+  }
+
+  /** The main agent has answered or was stopped. Resolves with the next message, or with the end of the turn. */
+  async settled(): Promise<LateMessage | Outcome> {
     this.#answered = true;
-    this.#running.answered({ ok: true });
-    await Promise.race([this.#finished, this.#interrupted()]);
+    this.#running.answered(this.isPaused() ? { ok: false, error: INTERRUPTED } : { ok: true });
+    for (;;) {
+      const message = this.nextMessage();
+      if (message) return message;
+      const woken = new Promise<undefined>((resolve) => {
+        this.#wake = () => {
+          resolve(undefined);
+        };
+      });
+      const outcome = await Promise.race([this.#finished, woken, this.#interrupted()]);
+      if (outcome) return outcome;
+    }
   }
 
   close(): void {
@@ -143,9 +191,11 @@ export class FakeActivities {
     what: { kind: 'subagent' | 'background_command'; title: string; detail: string; role?: string },
   ): AbortController {
     const abort = new AbortController();
-    this.#running.started({ id, ...what, callId, parentId, reports: 'progress' }, () => {
+    const takesMessages = what.kind === 'subagent';
+    this.#running.started({ id, ...what, callId, parentId, reports: 'progress', takesMessages }, () => {
       abort.abort();
     });
+    if (takesMessages) this.#told.set(id, []);
     return abort;
   }
 
@@ -178,6 +228,7 @@ export class FakeActivities {
             verdict.allow ? { ok: true, text: `${server}:${tool}` } : { ok: false, error: verdict.reason },
           );
         }
+        said = this.#read(id) ?? said;
       }
       await this.#end({ id, parentId }, agent, said);
     } catch (error) {
@@ -185,6 +236,13 @@ export class FakeActivities {
       if (!stop.aborted) throw error;
       this.#running.ended(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
     }
+  }
+
+  /** What a person wrote to an agent, which answers it between two steps. */
+  #read(id: string): string | undefined {
+    const told = this.#told.get(id)?.splice(0) ?? [];
+    for (const text of told) this.#output.activityMessage(id, `Told: ${text}`);
+    return told.length === 0 ? undefined : `Told: ${told.at(-1) ?? ''}`;
   }
 
   /** The main agent hears of one that it did not wait for, and says something about it. */

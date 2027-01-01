@@ -84,8 +84,14 @@ export function registerManageEndpoint(app: FastifyInstance, deps: ApiDependenci
     const started = performance.now();
     let reported = started;
     let turn: Turn | undefined;
+    // Its message may go to the agent in a turn that runs already.
+    let followed = turnId;
     for (;;) {
-      turn = await withTenant(db, apiToken, (trx) => getTurn(trx, apiToken, turnId));
+      turn = await withTenant(db, apiToken, (trx) => getTurn(trx, apiToken, followed));
+      if (turn?.joinedTurnId) {
+        followed = turn.joinedTurnId;
+        continue;
+      }
       const status = turn?.status ?? 'cancelled';
       const now = performance.now();
       if (isTurnFinished(status) || status === 'awaiting_approval') break;
@@ -107,7 +113,9 @@ export function registerManageEndpoint(app: FastifyInstance, deps: ApiDependenci
     const { sessionId, status, error } = turn;
     return withTenant(db, apiToken, async (trx) => {
       const messages = isTurnFinished(status) ? await listMessages(trx, apiToken, { sessionId }) : [];
-      const answers = messages.filter((message) => message.turnId === turnId && message.role === 'assistant');
+      const answers = messages.filter(
+        (message) => message.turnId === followed && message.role === 'assistant',
+      );
       const approvals =
         status === 'awaiting_approval' ? await listPendingApprovals(trx, apiToken, sessionId) : [];
       return {

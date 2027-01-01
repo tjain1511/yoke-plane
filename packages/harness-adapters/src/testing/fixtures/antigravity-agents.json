@@ -606,7 +606,7 @@
       }
     },
     {
-      "wait": 851
+      "wait": 1600
     },
     {
       "append": ".gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000003/.system_generated/logs/transcript.jsonl",

@@ -116,17 +116,32 @@ export class ThreadTokens {
   turnId: string | undefined;
   #before: Tokens | undefined;
   #used: Tokens | undefined;
+  #total: Tokens | undefined;
+  /** Of models that the thread had before. */
+  readonly #earlier: ModelUsage[] = [];
+
+  /** The thread goes on with another model than `model`. */
+  changes(model: string | null): void {
+    this.#earlier.push(...this.#usage(model));
+    if (this.#total) this.#before = this.#total;
+    this.#used = undefined;
+  }
 
   update({ turnId, tokenUsage: { total, last } }: TokensUpdated, resumed: boolean): void {
     if (turnId !== undefined && (this.turnId === undefined ? resumed : turnId !== this.turnId)) {
       this.#before = total;
       return;
     }
+    this.#total = total;
     this.#before ??= subtract(total, last);
     this.#used = subtract(total, this.#before);
   }
 
   usage(model: string | null): ModelUsage[] {
+    return [...this.#earlier, ...this.#usage(model)];
+  }
+
+  #usage(model: string | null): ModelUsage[] {
     if (!this.#used) return [];
     const { inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens, reasoningOutputTokens } =
       this.#used;

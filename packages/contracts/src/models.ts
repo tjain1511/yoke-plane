@@ -64,6 +64,15 @@ export interface ModelCatalogue {
   models: readonly HarnessModel[];
 }
 
+/** What a person can do with a harness while something runs next to its main agent. */
+export const BackgroundSupport = z.object({
+  /** It reads a message while a turn runs. Without it each message waits for the end of the turn. */
+  messages: z.boolean(),
+  /** The main agent can be stopped alone. */
+  keepsBackground: z.boolean(),
+});
+export type BackgroundSupport = z.infer<typeof BackgroundSupport>;
+
 /** The models and the permission modes of one harness, as the caller can use them in a project. */
 export const HarnessModelsView = z.object({
   harness: HarnessKind,
@@ -94,6 +103,7 @@ export const HarnessModelsView = z.object({
   /** The mode of a session that chooses none. */
   defaultMode: PermissionMode,
   images: ImageOffer,
+  background: BackgroundSupport,
 });
 export type HarnessModelsView = z.infer<typeof HarnessModelsView>;
 

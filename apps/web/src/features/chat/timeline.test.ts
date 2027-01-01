@@ -229,6 +229,8 @@ const outlinePart = (part: AssistantPart): string => {
       return `command ${part.command}`;
     case 'hook':
       return `hook ${part.run.event}`;
+    case 'question':
+      return `question ${part.questions.map(({ question }) => question).join()}`;
     case 'activity':
       return `${part.activity.id} ${part.activity.status} (${part.parts.map(outlinePart).join(', ')})`;
   }
@@ -259,6 +261,10 @@ const prints = (activityId: string, tail: string): StoredSessionEvent => ({
   ...{ v: 1, type: 'activity.output', turnId: TURN },
   ...{ activityId, tail },
 });
+const asks: StoredSessionEvent = {
+  ...{ v: 1, type: 'question.asked', turnId: TURN, callId: 'q' },
+  questions: [{ id: '1', header: null, question: 'Which one?', options: [], multiple: false }],
+};
 const agentIs = (state: 'working' | 'waiting'): StoredSessionEvent => ({
   ...{ v: 1, type: 'agent.state', turnId: TURN, state },
 });
@@ -288,6 +294,9 @@ it('has a rule for every event type of the contract', () => {
     prints('x', 'line 1'),
     gotOn('x', 10),
     agentIs('waiting'),
+    asks,
+    { v: 1, type: 'turn.hurried', turnId: TURN },
+    { v: 1, type: 'turn.joined', turnId: uuid(4), into: TURN },
     budgetWarning,
     { v: 1, type: 'turn.completed', turnId: TURN, denied: [], cost: TURN_COST },
     { v: 1, type: 'turn.failed', turnId: OTHER_TURN, error: 'broken' },
@@ -763,10 +772,14 @@ describe('live and after a reload', () => {
       agentIs('waiting'),
       inside('x', requested('x2')),
       prints('y', 'one\ntwo'),
+      asks,
       gotOn('x', 25),
       activity('y', { parentId: 'x', kind: 'background_command', ...ended }),
       activity('x', { callId: 'x1', ...ended, status: 'cancelled', ending: 'machine_ended' }),
     ].map((event) => inTurn(event, OTHER_TURN)),
+    user(5, 'This as well', uuid(8)),
+    { v: 1, type: 'turn.hurried', turnId: uuid(8) },
+    { v: 1, type: 'turn.joined', turnId: uuid(8), into: OTHER_TURN },
     delta('More', OTHER_TURN),
     { v: 1, type: 'turn.failed', turnId: OTHER_TURN, error: 'machine_lost' },
     status({ status: 'destroying', failure: 'machine_lost' }),
@@ -774,13 +787,13 @@ describe('live and after a reload', () => {
     moved,
     cleared,
     unavailable,
-    user(5, 'Once more', uuid(3)),
+    user(6, 'Once more', uuid(3)),
     status({ status: 'requested', generation: 2 }),
     status({ status: 'running', generation: 2 }),
     // Late news about the first machine.
     status({ status: 'destroyed' }),
     { v: 1, type: 'turn.started', turnId: uuid(3) },
-    said(6, 'Nothing was streamed', uuid(3)),
+    said(7, 'Nothing was streamed', uuid(3)),
     { ...(requested('a') as Extract<StoredSessionEvent, { type: 'tool.requested' }>), turnId: uuid(3) },
     {
       v: 1,

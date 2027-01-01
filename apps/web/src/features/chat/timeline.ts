@@ -1,6 +1,7 @@
 import {
   type CloneProgress,
   type Activity,
+  type AgentQuestion,
   type Approval,
   type Artifact,
   type Attachment,
@@ -15,6 +16,7 @@ import {
   type ListeningPort,
   type MachineView,
   type Message,
+  type MessageAbout,
   type ModelChoice,
   type PermissionMode,
   type Session,
@@ -80,6 +82,12 @@ export interface Turn extends TurnChange {
   status: TurnStatus;
   /** The agent has answered, and something that it left running goes on. */
   waiting?: boolean | undefined;
+  /** It has not answered: a person stopped the agent alone. */
+  stopped?: boolean | undefined;
+  /** A person wants its message to be read in the turn that runs. */
+  hurried?: boolean;
+  /** Something else was chosen for the next messages since it began. */
+  outdated?: boolean;
   /** The model that the harness says it used. */
   reportedModel?: string;
   /** What it used, once it has ended. */
@@ -94,8 +102,12 @@ export interface UserItem {
   /** Empty for one that only has images. */
   body: string;
   attachments: readonly Attachment[];
+  /** The subagent or the command that it is about. */
+  about?: MessageAbout | undefined;
   /** Null until the server has confirmed the message. */
   messageId: string | null;
+  /** The turn that it got. Null until it is known. */
+  turnId: string | null;
   /** Set for a message sent from this page; reused when sending is tried again. */
   idempotencyKey: string | null;
   delivery: 'sent' | 'sending' | 'failed';
@@ -112,7 +124,15 @@ export interface AssistantItem {
 }
 
 export type AssistantPart =
-  TextPart | ToolPart | ApprovalPart | DeniedPart | SkillPart | CommandPart | HookPart | ActivityPart;
+  | TextPart
+  | ToolPart
+  | ApprovalPart
+  | QuestionPart
+  | DeniedPart
+  | SkillPart
+  | CommandPart
+  | HookPart
+  | ActivityPart;
 
 export interface TextPart {
   type: 'text';
@@ -121,6 +141,8 @@ export interface TextPart {
   /** Still growing; `message.completed` replaces the text. */
   streaming: boolean;
   messageId: string | null;
+  /** Written to a subagent by a person. Missing: the agent said it. */
+  from?: 'person';
 }
 
 export interface ToolPart {
@@ -142,6 +164,13 @@ export interface ApprovalPart {
   type: 'approval';
   key: string;
   approval: Approval;
+}
+
+/** Questions that the agent does not wait for. The next message is the answer. */
+export interface QuestionPart {
+  type: 'question';
+  key: string;
+  questions: readonly AgentQuestion[];
 }
 
 /** A subagent or a command, where it was started. Takes the place of the call that started it. */
@@ -282,6 +311,7 @@ export const startedTimeline = (session: Session, message: Outgoing): Timeline =
       key: 'first',
       ...message,
       messageId: null,
+      turnId: null,
       idempotencyKey: null,
       delivery: 'sent',
       error: null,
@@ -291,7 +321,12 @@ export const startedTimeline = (session: Session, message: Outgoing): Timeline =
 });
 
 export const isFinished = (status: TurnStatus) =>
-  status === 'completed' || status === 'failed' || status === 'interrupted' || status === 'cancelled';
+  status === 'completed' ||
+  status === 'failed' ||
+  status === 'interrupted' ||
+  status === 'cancelled' ||
+  // Another turn has the answer.
+  status === 'joined';
 
 /** Turns run one at a time, so the oldest unfinished one is the one at work. */
 export const activeTurn = (timeline: Timeline): Turn | null =>
@@ -312,6 +347,14 @@ export const pendingApprovals = (timeline: Timeline): Approval[] =>
     .flatMap((item) => (item.kind === 'assistant' ? allParts(item.parts) : []))
     .flatMap((part) => approvalOf(part) ?? [])
     .filter(({ status }) => status === 'pending');
+
+/** The keys of the questions that nobody has answered: no message of a person came after them. */
+export function openQuestions({ items }: Timeline): string[] {
+  const since = items.slice(items.findLastIndex(({ kind }) => kind === 'user') + 1);
+  return since
+    .flatMap((item) => (item.kind === 'assistant' ? allParts(item.parts) : []))
+    .flatMap((part) => (part.type === 'question' ? part.key : []));
+}
 
 /** What the session does. The API says the same of the sessions in a list. */
 export const stateOf = (timeline: Timeline, status: SessionStatus): SessionState =>
@@ -351,6 +394,7 @@ export function timelineReducer(timeline: Timeline, action: TimelineAction): Tim
             key: action.key,
             ...action.message,
             messageId: null,
+            turnId: null,
             idempotencyKey: action.key,
             delivery: 'sending',
             error: null,
@@ -377,7 +421,8 @@ const isDelivered = (item: TimelineItem) => item.kind !== 'user' || item.message
 function patchUser(
   timeline: Timeline,
   key: string,
-  change: Pick<UserItem, 'delivery' | 'error'> & Partial<Pick<UserItem, 'attachments' | 'messageId'>>,
+  change: Pick<UserItem, 'delivery' | 'error'> &
+    Partial<Pick<UserItem, 'attachments' | 'about' | 'messageId' | 'turnId'>>,
 ): Timeline {
   return {
     ...timeline,
@@ -394,7 +439,7 @@ function accept(
   const known = timeline.items.some((item) => item.kind === 'user' && item.messageId === messageId);
   const next = known
     ? { ...timeline, items: timeline.items.filter((item) => item.key !== key || isDelivered(item)) }
-    : patchUser(timeline, key, { delivery: 'sent', error: null, messageId });
+    : patchUser(timeline, key, { delivery: 'sent', error: null, messageId, turnId });
   return withTurn(next, turnId, 'queued', { onlyNew: true });
 }
 
@@ -456,13 +501,10 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
     case 'activity.updated':
       return withActivity(timeline, event.activity);
     case 'activity.message': {
-      const { turnId, activityId, text } = event;
-      return appendPart(
-        timeline,
-        turnId,
-        { type: 'text', key: `text:${String(seq)}`, text, streaming: false, messageId: null },
-        activityId,
-      );
+      const { turnId, activityId, text, from } = event;
+      const key = `text:${String(seq)}`;
+      const part: TextPart = { type: 'text', key, text, streaming: false, messageId: null };
+      return appendPart(timeline, turnId, { ...part, ...(from && { from }) }, activityId);
     }
     case 'activity.output': {
       const part = findActivity(timeline, event.turnId, event.activityId);
@@ -482,7 +524,28 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
       });
     }
     case 'agent.state':
-      return patchTurn(timeline, event.turnId, { waiting: event.state === 'waiting' });
+      return patchTurn(timeline, event.turnId, {
+        waiting: event.state === 'waiting',
+        stopped: event.stopped === true,
+      });
+    case 'question.asked': {
+      const { turnId, questions, activityId } = event;
+      return appendPart(
+        timeline,
+        turnId,
+        { type: 'question', key: `question:${String(seq)}`, questions },
+        activityId,
+      );
+    }
+    case 'turn.hurried':
+      return patchTurn(timeline, event.turnId, { hurried: true });
+    case 'turn.joined': {
+      const { turnId, into } = event;
+      // What the agent says from here on is the answer to it, so it comes below it.
+      const said = patchParts(timeline, (part, item) => (item.turnId === into ? settled(part) : part));
+      // With its model and its mode, which are the ones of the session.
+      return patchTurn(withTurn(said, turnId, 'joined'), into, { outdated: false });
+    }
     case 'approval.required':
       return withTurn(withApproval(timeline, event.approval), event.turnId, 'awaiting_approval');
     case 'approval.resolved': {
@@ -513,11 +576,12 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
     case 'session.model_changed': {
       const { model, reasoningEffort, reason } = event;
       const notice = { type: 'model_changed', model, reasoningEffort, reason } as const;
-      return addNotice(timeline, `model:${String(seq)}`, notice);
+      return addNotice(outdated(timeline), `model:${String(seq)}`, notice);
     }
     case 'session.mode_changed': {
       const { permissionMode, reason } = event;
-      return addNotice(timeline, `mode:${String(seq)}`, { type: 'mode_changed', permissionMode, reason });
+      const key = `mode:${String(seq)}`;
+      return addNotice(outdated(timeline), key, { type: 'mode_changed', permissionMode, reason });
     }
     case 'session.moved': {
       const { from, to } = event;
@@ -703,7 +767,10 @@ function rebuild(
     );
     if (!sent) return item;
     placed.add(sent);
-    return { ...sent, attachments: item.attachments, messageId, delivery: 'sent', error: null };
+    return {
+      ...{ ...sent, attachments: item.attachments, about: item.about, turnId: item.turnId },
+      ...{ messageId, delivery: 'sent', error: null },
+    };
   });
   return { ...next, events, items: [...items, ...own.filter((item) => !placed.has(item))] };
 }
@@ -716,8 +783,11 @@ function withOutside(timeline: Timeline, turns: readonly Turn[], approvals: read
     turns: [...turns.filter((turn) => !isKnown(turn)), ...timeline.turns],
   };
   const next = turns.reduce(
-    (current, { id, status, waiting }) =>
-      patchTurn(withTurn(current, id, status), id, { ...(waiting !== undefined && { waiting }) }),
+    (current, { id, status, waiting, stopped }) =>
+      patchTurn(withTurn(current, id, status), id, {
+        ...(waiting !== undefined && { waiting }),
+        ...(stopped !== undefined && { stopped }),
+      }),
     start,
   );
   return approvals.reduce(withApproval, next);
@@ -758,7 +828,8 @@ const isSame = (one: Outgoing, other: Outgoing) => describe(one) === describe(ot
 const describe = ({ body, attachments }: Outgoing) =>
   JSON.stringify([body, attachments.map(({ name, bytes }) => [name, bytes])]);
 
-function withUserMessage(timeline: Timeline, { id, body, attachments = [] }: Message): Timeline {
+function withUserMessage(timeline: Timeline, message: Message): Timeline {
+  const { id, body, attachments = [], turnId, about } = message;
   if (timeline.items.some((item) => item.kind === 'user' && item.messageId === id)) return timeline;
   // Sent from this page: the answer to the request, which names the ID, has not arrived yet.
   // A failed one counts too, because only the answer may have been lost.
@@ -766,12 +837,15 @@ function withUserMessage(timeline: Timeline, { id, body, attachments = [] }: Mes
     (item) => item.kind === 'user' && item.messageId === null && isSame(item, { body, attachments }),
   );
   if (optimistic) {
-    return patchUser(timeline, optimistic.key, { attachments, delivery: 'sent', error: null, messageId: id });
+    return patchUser(timeline, optimistic.key, {
+      ...{ attachments, about, turnId },
+      ...{ delivery: 'sent', error: null, messageId: id },
+    });
   }
   return insert(timeline, {
     kind: 'user',
     key: `message:${id}`,
-    ...{ body, attachments },
+    ...{ body, attachments, about, turnId },
     messageId: id,
     idempotencyKey: null,
     delivery: 'sent',
@@ -930,6 +1004,12 @@ const patchTurn = (timeline: Timeline, id: string, change: Omit<Turn, 'id' | 'st
   Object.keys(change).length === 0
     ? timeline
     : { ...timeline, turns: timeline.turns.map((turn) => (turn.id === id ? { ...turn, ...change } : turn)) };
+
+/** The next message wants something else than the turn that runs was started with. */
+function outdated(timeline: Timeline): Timeline {
+  const turn = activeTurn(timeline);
+  return turn ? patchTurn(timeline, turn.id, { outdated: true }) : timeline;
+}
 
 /** Nothing of a turn stays unfinished once the turn is over. */
 function endTurn(timeline: Timeline, id: string, status: TurnStatus, cost?: TurnCost): Timeline {

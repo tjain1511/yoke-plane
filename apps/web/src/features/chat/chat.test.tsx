@@ -977,7 +977,6 @@ describe('turns', () => {
   it('can be stopped', async () => {
     const { server, stream, user } = await openChat({ activeTurn: { id: TURN, status: 'running' } });
     server.on(`POST ${path}/turns/${TURN}/interrupt`, () => new Response(null, { status: 202 }));
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     expect(server.callsTo(`POST ${path}/turns/${TURN}/interrupt`)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('aria-busy', 'true');
@@ -2308,7 +2307,6 @@ describe('what runs next to the agent', () => {
     await user.click(screen.getByRole('button', { name: '1 subagent · 1 background task' }));
     const panel = screen.getByRole('dialog', { name: 'Activity in this session' });
     expect(panel).toHaveTextContent('Main agentAnswered, waits for 1 subagent');
-    expect(within(panel).getByText(/ends background tasks/)).toBeInTheDocument();
     // Only what the harness can stop by itself.
     expect(within(panel).queryByRole('button', { name: 'Stop Look' })).toBeNull();
     await user.click(within(panel).getByRole('button', { name: 'Stop pnpm dev' }));
@@ -2316,9 +2314,9 @@ describe('what runs next to the agent', () => {
     stream.send(is('c', { ...command, stopping: true }));
     expect(within(panel).getByText('Stopping')).toBeInTheDocument();
     stream.send(is('c', { ...command, ...ended, status: 'cancelled', ending: 'stopped_by_user' }));
-    expect(
-      within(within(panel).getByRole('list', { name: 'Ended' })).getByText('Stopped'),
-    ).toBeInTheDocument();
+    // It is gone from here. The conversation says how it ended.
+    expect(within(panel).queryByText('pnpm dev')).toBeNull();
+    expect(cardOf(/^Background task: pnpm dev/)).toHaveTextContent('Stopped');
     expect(await axeViolations(container)).toEqual([]);
 
     // To its place in the conversation.
@@ -2331,28 +2329,47 @@ describe('what runs next to the agent', () => {
     expect(screen.queryByRole('button', { name: /^1 / })).toBeNull();
   });
 
-  it('does not keep the next message back once the agent has answered', async () => {
-    const state = (state: 'waiting' | 'working'): StoredSessionEvent => ({
-      ...{ v: 1, type: 'agent.state', turnId: TURN, state },
-    });
-    const { server, stream, user } = await running(is('c', command));
+  const agentIs = (state: 'waiting' | 'working'): StoredSessionEvent => ({
+    ...{ v: 1, type: 'agent.state', turnId: TURN, state },
+  });
+  const INTERRUPT = `POST ${path}/turns/${TURN}/interrupt`;
+
+  it('goes on whatever is sent, and nothing asks about it', async () => {
+    const { server, stream, user } = await running(is('c', command), is('a', { title: 'Look' }));
     const input = screen.getByRole('textbox', { name: 'Message' });
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-    stream.send(state('waiting'));
-    expect(input).toHaveAccessibleDescription('Your message ends the background tasks');
-    stream.send(is('a', { title: 'Look' }));
-    expect(input).toHaveAccessibleDescription('Your message waits for the subagents');
-    stream.send(state('working'));
-    expect(input).toHaveAccessibleDescription(/^It can be sent when the agent is done/);
-    stream.send(state('waiting'));
+    expect(input).toHaveAccessibleDescription('The agent gets this when it is done');
+    stream.send(agentIs('waiting'));
+    expect(input).toHaveAccessibleDescription('The agent gets this now, and what runs goes on');
     server.on(MESSAGES, () => Response.json({ messageId: uuid(120), turnId: uuid(2) }, { status: 202 }));
     await user.type(input, 'Go on{Enter}');
     expect(server.callsTo(MESSAGES)).toHaveLength(1);
-    // One waits now, and the turn of the subagent can still be stopped.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    stream.send({ v: 1, type: 'turn.joined', turnId: uuid(2), into: TURN });
+    expect(screen.getByRole('button', { name: '1 subagent · 1 background task' })).toBeInTheDocument();
+    // There is no agent to stop. Each of the others has its own button.
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('goes on when the agent is stopped', async () => {
+    const { server, stream, user } = await running(is('c', command));
+    server.on(INTERRUPT, () => Response.json({}, { status: 202 }));
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(server.callsTo(INTERRUPT).map(({ body }) => body)).toEqual([{ keepBackground: true }]);
+    stream.send({ ...agentIs('waiting'), stopped: true } as StoredSessionEvent);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.getByRole('button', { name: '1 background task' })).toBeInTheDocument();
+  });
+
+  it('closes its list with the last of it, and leaves the person at the message', async () => {
+    const { stream, user } = await running(is('c', command), agentIs('waiting'));
+    await user.click(screen.getByRole('button', { name: '1 background task' }));
+    expect(screen.getByRole('dialog', { name: 'Activity in this session' })).toBeInTheDocument();
+    stream.send(is('c', { ...command, ...ended }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus();
     });
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
   });
 
   it('cannot be stopped by somebody who only reads', async () => {
@@ -2364,5 +2381,100 @@ describe('what runs next to the agent', () => {
     });
     fireEvent.click(cardOf(/^Background task/));
     expect(screen.queryByRole('button', { name: 'Stop pnpm dev' })).toBeNull();
+  });
+});
+
+describe('a message that waits for the agent', () => {
+  const waiting = uuid(2);
+  const open = async () => {
+    const opened = await openChat({
+      messages: [message(1, 'user', 'Hi')],
+      activeTurn: { id: TURN, status: 'running' },
+    });
+    opened.stream.send({
+      ...{ v: 1, type: 'message.created' },
+      message: { ...message(2, 'user', 'Look at the tests too'), turnId: waiting },
+    });
+    return opened;
+  };
+
+  it('can be given to it now', async () => {
+    const { server, stream, user } = await open();
+    const now = `POST ${path}/turns/${waiting}/send-now`;
+    server.on(now, () => Response.json({}, { status: 202 }));
+    await user.click(await screen.findByRole('button', { name: 'Send now' }));
+    expect(server.callsTo(now)).toHaveLength(1);
+    stream.send({ v: 1, type: 'turn.hurried', turnId: waiting });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull();
+    });
+  });
+
+  it('can be taken back', async () => {
+    const { server, user } = await open();
+    const back = `POST ${path}/turns/${waiting}/interrupt`;
+    server.on(back, () => Response.json({}, { status: 202 }));
+    await user.click(await screen.findByRole('button', { name: 'Take back' }));
+    expect(server.callsTo(back)).toHaveLength(1);
+  });
+});
+
+describe('questions of an agent', () => {
+  const questions = [
+    {
+      ...{ id: 'db', header: 'Store', question: 'Which database?', multiple: false },
+      options: [
+        { label: 'PostgreSQL', description: 'Runs already' },
+        { label: 'SQLite', description: null },
+      ],
+    },
+    {
+      ...{ id: 'os', header: null, question: 'Which systems?', multiple: true },
+      options: [
+        { label: 'Linux', description: null },
+        { label: 'macOS', description: null },
+      ],
+    },
+  ];
+  const asked: Approval = { ...approval, source: 'harness', tool: 'ask', arguments: {}, questions };
+  const ask: StoredSessionEvent = { v: 1, type: 'approval.required', turnId: TURN, approval: asked };
+  const open = (role: Role = 'member') =>
+    openChat({
+      role,
+      events: [started, ask],
+      pendingApprovals: [asked],
+      activeTurn: { id: TURN, status: 'awaiting_approval' },
+    });
+
+  it('are a form with the answers to choose, and room for another', async () => {
+    const { server, stream, user } = await open();
+    server.on(APPROVE, () => Response.json(asked));
+    const card = screen.getByRole('group', { name: 'The agent asks you' });
+    const form = within(card);
+    expect(form.getByRole('button', { name: 'Answer' })).toBeDisabled();
+    expect(await axeViolations(card)).toEqual([]);
+    await user.click(form.getByRole('radio', { name: 'SQLite' }));
+    await user.click(form.getByRole('checkbox', { name: 'Linux' }));
+    await user.type(form.getAllByRole('textbox', { name: 'Your own answer' })[1] ?? card, 'BSD');
+    await user.click(form.getByRole('button', { name: 'Answer' }));
+    const answers = { db: ['SQLite'], os: ['Linux', 'BSD'] };
+    expect(server.callsTo(APPROVE).map(({ body }) => body)).toEqual([{ decision: 'allow', answers }]);
+    const resolved: Approval = { ...asked, status: 'allowed', answers, answeredAt: asked.expiresAt };
+    stream.send({ v: 1, type: 'approval.resolved', turnId: TURN, approval: resolved });
+    expect(await screen.findByText('Linux, BSD')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
+  });
+
+  it('can be left without an answer', async () => {
+    const { server, user } = await open();
+    server.on(APPROVE, () => Response.json(asked));
+    await user.click(screen.getByRole('button', { name: 'Go on without an answer' }));
+    expect(server.callsTo(APPROVE).map(({ body }) => body)).toEqual([{ decision: 'deny' }]);
+  });
+
+  it('are only shown to somebody who reads', async () => {
+    await open('viewer');
+    expect(screen.getByText('Which database?')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
   });
 });

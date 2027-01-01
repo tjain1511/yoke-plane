@@ -598,19 +598,23 @@ describe('what runs next to the main agent', () => {
     expect((await api.audit()).some(({ action }) => action === 'activity.stop')).toBe(true);
   });
 
-  it('makes the next message wait for subagents, but not for commands', async () => {
+  it('lets the next message wait for nothing that runs, and ends nothing for it', async () => {
     const { sessionId } = await running();
     const first = await send(
       sessionId,
-      [agent('Look', { wait: 0.6 }, 'seen'), command('pnpm dev', 600)].join('\n'),
+      [agent('Look', { wait: 2 }, 'seen'), command('pnpm dev', 600)].join('\n'),
     );
     await waiting(first);
-    const second = await send(sessionId, 'next');
-    await turnStatus(second, 'completed');
-    const { activities } = (await watch(sessionId)).snapshot;
-    const by = (id: string) => activities.find((activity) => activity.turnId === first && activity.id === id);
-    expect(by('agent-1')).toMatchObject({ status: 'completed', result: 'seen' });
-    expect(by('command-2')).toMatchObject({ status: 'cancelled', ending: 'next_message' });
+    const message = { body: 'next', model: 'fake-deep' };
+    const { body } = await member.post<{ turnId: string }>(path(sessionId, 'messages'), message);
+    await notifyMachine(api, await currentMachine(api, sessionId));
+    await turnStatus(body.turnId, 'joined');
+    const activities = async () => (await watch(sessionId)).snapshot.activities;
+    expect((await activities()).map(({ status }) => status)).toEqual(['running', 'running']);
+    const by = async (id: string) => (await activities()).find((activity) => activity.id === id);
+    await until(async () => (await by('agent-1'))?.status === 'completed', 'the subagent');
+    expect(await by('agent-1')).toMatchObject({ ending: 'finished', result: 'seen' });
+    expect((await by('command-2'))?.status).toBe('running');
   });
 
   it('says which subagent asks, and ends everything with an interrupted turn', async () => {
@@ -644,7 +648,6 @@ describe('what runs next to the main agent', () => {
     client.event(turnId, 3, { type: 'turn.completed', ok: true, denied: [] });
     await client.next('turn.start', 2);
     expect(client.received.map(({ type }) => type)).not.toContain('activity.stop');
-    expect(client.received.map(({ type }) => type)).not.toContain('turn.finish');
     const { activities } = (await watch(sessionId)).snapshot;
     expect(activities).toMatchObject([{ id: 'a', status: 'cancelled', ending: 'turn_ended' }]);
   });

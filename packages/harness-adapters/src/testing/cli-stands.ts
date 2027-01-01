@@ -21,6 +21,8 @@ export interface Stand {
 export type Call =
   | { open: string; path: string }
   | { run: string }
+  /** A command that the agent does not wait for. */
+  | { background: string }
   | { marker: string }
   /** The tool of the server of the synthetic plugin. */
   | { stamp: string };
@@ -46,9 +48,14 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
         ? { tool: 'Skill', args: { skill: call.open } }
         : 'run' in call
           ? { tool: 'Bash', args: { command: call.run, description: 'test' } }
-          : 'stamp' in call
-            ? { tool: 'mcp__plugin_demo_srv__stamp', args: { text: call.stamp } }
-            : { tool: 'mcp__yoke__echo_marker', args: { marker: call.marker } },
+          : 'background' in call
+            ? {
+                tool: 'Bash',
+                args: { command: call.background, description: 'test', run_in_background: true },
+              }
+            : 'stamp' in call
+              ? { tool: 'mcp__plugin_demo_srv__stamp', args: { text: call.stamp } }
+              : { tool: 'mcp__yoke__echo_marker', args: { marker: call.marker } },
     );
     const model = new ModelStub('anthropic', next);
     const url = await model.start();
@@ -61,22 +68,24 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
     };
   },
   codex: async () => {
-    const shell = (cmd: string): StubPart => ({
+    const shell = (cmd: string, more: object = {}): StubPart => ({
       tool: 'exec',
-      script: `const r = await tools.exec_command({cmd: ${JSON.stringify(cmd)}}); text(r.output)`,
+      script: `const r = await tools.exec_command(${JSON.stringify({ cmd, ...more })}); text(r.output)`,
     });
     const { plan, next } = script((call) =>
       'open' in call
         ? shell(`cat ${call.path}`)
         : 'run' in call
           ? shell(call.run)
-          : {
-              tool: 'exec',
-              script:
-                'stamp' in call
-                  ? `text(await tools.mcp__plugin_demo_srv__stamp(${JSON.stringify({ text: call.stamp })}))`
-                  : `text(await tools.mcp__yoke__echo_marker(${JSON.stringify({ marker: call.marker })}))`,
-            },
+          : 'background' in call
+            ? shell(call.background, { yield_time_ms: 500 })
+            : {
+                tool: 'exec',
+                script:
+                  'stamp' in call
+                    ? `text(await tools.mcp__plugin_demo_srv__stamp(${JSON.stringify({ text: call.stamp })}))`
+                    : `text(await tools.mcp__yoke__echo_marker(${JSON.stringify({ marker: call.marker })}))`,
+              },
     );
     const model = new ModelStub('openai', next);
     const url = await model.start();
@@ -92,19 +101,23 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
   antigravity: async () => {
     const model = new GeminiStub();
     const call = (name: string, args: object) => ({ functionCall: { name, args } }) as GeminiPart;
+    const command = (CommandLine: string, WaitMsBeforeAsync: number) =>
+      call('run_command', { CommandLine, WaitMsBeforeAsync, toolSummary: 'test' });
     const toPart = (planned: Call) =>
       'open' in planned
         ? call('read_file', { Path: planned.path })
         : 'run' in planned
-          ? call('run_command', { CommandLine: planned.run, WaitMsBeforeAsync: 5_000, toolSummary: 'test' })
-          : call('call_mcp_tool', {
-              ...('stamp' in planned
-                ? {
-                    ...{ ServerName: 'plugin_demo_srv', ToolName: 'stamp' },
-                    Arguments: { text: planned.stamp },
-                  }
-                : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),
-            });
+          ? command(planned.run, 5_000)
+          : 'background' in planned
+            ? command(planned.background, 500)
+            : call('call_mcp_tool', {
+                ...('stamp' in planned
+                  ? {
+                      ...{ ServerName: 'plugin_demo_srv', ToolName: 'stamp' },
+                      Arguments: { text: planned.stamp },
+                    }
+                  : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),
+              });
     return {
       ...{ adapter: createAntigravityHarness(), directory: '.gemini/config/skills', sent: model.requests },
       secretEnv: { GEMINI_API_KEY: KEY, GOOGLE_GEMINI_BASE_URL: await model.start() },

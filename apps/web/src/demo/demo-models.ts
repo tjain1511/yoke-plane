@@ -29,6 +29,7 @@ const view = (
   modes: (['auto', 'ask', 'plan'] as const).map((mode) => ({ mode, allowed: true, reason: null })),
   defaultMode: 'auto',
   liveApproval: true,
+  background: { messages: true, keepsBackground: true },
   images: { accepted: true, allowed: true, maxBytes: 5 * 1024 * 1024, maxPerMessage: 6 },
   ...change,
 });
@@ -110,6 +111,7 @@ export const harnessModels = (): HarnessModelsView[] => [
     ],
     {
       testedWith: '1.6.6',
+      background: { messages: true, keepsBackground: false },
       defaultEfforts: ['low', 'high'],
     },
   ),

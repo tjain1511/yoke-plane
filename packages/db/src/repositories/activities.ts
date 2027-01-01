@@ -1,9 +1,9 @@
 import type { Activity } from '@yoke/contracts';
 import { endActivity, type TurnOver } from '@yoke/domain';
-import type { Selectable } from 'kysely';
+import { type Selectable, sql } from 'kysely';
 import type { Database } from '../schema.ts';
-import type { TenantScope, Trx } from '../tenancy.ts';
-import { toJson } from '../values.ts';
+import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
+import { newId, storableText, toJson } from '../values.ts';
 import { appendEvent } from './events.ts';
 
 const toActivity = (row: Pick<Selectable<Database['session_activities']>, 'activity'>): Activity =>
@@ -137,4 +137,112 @@ export async function markActivityStopDelivered(
     .where('turn_id', '=', turnId)
     .where('id', '=', id)
     .execute();
+}
+
+/** What is looked at when somebody wants to know what an agent said or a command printed. */
+const LAST_EVENTS = 40;
+
+/** What an agent said and was told, in order, or the end of what a command printed. */
+export async function readActivityTexts(
+  trx: Trx,
+  tenant: TenantScope,
+  { sessionId, turnId, id }: { sessionId: string; turnId: string; id: string },
+): Promise<string[]> {
+  const rows = await trx
+    .selectFrom('events')
+    .select('payload')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('session_id', '=', sessionId)
+    .where('turn_id', '=', turnId)
+    .where('type', 'in', ['activity.message', 'activity.output'])
+    .where(sql<string>`payload ->> 'activityId'`, '=', id)
+    .orderBy('seq', 'desc')
+    .limit(LAST_EVENTS)
+    .execute();
+  const events = rows.map(({ payload }) => payload);
+  const printed = events.find((event) => event.type === 'activity.output');
+  if (printed) return [printed.tail];
+  return events
+    .flatMap((event) => {
+      if (event.type !== 'activity.message') return [];
+      return [event.from === 'person' ? `(The person told it: ${event.text})` : event.text];
+    })
+    .reverse();
+}
+
+/** Keeps what a person writes to an agent until its runtime has it. */
+export async function createActivityMessage(
+  trx: Trx,
+  tenant: TenantContext,
+  input: { sessionId: string; turnId: string; activityId: string; body: string; now: Date },
+): Promise<void> {
+  await trx
+    .insertInto('activity_messages')
+    .values({
+      id: newId(),
+      organization_id: tenant.organizationId,
+      session_id: input.sessionId,
+      turn_id: input.turnId,
+      activity_id: input.activityId,
+      body: storableText(input.body),
+      sent_by: tenant.userId,
+      created_at: input.now,
+    })
+    .execute();
+}
+
+/** What agents that run were written, in order. After a reconnect pass `redeliver`. */
+export async function listDueActivityMessages(
+  trx: Trx,
+  tenant: TenantScope,
+  query: { sessionId: string; generation: number; redeliver: boolean },
+): Promise<{ id: string; turnId: string; activityId: string; body: string }[]> {
+  const rows = await trx
+    .selectFrom('activity_messages as message')
+    .innerJoin('turns', 'turns.id', 'message.turn_id')
+    .select(['message.id', 'message.turn_id', 'message.activity_id', 'message.body'])
+    .where('message.organization_id', '=', tenant.organizationId)
+    .where('message.session_id', '=', query.sessionId)
+    .where('turns.generation', '=', query.generation)
+    .where('turns.status', 'in', ['dispatched', 'running', 'awaiting_approval'])
+    .$if(!query.redeliver, (qb) => qb.where('message.delivered_at', 'is', null))
+    .orderBy('message.id')
+    .execute();
+  return rows.map((row) => ({
+    id: row.id,
+    turnId: row.turn_id,
+    activityId: row.activity_id,
+    body: row.body,
+  }));
+}
+
+export async function markActivityMessageDelivered(
+  trx: Trx,
+  tenant: TenantScope,
+  { id, now }: { id: string; now: Date },
+): Promise<void> {
+  await trx
+    .updateTable('activity_messages')
+    .set({ delivered_at: now })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', id)
+    .execute();
+}
+
+/** What runs in one turn, the newest first. */
+export async function listRunningActivities(
+  trx: Trx,
+  tenant: TenantScope,
+  turnId: string,
+): Promise<Activity[]> {
+  const rows = await trx
+    .selectFrom('session_activities')
+    .select('activity')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('turn_id', '=', turnId)
+    .where('status', '=', 'running')
+    .orderBy('updated_at', 'desc')
+    .orderBy('id')
+    .execute();
+  return rows.map(toActivity);
 }

@@ -46,7 +46,7 @@ Before, there were a column "Session details" and, beside it, a panel "Workspace
 | Repositories: name, branch, clone | – | Overview, below Agent | It is what the session is about |
 | Section without a repository | – | Overview → Repositories → Add repository | The first repository and later ones start in the same place |
 | "Git reaches these repositories only" | – | Details | A fact about rights, not about the work |
-| Activity: subagents and background tasks | Cards in the conversation, line above the composer | Overview → Background, first | They are work that somebody may want to follow or end while the conversation goes on. Gone when nothing runs and nothing ended lately |
+| Activity: subagents and background tasks | Cards in the conversation, line above the composer | Overview → Background, first | They are work that somebody may want to follow or end while the conversation goes on. Only what runs now, and gone when nothing does; what has ended is in the conversation |
 | One agent or command by itself | Its card in the conversation | In place of the Overview, with a way back and an address of its own | An agent: all that it did. A command: its output, which can be followed, copied and downloaded |
 | What an earlier turn left running | – | Overview → Background, as **Left running** | Nobody else knows of it. Ending it asks first |
 | Summary of the changes, commit, push, pull request | Workspace had the same files | Changes, above the files | One place to look and to act |

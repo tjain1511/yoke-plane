@@ -36,6 +36,7 @@ import {
   WorkspaceTask,
 } from './workspace.ts';
 import { MAX_SESSION_PLUGINS, TurnPlugin } from './plugins.ts';
+import { AgentAnswers } from './questions.ts';
 import { MAX_SESSION_SKILLS, TurnSkill } from './skills.ts';
 
 /**
@@ -62,6 +63,14 @@ export const ToolRule = z.object({
   effect: ToolEffect,
 });
 export type ToolRule = z.infer<typeof ToolRule>;
+
+/** What an agent uses from one message on. */
+export const AgentChoice = z.object({
+  ...ModelChoice.shape,
+  permissionMode: PermissionMode,
+  toolRules: z.array(ToolRule),
+});
+export type AgentChoice = z.infer<typeof AgentChoice>;
 
 export const RestoreContext = z.object({
   /**
@@ -119,11 +128,6 @@ export const TurnStart = z.object({
   skills: z.array(TurnSkill).max(MAX_SESSION_SKILLS).optional(),
   /** All plugins of this turn, by the same rules: fetched with `plugin.request`. */
   plugins: z.array(TurnPlugin).max(MAX_SESSION_PLUGINS).optional(),
-  /**
-   * How long commands may keep the turn open once nothing else in it runs. Missing: the runtime's own
-   * limit.
-   */
-  backgroundSeconds: z.number().int().nonnegative().optional(),
   /**
    * The control plane takes `workspace.report` after the turn, and files up to this size as artifacts. Null:
    * it keeps none. Only sent to a runtime with `workspace` in its hello.
@@ -314,13 +318,41 @@ export const ControlFrame = z.discriminatedUnion('type', [
     turnId: Id,
     approvalId: z.string(),
     decision: z.enum(['allow', 'deny']),
+    /** Of a question that was allowed. */
+    answers: AgentAnswers.optional(),
   }),
-  z.object({ type: z.literal('turn.interrupt'), turnId: Id }),
+  z.object({
+    type: z.literal('turn.interrupt'),
+    turnId: Id,
+    /**
+     * Only the main agent stops. The turn goes on while anything else runs. Only sent to a runtime with
+     * `messages` in its hello, whose harness can do it.
+     */
+    keepBackground: z.boolean().optional(),
+  }),
   /**
-   * Another message waits. The turn goes on until the main agent and its subagents are done, but then
-   * ends without waiting for commands. Only sent to a runtime with `activities` in its hello.
+   * One more message for a turn that runs. The turn answers `message.taken` once the harness has it; until
+   * then the message still waits for a turn of its own. May be sent again. Only sent to a runtime with
+   * `messages` in its hello.
    */
-  z.object({ type: z.literal('turn.finish'), turnId: Id }),
+  z.object({
+    type: z.literal('turn.message'),
+    turnId: Id,
+    messageId: Id,
+    text: z.string(),
+    /** To fetch with `image.request` for `turnId`, the turn that the message would have had for itself. */
+    images: z.object({ turnId: Id, items: z.array(Attachment) }).optional(),
+    /** What the main agent uses from this message on. */
+    choice: AgentChoice,
+  }),
+  /** What a person writes to one agent of the turn. May be sent again. By the same rule. */
+  z.object({
+    type: z.literal('activity.message'),
+    turnId: Id,
+    activityId: ActivityId,
+    messageId: Id,
+    text: z.string(),
+  }),
   /** Stops this one, and nothing else. Only sent to a runtime with `activities` in its hello. */
   z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
   CredentialsResult,
@@ -355,6 +387,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     plugins: z.boolean().optional(),
     /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
     activities: z.boolean().optional(),
+    /** It takes messages for a turn that runs, and answers to questions. Missing: each message waits. */
+    messages: z.boolean().optional(),
     /** It can clone a repository between turns, and forget one. Missing: the next turn does it. */
     repositories: z.boolean().optional(),
     /**

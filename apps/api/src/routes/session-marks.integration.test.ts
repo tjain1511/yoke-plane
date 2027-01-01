@@ -171,7 +171,7 @@ describe('what a list says about each session', () => {
     await inAcme((trx) => setTurnStatus(trx, api.acme, { turnId, from: 'queued', to: 'dispatched', now }));
     await inAcme((trx) => setTurnStatus(trx, api.acme, { turnId, from: 'dispatched', to: 'running', now }));
     expect(await stateOf()).toBe('working');
-    await inAcme((trx) => setTurnWaiting(trx, api.acme, { turnId, waitingSince: now }));
+    await inAcme((trx) => setTurnWaiting(trx, api.acme, { turnId, waitingSince: now, stopped: false }));
     expect(await stateOf()).toBe('background');
     // The next message waits for the turn at work, which is what counts.
     await api.post(member, session.id, 'and then');

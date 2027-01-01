@@ -50,6 +50,9 @@
 #                       `outputs-asked` (one turn), alone: where the agent saves a file by itself
 #                       `previews-view` (one turn), alone: a page, a film, a table and a tree in Files and
 #                       in Outputs, also after the end; it ends the session and deletes the outputs
+#                       `background` (two turns), alone: a subagent, a long command and a process that is
+#                       left behind, in the panel and stopped there. `background-messages` (four turns),
+#                       alone: three messages while both of them run
 #                       `claude-tools` (one turn), alone: which tools Claude Code offers in a session
 #                       With a git account of the person that is connected already: `repo-connect` (no
 #                       turn), `repo-cwd` (two turns in a public repository), `repo-multi` (two, in
@@ -105,6 +108,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-work.mjs:/visual/hosted-work.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-remote.mjs:/visual/hosted-remote.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-antigravity.mjs:/visual/hosted-antigravity.mjs:ro" \
+    -v "$PWD/e2e/gallery/hosted-background.mjs:/visual/hosted-background.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-desktop.mjs:/visual/hosted-desktop.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-skills.mjs:/visual/hosted-skills.mjs:ro" \
     -v "$PWD/e2e/gallery/hosted-plugins.mjs:/visual/hosted-plugins.mjs:ro" \

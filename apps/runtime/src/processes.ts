@@ -26,6 +26,7 @@ const LEAST_SECRET_CHARS = 6;
 
 interface Found {
   pid: number;
+  parent: number;
   group: number;
   /** In ticks since the system started. */
   startedAt: number;
@@ -55,11 +56,11 @@ function find(pid: number): Found | undefined {
   const stat = read(`/proc/${String(pid)}/stat`);
   // The name before it is in brackets and can hold anything.
   const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-  const [state, , group] = fields;
+  const [state, parent, group] = fields;
   const [user, system, startedAt, pages] = [11, 12, 19, 21].map((index) => Number(fields[index]));
   if (state === undefined || state === 'Z' || state === 'X' || !startedAt) return undefined;
   return {
-    ...{ pid, group: Number(group), startedAt },
+    ...{ pid, parent: Number(parent), group: Number(group), startedAt },
     cpuTicks: (user ?? 0) + (system ?? 0),
     memoryBytes: Math.max(0, pages ?? 0) * PAGE_BYTES,
   };
@@ -145,9 +146,19 @@ export class AgentProcesses {
   readonly #workdir: string;
   readonly #leastAgeMs: number;
 
-  constructor(workdir: string, leastAgeMs = LEAST_AGE_MS) {
+  readonly #isHarness: (pid: number) => boolean;
+
+  constructor(workdir: string, leastAgeMs = LEAST_AGE_MS, isHarness = isHarnessProcess) {
     this.#workdir = workdir;
     this.#leastAgeMs = leastAgeMs;
+    this.#isHarness = isHarness;
+  }
+
+  #isAttached(pid: number): boolean {
+    for (let at: number | undefined = pid; at !== undefined && at > 1; at = find(at)?.parent) {
+      if (this.#isHarness(at)) return true;
+    }
+    return false;
   }
 
   async list(): Promise<MachineProcess[]> {
@@ -181,6 +192,7 @@ export class AgentProcesses {
           cpuPercent: Math.round(used * 100),
           memoryBytes: members.reduce((sum, { memoryBytes }) => sum + memoryBytes, 0),
           ports: [...new Set(open)].sort((a, b) => a - b).slice(0, 50),
+          attached: this.#isAttached(head.pid),
         },
       ];
     });
