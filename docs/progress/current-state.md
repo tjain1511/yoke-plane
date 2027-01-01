@@ -148,6 +148,22 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-02 · Tests that failed now and then
+
+Among the last 200 runs in GitHub Actions. Each repaired test then ran 50 times or more on a runner there, two to five at once (runs 53175759238 and 53184224861). All component tests of the web app passed 24 times, three at once.
+
+| Test | Failed | Cause | Repaired in |
+| --- | --- | --- | --- |
+| A terminal and a page of a port: when it was connected | 4 | The browser could use access before the audit log had it | the product |
+| The gateway file, which hung at its end | 2 | Shutdown waited without a limit for a connection that never sent a request | the product |
+| A one-time SSH name after names were off | only under load | A refused name was good again when names came back soon | the product |
+| The idle clock of a machine | only under load | Five missed checks of 50 ms ended the terminal | the product, a limit of its own |
+| SSH keys | 1 | One key of about 280 from ssh2 cannot be read | the test |
+| "You signed in" after a vendor sign-in | 1 | The text is there twice for a moment | the test |
+| The distance of a machine | seen on a computer | A fixed wait against a measured time | the test |
+| The first test of a file that opens pages | seen on a computer | The code of the page was loaded while the test waited | the test |
+| Undo after archiving, in the sidebar | 4 of 24 under load | Clicked before the message could be clicked | the test |
+
 ### 2027-01-01 · What was promised, with real models
 
 On the hosted installation at `08f6dc4`, with Haiku 5.5, `gpt-6-luna` and Gemini 4 Hydrogen, at Daytona unless it says otherwise. The names are steps of `e2e/hosted-live.sh`.
