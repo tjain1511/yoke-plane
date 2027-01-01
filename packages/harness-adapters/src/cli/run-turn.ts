@@ -3,7 +3,7 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import type { HarnessEvent } from '@yoke/contracts';
 import type { TurnInput } from '../adapter.ts';
 import { cleanEnv, pathWith } from '../clean-env.ts';
-import { INTERRUPTED, TurnInterruptedError, type TurnControl } from '../control.ts';
+import { INTERRUPTED, type LateMessage, TurnInterruptedError, type TurnControl } from '../control.ts';
 import { ChildCommands } from './child-commands.ts';
 import { EventQueue } from './event-queue.ts';
 import { HookRelay } from './hook-relay.ts';
@@ -26,6 +26,9 @@ const ASIDE_TIMEOUT_MS = 30_000;
 const execute = promisify(execFile);
 /** For a control plane that does not say how long commands may keep a turn open. */
 const BACKGROUND_LIMIT_MS = 30 * 60_000;
+
+/** What the main agent comes to when it alone was stopped. */
+export const PAUSED: Outcome = { ok: false, error: INTERRUPTED };
 
 /** How a harness is signed in for one turn. */
 export interface Login {
@@ -57,6 +60,12 @@ export interface TurnProtocol {
   onMessage(message: JsonObject): void;
   /** Asks the CLI to stop. If it does not confirm in time it is ended. */
   interrupt(): void;
+  /** Gives the main agent a message while the turn runs. Calls `taken` once the CLI has it. */
+  message?(message: LateMessage, taken: () => void): void;
+  /** The same for one of the agents that were started with `takesMessages`. */
+  messageActivity?(activityId: string, text: string): void;
+  /** Stops the main agent alone. Followed by `activities.answered` with `PAUSED`. */
+  pause?(): void;
   /** The turn is over. For timers of its own. */
   close?(): void;
 }
@@ -218,6 +227,38 @@ export async function* runCliTurn(
 
     protocol = connected;
     control.onRequest(activities);
+    control.onMessage({
+      sendMessage: ({ id, text: body }) => {
+        const key = `message ${id}`;
+        // Whatever it is about to answer, this comes after it.
+        activities.expectFollowUp(key);
+        void (async () => {
+          const extra = await hooks.beforeLateMessage(body);
+          if (end.event) return;
+          if (extra === undefined) {
+            // In a turn of its own it is refused, which says so.
+            activities.followedUp(key);
+            return;
+          }
+          const command = usedCommand(body, turn, kind);
+          if (command) output.commandUsed(command.command);
+          const text = [...extra, command?.text ?? body].join('\n\n');
+          activities.working();
+          connected.message?.({ id, text }, () => {
+            output.messageTaken(id);
+            // It may have answered what came before in the meantime.
+            activities.working();
+            activities.followedUp(key);
+          });
+        })().catch(fail);
+      },
+      messageActivity: (activityId, { text: body }) => {
+        if (activities.has(activityId)) connected.messageActivity?.(activityId, body);
+      },
+      pause: () => {
+        connected.pause?.();
+      },
+    });
     onAbort = () => {
       connected.interrupt();
       forceTimer = setTimeout(() => {

@@ -16,6 +16,7 @@ import {
   SessionRepository,
 } from './git.ts';
 import { ModelChoice, TurnChoice } from './models.ts';
+import { AgentQuestions } from './questions.ts';
 import { PermissionMode } from './modes.ts';
 import {
   Approval,
@@ -122,8 +123,19 @@ export const HarnessEvent = z.discriminatedUnion('type', [
     server: z.string(),
     tool: z.string(),
     args: z.unknown(),
+    /** It is no permission that is wanted, but answers. The call waits for them. */
+    questions: AgentQuestions.optional(),
     ...byActivity,
   }),
+  /** The agent asked and does not wait: whatever a person writes next is the answer. */
+  z.object({
+    type: z.literal('question.asked'),
+    callId: z.string(),
+    questions: AgentQuestions,
+    ...byActivity,
+  }),
+  /** The harness has the message of a `turn.message`, and answers it in this turn. */
+  z.object({ type: z.literal('message.taken'), messageId: Id }),
   ...ActivityHarnessEvent.options,
   z.object({
     type: z.literal('turn.completed'),
@@ -183,9 +195,24 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
   z.object({ ...turn, type: z.literal('hook.ran'), ...HookRun.shape }),
   z.object({ ...turn, type: z.literal('approval.required'), approval: Approval }),
   z.object({ ...turn, type: z.literal('approval.resolved'), approval: Approval }),
+  /** The agent asked and did not wait. The next message of a person is the answer. */
+  z.object({
+    ...turn,
+    type: z.literal('question.asked'),
+    callId: z.string(),
+    questions: AgentQuestions,
+    ...byActivity,
+  }),
   /** An activity started, was asked to stop or ended. The whole of it, instead of what was known. */
   z.object({ ...turn, type: z.literal('activity.updated'), activity: Activity }),
-  z.object({ ...turn, type: z.literal('activity.message'), activityId: ActivityId, text: z.string() }),
+  z.object({
+    ...turn,
+    type: z.literal('activity.message'),
+    activityId: ActivityId,
+    text: z.string(),
+    /** Missing: the agent itself. */
+    from: z.literal('person').optional(),
+  }),
   /** The newest output of a command, instead of the one before. */
   z.object({
     ...turn,
@@ -202,7 +229,17 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
     at: Timestamp,
   }),
   /** `waiting`: the main agent has answered, and something in the background still runs. */
-  z.object({ ...turn, type: z.literal('agent.state'), state: z.enum(['working', 'waiting']) }),
+  z.object({
+    ...turn,
+    type: z.literal('agent.state'),
+    state: z.enum(['working', 'waiting']),
+    /** It did not answer: a person stopped it, and nothing else. */
+    stopped: z.boolean().optional(),
+  }),
+  /** A person wants this message, which waits for its own turn, to be read in the one that runs. */
+  z.object({ ...turn, type: z.literal('turn.hurried') }),
+  /** The message of this turn went to the agent while another turn ran, which has the answer. */
+  z.object({ ...turn, type: z.literal('turn.joined'), into: Id }),
   /** With what it was started. Missing in older events. */
   z.object({ ...turn, type: z.literal('turn.started'), ...TurnChoice.partial().shape }),
   /** The model that the harness says it uses for the turn. The last one counts. */

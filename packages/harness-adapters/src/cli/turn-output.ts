@@ -3,6 +3,8 @@ import {
   type ActivityProgress,
   type ActivityStart,
   activityText,
+  type AgentAnswers,
+  type AgentQuestion,
   type HarnessEvent,
   type HookRun,
   type LimitHit,
@@ -212,6 +214,29 @@ export class TurnOutput {
     return decision === 'allow' ? { allow: true } : this.refuse(call, DECLINED_BY_USER);
   }
 
+  /** The call wants answers of a person, and waits. Undefined: nobody gave any. Rejects like `authorize`. */
+  async ask(call: ToolCall, questions: AgentQuestion[]): Promise<AgentAnswers | undefined> {
+    this.toolRequested(call);
+    const approvalId = `${this.#turn.turnId}:${call.callId}:${String(++this.#approvals)}`;
+    this.#emit({ type: 'approval.required', approvalId, ...shown(call), questions });
+    const { decision, answers = {} } = await this.#control.waitForAnswer(approvalId);
+    return decision === 'allow' ? answers : undefined;
+  }
+
+  /** The agent asked, and the next message of a person is the answer. */
+  questionAsked(callId: string, questions: AgentQuestion[], activityId?: string): void {
+    if (activityId === undefined) this.#settleMessage(false);
+    const by = activityId !== undefined && { activityId };
+    this.#emit({ type: 'question.asked', callId, questions, ...by });
+  }
+
+  /** The main agent has a message that came while it worked. What it says from now on is also about that. */
+  messageTaken(messageId: string): void {
+    this.#settleMessage(false);
+    this.#streamDelta(this.#secrets.flush());
+    this.#queue.push({ type: 'message.taken', messageId });
+  }
+
   refuse(call: Omit<ToolCall, 'args'>, reason: string): Verdict {
     this.#refusals.set(call.callId, { name: `${call.server}/${call.tool}`, reason });
     return { allow: false, reason };
@@ -262,11 +287,12 @@ export class TurnOutput {
     this.#queue.push({ type: 'activity.ended', activityId, ...end, result: safe });
   }
 
-  state(state: 'working' | 'waiting'): void {
+  /** `stopped`: it has nothing to do because a person stopped it. */
+  state(state: 'working' | 'waiting', stopped = false): void {
     if (state === this.#state) return;
     this.#state = state;
     if (state === 'working') this.#messages = 0;
-    this.#emit({ type: 'agent.state', state });
+    this.#emit({ type: 'agent.state', state, ...(stopped && { stopped }) });
   }
 
   /** What the main agent said last is an answer. It may still go on later, and answer again. */

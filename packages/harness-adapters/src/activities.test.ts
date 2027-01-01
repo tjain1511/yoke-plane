@@ -536,7 +536,7 @@ describe('antigravity', () => {
       ]
     `);
     const agent = started(events)[0];
-    expect(agent).toMatchObject({ reports: 'progress', stoppable: false });
+    expect(agent).toMatchObject({ reports: 'progress', stoppable: true, takesMessages: true });
     const asked = events.find((event) => event.type === 'approval.required');
     expect(asked).toMatchObject({ tool: 'run_command', activityId: agent?.id });
     // One card for the call, although the CLI has two names for it.

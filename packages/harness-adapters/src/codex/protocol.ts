@@ -1,9 +1,9 @@
-import type { ModelUsage } from '@yoke/contracts';
+import type { AgentQuestion, ModelUsage } from '@yoke/contracts';
 import { z } from 'zod';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { OutputBuffer } from '../cli/file-tail.ts';
 import { shownCommand } from '../cli/reading.ts';
-import type { TurnIo, TurnProtocol } from '../cli/run-turn.ts';
+import { PAUSED, type TurnIo, type TurnProtocol } from '../cli/run-turn.ts';
 import type { ToolCall, ToolResult, Verdict } from '../cli/turn-output.ts';
 import {
   CodexLimits,
@@ -20,7 +20,16 @@ const SERVER = 'codex';
 const OUTPUT_CHARS = 512 * 1024;
 
 const Item = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('agentMessage'), id: z.string(), text: z.string() }),
+  z.object({
+    type: z.literal('agentMessage'),
+    id: z.string(),
+    text: z.string(),
+    /** Set when the message asks these. The agent goes on, and takes the next message as the answer. */
+    questions: z
+      .array(z.object({ title: z.string(), options: z.array(z.string()).nullish() }))
+      .nullish()
+      .catch(undefined),
+  }),
   /** What the plan mode proposes. It is not repeated in a message. */
   z.object({ type: z.literal('plan'), id: z.string(), text: z.string() }),
   z.object({
@@ -145,6 +154,14 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
   const changes = new Map<string, unknown>();
   let nextId = 0;
   let active: { threadId: string; turnId: string } | undefined;
+  /** Whether the main agent is at work. */
+  let working = true;
+  let pausing = false;
+  let begun: () => void = () => undefined;
+  /** When the message of the turn is with the agent. */
+  const begins = new Promise<void>((resolve) => {
+    begun = resolve;
+  });
   let mainThread: string | undefined;
   let mainModel: string | null = null;
   const limits = new CodexLimits();
@@ -191,6 +208,8 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     return list.data?.data.find(({ isDefault }) => isDefault)?.model ?? null;
   };
 
+  const say = (words: string): JsonObject[] => [{ type: 'text', text: words, text_elements: [] }];
+
   io.background(async () => {
     await request('initialize', {
       clientInfo: { name: 'yoke-plane', title: 'Yoke Plane', version: '0.0.0' },
@@ -222,7 +241,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     const started = await request('turn/start', {
       threadId: mainThread,
       input: [
-        ...(text === '' && images.length > 0 ? [] : [{ type: 'text', text, text_elements: [] }]),
+        ...(text === '' && images.length > 0 ? [] : say(text)),
         // Codex reads the file itself. An image it cannot read is a sentence in the prompt, not an error.
         ...images.map((path) => ({ type: 'localImage', path })),
       ],
@@ -237,6 +256,7 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         }),
     });
     active = { threadId: mainThread, turnId: TurnResult.parse(started).turn.id };
+    begun();
     if (subscribed) readLimits().catch(() => undefined);
   });
 
@@ -399,6 +419,13 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     }
     if (item.type === 'agentMessage' || item.type === 'plan') {
       agentWentOn(thread);
+      const questions = item.type === 'agentMessage' ? (item.questions ?? []) : [];
+      if (questions.length > 0) {
+        // The text only repeats them.
+        if (completed)
+          output.questionAsked(item.id, questions.map(toQuestion), activityOf(thread)?.activityId);
+        return;
+      }
       if (completed && main) output.message(item.text);
       const agent = agents.get(thread);
       if (completed && agent && !main) {
@@ -465,6 +492,11 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         const event = TurnEvent.safeParse(params);
         if (!event.success) return;
         tokensOf(event.data.threadId).turnId = event.data.turn.id;
+        if (event.data.threadId === mainThread) {
+          active = { threadId: mainThread, turnId: event.data.turn.id };
+          working = true;
+          activities.working();
+        }
         // One that ended can be given something else to do.
         startAgent(event.data.threadId);
         break;
@@ -484,6 +516,13 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
           return;
         }
         const { status, error } = event.data.turn;
+        working = false;
+        if (pausing && status === 'interrupted') {
+          pausing = false;
+          activities.answered(PAUSED);
+          return;
+        }
+        pausing = false;
         // It does not go on by itself when a subagent or a command ends.
         if (status === 'completed') activities.answered({ ok: true });
         else {
@@ -518,8 +557,42 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       if (active) request('turn/interrupt', active).catch(() => undefined);
       else io.signal('SIGTERM');
     },
+    message: ({ text: words }, taken) => {
+      io.background(async () => {
+        await begins;
+        const input = say(words);
+        const { threadId = mainThread, turnId } = active ?? {};
+        const steered =
+          working &&
+          turnId !== undefined &&
+          // Refused when it has just ended.
+          (await request('turn/steer', { threadId, expectedTurnId: turnId, input }).then(
+            () => true,
+            () => false,
+          ));
+        if (!steered) await request('turn/start', { threadId, input });
+        taken();
+      });
+    },
+    // What runs in the background, Codex leaves alone by itself.
+    pause: () => {
+      if (!active || !working) return;
+      pausing = true;
+      request('turn/interrupt', active).catch(() => undefined);
+    },
   };
 }
+
+const toQuestion = (
+  { title, options }: { title: string; options?: string[] | null | undefined },
+  index: number,
+): AgentQuestion => ({
+  id: String(index + 1),
+  header: null,
+  question: title.slice(0, 4_000),
+  options: (options ?? []).slice(0, 50).map((label) => ({ label: label.slice(0, 1_000), description: null })),
+  multiple: false,
+});
 
 const sumOf = (usage: readonly ModelUsage[]): number =>
   usage.reduce(

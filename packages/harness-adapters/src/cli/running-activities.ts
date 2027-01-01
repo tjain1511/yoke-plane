@@ -119,7 +119,7 @@ export class RunningActivities implements ActivityRequests {
     this.#expected.delete(key);
   }
 
-  /** The main agent is done for now. Ends the turn, unless something still runs. */
+  /** The main agent is done for now, or a person stopped it. Ends the turn, unless something still runs. */
   answered(outcome: Outcome): void {
     this.#answer = outcome;
     this.#review();
@@ -192,7 +192,7 @@ export class RunningActivities implements ActivityRequests {
         this.#endAll('time_limit', outcome);
       }, this.#options.limitMs);
     }
-    this.#output.state('waiting');
+    this.#output.state('waiting', !outcome.ok);
   }
 
   #endAll(ending: 'next_message' | 'time_limit', outcome: Outcome): void {

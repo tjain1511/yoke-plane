@@ -32,7 +32,7 @@ async function play(
   }
   return events;
 }
-const line = (kind: 'agent' | 'background', value: object) => `/${kind} ${JSON.stringify(value)}`;
+const line = (kind: 'agent' | 'background' | 'ask', value: object) => `/${kind} ${JSON.stringify(value)}`;
 
 describe('progress', () => {
   beforeEach(() => {
@@ -110,5 +110,56 @@ describe('the scripted harness', () => {
       },
     );
     expect(events.find((event) => event.type === 'activity.ended')).toMatchObject({ status: 'cancelled' });
+  });
+
+  const typesOf = (events: HarnessEvent[]) =>
+    events.flatMap((event) =>
+      event.type === 'message.completed' ? [event.text] : event.type === 'message.taken' ? ['took it'] : [],
+    );
+
+  it('takes a message while an agent runs, and between two steps', async () => {
+    const beside = await play(
+      line('agent', { title: 'Look', do: [{ wait: 1 }, 'one'] }),
+      (event, control) => {
+        if (event.type === 'agent.state' && event.state === 'waiting') {
+          control.sendMessage({ id: 'm1', text: 'And the tests?' });
+        }
+      },
+    );
+    expect(typesOf(beside)).toContain('took it');
+    expect(typesOf(beside).some((text) => text.includes('And the tests?'))).toBe(true);
+    const between = await play('/slow 1\n/slow 1', (event, control) => {
+      if (event.type === 'message.delta') control.sendMessage({ id: 'm1', text: 'And the tests?' });
+    });
+    // In front of what was still to do.
+    expect(typesOf(between).indexOf('took it')).toBe(1);
+    expect(typesOf(between)).toHaveLength(4);
+  });
+
+  it('stops alone, while its agent goes on and hears what a person says', async () => {
+    const events = await play(
+      `${line('agent', { title: 'Look', do: [{ wait: 1 }, 'one', { wait: 1 }, 'two'] })}\n/slow 60`,
+      (event, control) => {
+        if (event.type === 'message.delta') control.pause();
+        if (event.type === 'activity.started') {
+          control.messageActivity(event.activity.id, { id: 'm2', text: 'Be quick' });
+        }
+      },
+    );
+    expect(events).toContainEqual({ type: 'agent.state', state: 'waiting', stopped: true });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'activity.message', text: 'Told: Be quick' }),
+    );
+    expect(events.find((event) => event.type === 'activity.ended')).toMatchObject({ status: 'completed' });
+  });
+
+  it('asks a person, and has the answer', async () => {
+    const ask = line('ask', { question: 'Which colour?', options: ['Red', 'Blue'] });
+    const events = await play(ask, (event, control) => {
+      if (event.type === 'approval.required') {
+        control.resolveApproval(event.approvalId, 'allow', { q1: ['Blue'] });
+      }
+    });
+    expect(typesOf(events)).toEqual(['Answered: Blue']);
   });
 });

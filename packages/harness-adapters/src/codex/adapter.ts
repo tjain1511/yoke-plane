@@ -43,6 +43,7 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
       authModes: ['api_key', 'subscription_stored'],
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
+      background: { messages: true, keepsBackground: true },
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
     }),
     models: () => CODEX_MODELS,

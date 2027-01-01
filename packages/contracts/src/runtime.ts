@@ -35,6 +35,7 @@ import {
   WorkspaceTask,
 } from './workspace.ts';
 import { MAX_SESSION_PLUGINS, TurnPlugin } from './plugins.ts';
+import { AgentAnswers } from './questions.ts';
 import { MAX_SESSION_SKILLS, TurnSkill } from './skills.ts';
 
 /**
@@ -304,8 +305,32 @@ export const ControlFrame = z.discriminatedUnion('type', [
     turnId: Id,
     approvalId: z.string(),
     decision: z.enum(['allow', 'deny']),
+    /** Of a question that was allowed. */
+    answers: AgentAnswers.optional(),
   }),
-  z.object({ type: z.literal('turn.interrupt'), turnId: Id }),
+  z.object({
+    type: z.literal('turn.interrupt'),
+    turnId: Id,
+    /**
+     * Only the main agent stops. The turn goes on while anything else runs. Only sent to a runtime with
+     * `messages` in its hello, whose harness can do it.
+     */
+    keepBackground: z.boolean().optional(),
+  }),
+  /**
+   * One more message for a turn that runs. The turn answers `message.taken` once the harness has it; until
+   * then the message still waits for a turn of its own. May be sent again. Only sent to a runtime with
+   * `messages` in its hello.
+   */
+  z.object({ type: z.literal('turn.message'), turnId: Id, messageId: Id, text: z.string() }),
+  /** What a person writes to one agent of the turn. May be sent again. By the same rule. */
+  z.object({
+    type: z.literal('activity.message'),
+    turnId: Id,
+    activityId: ActivityId,
+    messageId: Id,
+    text: z.string(),
+  }),
   /**
    * Another message waits. The turn goes on until the main agent and its subagents are done, but then
    * ends without waiting for commands. Only sent to a runtime with `activities` in its hello.
@@ -345,6 +370,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     plugins: z.boolean().optional(),
     /** It reports activities and can stop one. Missing: a runtime that ends them with the answer. */
     activities: z.boolean().optional(),
+    /** It takes messages for a turn that runs, and answers to questions. Missing: each message waits. */
+    messages: z.boolean().optional(),
     /** It can clone a repository between turns, and forget one. Missing: the next turn does it. */
     repositories: z.boolean().optional(),
     /**

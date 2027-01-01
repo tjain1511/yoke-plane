@@ -1,4 +1,4 @@
-import type { ModelUsage, ReasoningEffort, ToolRule } from '@yoke/contracts';
+import type { AgentQuestion, ModelUsage, ReasoningEffort, ToolRule } from '@yoke/contracts';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { TurnImage } from '../adapter.ts';
@@ -59,7 +59,23 @@ const Update = z.discriminatedUnion('sessionUpdate', [
     _meta: z.object({ antigravity: z.object({ turnUsage: TurnUsage }) }),
   }),
 ]);
+/** Of a subagent, once it was told something through its own session. */
+const InSession = z.object({ sessionId: z.string() });
 const Permission = z.object({ toolCall: ToolUpdate });
+/** The tool with which it asks a person. It ends the prompt, and takes the next one as the answer. */
+const QUESTIONS = 'ask_question';
+const Questions = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string(),
+        options: z.array(z.string()).max(50).default([]),
+        is_multi_select: z.boolean().default(false),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
 /** A call of a subagent has the conversation of that one in front. */
 const OF_AGENT = /^([0-9a-f-]{36}):(.+)$/;
 const CommandOutput = z.object({
@@ -108,7 +124,13 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
   let session: string | undefined;
   let defaultModel: string | null = null;
   let nextId = 0;
+  /** The prompt that the CLI works on. It answers one at once when another comes. */
   let prompting = false;
+  let latest = 0;
+  /** Subagents whose own session is open. */
+  const opened = new Map<string, Promise<unknown>>();
+  /** One was stopped, of which the CLI tells the main agent nothing: it would wait for ever. */
+  let abandoned = false;
   let declined = false;
   let failure: string | undefined;
   let idleSince = 0;
@@ -125,7 +147,22 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     activities,
     ended,
     findCommand: (line) => io.findCommand(line),
+    stopAgent: (id) => {
+      toAgent(id, () => {
+        io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: id } });
+        abandoned = true;
+        activities.ended(id, { status: 'cancelled', ending: 'stopped', exitCode: null, result: null });
+      });
+    },
   });
+  /** A subagent has a session like any other, which has to be opened before it can be used. */
+  const toAgent = (id: string, act: () => void) => {
+    const place = { sessionId: id, cwd: turn.cwd, mcpServers: [] };
+    const ready = opened.get(id) ?? request('session/resume', place);
+    opened.set(id, ready);
+    // One that cannot be opened goes on as it did.
+    ready.then(act, () => opened.delete(id));
+  };
   /** What the agent goes on about, once a prompt is over. */
   const goesOn = () => {
     idleSince = 0;
@@ -205,13 +242,15 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     readRecords();
     if (!conversations.idle) idleSince = 0;
     // Its words may still be on their way when they are in the record.
-    else if (++idleSince >= 2 && (prompting ? activities.any : session !== undefined)) {
+    else if (++idleSince >= 2 && (prompting ? activities.any || abandoned : session !== undefined)) {
       settleMessage();
       activities.answered({ ok: true });
     }
   }, RECORDS_MS);
 
-  const prompt = async (parts: readonly object[]) => {
+  /** False: another one came before the agent was done with this. */
+  const prompt = async (parts: readonly object[]): Promise<boolean> => {
+    const mine = ++latest;
     conversations.idle = false;
     counted = TurnUsage.parse({});
     declined = false;
@@ -219,8 +258,9 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     try {
       await request('session/prompt', { sessionId: session, prompt: parts });
     } finally {
-      prompting = false;
+      if (mine === latest) prompting = false;
     }
+    if (mine !== latest) return false;
     settleMessage();
     readRecords();
     conversations.endAgents();
@@ -230,7 +270,27 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       output.toolCompleted(id, { ok: true, text: '' });
       calls.delete(id);
     }
+    return true;
   };
+
+  /** What the agent does about a message, until it is done with it or has another one. */
+  const converse = async (parts: readonly object[]) => {
+    let over = await prompt(parts);
+    for (
+      let refusals = 1;
+      over && declined && failure === undefined && refusals < MOST_REFUSALS;
+      refusals++
+    ) {
+      over = await prompt([{ type: 'text', text: GO_ON }]);
+    }
+    if (!over) return;
+    if (failure !== undefined) throw new Error(failure);
+    activities.answered({ ok: true });
+  };
+  let begun: () => void = () => undefined;
+  const begins = new Promise<void>((resolve) => {
+    begun = resolve;
+  });
 
   const run = async () => {
     await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
@@ -262,24 +322,23 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       data: await readFile(path, 'base64'),
     }));
     const text = plainText(turn.text);
-    await prompt([...(await Promise.all(images)), ...(text === '' ? [] : [{ type: 'text', text }])]);
-    for (let refusals = 1; declined && failure === undefined && refusals < MOST_REFUSALS; refusals++) {
-      await prompt([{ type: 'text', text: GO_ON }]);
-    }
-    if (failure !== undefined) throw new Error(failure);
-    activities.answered({ ok: true });
+    const parts = [...(await Promise.all(images)), ...(text === '' ? [] : [{ type: 'text', text }])];
+    const conversation = converse(parts);
+    begun();
+    await conversation;
   };
 
-  io.background(async () => {
+  const working = async (work: Promise<void>) => {
     try {
-      await run();
+      await work;
     } catch (error) {
       if (error instanceof TurnInterruptedError) throw error;
       const words = error instanceof Error ? error.message : 'unknown error';
       const limit = limitOf(words);
       io.finish({ ok: false, error: reasonOf(words), ...(limit && { limit }) });
     }
-  });
+  };
+  io.background(() => working(run()));
 
   const onPermission = (id: RequestId, params: unknown) => {
     const asked = Permission.safeParse(params);
@@ -291,7 +350,9 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       return;
     }
     const { toolCallId, name, rawInput } = asked.data.toolCall;
-    const [, agent, inner] = OF_AGENT.exec(toolCallId) ?? [];
+    const from = InSession.safeParse(params).data?.sessionId;
+    const own = from === undefined || from === session ? [] : [undefined, from, toolCallId];
+    const [, agent, inner] = OF_AGENT.exec(toolCallId) ?? own;
     const known = toolCall(toolCallId, name, rawInput);
     const call: ToolCall =
       agent === undefined || inner === undefined
@@ -331,6 +392,8 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       const call = toolCall(id, name, rawInput);
       calls.set(id, { call, background: false });
       output.toolRequested(call);
+      const asked = name === QUESTIONS ? Questions.safeParse(rawInput) : undefined;
+      if (asked?.success) output.questionAsked(id, asked.data.questions.map(toQuestion));
       if (name === 'invoke_subagent') conversations.startsAgent(id);
     }
     const open = calls.get(id);
@@ -433,6 +496,9 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
         return;
       }
       if (method !== 'session/update') return;
+      // What a subagent does is in the records, which also have it when nobody opened its session.
+      const from = InSession.safeParse(params).data?.sessionId;
+      if (from !== undefined && opened.has(from)) return;
       const update = Update.safeParse((params as { update?: unknown } | undefined)?.update);
       if (update.success) onUpdate(update.data);
     },
@@ -441,6 +507,23 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
       else io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: session } });
       // Between two prompts there is nothing that would confirm it.
       if (!prompting) io.finish({ ok: false, error: 'interrupted' });
+    },
+    // With a prompt open it is read after the step that the agent is at.
+    message: ({ text }, taken) => {
+      io.background(async () => {
+        await begins;
+        idleSince = 0;
+        const answer = working(converse([{ type: 'text', text: plainText(text) }]));
+        taken();
+        await answer;
+      });
+    },
+    messageActivity: (id, text) => {
+      toAgent(id, () => {
+        // Its end is in the records too.
+        const prompt = [{ type: 'text', text: plainText(text) }];
+        request('session/prompt', { sessionId: id, prompt }).catch(() => undefined);
+      });
     },
     close: () => {
       clearInterval(timer);
@@ -460,3 +543,15 @@ const reasonOf = (error: string): string =>
   /^authentication (?:failed|required)/i.test(error)
     ? 'Google did not accept the stored login of Antigravity (authentication failed). Sign in again under Settings, Harness accounts.'
     : error;
+
+/** It writes which answer it recommends in front of it. */
+const toQuestion = (
+  { question, options, is_multi_select: multiple }: z.infer<typeof Questions>['questions'][number],
+  index: number,
+): AgentQuestion => ({
+  id: String(index + 1),
+  header: null,
+  question: question.slice(0, 4_000),
+  options: options.map((label) => ({ label: label.slice(0, 1_000), description: null })),
+  multiple,
+});

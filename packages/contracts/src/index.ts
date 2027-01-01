@@ -19,6 +19,7 @@ export * from './preview-network.ts';
 export * from './previews.ts';
 export * from './private-networks.ts';
 export * from './providers.ts';
+export * from './questions.ts';
 export * from './runtime.ts';
 export * from './secret-sources.ts';
 export * from './session.ts';

@@ -48,6 +48,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
       authModes: ['api_key', 'subscription_stored'],
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
+      background: { messages: true, keepsBackground: false },
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
     }),
     models: () => ANTIGRAVITY_MODELS,

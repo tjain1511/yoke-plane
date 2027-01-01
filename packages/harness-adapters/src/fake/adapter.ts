@@ -22,7 +22,7 @@ import { FakeActivities } from './activities.ts';
 import { callGatewayTool } from './gateway-client.ts';
 import { FAKE_MODELS } from './models.ts';
 import { callServerTool } from './server-client.ts';
-import { factsFrom, parseScript, type Step } from './script.ts';
+import { factsFrom, type FakeQuestion, parseScript, type Step } from './script.ts';
 import { FakeSession } from './session.ts';
 
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'] as const;
@@ -41,6 +41,7 @@ export function createFakeHarness(): HarnessAdapter {
       authModes: ['api_key', 'subscription_stored'],
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
+      background: { messages: true, keepsBackground: true },
       // Has no use for subagents that somebody else wrote.
       plugins: { agents: false, hookEvents: [...HOOK_EVENTS] },
     }),
@@ -124,7 +125,21 @@ async function* followScript(
   // A message of images alone asks what the agent got.
   const onlyImages = input.trim() === '' && (turn.images ?? []).length > 0;
   const steps: Step[] = onlyImages ? [{ kind: 'images' }] : parseScript(input);
-  for (const [index, step] of steps.entries()) {
+  for (let index = 0; ; index++) {
+    if (activities.isPaused()) {
+      const more = await activities.settled();
+      if ('ok' in more) {
+        yield { type: 'turn.failed', error: INTERRUPTED, ...used };
+        return;
+      }
+      // What it was at is forgotten.
+      steps.splice(index, steps.length, ...parseScript(more.text));
+      yield { type: 'message.taken', messageId: more.id };
+      index--;
+      continue;
+    }
+    const step = steps[index];
+    if (!step) break;
     control.signal.throwIfAborted();
     if (step.kind === 'fail') {
       yield { type: 'turn.failed', error: step.message, ...used };
@@ -155,7 +170,11 @@ async function* followScript(
 
     let reply: string;
     if (step.kind === 'slow') {
-      reply = yield* runSlow(step.seconds, control);
+      const ticks = yield* runSlow(step.seconds, activities);
+      if (ticks === undefined) continue;
+      reply = ticks;
+    } else if (step.kind === 'ask') {
+      reply = yield* askPerson(step.ask, `call-${String(index + 1)}`, turn, control);
     } else {
       const callId = `call-${String(index + 1)}`;
       reply =
@@ -173,14 +192,26 @@ async function* followScript(
       if (!isLast && (step.kind === 'agent' || step.kind === 'background')) continue;
       for (const text of reply.match(/\s*\S+/g) ?? []) yield { type: 'message.delta', text };
     }
-    yield { type: 'message.completed', text: reply, final: index === steps.length - 1 };
+    // Between two steps it reads what came meanwhile, and does that next.
+    const late = activities.nextMessage();
+    const isLast = index === steps.length - 1;
+    yield { type: 'message.completed', text: reply, final: isLast };
+    if (late) {
+      yield { type: 'message.taken', messageId: late.id };
+      steps.splice(index + 1, 0, ...parseScript(late.text));
+      continue;
+    }
+    if (!isLast || activities.isPaused()) continue;
+    const more = await activities.settled();
+    if ('ok' in more) break;
+    yield { type: 'message.taken', messageId: more.id };
+    steps.push(...parseScript(more.text));
   }
   for (;;) {
     const { block } = await hooks.ended('Stop', {});
     if (block === undefined) break;
     yield { type: 'message.completed', text: `Going on: ${block}`, final: true };
   }
-  await activities.settled();
   yield { type: 'turn.completed', ok: true, denied, ...used };
 }
 
@@ -403,10 +434,43 @@ async function refresh(name: string, env: TurnInput['secretEnv'], signal: AbortS
   return body.values ? fingerprint(body.values[name]) : `refused: ${body.error ?? 'no reason'}`;
 }
 
-async function* runSlow(seconds: number, control: TurnControl): AsyncGenerator<HarnessEvent, string> {
+/** A question to the person, in both of the ways that the real ones have. */
+async function* askPerson(
+  { question, header, options, multiple, later }: FakeQuestion,
+  callId: string,
+  turn: TurnInput,
+  control: TurnControl,
+): AsyncGenerator<HarnessEvent, string> {
+  const labels = options.map((label) => ({ label, description: null }));
+  const questions = [{ id: 'q1', header, question, options: labels, multiple }];
+  const call = { callId, server: 'fake', tool: 'ask' };
+  const args = { question, options };
+  if (later) {
+    yield { type: 'question.asked', callId, questions };
+    return 'I will go on when you have answered.';
+  }
+  yield { type: 'tool.requested', ...call, args };
+  const approvalId = `${turn.turnId}:${callId}`;
+  yield { type: 'approval.required', approvalId, ...call, args, questions };
+  const { decision, answers } = await control.waitForAnswer(approvalId);
+  const given = decision === 'allow' ? (answers?.['q1'] ?? []).join(', ') : '';
+  yield { type: 'tool.completed', callId, ok: true, text: given || 'nobody answered' };
+  return given === '' ? 'Nobody answered' : `Answered: ${given}`;
+}
+
+/** Undefined: the main agent was stopped alone. */
+async function* runSlow(
+  seconds: number,
+  activities: FakeActivities,
+): AsyncGenerator<HarnessEvent, string | undefined> {
   let reply = '';
   for (let tick = 1; tick <= Math.round((seconds * 1_000) / SLOW_TICK_MS); tick++) {
-    await sleep(SLOW_TICK_MS, undefined, { signal: control.signal });
+    try {
+      await sleep(SLOW_TICK_MS, undefined, { signal: activities.signal });
+    } catch (error) {
+      if (activities.isPaused()) return undefined;
+      throw error;
+    }
     const text = `${tick === 1 ? '' : ' '}tick-${String(tick)}`;
     reply += text;
     yield { type: 'message.delta', text };

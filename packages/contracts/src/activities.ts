@@ -65,6 +65,8 @@ export const ActivityStart = z.object({
   model: z.string().max(NAME_CHARS).nullish(),
   /** Where a command runs. */
   cwd: z.string().max(DETAIL_CHARS).nullish(),
+  /** A person can write to this agent while it works. Missing: no. */
+  takesMessages: z.boolean().optional(),
 });
 export type ActivityStart = z.infer<typeof ActivityStart>;
 
@@ -85,6 +87,8 @@ export const Activity = z.object({
   tokens: z.number().int().nonnegative().nullish(),
   /** When its harness last told something about it. Missing in older ones. */
   lastActivityAt: Timestamp.optional(),
+  /** A person wrote to it, so that its answer is not only about what the main agent wanted. */
+  takenOver: z.boolean().optional(),
 });
 export type Activity = z.infer<typeof Activity>;
 
@@ -117,9 +121,19 @@ export const ActivityHarnessEvent = z.discriminatedUnion('type', [
     result: z.string().max(TEXT_CHARS).nullable(),
   }),
   /** `waiting`: the main agent has answered, and only goes on when something in the background ends. */
-  z.object({ type: z.literal('agent.state'), state: z.enum(['working', 'waiting']) }),
+  z.object({
+    type: z.literal('agent.state'),
+    state: z.enum(['working', 'waiting']),
+    /** It did not answer: a person stopped it, and nothing else. */
+    stopped: z.boolean().optional(),
+  }),
 ]);
 export type ActivityHarnessEvent = z.infer<typeof ActivityHarnessEvent>;
+
+export const AGENT_MESSAGE_CHARS = TEXT_CHARS;
+/** What a person writes to one agent, and not to the main one. */
+export const PostActivityMessage = z.object({ body: z.string().trim().min(1).max(AGENT_MESSAGE_CHARS) });
+export type PostActivityMessage = z.infer<typeof PostActivityMessage>;
 
 /** Cuts a text to what the field of an activity takes. */
 export const activityText = (text: string, field: 'title' | 'detail' | 'text'): string => {

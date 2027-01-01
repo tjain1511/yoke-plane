@@ -1,4 +1,5 @@
 import { FakeAgent, FakeCommand } from './activities.ts';
+import { z } from 'zod';
 
 /** One step of a fake turn, parsed from the message text. See the package README. */
 export type Step =
@@ -30,7 +31,19 @@ export type Step =
   | { kind: 'context' }
   | { kind: 'agent'; agent: FakeAgent }
   | { kind: 'background'; command: FakeCommand }
+  | { kind: 'ask'; ask: FakeQuestion }
   | { kind: 'invalid'; line: string };
+
+/** `/ask`: a question to the person. */
+export const FakeQuestion = z.strictObject({
+  question: z.string().min(1),
+  header: z.string().nullable().default(null),
+  options: z.array(z.string()).default([]),
+  multiple: z.boolean().default(false),
+  /** Goes on without the answer, which is the next message. */
+  later: z.boolean().default(false),
+});
+export type FakeQuestion = z.infer<typeof FakeQuestion>;
 
 const KEY = '[A-Za-z0-9_.-]+';
 
@@ -100,6 +113,10 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
   background: (rest) => {
     const command = FakeCommand.safeParse(json(rest));
     return command.success ? { kind: 'background', command: command.data } : undefined;
+  },
+  ask: (rest) => {
+    const ask = FakeQuestion.safeParse(json(rest));
+    return ask.success ? { kind: 'ask', ask: ask.data } : undefined;
   },
   fingerprint: (rest) => (/^\w+$/.test(rest) ? { kind: 'fingerprint', name: rest } : undefined),
   refresh: (rest) => (/^\w+$/.test(rest) ? { kind: 'refresh', name: rest } : undefined),

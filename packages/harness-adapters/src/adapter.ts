@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  BackgroundSupport,
   HarnessAuthMode,
   HarnessEvent,
   ModelCatalogue,
@@ -29,6 +30,8 @@ export interface HarnessCapabilities {
   images: boolean;
   /** What it makes of plugins. Every harness gets their skills, commands and MCP servers. See ADR 0047. */
   plugins: PluginSupport;
+  /** What a person can do while something runs next to the main agent. See ADR 0051. */
+  background: BackgroundSupport;
 }
 
 /** An image of the message, in a file that is deleted after the turn. */

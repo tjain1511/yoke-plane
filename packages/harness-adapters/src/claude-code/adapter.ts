@@ -14,7 +14,7 @@ import { CONNECTOR_CALL_LIMIT_SECONDS } from '../cli/timeouts.ts';
 import { cliVersion } from '../cli/version.ts';
 import { CLAUDE_CODE_MODELS } from './models.ts';
 import { HOOK_EVENTS, NATIVE_PLUGINS, writeNativePlugins } from './plugins.ts';
-import { connectClaudeCode, type UserContent } from './protocol.ts';
+import { connectClaudeCode, QUESTIONS, type UserContent } from './protocol.ts';
 
 const KIND = 'claude-code';
 const NAME = { label: 'Claude Code', binary: 'claude' };
@@ -23,8 +23,8 @@ const MCP_CONFIG = 'yoke-mcp.json';
 
 /** Built-in tools that touch the machine or the network. */
 const GOVERNED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'];
-/** Built-in tools that only organise work; what they lead to is governed. */
-const HELPER_TOOLS = ['Task', 'TaskStop', 'Skill', 'ToolSearch'];
+/** Built-in tools that only organise work or ask people; what they lead to is governed. */
+const HELPER_TOOLS = ['Task', 'TaskStop', 'Skill', 'ToolSearch', QUESTIONS];
 
 /** Leaves every decision to the platform, whatever the settings of a repository say. */
 const askAboutAll = (turn: TurnContext) => ({
@@ -125,6 +125,7 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
+      background: { messages: true, keepsBackground: true },
     }),
     models: () => CLAUDE_CODE_MODELS,
     version: () => cliVersion(NAME, options),

@@ -106,6 +106,8 @@ export interface BackgroundTask {
 export interface ConversationsIo extends Pick<TurnIo, 'output' | 'findCommand'> {
   activities: Pick<TurnIo['activities'], 'has' | 'started' | 'reportOutput' | 'progress'>;
   ended(id: string, end: ActivityEnd): void;
+  /** Stops one subagent. The main agent does not hear of it. */
+  stopAgent(id: string): void;
 }
 
 export const nothingUsed = (model: string | null): ModelUsage => ({
@@ -354,9 +356,9 @@ export class Conversations {
 
   #startAgent({ id, title, role, detail, callId, parentId }: Conversation): void {
     if (this.#io.activities.has(id)) return;
-    this.#io.activities.started({
-      ...{ id, kind: 'subagent', title, role, detail, callId, parentId },
-      reports: 'progress',
+    const start = { id, kind: 'subagent', title, role, detail, callId, parentId } as const;
+    this.#io.activities.started({ ...start, reports: 'progress', takesMessages: true }, () => {
+      this.#io.stopAgent(id);
     });
   }
 
