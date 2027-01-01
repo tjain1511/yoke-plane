@@ -6,6 +6,7 @@ import {
   type Me,
   type SecretBindingView,
   SecretSourceView,
+  type SessionSecretBindingList,
 } from '@yoke/contracts';
 import { type FakeAwsSso, startFakeAwsSso } from '@yoke/testing/aws-sso';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -39,6 +40,8 @@ beforeEach(() => {
   sso.decision = 'waits';
   sso.down = false;
   sso.keySeconds = 3_600;
+  sso.renews = true;
+  sso.refusal = null;
 });
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -196,7 +199,7 @@ describe('signing in to AWS for a connection', () => {
 });
 
 describe('sessions with such a connection', () => {
-  /** Runs one turn as far as its start: the keys that it was given, or why it failed. */
+  /** Runs one turn as far as its start: the keys that it was given, and why it has none. */
   async function turn(client: RawRuntime, sessionId: string) {
     const { turnId } = await api.post(member, sessionId, 'hello');
     await notifyMachine(api, await currentMachine(api, sessionId));
@@ -206,7 +209,8 @@ describe('sessions with such a connection', () => {
         client.event(turnId, 1, { type: 'session.started', harnessSessionId: 'raw' });
         client.event(turnId, 2, { type: 'turn.completed', ok: true, denied: [] });
         await until(async () => (await statusOf(turnId)).status === 'completed', 'the turn to end');
-        return start.secretEnv;
+        const [missing] = start.unavailable ?? [];
+        return missing ? `${missing.name}: ${missing.reason}` : start.secretEnv;
       }
       const { status, error } = await statusOf(turnId);
       return status === 'failed' && String(error);
@@ -237,8 +241,7 @@ describe('sessions with such a connection', () => {
     await client.next('welcome');
     return { path, source, client, sessionId: session.id };
   }
-  const why = (source: SecretSourceView, reason: string) =>
-    `The connection "${source.name}" cannot be used: ${reason}.`;
+  const why = (source: SecretSourceView, reason: string) => `${source.name}: ${reason}`;
   const renewals = () => sso.requests.filter((request) => request === 'POST /token refresh_token').length;
 
   it('get new keys for every turn, and the login is renewed in time', async () => {
@@ -264,16 +267,57 @@ describe('sessions with such a connection', () => {
     sso.keySeconds = 3_600;
 
     sso.signOutEverybody();
-    const ended = why(source, 'its sign-in to AWS has ended; somebody has to sign in again');
+    const ended = why(source, 'its AWS sign-in has expired');
     expect(await turn(client, sessionId)).toBe(ended);
     expect((await done(member, 'GET', path)).signIn).toMatchObject({
       status: 'ended',
       problem: 'AWS ended the sign-in',
     });
+    expect((await done(member, 'GET', path)).failure).toMatchObject({
+      code: 'sign_in_required',
+      problem: 'its AWS sign-in has expired',
+      sessions: 1,
+    });
     expect(await secretsLeft(source.id)).toBe(0);
     // A new login is all it takes.
     await signIn(member, path);
+    expect((await done(member, 'GET', path)).failure).toBeNull();
     expect(await turn(client, sessionId)).toEqual({ AWS_SESSION_TOKEN: sso.issued.at(-1) });
+  });
+
+  it('say when a login ends that AWS does not renew', async () => {
+    sso.renews = false;
+    const { path, source, client, sessionId } = await connected();
+    const shown = async () => {
+      const answer = await ask<SessionSecretBindingList>(
+        member,
+        'GET',
+        `/sessions/${sessionId}/secret-bindings`,
+      );
+      return answer.body.items.find((one) => one.source.id === source.id)?.source;
+    };
+    const endsAt = (await done(member, 'GET', path)).signIn?.endsAt;
+    expect(endsAt).toBe(new Date(api.clock.now().getTime() + 3_600_000).toISOString());
+    expect(await shown()).toMatchObject({
+      problem: null,
+      signIn: { status: 'signed_in', endsAt, own: true },
+    });
+    api.clock.advance(3_600);
+    // Nobody had to ask AWS for that.
+    expect(await shown()).toMatchObject({
+      problem: { code: 'sign_in_required', reason: 'its AWS sign-in has expired', since: endsAt },
+      signIn: { status: 'ended' },
+    });
+    expect((await done(member, 'GET', path)).signIn?.status).toBe('ended');
+    expect(await turn(client, sessionId)).toBe(why(source, 'its AWS sign-in has expired'));
+  });
+
+  it('ask for another sign-in when AWS refuses to renew one, whatever it says', async () => {
+    const { path, source, client, sessionId } = await connected();
+    sso.refusal = 'invalid_request';
+    api.clock.advance(3_600);
+    expect(await turn(client, sessionId)).toBe(why(source, 'its AWS sign-in has expired'));
+    expect((await done(member, 'GET', path)).signIn?.status).toBe('ended');
   });
 
   it('renew a login only once when many need it', async () => {

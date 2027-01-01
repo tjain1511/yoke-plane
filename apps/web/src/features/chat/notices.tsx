@@ -25,6 +25,7 @@ import {
   PackageCheck,
   Pause,
   Play,
+  Plug,
   Power,
   RadioTower,
   RotateCw,
@@ -54,6 +55,7 @@ import { useOpenWorkspace } from '../workspace/open-workspace.ts';
 import { useMachine } from '../connect/machine-context.ts';
 import { isAllowed } from '../ports/port-texts.ts';
 import { useChat } from './chat-context.ts';
+import { NeededConnectionAction, ResourceAction, resourceText } from './resource-notice.tsx';
 import { isUnderWay, type MachinePhase, type Notice } from './timeline.ts';
 import { DeniedNote } from './tool-card.tsx';
 
@@ -123,6 +125,18 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return <BudgetNotice {...notice} />;
     case 'repository':
       return <RepositoryNotice {...notice} />;
+    case 'resource':
+      return (
+        <Line icon={Plug}>
+          {resourceText(notice)}
+          {notice.problem && (
+            <>
+              {' '}
+              <ResourceAction resource={notice.resource} />
+            </>
+          )}
+        </Line>
+      );
     case 'repository_added':
       return (
         <Line
@@ -501,7 +515,7 @@ function FailedTurn({ turnId, error, limit }: Omit<Extract<Notice, { type: 'turn
       variant="destructive"
       title={
         source
-          ? 'A secret could not be read'
+          ? 'A connection that this session needs does not work'
           : limit
             ? 'The limit of the plan is reached'
             : (reason?.label ?? 'This turn failed')
@@ -518,11 +532,16 @@ function FailedTurn({ turnId, error, limit }: Omit<Extract<Notice, { type: 'turn
     >
       <span className="wrap-anywhere">
         {source
-          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start. If you chose this connection, you can take it out under “Connections” above. Otherwise ask an administrator.`
+          ? `“${source.name}”: ${sentence(source.why)} So the agent did not start.`
           : limit
             ? limitText(limit, error)
             : (reason?.explanation ?? error)}
       </span>
+      {source && (
+        <span className="mt-1 block">
+          <NeededConnectionAction name={source.name} />
+        </span>
+      )}
     </Alert>
   );
 }

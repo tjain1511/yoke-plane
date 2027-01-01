@@ -348,6 +348,44 @@ describe('secret bindings', () => {
     expect(await choose(member, second.id)).toBe('409 conflict');
     expect((await choices()) - before).toBe(3);
   });
+
+  it('are left out of a session by its owner, unless sessions need them', async () => {
+    const [free, needed] = [await create(), await create(fixed({ required: true }))];
+    expect([free.required, needed.required]).toEqual([false, true]);
+    const offered = await bind(binding(free.id, 'APP_LEAVE'));
+    const fixture = await bind(binding(needed.id, 'APP_NEEDED'));
+    const session = await api.createSession(member, { leftOutSecretBindingIds: [offered.id] });
+    const path = `/sessions/${session.id}/secret-bindings`;
+    const read = async () => {
+      const { items, leftOut } = SessionSecretBindingList.parse((await ask(member, 'GET', path)).body);
+      const has = (list: { id: string }[]) => list.some(({ id }) => id === offered.id);
+      return { counts: has(items), leftOut: has(leftOut) };
+    };
+    expect(await read()).toEqual({ counts: false, leftOut: true });
+    const leave = (browser: TestBrowser, ...leftOutBindingIds: string[]) =>
+      outcome(browser, 'PUT', path, { bindingIds: [], leftOutBindingIds });
+    // Who only chooses among the optional ones changes nothing about it.
+    expect(await outcome(member, 'PUT', path, { bindingIds: [] })).toBe('ok');
+    expect((await read()).leftOut).toBe(true);
+    expect(await leave(member)).toBe('ok');
+    expect(await read()).toEqual({ counts: true, leftOut: false });
+    expect(await leave(member, fixture.id)).toBe('409 conflict');
+    expect(await leave(member, randomUUID())).toBe('404 not_found');
+    expect(await leave(admin, offered.id)).toBe('403 forbidden');
+    expect(await leave(viewer, offered.id)).toBe('403 forbidden');
+    expect(await leave(member, offered.id)).toBe('ok');
+    const last = (await api.audit()).findLast(({ action }) => action === 'session.secret_bindings');
+    expect(last?.detail).toMatchObject({ leftOut: [offered.id], restored: [] });
+
+    // Only who manages it says that sessions need it, and then it counts again.
+    const change = (browser: TestBrowser) =>
+      outcome(browser, 'PATCH', `/secret-sources/${free.id}`, { required: true });
+    expect(await change(member)).toBe('403 forbidden');
+    expect(await change(admin)).toBe('ok');
+    expect(await read()).toEqual({ counts: true, leftOut: false });
+    expect((await api.audit()).some(({ action }) => action === 'secret_source.require')).toBe(true);
+    for (const { id } of [free, needed]) await ask(admin, 'DELETE', `/secret-sources/${id}`);
+  });
 });
 
 it('never showed a credential to anybody', async () => {

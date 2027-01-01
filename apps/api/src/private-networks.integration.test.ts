@@ -144,6 +144,29 @@ describe('a private network', () => {
     );
     expect((await jobs(machine.id)).length).toBeGreaterThan(before);
 
+    // Where the settings say so, no turn waits for a network, and the conversation says what is missing.
+    const settle = (change: object) =>
+      ask(admin, 'PUT', '/settings', {
+        scope: 'organization',
+        changes: [{ key: 'connections.whenUnavailable', ...change }],
+      });
+    await settle({ value: 'continue' });
+    const third = await send();
+    await until(async () => (await statusOf(third)).status === 'completed', 'the turn to end');
+    const lines = await api.db.owner
+      .selectFrom('events')
+      .select('payload')
+      .where('turn_id', '=', third)
+      .where('type', '=', 'resource.changed')
+      .execute();
+    expect(lines.map(({ payload }) => payload)).toMatchObject([
+      {
+        resource: { kind: 'connection', id: source.id, name: source.name },
+        problem: { code: 'unavailable', reason: 'its server did not answer' },
+      },
+    ]);
+    await settle({ clear: true });
+
     // A machine that joined leaves when the connection is turned off.
     const known = (await jobs(machine.id)).length;
     await ask(admin, 'PATCH', `/secret-sources/${source.id}`, { status: 'disabled' });

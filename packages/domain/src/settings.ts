@@ -22,6 +22,7 @@ import {
   type SettingValues,
   SkillSourceKind,
   ToolEffect,
+  WhenUnavailable,
 } from '@yoke/contracts';
 import { coversGitOwner } from './git.ts';
 import { coversPorts } from './ports.ts';
@@ -715,7 +716,7 @@ export const SETTINGS: SettingRegistry = {
     ...access,
     title: 'Personal connections',
     description:
-      'Whether members may add connections of their own, which only their sessions get. Turned off, turns that need one fail.',
+      'Whether members may add connections of their own, which only their sessions get. Turned off, turns start without them.',
     default: true,
     scopes: DOWN_TO_ORGANIZATION,
   },
@@ -723,10 +724,21 @@ export const SETTINGS: SettingRegistry = {
     ...git,
     title: 'Kinds of connections',
     description:
-      'What sessions may be connected to. Taken away, turns that need such a connection fail, and nothing new is given out for it.',
+      'What sessions may be connected to. Taken away, turns start without such a connection, and nothing new is given out for it.',
     type: 'list',
     options: ConnectionKind.options,
     default: [...ConnectionKind.options],
+    scopes: DOWN_TO_PROJECT,
+  },
+  'connections.whenUnavailable': {
+    ...git,
+    narrows: false,
+    title: 'When a connection does not work',
+    description:
+      'What happens to a turn whose connection cannot be used, for example because a sign-in expired: as each connection says (as_set), it always starts without it (continue), or it never does (refuse).',
+    type: 'choice',
+    options: WhenUnavailable.options,
+    default: 'as_set',
     scopes: DOWN_TO_PROJECT,
   },
   'connections.maxCredentialSeconds': {

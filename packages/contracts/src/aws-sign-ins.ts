@@ -20,6 +20,11 @@ export const AwsSignInView = z.object({
   /** How long to wait before asking whether it is done. */
   pollSeconds: z.number().int().positive(),
   signedInAt: Timestamp.nullable(),
+  /**
+   * When somebody has to sign in again, as far as AWS says. Null when it does not: it may then renew the
+   * sign-in by itself until it ends the session, which nobody is told in advance.
+   */
+  endsAt: Timestamp.nullable(),
   /** Why it ended, without a full stop. */
   problem: z.string().nullable(),
 });

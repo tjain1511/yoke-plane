@@ -21,6 +21,8 @@ import {
   usesIdentity,
 } from '@yoke/contracts';
 import {
+  clearSecretSourceFailures,
+  countSessionsWithoutSource,
   createSecretBinding,
   createSecretSource,
   getProject,
@@ -64,7 +66,7 @@ import {
   updateMachinesOf,
   updateSessionNetworks,
 } from '../private-networks.ts';
-import { bindingView, chooseSecretBindings, sessionBindings } from '../secret-bindings.ts';
+import { bindingViews, chooseSecretBindings, sessionBindings } from '../secret-bindings.ts';
 import type { SecretLeases } from '../secret-leases.ts';
 import { unavailable } from '../session-secrets.ts';
 import { loadSettings, refusedBy } from '../settings.ts';
@@ -94,9 +96,10 @@ export function registerSecretSourceRoutes(
   const reachable = isPublicHttps(issuer);
 
   const viewOf = async (
-    { trx, ctx }: TenantCall,
+    { trx, ctx, now }: TenantCall,
     source: SecretSourceRecord,
     bindings: readonly SecretBinding[],
+    without: ReadonlyMap<string, number>,
   ): Promise<SecretSourceView> => {
     const { credentialSecretId, config: settings } = source;
     const secret = credentialSecretId === null ? null : await secrets.describe(trx, ctx, credentialSecretId);
@@ -110,6 +113,7 @@ export function registerSecretSourceRoutes(
       scope: scopeOf(source),
       projectId: source.projectId,
       status: source.disabledAt ? 'disabled' : 'active',
+      required: source.required,
       config: settings,
       version: source.version,
       credential: secret ? credentialView(secret) : null,
@@ -117,15 +121,26 @@ export function registerSecretSourceRoutes(
         (settings.kind === 'vault' || settings.kind === 'aws_role') && usesIdentity(settings)
           ? { issuer, subject, audience: settings.audience, reachable }
           : null,
-      signIn: signIn ? awsSignInView(signIn, users?.get(signIn.userId) ?? null, ctx.userId) : null,
+      signIn: signIn ? awsSignInView(signIn, users?.get(signIn.userId) ?? null, ctx.userId, now) : null,
       lastUsedAt: source.lastUsedAt?.toISOString() ?? null,
       validation: { checkedAt: source.checkedAt?.toISOString() ?? null, problem: source.problem },
+      failure: source.failure && {
+        since: source.failure.since.toISOString(),
+        code: source.failure.code,
+        problem: source.failure.reason,
+        sessions: without.get(source.id) ?? 0,
+      },
       bindings: bindings.filter(({ sourceId }) => sourceId === source.id).length,
       createdAt: source.createdAt.toISOString(),
     };
   };
   const detailOf = async (call: TenantCall, id: string): Promise<SecretSourceView> =>
-    viewOf(call, await sourceOf(call, id), await listSecretBindings(call.trx, call.ctx, call.ctx));
+    viewOf(
+      call,
+      await sourceOf(call, id),
+      await listSecretBindings(call.trx, call.ctx, call.ctx),
+      await countSessionsWithoutSource(call.trx, call.ctx),
+    );
 
   /** The address is checked again when a request is made, by where its name leads then. */
   const requireAddress = (settings: SecretSourceConfig): void => {
@@ -158,7 +173,7 @@ export function registerSecretSourceRoutes(
       throw refusedBy('not_allowed_by_policy', message, 'connections.allowPersonal', personal);
     }
     const problem = unavailable(source, settings);
-    if (problem !== null) throw new ApiError('conflict', `the connection cannot be used: ${problem}`);
+    if (problem !== null) throw new ApiError('conflict', `the connection cannot be used: ${problem.reason}`);
     return settings;
   };
 
@@ -200,10 +215,11 @@ export function registerSecretSourceRoutes(
     tenant(async (call): Promise<SecretSourceList> => {
       requireAnyManager(call);
       const bindings = await listSecretBindings(call.trx, call.ctx, call.ctx);
+      const without = await countSessionsWithoutSource(call.trx, call.ctx);
       const items: SecretSourceView[] = [];
       for (const source of await listSecretSources(call.trx, call.ctx, call.ctx)) {
         if (!allows(call.ctx, managing(source))) continue;
-        items.push(await viewOf(call, source, bindings));
+        items.push(await viewOf(call, source, bindings, without));
       }
       return { items, nextCursor: null };
     }),
@@ -228,6 +244,7 @@ export function registerSecretSourceRoutes(
         projectId,
         name: input.name,
         config: input.config,
+        required: input.required,
         credentialSecretId: await store(call, input.name, input.credential),
         now,
       });
@@ -250,18 +267,20 @@ export function registerSecretSourceRoutes(
     tenant(async (call) => {
       const { trx, ctx, now } = call;
       requireAnyManager(call);
-      const { name, status } = parse(UpdateSecretSource, call.request.body);
+      const { name, status, required } = parse(UpdateSecretSource, call.request.body);
       await lockSecretSources(trx, ctx);
       const source = await managedSource(call);
       const disabledAt =
         status === undefined ? undefined : status === 'active' ? null : (source.disabledAt ?? now);
-      const updated = await updateSecretSource(trx, ctx, source, { name, disabledAt });
+      const updated = await updateSecretSource(trx, ctx, source, { name, disabledAt, required });
       if (!updated.ok) throw nameTaken();
       const { id } = source;
       if (name !== undefined && name !== source.name) await audit(call, 'rename', id, {});
       if (disabledAt !== undefined && (disabledAt === null) !== (source.disabledAt === null)) {
         await audit(call, disabledAt === null ? 'enable' : 'disable', id, {});
       }
+      if (required !== undefined && required !== source.required)
+        await audit(call, 'require', id, { required });
       if (disabledAt) wakeLater(call);
       if (disabledAt !== undefined) await updateMachinesOf(trx, ctx, id, now);
       return detailOf(call, id);
@@ -287,6 +306,7 @@ export function registerSecretSourceRoutes(
       const credentialSecretId = await store(call, source.name, input.credential);
       await replaceSecretSourceConfig(trx, ctx, { id: source.id, config: input.config, credentialSecretId });
       if (source.credentialSecretId !== null) await secrets.revoke(trx, ctx, source.credentialSecretId);
+      await clearSecretSourceFailures(trx, ctx, [source.id]);
       await setNetworkPeers(trx, ctx, secrets, { ...source, config: input.config }, now);
       await updateMachinesOf(trx, ctx, source.id, now);
       await audit(call, 'configure', source.id, { version: source.version + 1 });
@@ -357,6 +377,7 @@ export function registerSecretSourceRoutes(
       const { trx, ctx, now } = call;
       const { id, version } = source;
       await recordSecretSourceCheck(trx, ctx, { id, version, problem, now });
+      if (problem === null) await clearSecretSourceFailures(trx, ctx, [id]);
       await audit(call, 'validate', id, { version }, problem !== null);
       return detailOf(call, id);
     });
@@ -488,7 +509,7 @@ export function registerSecretSourceRoutes(
         userId: call.ctx.userId,
         ...(projectId !== undefined && { projectId }),
       });
-      return { items: bindings.map(bindingView), nextCursor: null };
+      return { items: await bindingViews(call.trx, call.ctx, bindings, call.now), nextCursor: null };
     }),
   );
 
@@ -520,9 +541,10 @@ export function registerSecretSourceRoutes(
       const detail = { bindingId: id, projectId, mode, delivery: delivery.type, variables };
       await audit(call, 'bind', sourceId, detail);
       call.reply.code(201);
-      const created = (await listSecretBindings(trx, ctx, ctx)).find((binding) => binding.id === id);
-      if (!created) throw new Error(`binding ${id} was not stored`);
-      return bindingView(created);
+      const created = (await listSecretBindings(trx, ctx, ctx)).filter((binding) => binding.id === id);
+      const [view] = await bindingViews(trx, ctx, created, now);
+      if (!view) throw new Error(`binding ${id} was not stored`);
+      return view;
     }),
   );
 
@@ -547,7 +569,7 @@ export function registerSecretSourceRoutes(
   app.get(
     '/sessions/:sessionId/secret-bindings',
     tenant(async (call) =>
-      sessionBindings(call.trx, call.ctx, await readableSession(call, sessionIdOf(call.request))),
+      sessionBindings(call.trx, call.ctx, await readableSession(call, sessionIdOf(call.request)), call.now),
     ),
   );
 
@@ -556,10 +578,9 @@ export function registerSecretSourceRoutes(
     '/sessions/:sessionId/secret-bindings',
     tenant(async (call) => {
       const session = await writableSession(call, sessionIdOf(call.request), 'secret_source.use');
-      const { bindingIds } = parse(PutSessionSecretBindings, call.request.body);
-      await chooseSecretBindings(call, session, bindingIds);
+      await chooseSecretBindings(call, session, parse(PutSessionSecretBindings, call.request.body));
       await updateSessionNetworks(call.trx, call.ctx, session, call.now);
-      return sessionBindings(call.trx, call.ctx, session);
+      return sessionBindings(call.trx, call.ctx, session, call.now);
     }),
   );
 

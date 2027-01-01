@@ -11,6 +11,7 @@ import {
   listDueInterrupts,
   listMessages,
   listSessionConnectors,
+  listSessionUnavailable,
   listToolNames,
   listTurnGenerations,
   setTurnAccount,
@@ -28,6 +29,7 @@ import {
   withTenant,
 } from '@yoke/db';
 import {
+  type Availability,
   builtinEffectIn,
   buildRestoreContext,
   type Clock,
@@ -39,6 +41,7 @@ import {
   splitForRestore,
 } from '@yoke/domain';
 import type { SecretStore } from '@yoke/secrets';
+import { connectorsForTurn, gitAccountsForTurn, recordAvailability, together } from '../availability.ts';
 import type { ApiConfig } from '../config.ts';
 import { refuseForCost } from '../cost-budgets.ts';
 import { loginForTurn } from '../harness-accounts.ts';
@@ -198,7 +201,11 @@ async function takeNextTurn(
     if ('wait' in start) return undefined;
     if (start.ok) {
       await moveTurn(trx, binding, turn, 'dispatched', now(), { generation: binding.generation });
-      return start.frame;
+      const { sessionId } = binding;
+      const about = { sessionId, turnId: turn.id, found: start.found, now: now() };
+      const { regained } = await recordAvailability(trx, binding, about);
+      const availableAgain = regained.map(({ name }) => name);
+      return { ...start.frame, ...(availableAgain.length > 0 && { availableAgain }) };
     }
     await failTurn(trx, binding, turn, start.error, now());
   }
@@ -229,7 +236,7 @@ async function undeliveredTurn(
 
 /** `plan`: first read these secret sources, then build it again. */
 type BuiltTurn =
-  | { ok: true; frame: TurnStart }
+  | { ok: true; frame: TurnStart; found: Required<Availability> }
   | { ok: false; error: string }
   | { plan: SecretsPlan }
   /** Something is still on its way. Whoever finishes it says so. */
@@ -257,9 +264,12 @@ async function buildTurnStart(
   const whose = { projectId: session.projectId, userId: session.ownerUserId };
   const settings = await loadSettings(trx, binding, config, whose);
   // One that was sent already began with its networks.
+  let joined = together();
   if (turn.status === 'queued') {
-    const networks = await networksForTurn(trx, binding, session, machine.id, now());
+    const at = { machineId: machine.id, settings, now: now() };
+    const networks = await networksForTurn(trx, binding, session, at);
     if (!('ok' in networks) || !networks.ok) return networks;
+    joined = networks.found;
   }
   const wanted = { session, turnId: turn.id, purpose: 'turn', settings, read } as const;
   const plan = await planSecrets(trx, binding, context, wanted);
@@ -297,12 +307,20 @@ async function buildTurnStart(
   const keeps = context.hasWorkspace && settings['workspace.artifactsEnabled'].value;
   const gatewayUrl = await gatewayFor(trx, binding, config, machine, { turnId: turn.id, keeps });
   const repositories = await turnRepositories(trx, binding, config, settings, session, now());
-  const skills = context.takesSkills
+  const packed = context.takesSkills
     ? await skillsForTurn(trx, binding, settings, { sessionId, turnId: turn.id })
     : undefined;
-  const plugins = context.takesPlugins
+  const plugged = context.takesPlugins
     ? await pluginsForTurn(trx, binding, settings, { sessionId, turnId: turn.id })
     : undefined;
+  const found = together(
+    joined,
+    ...(bound ? [bound] : []),
+    await connectorsForTurn(trx, binding, session),
+    await gitAccountsForTurn(trx, binding, sessionId, now()),
+    ...(packed ? [packed.found] : []),
+    ...(plugged ? [plugged.found] : []),
+  );
   const permissionMode = modeOf(turn);
   const held = heldSetting(session.effective, 'tools.builtinEffect');
   const toolRules = config.YOKE_DEV_TOOL_RULES ?? [
@@ -334,15 +352,23 @@ async function buildTurnStart(
     ...(context.hasWorkspace && {
       workspace: { maxArtifactBytes: keeps ? settings['workspace.maxArtifactBytes'].value : null },
     }),
-    ...(skills && { skills }),
-    ...(plugins && { plugins }),
+    ...(packed && { skills: packed.skills }),
+    ...(plugged && { plugins: plugged.plugins }),
+    unavailable: turn.status === 'queued' ? found.missing : await knownMissing(trx, binding),
+    ...(found.unknown.some(({ kind }) => kind === 'skill' || kind === 'plugin') && { reportPackages: true }),
     // A machine is not idle while a turn runs, so this keeps a forgotten command from holding it awake.
     backgroundSeconds: session.effective.idleTimeoutSeconds,
     agentBrowser: settings['access.agentBrowser'].value,
     ...(turn.requestId !== null && { requestId: turn.requestId }),
   };
-  return { ok: true, frame };
+  return { ok: true, frame, found };
 }
+
+/** As it was said when the turn was sent the first time. The machine finds out about its packages itself. */
+const knownMissing = async (trx: Trx, binding: RuntimeBinding) =>
+  (await listSessionUnavailable(trx, binding, binding.sessionId)).filter(
+    ({ kind, code }) => code !== 'unavailable' || (kind !== 'skill' && kind !== 'plugin'),
+  );
 
 /** What the agent gets of a conversation that it cannot remember (ADR 0007, ADR 0019). */
 async function restoreFrom(

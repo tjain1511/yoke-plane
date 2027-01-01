@@ -17,8 +17,11 @@ export const AwsLogin = z.strictObject({
 export type AwsLogin = z.infer<typeof AwsLogin>;
 
 /** AWS does not take the login any more. Only a person can mend that. */
-export class AwsSignedOutError extends SourceError {}
-export const AWS_SIGNED_OUT = 'its sign-in to AWS has ended; somebody has to sign in again';
+export class AwsSignedOutError extends SourceError {
+  constructor() {
+    super('its AWS sign-in has expired', 'sign_in_required');
+  }
+}
 
 export interface AwsSsoDeps {
   /** Has to limit size and time. */
@@ -89,8 +92,6 @@ const REFUSED_CODES: Partial<Record<string, string>> = {
   access_denied: 'the request was denied in AWS',
   expired_token: 'nobody confirmed the code in time',
 };
-/** AWS does not know the login any more, whatever the reason. */
-const ENDED = ['invalid_grant', 'expired_token', 'access_denied', 'invalid_client', 'unauthorized_client'];
 
 /**
  * IAM Identity Center as the AWS CLI uses it: a person signs in with a code in their own browser, and the
@@ -141,7 +142,7 @@ export function createAwsSso({ fetch, signal, endpoint }: AwsSsoDeps) {
     const response = await ask(`${endpoint ?? hostOf('portal.sso', region)}/${path}?${search}`, {
       headers: { 'x-amz-sso_bearer_token': accessToken },
     });
-    if (response.status === 401) throw new AwsSignedOutError(AWS_SIGNED_OUT);
+    if (response.status === 401) throw new AwsSignedOutError();
     if (response.status === 403 || response.status === 404) {
       throw new SourceError('whoever signed in may not use this account with this permission set');
     }
@@ -206,14 +207,15 @@ export function createAwsSso({ fetch, signal, endpoint }: AwsSsoDeps) {
 
     /** Rejects with an `AwsSignedOutError` when the login has ended for good. */
     async renew(login: AwsLogin): Promise<AwsTokens> {
-      if (login.refreshToken === undefined) throw new AwsSignedOutError(AWS_SIGNED_OUT);
+      if (login.refreshToken === undefined) throw new AwsSignedOutError();
       const result = await requestToken(login, {
         grantType: 'refresh_token',
         refreshToken: login.refreshToken,
       });
       if (!('error' in result)) return result;
-      if (ENDED.includes(result.error)) throw new AwsSignedOutError(AWS_SIGNED_OUT);
-      throw new SourceError('AWS refused to renew the sign-in');
+      if (result.error === 'slow_down') throw new SourceError('AWS cannot answer at the moment');
+      // Whatever else it says, it says it again the next time. Only another sign-in helps.
+      throw new AwsSignedOutError();
     },
 
     async accounts(login: AwsLogin): Promise<{ id: string; name: string }[]> {

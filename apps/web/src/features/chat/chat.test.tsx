@@ -29,7 +29,7 @@ import {
 import { harnessModels } from '../../demo/demo-models.ts';
 import { listPlugins, pluginViews } from '../../demo/demo-plugins.ts';
 import { ACCOUNT_IDS, demoAccountLimits, harnessAccounts, harnesses } from '../../demo/demo-settings.ts';
-import { BINDING_IDS, secretBindings } from '../../demo/demo-secrets.ts';
+import { BINDING_IDS, secretBindings, secretSources } from '../../demo/demo-secrets.ts';
 import { listProfiles, providerDetails } from '../../demo/demo-settings.ts';
 import { formatDateTime } from '../../lib/format.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
@@ -741,10 +741,11 @@ describe('the secrets of a session', () => {
     const panel = await openRow('Connections');
     const every = within(panel).getByRole('list', { name: 'Given to every session here' });
     expect(every).toHaveTextContent('DEPLOY_TOKENFrom Deploy token');
+    expect(within(every).getByRole('checkbox', { name: /^DEPLOY_TOKEN/ })).toBeChecked();
     expect(panel).toHaveTextContent(/read anew for every turn/);
     const database = await within(panel).findByRole('checkbox', { name: /^PGPASSWORD, PGUSER from/ });
     expect(database).not.toBeChecked();
-    // Its source is disabled, so the next turn would fail.
+    // Its source is disabled, so there is nothing to get.
     expect(within(panel).getByRole('checkbox', { name: /^REGISTRY_KEY/ })).toBeDisabled();
     expect(server.callsTo(BINDINGS)[0]?.query.get('projectId')).toBe(session.projectId);
     expect(await axeViolations(panel)).toEqual([]);
@@ -757,13 +758,140 @@ describe('the secrets of a session', () => {
     await waitFor(() => {
       expect(database).toBeChecked();
     });
-    expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [BINDING_IDS.database] });
+    expect(server.callsTo(PUT).at(-1)?.body).toEqual({
+      bindingIds: [BINDING_IDS.database],
+      leftOutBindingIds: [],
+    });
     server.on(PUT, () => page([given]));
     await user.click(database);
     await waitFor(() => {
       expect(database).not.toBeChecked();
     });
-    expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [] });
+    expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [], leftOutBindingIds: [] });
+  });
+
+  it('that every session has can be left out of this one, and given again', async () => {
+    wide();
+    const needed = { ...given, id: uuid(71), source: { ...given.source, id: uuid(72), required: true } };
+    const { server, user } = await openChat({ secrets: [given, needed] });
+    const panel = await openRow('Connections');
+    const every = within(panel).getByRole('list', { name: 'Given to every session here' });
+    const boxes = within(every).getAllByRole<HTMLButtonElement>('checkbox', { name: /^DEPLOY_TOKEN/ });
+    const fixed = boxes.find(({ disabled }) => disabled);
+    const own = boxes.find(({ disabled }) => !disabled);
+    if (!own || !fixed) throw new Error('not both are there');
+    expect(fixed).toHaveAccessibleDescription(/needed by every session here/);
+    server.on(PUT, () => Response.json({ items: [needed], leftOut: [always], nextCursor: null }));
+    await user.click(own);
+    await waitFor(() => {
+      expect(own).not.toBeChecked();
+    });
+    expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [], leftOutBindingIds: [always.id] });
+    expect(own).toBeEnabled();
+    server.on(PUT, () => page([given, needed]));
+    await user.click(own);
+    await waitFor(() => {
+      expect(own).toBeChecked();
+    });
+    expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [], leftOutBindingIds: [] });
+  });
+
+  describe('when one does not work', () => {
+    const problem = { code: 'sign_in_required' as const, reason: 'its AWS sign-in has expired' };
+    const signIn = { status: 'ended' as const, endsAt: null, own: true };
+    const broken = {
+      ...given,
+      source: { ...given.source, problem: { ...problem, since: new Date(now).toISOString() }, signIn },
+    };
+    const resource = { kind: 'connection' as const, id: always.source.id, name: 'Deploy token' };
+    const changed = { v: 1, type: 'resource.changed', turnId: TURN, resource } as const;
+    const line = 'Started without the connection Deploy token: its AWS sign-in has expired.';
+
+    it('say so once before the answer, and who can helps in place', async () => {
+      const SIGN_IN = `/api/v1/orgs/acme/secret-sources/${always.source.id}`;
+      const { server, stream, user, container } = await openChat({ role: 'admin', secrets: [given] });
+      server.on(`GET ${path}/secret-bindings`, () => page([broken]));
+      stream.send(started, { ...changed, problem });
+      const note = await within(log()).findByText(line, { exact: false });
+      const portal = secretSources(now).find(({ config }) => config.kind === 'aws_sso');
+      if (!portal?.signIn) throw new Error('no example portal');
+      const code = { userCode: 'ABCD-EFGH', verificationUri: 'https://device.example.test/' };
+      const signedIn = { ...portal, id: always.source.id };
+      const pending = {
+        ...signedIn,
+        signIn: { ...portal.signIn, ...code, status: 'pending', pollSeconds: 1 },
+      };
+      let checked: object = pending;
+      server
+        .on(`GET ${SIGN_IN}`, () => Response.json(pending))
+        .on(`POST ${SIGN_IN}/aws-sign-in`, () => Response.json(pending, { status: 201 }))
+        .on(`POST ${SIGN_IN}/aws-sign-in/check`, () => Response.json(checked));
+      await user.click(await within(note).findByRole('button', { name: 'Sign in again' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Sign in to AWS again' });
+      expect(await within(dialog).findByText('ABCD-EFGH')).toBeInTheDocument();
+      expect(await axeViolations(dialog)).toEqual([]);
+      checked = signedIn;
+      server.on(`GET ${SIGN_IN}`, () => Response.json(signedIn));
+      server.on(`GET ${path}/secret-bindings`, () => page([given]));
+      expect(
+        await screen.findByText('You are signed in to AWS', undefined, { timeout: 4_000 }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      // It is history once it works.
+      await waitFor(() => {
+        expect(within(note).queryByRole('button')).toBeNull();
+      });
+      stream.send({ ...changed, problem: null });
+      expect(await within(log()).findByText('The connection Deploy token works again.')).toBeInTheDocument();
+      expect(await axeViolations(container)).toEqual([]);
+    });
+
+    it('send others to an administrator', async () => {
+      const { stream } = await openChat({ secrets: [broken] });
+      stream.send(started, { ...changed, problem });
+      const note = await within(log()).findByText(line, { exact: false });
+      await waitFor(() => {
+        expect(note).toHaveTextContent(/Ask an administrator to look at it\.$/);
+      });
+      expect(within(note).queryByRole('button')).toBeNull();
+      expect(within(note).queryByRole('link')).toBeNull();
+    });
+
+    it('are marked in the panel, with the reason', async () => {
+      wide();
+      const { user } = await openChat({ role: 'admin', secrets: [broken] });
+      const reason = 'connection “Deploy token” does not work: its AWS sign-in has expired';
+      const toggle = screen.getByRole('button', { name: 'Session panel' });
+      await waitFor(() => {
+        expect(toggle).toHaveAccessibleDescription(`Overview: ${reason}`);
+      });
+      const panel = await openRow('Connections');
+      expect(panel).toHaveTextContent('From Deploy token, its AWS sign-in has expired');
+      expect(within(panel).getByRole('button', { name: 'Sign in again' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: /^Connections/ }));
+      expect(screen.getByRole('button', { name: /^Connections.*does not work/ })).toBeVisible();
+    });
+
+    it.each([
+      ['connector', 'Started without the connector Tickets: its sign-in has expired.', 'Open connector'],
+      ['skill', 'Started without the skill Tickets: its sign-in has expired.', 'Open skill'],
+      ['plugin', 'Started without the plugin Tickets: its sign-in has expired.', 'Open plugin'],
+      [
+        'git_account',
+        'Started without the git account for Tickets: its sign-in has expired.',
+        'Git accounts',
+      ],
+    ] as const)('says the same of a %s', async (kind, text, link) => {
+      const { stream } = await openChat();
+      stream.send(started, {
+        ...changed,
+        resource: { kind, id: uuid(73), name: 'Tickets' },
+        problem: { code: 'sign_in_required', reason: 'its sign-in has expired' },
+      });
+      const note = await within(log()).findByText(text, { exact: false });
+      expect(within(note).getByRole('link', { name: link })).toBeInTheDocument();
+    });
   });
 
   it('are only listed for somebody else', async () => {
@@ -780,7 +908,9 @@ describe('the secrets of a session', () => {
     const error = 'The connection "Production database" cannot be used: Vault refused the credential.';
     const { stream } = await openChat({ messages: [message(1, 'user', 'Hi')] });
     stream.send(started, { v: 1, type: 'turn.failed', turnId: TURN, error });
-    const alert = (await screen.findByText('A secret could not be read')).closest('[role=alert]');
+    const alert = (await screen.findByText('A connection that this session needs does not work')).closest(
+      '[role=alert]',
+    );
     expect(alert).toHaveTextContent(/“Production database”: Vault refused the credential\. So the agent/);
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });

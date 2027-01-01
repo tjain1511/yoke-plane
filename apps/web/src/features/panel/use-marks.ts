@@ -2,10 +2,11 @@ import type { AccessGrant, Session } from '@yoke/contracts';
 import { useState } from 'react';
 import { useHasUnsavedWork } from '../../api/git-queries.ts';
 import { useSessionConnectors } from '../../api/queries.ts';
-import { useSessionNetworks } from '../../api/secrets-queries.ts';
+import { useSessionNetworks, useSessionSecretBindings } from '../../api/secrets-queries.ts';
 import type { Timeline } from '../chat/timeline.ts';
 import { useMachine } from '../connect/machine-context.ts';
 import { repositoriesOf } from '../git/repositories.ts';
+import { connectionTrouble } from '../secrets/secrets.ts';
 import type { PanelTab } from './panel-tabs.ts';
 
 export interface Mark {
@@ -25,6 +26,7 @@ export function useMarks(org: string, session: Session, timeline: Timeline): Par
     .map(({ id }) => ({ sessionId: session.id, repositoryId: id }));
   const connectors = useSessionConnectors(org, session.id).data?.items ?? [];
   const networks = useSessionNetworks(org, session.id, session.machine?.status ?? null).data?.items ?? [];
+  const trouble = connectionTrouble(useSessionSecretBindings(org, session.id).data?.items ?? []);
   const waysIn = useMachine()?.ports.access.data?.grants.filter(isWayIn).length ?? 0;
 
   const answer = useHasUnsavedWork(org, places, timeline.repositorySeq);
@@ -36,8 +38,9 @@ export function useMarks(org: string, session: Session, timeline: Timeline): Par
     repositories.some(({ status }) => status === 'failed') ||
     connectors.some(({ needsCredential }) => needsCredential) ||
     networks.some(({ state }) => state === 'failed');
+  const label = trouble ?? 'Something here does not work yet';
   return {
-    ...(needsHelp && { overview: { mark: true, label: 'Something here does not work yet' } }),
+    ...((needsHelp || trouble !== null) && { overview: { mark: true, label } }),
     ...(unsaved && { changes: { mark: true, label: 'Some work is only on the machine' } }),
     ...(waysIn > 0 && {
       access: {

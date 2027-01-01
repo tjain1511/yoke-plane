@@ -65,6 +65,10 @@ const CommitName = z
   .regex(/^[^<>\p{Cc}]+$/u, { error: 'must be a name without < and >' });
 const CommitEmail = z.email().max(200);
 
+/** What happens to a turn whose connection does not work. `as_set`: each connection decides. */
+export const WhenUnavailable = z.enum(['as_set', 'continue', 'refuse']);
+export type WhenUnavailable = z.infer<typeof WhenUnavailable>;
+
 /**
  * What people may do with the desktop of their machine. `drive`: use it. `watch_first`: the same, but it
  * opens as something to watch, so that nobody disturbs the agent by accident. `watch_only`: nobody uses it.
@@ -159,6 +163,7 @@ export const SETTING_VALUES = {
     .array(ConnectionKind)
     .max(ConnectionKind.options.length)
     .refine(unique, TWICE),
+  'connections.whenUnavailable': WhenUnavailable,
   'connections.maxCredentialSeconds': z.number().int().min(900).max(43_200),
   'chat.images.enabled': z.boolean(),
   'chat.images.maxBytes': z.number().int().min(1024).max(MAX_IMAGE_BYTES),

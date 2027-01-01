@@ -732,17 +732,39 @@ describe('skills of a session', () => {
     expect(await readdir(join(workdir, '.yoke', 'skills'))).toEqual([]);
   });
 
-  it('are left out when they were removed meanwhile, and end the turn when they are damaged', async () => {
+  it('are left out when they were removed meanwhile or are damaged, and the agent knows', async () => {
     const [kept, gone] = [pack('kept', 'Say kept.'), pack('gone', 'Say gone.')];
     const plane = await startPlane({ onSkill: serve([kept]) });
     await startRuntime(plane);
-    plane.startTurn(T1, '/skills', { skills: [kept.skill, gone.skill] });
+    const reports = (turnId: string) =>
+      plane
+        .events(turnId)
+        .flatMap(({ event }) => (event.type === 'packages.reported' ? [event.missing] : []));
+    plane.startTurn(T1, '/skills', { skills: [kept.skill, gone.skill], unavailable: [] });
     expect(reply(await plane.turnEnd(T1))).toEqual(['Skills: kept']);
+    const removed = 'it was removed before the turn could get it';
+    expect(reports(T1)).toEqual([[{ kind: 'skill', name: 'gone', reason: removed }]]);
+
     const other = { ...kept.skill, digest: gone.skill.digest };
-    plane.startTurn(T2, '/skills', { skills: [other] });
-    expect(events(await plane.turnEnd(T2))).toEqual([
-      { type: 'turn.failed', error: 'the skill kept arrived damaged' },
-    ]);
+    plane.startTurn(T2, 'hello\n/skills\n/note', { skills: [other], unavailable: [] });
+    const [, skills, note] = reply(await plane.turnEnd(T2));
+    expect(skills).toBe('Skills: none');
+    expect(note).toContain('without the skill "kept": it arrived damaged.');
+    expect(reports(T2)).toEqual([[{ kind: 'skill', name: 'kept', reason: 'it arrived damaged' }]]);
+
+    // That all are there is only said to who asks.
+    plane.startTurn(T3, 'hello', { skills: [kept.skill], unavailable: [], reportPackages: true });
+    await plane.turnEnd(T3);
+    expect(reports(T3)).toEqual([[]]);
+  });
+
+  it('are not reported to a control plane that does not know of it', async () => {
+    const plane = await startPlane({ onSkill: serve([]) });
+    await startRuntime(plane);
+    plane.startTurn(T1, 'hello\n/note', { skills: [pack('gone', 'x').skill] });
+    const end = await plane.turnEnd(T1);
+    expect(reply(end)[1]).toContain('without the skill "gone"');
+    expect(events(end).some(({ type }) => type === 'packages.reported')).toBe(false);
   });
 
   it('do not hold up an interrupt', async () => {

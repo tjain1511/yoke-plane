@@ -9,6 +9,7 @@ import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { NoOrganization } from '../auth/no-organization.tsx';
 import { SignedIn } from '../auth/signed-in.tsx';
 import { useNewChatShortcut } from '../new-chat/shortcut.ts';
+import { SignInBanner } from '../secrets/sign-in-banner.tsx';
 import { SettingsBack } from '../settings/settings-layout.tsx';
 import { settingsParent } from '../settings/settings-pages.ts';
 import { FullPage } from './full-page.tsx';
@@ -108,6 +109,7 @@ function OrgShell({ me, organization }: { me: Me; organization: Organization }) 
           )
         }
       >
+        <SignInBanner />
         {/* The same elements for every page: another tree would mount the chat, and its stream, twice. */}
         <div
           className={

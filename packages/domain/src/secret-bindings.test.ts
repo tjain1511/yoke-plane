@@ -4,7 +4,9 @@ import {
   type BindingRule,
   connectionProblem,
   effectiveSecrets,
+  mayLeaveOut,
   privateNetworks,
+  sessionsNeed,
 } from './secret-bindings.ts';
 import { resolveSettings } from './settings.ts';
 
@@ -95,7 +97,43 @@ it('a connection says why it gives nothing', () => {
   };
   const personal = { kind: 'static', disabled: false, personal: true } as const;
   expect(connectionProblem(personal, settings(true))).toBeNull();
-  expect(connectionProblem(personal, settings(false))).toMatch(/do not allow personal/);
+  expect(connectionProblem(personal, settings(false))).toEqual({
+    code: 'not_allowed',
+    reason: expect.stringMatching(/do not allow personal/) as string,
+  });
   expect(connectionProblem({ ...personal, personal: false }, settings(false))).toBeNull();
-  expect(connectionProblem({ ...personal, disabled: true }, settings(true))).toBe('it is disabled');
+  expect(connectionProblem({ ...personal, disabled: true }, settings(true))).toEqual({
+    code: 'disabled',
+    reason: 'it is disabled',
+  });
+});
+
+describe('a connection that does not work', () => {
+  const policy = (value: 'as_set' | 'continue' | 'refuse') => {
+    const key = 'connections.whenUnavailable';
+    return { [key]: { ...resolveSettings([])[key], value } };
+  };
+  const network = (required: boolean) => ({ type: 'private_network', required }) as const;
+
+  it('stops no turn unless somebody said that sessions need it', () => {
+    expect(resolveSettings([])['connections.whenUnavailable'].value).toBe('as_set');
+    expect(sessionsNeed({ required: false }, policy('as_set'))).toBe(false);
+    expect(sessionsNeed({ required: true }, policy('as_set'))).toBe(true);
+    expect(sessionsNeed({ required: false, delivery: network(true) }, policy('as_set'))).toBe(true);
+    expect(sessionsNeed({ required: false, delivery: network(false) }, policy('as_set'))).toBe(false);
+  });
+
+  it('is decided for all connections where the settings say so', () => {
+    expect(sessionsNeed({ required: true, delivery: network(true) }, policy('continue'))).toBe(false);
+    expect(sessionsNeed({ required: false }, policy('refuse'))).toBe(true);
+  });
+
+  it('can be left out by a session unless administrators made it one that sessions need', () => {
+    expect(mayLeaveOut(rule('a'), false)).toBe(true);
+    expect(mayLeaveOut(rule('a'), true)).toBe(false);
+    expect(mayLeaveOut(rule('a', { delivery: network(true) }), false)).toBe(false);
+    expect(mayLeaveOut(rule('a', { ownerUserId: 'u' }), true)).toBe(true);
+    // Not chosen is enough for those.
+    expect(mayLeaveOut(rule('a', { mode: 'optional' }), false)).toBe(false);
+  });
 });

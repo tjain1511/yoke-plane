@@ -37,6 +37,7 @@ import {
   type TurnEvent,
 } from '@yoke/domain';
 import { warnOfBudgets } from '../cost-budgets.ts';
+import { recordPackages } from '../availability.ts';
 import { recordRepository, settleRepositories } from '../git-repositories.ts';
 import { turnDuration } from '../metrics.ts';
 import { moveTurn } from '../turns.ts';
@@ -256,6 +257,14 @@ async function store(
           // Of one that the session does not have any more. Something has to take its place.
           { v: 1, type: 'session.updated', session: await requireSession(trx, binding) }
       );
+    case 'packages': {
+      const { missing } = translation;
+      const events = await recordPackages(trx, binding, { sessionId, turnId, missing, now });
+      const last = events.pop();
+      for (const event of events) await appendEvent(trx, binding, { sessionId, event });
+      // No news, but something has to take its place.
+      return last ?? { v: 1, type: 'session.updated', session: await requireSession(trx, binding) };
+    }
     case 'answer': {
       const message = await appendMessage(trx, binding, {
         sessionId,

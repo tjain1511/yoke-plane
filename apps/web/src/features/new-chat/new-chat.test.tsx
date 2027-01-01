@@ -578,24 +578,33 @@ describe('the secrets', () => {
       ),
     );
     await user.type(await composer(), 'Hello');
-    expect(await chip('Connections')).toHaveTextContent('No connections');
+    expect(await chip('Connections')).toHaveTextContent('2 connections');
     await user.click(await chip('Connections'));
     const secrets = await screen.findByRole('dialog', { name: 'Connections' });
-    expect(secrets).toHaveTextContent('Given to every session: DEPLOY_TOKEN, NPM_TOKEN.');
+    const defaults = within(secrets).getByRole('list', { name: 'Given to every session' });
+    const deploy = within(defaults).getByRole('checkbox', { name: /^DEPLOY_TOKEN/ });
+    expect(deploy).toBeChecked();
+    await user.click(deploy);
+    expect(deploy).not.toBeChecked();
     expect(within(secrets).getByRole('checkbox', { name: /^REGISTRY_KEY/ })).toBeDisabled();
     await user.click(within(secrets).getByRole('checkbox', { name: /^PGPASSWORD, PGUSER/ }));
     expect(await axeViolations(secrets)).toEqual([]);
     await user.keyboard('{Escape}');
-    expect(await chip('Connections')).toHaveTextContent(/^1 connection$/);
+    // One that does not work is no reason not to start, and nobody has to find out later.
+    expect(await chip('Connections')).toHaveAccessibleName(
+      'Connections: 2 connections. Connection “Production database” does not work: Vault refused the credential',
+    );
     await user.click(await composer());
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('"Production database" is disabled');
     expect(await chip('Connections')).toHaveAttribute('data-invalid');
-    expect(bodies(server)).toMatchObject([{ secretBindingIds: [BINDING_IDS.database] }]);
+    expect(bodies(server)).toMatchObject([
+      { secretBindingIds: [BINDING_IDS.database], leftOutSecretBindingIds: [BINDING_IDS.deploy] },
+    ]);
     // They belong to a project.
     await pick(user, 'Project', 'Platform');
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Secrets: 1 secret' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Connections: 2 connections' })).toBeInTheDocument();
     });
   });
 });

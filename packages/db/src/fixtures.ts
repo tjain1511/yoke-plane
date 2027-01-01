@@ -7,6 +7,7 @@ import {
   beginIdempotent,
   createApproval,
   createConnector,
+  changeSessionUnavailable,
   createAccessGrant,
   createPageTicket,
   addNetworkPeer,
@@ -424,7 +425,20 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
       expiresAt: null,
       now,
     });
-    await setSessionSecretBindings(trx, tenant, { sessionId, bindingIds: [bindingId], now });
+    await setSessionSecretBindings(trx, tenant, {
+      sessionId,
+      leftOutBindingIds: [],
+      bindingIds: [bindingId],
+      now,
+    });
+    await changeSessionUnavailable(trx, tenant, {
+      sessionId,
+      missing: [
+        { kind: 'connection', id: source.value, name: 'synthetic', code: 'unavailable', reason: 'synthetic' },
+      ],
+      over: [],
+      now,
+    });
     const network = { sourceId: source.value, address: '10.70.0.10', now };
     await addNetworkPeer(trx, tenant, { ...network, publicKey: 'synthetic', privateSecretId: secretId });
     const joined = { ...network, machineId: machine.id, routes: ['10.20.0.0/16'] };

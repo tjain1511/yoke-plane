@@ -26,70 +26,89 @@ interface Fetch {
   log: Logger;
   /** How long to go on without any answer. */
   patienceMs?: number;
+  /** Shared by everything that one turn fetches, so that it waits for a silent control plane only once. */
+  silence?: { over: boolean };
+}
+/** Those that are here, and why the others are not. */
+export interface Fetched<T> {
+  packages: T[];
+  missing: { id: string; name: string; reason: string }[];
 }
 export type SkillFetch = Fetch & { skills: readonly TurnSkill[] };
 export type PluginFetch = Fetch & { plugins: readonly TurnPlugin[] };
 
-/** What a person can read. Thrown when a skill or a plugin cannot be had. */
-export class SkillFetchError extends Error {
+/** Goes after the name of a skill or plugin that cannot be had. */
+class SkillFetchError extends Error {
   override readonly name = 'SkillFetchError';
 }
 
 const PAUSE_MS = 250;
 const digestOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-export const fetchSkills = async ({ skills, ...options }: SkillFetch): Promise<SkillPackage[]> =>
-  (await fetchPackages('skill', skills, options)).map(({ content }) => SkillPackage.parse(content));
+export const fetchSkills = ({ skills, ...options }: SkillFetch): Promise<Fetched<SkillPackage>> =>
+  fetchPackages('skill', skills, options, (_wanted, content) => SkillPackage.parse(content));
 
 /** The same for plugins, without the hooks and servers that the settings do not let run. */
-export const fetchPlugins = async ({ plugins, ...options }: PluginFetch): Promise<PluginPackage[]> =>
-  (await fetchPackages('plugin', plugins, options)).map(({ wanted, content }) => ({
+export const fetchPlugins = ({ plugins, ...options }: PluginFetch): Promise<Fetched<PluginPackage>> =>
+  fetchPackages('plugin', plugins, options, (wanted, content) => ({
     ...PluginPackage.parse(content),
     ...(!wanted.hooks && { hooks: [] }),
     ...(!wanted.servers && { servers: [] }),
   }));
 
 /**
- * The packages of a turn, from the machine or else from the control plane. One that is gone there was removed
- * since the turn was sent, so the turn goes on without it. Packages that are not of the turn any more are
- * deleted.
+ * The packages of a turn, from the machine or else from the control plane. One that cannot be had stops
+ * nothing: the turn goes on without it. Packages that are not of the turn any more are deleted. Rejects only
+ * with the reason of the signal.
  */
-async function fetchPackages<T extends Wanted>(
+async function fetchPackages<T extends Wanted, P>(
   what: 'skill' | 'plugin',
   all: readonly T[],
   options: Fetch,
-): Promise<{ wanted: T; content: unknown }[]> {
-  const { directory, log } = options;
+  open: (wanted: T, content: unknown) => P,
+): Promise<Fetched<P>> {
+  const { directory, signal, log } = options;
   const files = new Set(all.map(({ digest }) => `${digest}.json`));
   for (const file of await readdir(directory).catch(() => [])) {
     if (!files.has(file)) await rm(join(directory, file), { recursive: true, force: true });
   }
-  if (all.length > 0) await mkdir(directory, { recursive: true, mode: 0o700 });
-  const packages: { wanted: T; content: unknown }[] = [];
+  const fetched: Fetched<P> = { packages: [], missing: [] };
   for (const wanted of all) {
-    const file = join(directory, `${wanted.digest}.json`);
-    // The agent can write here, so what is read counts only as long as it is still the same.
-    const kept = await readFile(file).catch(() => undefined);
-    let bytes: Uint8Array | undefined = kept && digestOf(kept) === wanted.digest ? kept : undefined;
-    if (!bytes) {
-      bytes = await fetchPackage(what, wanted, options);
-      if (!bytes) {
-        log.warn({ [what]: wanted.name }, `a ${what} was removed before the turn could get it`);
-        continue;
-      }
-      await writeFile(`${file}.new`, bytes, { mode: 0o600 });
-      await rename(`${file}.new`, file);
+    try {
+      fetched.packages.push(open(wanted, await contentOf(wanted, options)));
+    } catch (error) {
+      signal.throwIfAborted();
+      const { id, name } = wanted;
+      log.warn({ err: error, [what]: name }, `the turn goes on without a ${what}`);
+      const known = error instanceof SkillFetchError;
+      const reason = known ? error.message : 'it could not be stored on the machine';
+      fetched.missing.push({ id, name, reason });
     }
-    packages.push({ wanted, content: JSON.parse(Buffer.from(bytes).toString('utf8')) });
   }
-  return packages;
+  return fetched;
+}
+
+async function contentOf(wanted: Wanted, options: Fetch): Promise<unknown> {
+  const { directory } = options;
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const file = join(directory, `${wanted.digest}.json`);
+  // The agent can write here, so what is read counts only as long as it is still the same.
+  const kept = await readFile(file).catch(() => undefined);
+  let bytes: Uint8Array | undefined = kept && digestOf(kept) === wanted.digest ? kept : undefined;
+  if (!bytes) {
+    bytes = await fetchPackage(wanted, options);
+    await writeFile(`${file}.new`, bytes, { mode: 0o600 });
+    await rename(`${file}.new`, file);
+  }
+  return JSON.parse(Buffer.from(bytes).toString('utf8'));
 }
 
 async function fetchPackage(
-  what: 'skill' | 'plugin',
-  { id, name, bytes, digest }: Wanted,
-  { ask, signal, patienceMs = 60_000 }: Fetch,
-): Promise<Uint8Array | undefined> {
+  { id, bytes, digest }: Wanted,
+  { ask, signal, patienceMs = 60_000, silence = { over: false } }: Fetch,
+): Promise<Uint8Array> {
+  const noAnswer = () => new SkillFetchError('it could not be fetched: no answer');
+  if (silence.over) throw noAnswer();
   const parts: Buffer[] = [];
   let offset = 0;
   let lastAnswerAt = Date.now();
@@ -98,12 +117,13 @@ async function fetchPackage(
     const answer = await untilAborted(ask(id, offset), signal);
     if (answer === null) {
       if (Date.now() - lastAnswerAt > patienceMs) {
-        throw new SkillFetchError(`the ${what} ${name} could not be fetched: no answer`);
+        silence.over = true;
+        throw noAnswer();
       }
       await sleep(PAUSE_MS, undefined, { signal });
       continue;
     }
-    if (!answer.ok) return undefined;
+    if (!answer.ok) throw new SkillFetchError('it was removed before the turn could get it');
     const part = Buffer.from(answer.data, 'base64');
     if (part.length === 0) break;
     parts.push(part);
@@ -111,6 +131,6 @@ async function fetchPackage(
     lastAnswerAt = Date.now();
   }
   const all = Buffer.concat(parts);
-  if (digestOf(all) !== digest) throw new SkillFetchError(`the ${what} ${name} arrived damaged`);
+  if (digestOf(all) !== digest) throw new SkillFetchError('it arrived damaged');
   return all;
 }

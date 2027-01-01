@@ -165,6 +165,7 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/remember <key>=<value>` | Stores the fact in the harness's own session file on the machine. Reply `Remembered <key>` |
 | `/recall <key>` | Reply is the value, or `UNKNOWN` |
 | `/restored` | Reply is the text of `restore` that came with this turn, or `nothing restored` |
+| `/note` | Reply is what the platform told the agent with this message, or `no note`. Not as the first line: nothing is added to a message that begins with `/` |
 | `/model` | Reply `Model: <id>, effort: <effort>`, each `default` when the turn names none |
 | `/read <path>` | Reply is the text of the file, from where the turn works, or `no file <path>` |
 | `/write <path> <text>` | Writes the file, with the text as its only line. Reply `Wrote <path>`. `$YOKE_OUTPUTS/report.md` is a file in the directory for outputs |

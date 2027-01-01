@@ -1,10 +1,12 @@
 import {
+  type AwsSignInView,
   deliveredVariables,
   type SecretBindingView,
   type SecretDelivery,
   type SecretSourceKind,
   type SecretSourceView,
 } from '@yoke/contracts';
+import { formatRelative } from '@yoke/ui';
 
 export const SOURCE_NAMES: Record<SecretSourceKind, string> = {
   static: 'Fixed value',
@@ -64,9 +66,38 @@ export const deliveryText = (delivery: SecretDelivery): string => {
   return Object.keys(deliveredVariables(delivery)).sort().join(', ');
 };
 
-/** Why the next turn of a session with this binding would fail, or null. */
+/** Why the next turn of a session with this binding would not get it, as far as is known. */
 export const bindingProblem = ({ source }: Pick<SecretBindingView, 'source'>): string | null =>
-  source.status === 'disabled' ? 'the source is disabled' : null;
+  source.problem?.reason ?? null;
+
+/** Whether a session may go without one that is given to it by default. The API checks it again. */
+export const mayLeaveOut = ({ source }: Pick<SecretBindingView, 'source'>): boolean =>
+  source.scope === 'personal' || !source.required;
+
+/** In one sentence, which connections do not work. Null: all do. */
+export function connectionTrouble(bindings: readonly Pick<SecretBindingView, 'source'>[]): string | null {
+  const failing = new Map(
+    bindings.flatMap(({ source }) => (source.problem ? [[source.id, source] as const] : [])),
+  );
+  const [first] = failing.values();
+  if (!first?.problem) return null;
+  return failing.size === 1
+    ? `Connection “${first.name}” does not work: ${first.problem.reason}`
+    : `${String(failing.size)} connections do not work`;
+}
+
+/** When a sign-in ends, for those that say so. Null where it is not known, or nobody signed in. */
+export function signInEnd(
+  signIn: Pick<AwsSignInView, 'status' | 'endsAt'> | null,
+  now: number,
+): { ended: boolean; text: string } | null {
+  if (signIn?.status === 'ended') return { ended: true, text: 'sign-in expired' };
+  if (signIn?.status !== 'signed_in' || signIn.endsAt === null) return null;
+  const left = Date.parse(signIn.endsAt) - now;
+  if (left <= 0) return { ended: true, text: 'sign-in expired' };
+  const when = left < 60_000 ? 'within a minute' : formatRelative(signIn.endsAt, now);
+  return { ended: false, text: `sign-in expires ${when}` };
+}
 
 export function sourcePlace({ config }: Pick<SecretSourceView, 'config'>): string | null {
   if (config.kind === 'vault') {

@@ -2,7 +2,12 @@ import { createHash, createPublicKey, type JsonWebKey, randomUUID, verify } from
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { SecretBindingView, SecretSourceView } from '@yoke/contracts';
+import type {
+  SecretBindingView,
+  SecretSourceView,
+  SessionSecretBindingList,
+  StoredSessionEvent,
+} from '@yoke/contracts';
 import { type FakeSts, startFakeSts } from '@yoke/testing/sts';
 import { testVault } from '@yoke/testing/vault';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -141,6 +146,24 @@ const resolutions = async (sourceId: string) =>
       .execute()
   ).map(({ outcome, detail }) => `${outcome} ${String(detail['purpose'])}`);
 
+/** What the conversation says about connections, in order: why one is missing, or that it is back. */
+const news = async (sessionId: string): Promise<string[]> =>
+  (
+    await api.db.owner
+      .selectFrom('events')
+      .select('payload')
+      .where('session_id', '=', sessionId)
+      .where('type', '=', 'resource.changed')
+      .orderBy('seq')
+      .execute()
+  ).map(({ payload }) => {
+    const { resource, problem } = payload as Extract<StoredSessionEvent, { type: 'resource.changed' }>;
+    return `${resource.name}: ${problem ? `${problem.code}, ${problem.reason}` : 'back'}`;
+  });
+const require = (sourceId: string, required = true) =>
+  ask<SecretSourceView>(admin, 'PATCH', `/secret-sources/${sourceId}`, { required });
+const settle = (...changes: object[]) => ask(admin, 'PUT', '/settings', { scope: 'organization', changes });
+
 const vault = testVault();
 
 describe('values from secret sources', () => {
@@ -240,12 +263,17 @@ describe('values from secret sources', () => {
       });
     cleanups.push(() => allow({ clear: true }));
     await allow({ value: false });
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['unset']);
+    expect(await news(sessionId)).toEqual([
+      `${name}: not_allowed, the settings do not allow personal connections`,
+    ]);
+    await ask(member, 'PATCH', `/secret-sources/${source.id}`, { required: true });
     expect(await run(sessionId, 'hello')).toEqual([
       `failed: The connection "${name}" cannot be used: the settings do not allow personal connections.`,
     ]);
   });
 
-  it('fail the turn before the harness starts when their source has none, and only that session', async () => {
+  it('are missing when their source has none, and nothing else is', async () => {
     const dead = {
       kind: 'vault',
       address: 'http://127.0.0.1:9',
@@ -258,22 +286,89 @@ describe('values from secret sources', () => {
       environment({ APP_TOKEN: 'password' }),
       { mode: 'optional' },
     );
+    const good = await bind(fixed(`${MARK}-good`), environment({ APP_GOOD: 'value' }));
+    // One that does not work lets nobody else decide about its variables.
+    await bind(fixed(`${MARK}-lower`), environment({ APP_TOKEN: 'value' }));
     const [broken, healthy] = [await running({ secretBindingIds: [binding.id] }), await running()];
-    const turnId = await send(broken.sessionId, 'hello');
-    const { status, error } = await ended(turnId);
-    expect([status, error]).toEqual([
-      'failed',
-      `The connection "${source.name}" cannot be used: Vault did not answer: it cannot be reached.`,
-    ]);
-    // The runtime was never given the turn.
-    expect(broken.client.logs.join('')).not.toContain(turnId);
-    expect(await run(healthy.sessionId, 'hello')).toEqual(['Echo: hello']);
+    const why = 'Vault did not answer: it cannot be reached';
+    const [greeting, token, fine, ...note] = await run(
+      broken.sessionId,
+      'hello\n/env APP_TOKEN\n/fingerprint APP_GOOD\n/note',
+    );
+    expect([greeting, token, fine]).toEqual(['Echo: hello', 'unset', fingerprint(`${MARK}-good`)]);
+    expect(note.join()).toContain(`This turn started without the connection "${source.name}": ${why}.`);
     expect(await resolutions(source.id)).toEqual(['failed turn']);
+    expect(await resolutions(good.source.id)).toEqual(['ok turn']);
+    expect((await run(healthy.sessionId, 'hello\n/note')).join()).not.toContain('started without');
+    expect(await news(healthy.sessionId)).toEqual([]);
+
+    // Once in the conversation, and with every message for the agent.
+    expect((await run(broken.sessionId, 'again\n/note')).join()).toContain(why);
+    expect(await news(broken.sessionId)).toEqual([`${source.name}: unavailable, ${why}`]);
+    const view = await ask<SecretSourceView>(admin, 'GET', `/secret-sources/${source.id}`);
+    expect(view.failure).toMatchObject({ code: 'unavailable', problem: why, sessions: 1 });
+    const listed = await ask<SessionSecretBindingList>(
+      member,
+      'GET',
+      `/sessions/${broken.sessionId}/secret-bindings`,
+    );
+    const shown = listed.items.find(({ id }) => id === binding.id);
+    expect(shown?.source.problem).toMatchObject({ code: 'unavailable', reason: why });
 
     await ask(admin, 'PATCH', `/secret-sources/${source.id}`, { status: 'disabled' });
-    expect(await run(broken.sessionId, 'hello')).toEqual([
-      `failed: The connection "${source.name}" cannot be used: it is disabled.`,
-    ]);
+    expect(await run(broken.sessionId, 'hello')).toEqual(['Echo: hello']);
+    expect((await news(broken.sessionId)).at(-1)).toBe(`${source.name}: disabled, it is disabled`);
+
+    const about = (await api.audit()).filter(
+      ({ action, detail }) => action === 'session.started_without' && detail['id'] === source.id,
+    );
+    expect(about.map(({ detail }) => detail['code'])).toEqual(['unavailable', 'disabled']);
+  });
+
+  it('stop the turn before the harness starts where sessions need their connection', async () => {
+    const dead = { kind: 'vault', address: 'http://127.0.0.1:9', auth: 'token', engine: 'kv2', path: 'app' };
+    const { source } = await bind(
+      { config: dead, credential: { token: `${MARK}-token` } },
+      environment({ APP_TOKEN: 'password' }),
+    );
+    expect((await require(source.id)).required).toBe(true);
+    const { sessionId, client } = await running();
+    const turnId = await send(sessionId, 'hello');
+    const refusal = `The connection "${source.name}" cannot be used: Vault did not answer: it cannot be reached.`;
+    expect(await ended(turnId)).toMatchObject({ status: 'failed', error: refusal });
+    // The runtime was never given the turn.
+    expect(client.logs.join('')).not.toContain(turnId);
+    expect(await news(sessionId)).toEqual([]);
+
+    // An organization can decide for all of them.
+    const key = 'connections.whenUnavailable';
+    cleanups.push(() => settle({ key, clear: true }));
+    await settle({ key, value: 'continue', locked: true });
+    expect(await run(sessionId, 'hello')).toEqual(['Echo: hello']);
+    await require(source.id, false);
+    await settle({ key, value: 'refuse' });
+    expect(await run(sessionId, 'hello')).toEqual([`failed: ${refusal}`]);
+    await settle({ key, clear: true });
+    expect(await run(sessionId, 'hello')).toEqual(['Echo: hello']);
+  });
+
+  it('are not given to a session that left their connection out, until it wants them again', async () => {
+    const delivery = environment({ APP_TOKEN: 'value' });
+    const { source, binding } = await bind(fixed(`${MARK}-always`), delivery);
+    const { sessionId } = await running({ leftOutSecretBindingIds: [binding.id] });
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['unset']);
+    expect(await resolutions(source.id)).toEqual([]);
+    const choose = (leftOutBindingIds: string[]) =>
+      ask(member, 'PUT', `/sessions/${sessionId}/secret-bindings`, { bindingIds: [], leftOutBindingIds });
+    await choose([]);
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['set']);
+    await choose([binding.id]);
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['unset']);
+    // Nothing of that is a failure.
+    expect(await news(sessionId)).toEqual([]);
+    // What sessions need counts again.
+    await require(source.id);
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['set']);
   });
 
   it.runIf(vault)('name a field that the source does not have', async () => {
@@ -289,12 +384,15 @@ describe('values from secret sources', () => {
       environment({ APP_TOKEN: 'passwort' }),
     );
     const { sessionId } = await running();
+    expect(await run(sessionId, '/env APP_TOKEN')).toEqual(['unset']);
+    expect(await news(sessionId)).toEqual([`${source.name}: unavailable, it has no field "passwort"`]);
+    await require(source.id);
     expect(await run(sessionId, 'hello')).toEqual([
       `failed: The connection "${source.name}" cannot be used: it has no field "passwort".`,
     ]);
   });
 
-  it.runIf(vault)('follow a real Vault, and stop when its token expired between two turns', async () => {
+  it.runIf(vault)('follow a real Vault, and say when its token expired between two turns', async () => {
     if (!vault) return;
     const path = `turns-${randomUUID()}`;
     const policy = await vault.policy([`secret/data/${path}`]);
@@ -318,8 +416,21 @@ describe('values from secret sources', () => {
     await put(`${MARK}-vault-2`);
     await sleep(3_500);
     await sleepAndWake(sessionId);
-    expect(await run(sessionId, 'hello')).toEqual([
-      `failed: The connection "${token.source.name}" cannot be used: Vault refused the secret.`,
+    // The other one goes on.
+    expect(await run(sessionId, '/env APP_TOKEN\n/fingerprint APP_ROLE')).toEqual([
+      'unset',
+      fingerprint(`${MARK}-vault-2`),
+    ]);
+    await change(token.source.id, {
+      config: { ...config, auth: 'token' },
+      credential: { token: await vault.token(policy, '1h') },
+    });
+    const back = await run(sessionId, 'hello\n/fingerprint APP_TOKEN\n/note');
+    expect(back.slice(0, 2)).toEqual(['Echo: hello', fingerprint(`${MARK}-vault-2`)]);
+    expect(back.join()).toContain(`Available again: "${token.source.name}".`);
+    expect(await news(sessionId)).toEqual([
+      `${token.source.name}: unavailable, Vault refused the secret`,
+      `${token.source.name}: back`,
     ]);
     await ask(admin, 'DELETE', `/secret-bindings/${token.binding.id}`);
     // The role logs in again each time.
@@ -445,8 +556,12 @@ describe('credentials that sources make for one turn', () => {
     expect(await run(sessionId, 'hello')).toEqual(['Echo: hello']);
     expect(sts.requests.at(-1)?.['DurationSeconds']).toBe('900');
     await write({ key: 'connections.enabledKinds', value: ['vault'] });
-    expect(await run(sessionId, 'hello')).toEqual([
-      `failed: The connection "${source.name}" cannot be used: the settings do not allow connections of its kind.`,
+    expect(await run(sessionId, 'hello\n/env AWS_CONTAINER_CREDENTIALS_FULL_URI')).toEqual([
+      'Echo: hello',
+      'unset',
+    ]);
+    expect(await news(sessionId)).toEqual([
+      `${source.name}: not_allowed, the settings do not allow connections of its kind`,
     ]);
   });
 });

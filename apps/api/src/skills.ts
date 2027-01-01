@@ -18,8 +18,10 @@ import {
   type ResolvedSettings,
   skillFits,
   skillScope,
+  type Availability,
 } from '@yoke/domain';
 import { appendUserAction } from './audit.ts';
+import { packagesForTurn, together } from './availability.ts';
 import { ApiError, notFound } from './http/errors.ts';
 import { type Action, requirePermission } from './http/tenant.ts';
 import { refusedBy } from './settings.ts';
@@ -134,21 +136,24 @@ async function setAndAudit(
 
 /**
  * The skills that a turn gets: those of its session as they are now, without what was disabled or is not
- * allowed any more.
+ * allowed any more, which `found` names.
  */
 export async function skillsForTurn(
   trx: Trx,
   binding: RuntimeBinding,
   settings: ResolvedSettings,
   { sessionId, turnId }: { sessionId: string; turnId: string },
-): Promise<TurnSkill[]> {
+): Promise<{ skills: TurnSkill[]; found: Required<Availability> }> {
   const session = await getSession(trx, binding, sessionId);
-  if (!session) return [];
-  const skills = (await listSessionSkills(trx, binding, sessionId)).filter(
+  if (!session) return { skills: [], found: together() };
+  const held = await listSessionSkills(trx, binding, sessionId);
+  const skills = held.filter(
     (skill) =>
       !skill.disabledAt &&
       skillFits(skill, session) &&
       (skill.ownerUserId === null || settings['skill.allowPersonal'].value),
   );
-  return giveTurnSkills(trx, binding, { sessionId, turnId, skills });
+  const refused = held.filter((skill) => !skills.includes(skill));
+  const found = await packagesForTurn(trx, binding, 'skill', { sessionId, given: skills, refused });
+  return { skills: await giveTurnSkills(trx, binding, { sessionId, turnId, skills }), found };
 }

@@ -28,6 +28,7 @@ import {
   type SettingsPreview,
   type SettingsView,
   type TokenReport,
+  WhenUnavailable,
   type TokenUsageRow,
   UpdateMember,
   UpdatePlatformSettings,
@@ -305,6 +306,14 @@ const REGISTRY: Record<SettingKey, Described> = {
       options: ConnectionKind.options,
       default: ConnectionKind.options,
       scopes: TO_PROJECT,
+    },
+  ),
+  'connections.whenUnavailable': described(
+    'When a connection does not work',
+    'What happens to a turn whose connection cannot be used, for example because a sign-in expired: as each connection says (as_set), it always starts without it (continue), or it never does (refuse).',
+    {
+      ...{ type: 'choice', options: WhenUnavailable.options, default: 'as_set', lockable: true },
+      ...{ scopes: TO_PROJECT, timing: 'next_action' },
     },
   ),
   'connections.maxCredentialSeconds': described(

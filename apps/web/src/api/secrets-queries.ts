@@ -1,13 +1,15 @@
 import type {
   AwsSignInView,
   CreateSecretBinding,
-  CreateSecretSource,
   PutSecretSourceConfiguration,
+  PutSessionSecretBindings,
   SecretSourceView,
   UpdateSecretSource,
 } from '@yoke/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import { useServices } from '../services.tsx';
+import type { NewSecretSource } from './secrets.ts';
 import { queryKeys, useSecretCommand } from './queries.ts';
 
 /** Below the organization like all others, so that they are forgotten with it. */
@@ -27,11 +29,12 @@ const keys = {
   networks: (org: string, sessionId: string) => [...queryKeys.session(org, sessionId), 'networks'] as const,
 };
 
-export function useSecretSources(org: string) {
+export function useSecretSources(org: string, { enabled = true }: { enabled?: boolean } = {}) {
   const { api } = useServices();
   return useQuery({
     queryKey: keys.sources(org),
     queryFn: ({ signal }) => api.secretSources(org, signal),
+    enabled,
   });
 }
 
@@ -48,15 +51,18 @@ function useStoreSource(org: string) {
   return (source: SecretSourceView) => {
     queryClient.setQueryData(keys.source(org, source.id), source);
     void queryClient.invalidateQueries({ queryKey: keys.sources(org), exact: true });
-    // They name their source and say whether it is disabled.
-    void queryClient.invalidateQueries({ queryKey: keys.bindings(org) });
+    // They name their source and say whether it works, also those of a session.
+    void queryClient.invalidateQueries({
+      queryKey: ['org', org],
+      predicate: ({ queryKey }) => queryKey.includes('secret-bindings'),
+    });
   };
 }
 
 export function useCreateSecretSource(org: string) {
   const { api } = useServices();
   return useSecretCommand(
-    (input: CreateSecretSource) => api.createSecretSource(org, input),
+    (input: NewSecretSource) => api.createSecretSource(org, input),
     useStoreSource(org),
   );
 }
@@ -143,6 +149,18 @@ export function useSessionSecretBindings(org: string, sessionId: string) {
     queryKey: keys.ofSession(org, sessionId),
     queryFn: ({ signal }) => api.sessionSecretBindings(org, sessionId, signal),
   });
+}
+
+/** Asks again how the connections are when `version` changes, which an event about one of them does. */
+export function useFreshConnections(org: string, sessionId: string, version: number) {
+  const queryClient = useQueryClient();
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    void queryClient.invalidateQueries({ queryKey: keys.ofSession(org, sessionId) });
+    void queryClient.invalidateQueries({ queryKey: keys.sources(org), exact: true });
+  }, [queryClient, org, sessionId, version]);
 }
 
 /** The keys that the server of a private network has to know. They follow its settings. */
@@ -247,7 +265,7 @@ export function usePutSessionSecretBindings(org: string, sessionId: string) {
   const queryClient = useQueryClient();
   const askNetworks = useAskNetworksLater(org, sessionId);
   return useMutation({
-    mutationFn: (bindingIds: string[]) => api.putSessionSecretBindings(org, sessionId, bindingIds),
+    mutationFn: (chosen: PutSessionSecretBindings) => api.putSessionSecretBindings(org, sessionId, chosen),
     onSuccess: (bindings) => {
       queryClient.setQueryData(keys.ofSession(org, sessionId), bindings);
       askNetworks();

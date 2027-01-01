@@ -27,9 +27,11 @@ import {
   repeatedSkillName,
   type ResolvedSettings,
   skillScope,
+  type Availability,
 } from '@yoke/domain';
 import { getHarnessAdapter, registeredHarnessKinds } from '@yoke/harness-adapters';
 import { appendUserAction } from './audit.ts';
+import { packagesForTurn, together } from './availability.ts';
 import { ApiError, notFound } from './http/errors.ts';
 import { type Action, requirePermission } from './http/tenant.ts';
 import { refusedBy } from './settings.ts';
@@ -166,21 +168,24 @@ async function setAndAudit(
 
 /**
  * The plugins that a turn gets: those of its session as they are now, without what was disabled or is not
- * allowed any more.
+ * allowed any more, which `found` names.
  */
 export async function pluginsForTurn(
   trx: Trx,
   binding: RuntimeBinding,
   settings: ResolvedSettings,
   { sessionId, turnId }: { sessionId: string; turnId: string },
-): Promise<TurnPlugin[]> {
+): Promise<{ plugins: TurnPlugin[]; found: Required<Availability> }> {
   const session = await getSession(trx, binding, sessionId);
-  if (!session) return [];
-  const plugins = (await listSessionPlugins(trx, binding, sessionId)).filter(
+  if (!session) return { plugins: [], found: together() };
+  const held = await listSessionPlugins(trx, binding, sessionId);
+  const plugins = held.filter(
     (plugin) => !plugin.disabledAt && pluginFits(plugin, session) && pluginAllowed(settings, plugin),
   );
+  const refused = held.filter((plugin) => !plugins.includes(plugin));
+  const found = await packagesForTurn(trx, binding, 'plugin', { sessionId, given: plugins, refused });
   const given = await giveTurnPlugins(trx, binding, { sessionId, turnId, plugins });
   const hooks = settings['plugin.allowHooks'].value;
   const servers = settings['plugin.allowServers'].value;
-  return given.map((plugin) => ({ ...plugin, hooks, servers }));
+  return { plugins: given.map((plugin) => ({ ...plugin, hooks, servers })), found };
 }

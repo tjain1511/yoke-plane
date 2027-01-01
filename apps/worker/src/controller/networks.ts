@@ -62,7 +62,7 @@ async function planNetworks(
       settings,
     );
     const network =
-      off ??
+      off?.reason ??
       (possible
         ? await networkFor(trx, deps, tenant, machine, source)
         : 'machines of this compute provider cannot join private networks');
