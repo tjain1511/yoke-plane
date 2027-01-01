@@ -3,6 +3,7 @@ import {
   type ConnectorSignInProblem,
   type ConnectorSignInResult,
   PutConnectorOAuth,
+  waitsAtPort,
 } from '@yoke/contracts';
 import {
   addConnectorCredential,
@@ -99,9 +100,11 @@ export function registerConnectorOAuthRoutes(app: FastifyInstance, deps: Deps, k
       requireOAuth(connector);
       const input = parse(PutConnectorOAuth, request.body);
       const forHarness = connector.harnesses !== null;
-      if (input.client && (input.client.callbackPort !== undefined) !== forHarness) {
+      const needsPort = connector.harnesses?.some(waitsAtPort) ?? false;
+      const hasPort = input.client?.callbackPort !== undefined;
+      if (input.client && (hasPort ? !forHarness : needsPort)) {
         const why = forHarness
-          ? 'required for a connector of a harness'
+          ? 'required for a connector of this harness'
           : 'only for a connector of a harness';
         throw new ApiError('validation_failed', `the callback port is ${why}`, {
           details: { fields: [{ path: 'client.callbackPort', message: why }] },

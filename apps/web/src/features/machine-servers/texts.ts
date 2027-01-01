@@ -1,8 +1,19 @@
 import type { MachineServer } from '@yoke/contracts';
 
-/** A command of the harness's program for a terminal on the machine. Undefined: there is none to name. */
-export const signInCommand = (harness: string, name: string): string | undefined =>
-  harness === 'claude-code' ? `claude mcp login ${name}` : undefined;
+/**
+ * How the harness's program signs in to a server in a terminal on the machine: a command, and what to do in
+ * it. Undefined: there is no way to name.
+ */
+export function signInSteps(harness: string, name: string): { command: string; then?: string } | undefined {
+  switch (harness) {
+    case 'claude-code':
+      return { command: `claude mcp login ${name}` };
+    case 'antigravity':
+      return { command: 'agy', then: `, then type /mcp, choose ${name} and Authenticate` };
+    default:
+      return undefined;
+  }
+}
 
 const count = (tools: number) => `${String(tools)} ${tools === 1 ? 'tool' : 'tools'}`;
 const because = (text: string, problem: string | null) => (problem === null ? text : `${text}: ${problem}`);

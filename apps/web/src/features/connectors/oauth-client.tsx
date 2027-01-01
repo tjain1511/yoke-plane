@@ -1,8 +1,10 @@
 import {
   CallbackPort,
   type ConnectorDetail,
+  type HarnessKind,
   harnessRedirectAddress,
   PutConnectorOAuth,
+  waitsAtPort,
 } from '@yoke/contracts';
 import {
   Alert,
@@ -50,6 +52,12 @@ const fieldOf = (path: string): ClientField | undefined => FIELDS[path.replace(/
 /** Where the server sends browsers back to. The API uses the public address, which is this one. */
 export const redirectAddress = () => `${location.origin}/oauth/connectors/callback`;
 
+/** One for each way in which the programs of these harnesses come back. Without a port only the fixed ones. */
+function harnessAddresses(harnesses: readonly HarnessKind[], port: number | null): string[] {
+  const known = harnesses.filter((harness) => port !== null || !waitsAtPort(harness));
+  return [...new Set(known.map((harness) => harnessRedirectAddress(harness, port ?? 0)))];
+}
+
 /**
  * The program of a harness really waits at its port in the sign-in service, where two people cannot use the
  * same one at a time. So it is seldom the same.
@@ -75,9 +83,13 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   const [source, setSource] = useState<Source>(mustEnter || entered ? 'entered' : 'automatic');
   const [clientId, setClientId] = useState(entered?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const forHarness = connector.harnesses !== null;
+  const harnesses = connector.harnesses?.map(({ harness }) => harness) ?? [];
+  const hasPort = harnesses.some(waitsAtPort);
   const [port, setPort] = useState(() => String(entered?.callbackPort ?? anyPort()));
   const isPort = CallbackPort.safeParse(Number(port)).success;
+  const addresses = connector.harnesses
+    ? harnessAddresses(harnesses, isPort ? Number(port) : 0)
+    : [redirectAddress()];
   const [scopes, setScopes] = useState((connector.oauth?.scopes ?? []).join(' '));
   const [problems, setProblems] = useState<Problems>({});
   const keepsSecret = entered?.hasSecret === true && clientId.trim() === entered.clientId;
@@ -98,7 +110,7 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
           : {
               clientId,
               ...(clientSecret.trim() !== '' && { clientSecret: clientSecret.trim() }),
-              ...(forHarness && { callbackPort: Number(port) }),
+              ...(hasPort && { callbackPort: Number(port) }),
             },
       scopes: scopes.split(/\s+/).filter((scope) => scope !== ''),
     });
@@ -106,7 +118,7 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
       setProblems({ clientId: 'Enter the client ID.' });
       return;
     }
-    if (source === 'entered' && forHarness && !isPort) {
+    if (source === 'entered' && hasPort && !isPort) {
       setProblems({ callbackPort: 'Enter a number from 1024 to 65535.' });
       return;
     }
@@ -161,21 +173,21 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
           <>
             <div className="grid grid-cols-1 gap-2">
               <p className="text-sm text-muted-foreground">
-                Make a client at the server with exactly this redirect address:
+                Make a client at the server with exactly{' '}
+                {addresses.length > 1 ? 'these redirect addresses' : 'this redirect address'}:
               </p>
-              <CodeBlock
-                title="Redirect address"
-                code={forHarness ? harnessRedirectAddress(isPort ? Number(port) : 0) : redirectAddress()}
-                wrap
-              />
-              {forHarness && (
+              {addresses.map((address) => (
+                <CodeBlock key={address} title="Redirect address" code={address} wrap />
+              ))}
+              {hasPort && (
                 <p className="text-sm text-muted-foreground">
-                  Nothing opens there, and that is right: you copy the address at the end. Some servers take
-                  an address without https only from an application that uses PKCE, which you turn on there.
+                  Nothing opens at the port, and that is right: you copy the address at the end. Some servers
+                  take an address without https only from an application that uses PKCE, which you turn on
+                  there.
                 </p>
               )}
             </div>
-            {forHarness && (
+            {hasPort && (
               <Field
                 label="Port"
                 required
@@ -252,9 +264,13 @@ export function ClientForm({ connector, mustEnter = false, submitLabel, onSaved,
   );
 }
 
-function clientFacts({ oauth }: ConnectorDetail): Fact[] {
+function clientFacts({ oauth, harnesses }: ConnectorDetail): Fact[] {
   const client = oauth?.client ?? null;
   const scopes = oauth?.scopes ?? [];
+  const addresses = harnessAddresses(
+    client && harnesses ? harnesses.map(({ harness }) => harness) : [],
+    client?.callbackPort ?? null,
+  );
   return [
     {
       name: 'Client',
@@ -269,15 +285,11 @@ function clientFacts({ oauth }: ConnectorDetail): Fact[] {
         ),
     },
     ...(client ? [{ name: 'Client secret', value: client.hasSecret ? 'Stored' : 'None' }] : []),
-    ...(client && client.callbackPort !== null
+    ...(addresses.length > 0
       ? [
           {
-            name: 'Redirect address',
-            value: (
-              <code className="font-mono text-xs wrap-anywhere">
-                {harnessRedirectAddress(client.callbackPort)}
-              </code>
-            ),
+            name: addresses.length > 1 ? 'Redirect addresses' : 'Redirect address',
+            value: <code className="font-mono text-xs wrap-anywhere">{addresses.join(' ')}</code>,
           },
         ]
       : []),

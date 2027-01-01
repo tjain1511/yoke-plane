@@ -95,7 +95,7 @@ export const fakeServerSignIns: ServerSignIns = {
     const metadata = `${issuer.origin}/.well-known/oauth-authorization-server${path}`;
     const found = await ask(get, Metadata, metadata);
     const port = oauth?.client?.callbackPort ?? null;
-    const redirectUri = port === null ? RETURN_ADDRESS : harnessRedirectAddress(port);
+    const redirectUri = port === null ? RETURN_ADDRESS : harnessRedirectAddress('fake', port);
     const registration = {
       client_name: 'yoke-fake-harness',
       redirect_uris: [redirectUri],
@@ -127,7 +127,7 @@ export const fakeServerSignIns: ServerSignIns = {
       authorizationUrl: checkAuthorizationUrl(server, address.href),
       waitsMs: WAITS_MS,
       finish: async (returnAddress) => {
-        const answer = new URL(returnAddress).searchParams;
+        const answer = URL.parse(returnAddress)?.searchParams ?? new URLSearchParams({ code: returnAddress });
         const code = answer.get('code');
         if (code === null) throw new SignInError('refused', 'the server did not let you in');
         if (answer.get('state') !== state) {

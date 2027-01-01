@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AnswerApproval,
   CreateConnector,
+  FinishConnectorHarnessSignIn,
   PutConnectorCredential,
   PutConnectorToolRule,
   UpdateConnector,
@@ -78,4 +79,18 @@ it('remembers only an answer that allows', () => {
   expect(accepted({ decision: 'allow', remember: 'always' })).toBe(true);
   expect(accepted({ decision: 'allow', remember: 'ever' })).toBe(false);
   expect(accepted({ decision: 'deny', remember: 'session' })).toBe(false);
+});
+
+it.each([
+  ['http://localhost:43127/callback?code=x&state=y', true],
+  ['http://127.0.0.1:43127/callback?error=access_denied', true],
+  ['https://antigravity.google/oauth-callback?code=x&state=y', true],
+  ['a-code/with.signs_~+=', true],
+  ['http://localhost:43127/callback', false],
+  ['https://example.test/?code=x', false],
+  ['https://antigravity.google.example.test/oauth-callback?code=x', false],
+  ['two words', false],
+  ['', false],
+])('takes what a browser shows at the end of a sign-in: %s', (returnAddress, accepted) => {
+  expect(FinishConnectorHarnessSignIn.safeParse({ returnAddress }).success).toBe(accepted);
 });
