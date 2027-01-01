@@ -146,6 +146,21 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-02 · The delay on the way to a machine
+
+Measured on the hosted installation before the change, with machines made for it and no turn. Medians in ms; in brackets the 95th percentile. All parts and reasons are in [decision 0055](../architecture/decisions/0055-delay-on-the-way-to-a-machine.md).
+
+| | Before | After |
+| --- | --- | --- |
+| Echo of a key, EC2 in the region of the server | 48 (100) | not measured; the distance is the same |
+| Echo of a key, Daytona without a fixed region, twice | 174 (200), 160 (164) | a new profile starts in the nearest region: 161 (165) in Frankfurt |
+| Echo of a key, Railway without a region | 255 (403) | a new profile starts in the nearest region: 121 (126) in Singapore |
+| Keys shown at once in a shell 44 ms away | 303 of 324 | 307 of 324, and no longer dimmed |
+| 170 KiB after two seconds of silence, 124 ms away (container with an added delay) | 501 | 127 |
+| A full screen of text, 80 to 200 ms away | 223 KiB | 169 KiB |
+
+**Not verified:** the change on the hosted installation, which needs a deployment; the setting of TCP on real machines; pictures of a busy desktop over the real way.
+
 ### 2027-01-01 · Settings that a repository has for Claude Code and Codex
 
 With the real CLIs 2.1.358 and 0.179.0, stand-ins for the model and made-up logins: a repository could have the login of Claude Code sent to an address of its choice, the subscription token too, in Plan, Ask and Auto, and could run commands; with Codex it started servers in Auto. This was so since the first version of each adapter. Now neither happens. 31 tests with the real CLIs pass; of the 28 for these two, 23 fail with the adapters as they were, and the other five hold what was right before. They do not run in CI; the tests of the files that are away, of the flags and of the list of keys do. Not tried on the hosted installation, and not with real logins. [0054](../architecture/decisions/0054-settings-of-a-repository.md) has the rule, the list and the limits.
