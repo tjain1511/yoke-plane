@@ -76,8 +76,9 @@ exec sleep 600
     );
     const made = desktop({ installerDir: root });
     await made.enableBrowser();
-    const ask = async () => {
+    const ask = async (request: object = { kind: 'use' }) => {
       const socket = connect(join(root, 'user/browser.sock'));
+      socket.write(`${JSON.stringify(request)}\n`);
       let result = '';
       for await (const bytes of socket) result += String(bytes);
       return result;
@@ -95,7 +96,22 @@ exec sleep 600
     await launch([]);
     await launch([url]);
     await expect(launch(['--help'])).rejects.toThrow();
-    await until(async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 tab\n3 tab new ${url}\n`);
+    await until(
+      async () => (await readFile(join(root, 'calls'), 'utf8')) === `1 open-link\n2 open-link ${url}\n`,
+    );
+    // A person has it: links still open, and the agent may not use it at all where a setting says so.
+    const person = made.holdBrowser();
+    person.hold(true);
+    expect(await ask({ kind: 'open', text: url })).toBe('44556');
+    expect(made.browserState).toMatchObject({ held: true, opened: { site: 'example.test' } });
+    const waiting = ask();
+    person.hold(false);
+    expect(await waiting).toBe('44556');
+    expect(await ask({ kind: 'anything else' })).toBe('');
+    made.letAgentBrowse(false);
+    expect(await ask()).toBe('off');
+    expect(await ask({ kind: 'ask', text: 'Sign in' })).toBe('off');
+    expect(await ask({ kind: 'open', text: '' })).toBe('44556');
     expect(await readFile(join(root, 'launches'), 'utf8')).toBe(':7 --remote-debugging-port 0 about:blank\n');
   });
 

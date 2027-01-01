@@ -140,6 +140,7 @@ export const SETTING_VALUES = {
   'access.desktopEnabled': z.boolean(),
   'access.desktopControl': DesktopControl,
   'access.desktopClipboard': z.boolean(),
+  'access.agentBrowser': z.boolean(),
   'access.desktopWatching': z.boolean(),
   'access.desktopIdleSeconds': z.number().int().min(60).max(DAY),
   'access.desktopIsActivity': z.boolean(),

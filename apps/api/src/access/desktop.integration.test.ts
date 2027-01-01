@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ComputeAdapter, computeAdapters } from '@yoke/compute-adapters';
@@ -24,6 +25,7 @@ let api: TestApi;
 let admin: TestBrowser;
 let member: TestBrowser;
 let baseDir: string;
+let desktopDir: string;
 let compute: ComputeAdapter;
 const machines: string[] = [];
 const sockets: WebSocket[] = [];
@@ -32,9 +34,21 @@ beforeAll(async () => {
   baseDir = await mkdtemp(join(tmpdir(), 'yoke-desktop-'));
   const programs = join(baseDir, 'programs');
   await installFakeDesktop(programs);
+  // In the place of the installer and of Firefox.
+  desktopDir = join(baseDir, 'run');
+  await mkdir(join(desktopDir, 'user'), { recursive: true });
+  for (const file of ['state', 'browser']) await writeFile(join(desktopDir, file), 'ready\n');
+  const firefox = `#!/bin/sh
+echo 'WebDriver BiDi listening on ws://127.0.0.1:44557' >&2
+exec sleep 600
+`;
+  await writeFile(join(programs, 'firefox'), firefox, { mode: 0o755 });
   const PATH = `${programs}:${process.env['PATH'] ?? ''}`;
   compute = computeAdapters({
-    local: { baseDir, runtimeEnv: { YOKE_HEARTBEAT_INTERVAL_MS: '100', PATH } },
+    local: {
+      baseDir,
+      runtimeEnv: { YOKE_HEARTBEAT_INTERVAL_MS: '100', YOKE_DESKTOP_DIR: desktopDir, PATH },
+    },
   })('local');
   api = await startTestApi({ env: { YOKE_PLATFORM_ADMINS: 'admin@example.test' } });
   [admin, member] = await Promise.all([
@@ -141,6 +155,63 @@ async function open(browser: TestBrowser, sessionId: string, viewOnly = false) {
   await viewer.sees(FAKE_SCREEN.colour);
   return { viewer, grant: answer.body.grant };
 }
+
+/** What the commands on the machine do. */
+async function askBrowser(request: object): Promise<string> {
+  const socket = connect(join(desktopDir, 'user/browser.sock'));
+  socket.write(`${JSON.stringify(request)}\n`);
+  let answer = '';
+  for await (const bytes of socket) answer += String(bytes);
+  return answer;
+}
+
+describe('the browser of a desktop', () => {
+  it('goes from the agent to a person and back, and the conversation says so', async () => {
+    const sessionId = await runningSession();
+    const browserOf = async () => (await currentMachine(api, sessionId)).browser;
+    await until(async () => (await browserOf()) ?? undefined, 'the first report');
+    expect(await askBrowser({ kind: 'open', text: 'https://example.test/login?code=secret' })).toBe('44557');
+    const asking = askBrowser({ kind: 'ask', text: 'Please sign in' });
+    await until(async () => (await browserOf())?.asked ?? undefined, 'the request');
+
+    const { viewer } = await open(member, sessionId);
+    viewer.tell({ type: 'hold', held: true });
+    await until(async () => (await browserOf())?.held || undefined, 'the person');
+    let isThrough = false;
+    const using = askBrowser({ kind: 'use' }).then((answer) => {
+      isThrough = true;
+      return answer;
+    });
+    viewer.client.press(0x61);
+    viewer.client.look(false);
+    await until(() => viewer.client.updates > 1 || undefined, 'another picture');
+    expect(isThrough).toBe(false);
+    viewer.tell({ type: 'hold', held: false });
+    expect(await Promise.all([asking, using])).toEqual(['done', '44557']);
+    await until(async () => (await browserOf())?.held === false || undefined, 'the way back');
+
+    const events = await api.db.owner
+      .selectFrom('events')
+      .select('payload')
+      .where('session_id', '=', sessionId)
+      .where('type', '=', 'browser.changed')
+      .orderBy('seq')
+      .execute();
+    const news = events.map(({ payload }) => (payload as { news: string | null }).news);
+    expect(news.filter(Boolean)).toEqual(['opened', 'asked']);
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('is free again when the person is gone', async () => {
+    const sessionId = await runningSession();
+    const { viewer } = await open(member, sessionId);
+    viewer.tell({ type: 'hold', held: true });
+    await until(async () => (await currentMachine(api, sessionId)).browser?.held || undefined, 'the person');
+    const using = askBrowser({ kind: 'use' });
+    viewer.tell({ type: 'close' });
+    expect(await using).toBe('44557');
+  });
+});
 
 describe('a desktop through the platform', () => {
   it('is shown and used, and leaves a trace of who and how', async () => {

@@ -222,6 +222,10 @@ export type Notice =
   | { type: 'artifact'; artifact: Artifact }
   /** Servers on the machine that were not there before. */
   | { type: 'ports_opened'; ports: readonly ListeningPort[] }
+  /** A program opened a link in the browser of the desktop. */
+  | { type: 'browser_opened'; site: string }
+  /** The agent wants a person to do something there. */
+  | { type: 'browser_asked'; id: string; text: string }
   | { type: 'system'; messageId: string; text: string };
 
 export interface NoticeItem {
@@ -516,6 +520,23 @@ function applyStored(timeline: Timeline, event: StoredSessionEvent, seq: number)
       const next = { ...timeline, portsSeq: seq };
       const notice = { type: 'ports_opened', ports: event.opened } as const;
       return event.opened.length === 0 ? next : addNotice(next, `ports:${String(seq)}`, notice);
+    }
+    case 'browser.changed': {
+      const { browser, news } = event;
+      const machine = timeline.machine && { ...timeline.machine, browser };
+      const session = timeline.session?.machine
+        ? { ...timeline.session, machine: { ...timeline.session.machine, browser } }
+        : timeline.session;
+      const next = { ...timeline, machine, session };
+      const key = `browser:${String(seq)}`;
+      if (news === 'asked' && browser.asked) {
+        const { id, text } = browser.asked;
+        return addNotice(next, key, { type: 'browser_asked', id, text });
+      }
+      if (news === 'opened' && browser.opened) {
+        return addNotice(next, key, { type: 'browser_opened', site: browser.opened.site });
+      }
+      return next;
     }
     case 'machine.status':
       return withMachine(timeline, event.machine, seq);

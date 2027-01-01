@@ -85,6 +85,14 @@ interface SessionTurn extends RunTurnOptions {
   emit: (event: TurnEvent) => Promise<void>;
 }
 
+/** The same for every harness: a command that is on the PATH of its shell. */
+const BROWSER_NOTE = [
+  'Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs.',
+  'Use agent-browser snapshot -i to inspect the page.',
+  'Never type passwords or codes, and do not try to solve a captcha: run agent-browser ask-person "what you need"',
+  'and the person does it in Desktop. When a command says that a person has the browser, run it again later.',
+].join(' ');
+
 /** For the turn, with variables for everything that runs in it. */
 type Introduced = Pick<RunTurnOptions, 'note' | 'toolPath'> & { env: Record<string, string> };
 
@@ -193,6 +201,9 @@ export class Runtime {
       onChange: () => {
         this.#report();
       },
+    });
+    options.desktop?.onBrowserChange(() => {
+      this.#report();
     });
     this.#connection = new Connection({
       controlPlaneUrl: options.controlPlaneUrl,
@@ -411,6 +422,7 @@ export class Runtime {
         log.info('turn ended');
         turn.finished = true;
         this.#active = undefined;
+        this.#options.desktop?.endAgentRequests();
         this.#sendHeartbeat();
         // The first turn clones the repository, after which people start in it.
         this.#report();
@@ -760,14 +772,12 @@ export class Runtime {
   #withDisplay(options: RunTurnOptions): RunTurnOptions {
     const { start } = options;
     const secretEnv = { ...this.#options.desktop?.shellEnv, ...start.secretEnv };
-    const note = this.#options.desktop?.offersBrowser
-      ? [
-          options.note,
-          'Use agent-browser for browser tasks. It controls the Firefox visible in Desktop, including signed-in tabs. Use agent-browser snapshot -i to inspect the page.',
-        ]
-          .filter(Boolean)
-          .join('\n')
-      : options.note;
+    const mayBrowse = start.agentBrowser !== false;
+    this.#options.desktop?.letAgentBrowse(mayBrowse);
+    const note =
+      this.#options.desktop?.offersBrowser && mayBrowse
+        ? [options.note, BROWSER_NOTE].filter(Boolean).join('\n')
+        : options.note;
     return { ...options, ...(note && { note }), start: { ...start, secretEnv } };
   }
 
@@ -901,10 +911,13 @@ export class Runtime {
 
   /** All of it each time, so that nothing has to be known about what the control plane has. */
   #report(): void {
+    const browser = this.#options.desktop?.browserState;
     const frame: RuntimeFrame = {
       type: 'machine.report',
       listening: this.#ports.listening.filter(({ port }) => port !== this.#options.desktop?.browserPort),
       directory: this.#repositories.directory,
+      // The words are those of the agent, which can have read a secret.
+      ...(browser && { browser: this.#options.redactor.value(browser) }),
     };
     void this.#connection.send(JSON.stringify(frame));
   }

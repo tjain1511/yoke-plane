@@ -9,12 +9,14 @@ const TERMINAL =
 /** The tray and OAuth links attach to the same Firefox as the agent. */
 export const MANAGED_BROWSER_SCRIPT = `#!/bin/sh
 if [ "$#" -eq 0 ]; then
-  agent-browser tab >/dev/null 2>&1 && exit 0
+  agent-browser open-link >/dev/null 2>&1 && exit 0
   exec ${TERMINAL} -geometry 70x5 -title Browser -e sh -c 'echo "Could not start the session browser. Try again."; sleep 6'
 fi
 [ "$#" -eq 1 ] || exit 1
 case "$1" in http://*|https://*) ;; *) exit 1 ;; esac
-agent-browser tab new "$1" </dev/null >/dev/null 2>&1 &
+# What prints a sign-in link and waits for its callback goes on meanwhile.
+agent-browser open-link "$1" </dev/null >/dev/null 2>&1 &
+echo 'Opening the page in the browser of this session. Look at Desktop.' >&2
 `;
 
 /** Starts whatever browser there is. One that is still being installed says so instead. */

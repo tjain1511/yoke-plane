@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DESKTOP_INSTALLER } from './desktop-install.ts';
+import { AGENT_BROWSER_COMMAND, DESKTOP_INSTALLER } from './desktop-install.ts';
 
 const run = promisify(execFile);
 
@@ -103,6 +104,73 @@ const stateIs = (wanted: string) =>
   vi.waitFor(async () => {
     expect(await state()).toBe(`${wanted}\n`);
   }, 5_000);
+
+describe('agent-browser on the machine', () => {
+  /** Against a runtime that answers the same each time. */
+  async function command(answer: string, ...args: string[]) {
+    const heard: unknown[] = [];
+    const runtime = createSocketServer((client) => {
+      client.on('data', (line) => {
+        heard.push(JSON.parse(String(line)));
+        client.end(answer);
+      });
+    });
+    await mkdir(join(root, 'run/user'), { recursive: true });
+    runtime.listen(join(root, 'run/user/browser.sock'));
+    await once(runtime, 'listening');
+    await mkdir(join(root, 'desktop'), { recursive: true });
+    await writeFile(join(root, 'desktop/agent-browser'), '#!/bin/sh\nshift 4\necho "$#:$*:${TOKEN:-}"\n');
+    await chmod(join(root, 'desktop/agent-browser'), 0o755);
+    await symlink(process.execPath, join(root, 'desktop/node')).catch(() => undefined);
+    const script = AGENT_BROWSER_COMMAND.replaceAll('/run/yoke-desktop', join(root, 'run')).replaceAll(
+      '/opt/yoke/desktop',
+      join(root, 'desktop'),
+    );
+    const env = { PATH: process.env['PATH'], HOME: root, TOKEN: 'leak' };
+    const result = await run('/bin/sh', ['-c', script, 'agent-browser', ...args], { env }).then(
+      ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+      ({ code, stdout, stderr }: { code: number; stdout: string; stderr: string }) => ({
+        code,
+        stdout,
+        stderr,
+      }),
+    );
+    await new Promise((resolve) => runtime.close(resolve));
+    return { ...result, heard };
+  }
+
+  it('hands its commands on, without the variables of the turn', async () => {
+    const snapshot = await command('4455', 'snapshot', '-i');
+    expect(snapshot).toMatchObject({ code: 0, stdout: '2:snapshot -i:\n' });
+    expect(snapshot.heard).toEqual([{ kind: 'use', text: '' }]);
+    const url = 'https://example.test/?a=1&b=it\'s "2"';
+    const link = await command('4455', 'open-link', url);
+    expect(link).toMatchObject({ code: 0, stdout: `3:tab new ${url}:\n` });
+    expect(link.heard).toEqual([{ kind: 'open', text: url }]);
+  });
+
+  it('says what an agent can do about each other answer', async () => {
+    expect(await command('held', 'snapshot')).toMatchObject({
+      code: 75,
+      stderr: expect.stringMatching(/A person is using/) as string,
+    });
+    expect(await command('held', 'ask-person', 'Sign in')).toMatchObject({
+      code: 75,
+      stderr: expect.stringMatching(/not done yet/) as string,
+    });
+    const done = await command('done', 'ask-person', 'Sign', 'in');
+    expect(done).toMatchObject({ code: 0, heard: [{ kind: 'ask', text: 'Sign in' }] });
+    expect(await command('off', 'snapshot')).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/do not let agents/) as string,
+    });
+    expect(await command('', 'snapshot')).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/unavailable/) as string,
+    });
+    expect(await command('4455', 'ask-person')).toMatchObject({ code: 2, heard: [] });
+  });
+});
 
 describe('the installer of a desktop', () => {
   it('does nothing until it is asked, then installs the screen and the browser', async () => {

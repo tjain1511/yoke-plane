@@ -1,11 +1,25 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, rm } from 'node:fs/promises';
-import { createServer, type Server } from 'node:net';
+import { createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AccessPort } from '@yoke/contracts';
+import { z } from 'zod';
+import { SharedBrowser } from './shared-browser.ts';
+
+/**
+ * What the commands on the machine ask, as one line of JSON. `use`: a command of the agent. `open`: a link, or
+ * the browser itself, for a person, which waits for nobody. `ask`: the agent needs a person.
+ */
+const Request = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('use') }),
+  z.object({ kind: z.literal('open'), text: z.string().max(8_192) }),
+  z.object({ kind: z.literal('ask'), text: z.string().trim().min(1).max(4_096) }),
+]);
+type Request = z.infer<typeof Request>;
+const MAX_REQUEST = 32_768;
 
 /** One visible Firefox per guest. Callers can request a start, never supply flags or an environment. */
 export class SessionBrowser {
@@ -14,6 +28,14 @@ export class SessionBrowser {
   #child: ChildProcess | undefined;
   #port: number | undefined;
   #closed = false;
+
+  readonly shared: SharedBrowser;
+  /** Whether the agent may use it. People always may. */
+  agentMayUse = true;
+
+  constructor(shared = new SharedBrowser()) {
+    this.shared = shared;
+  }
 
   get port(): number | undefined {
     return this.#port;
@@ -24,17 +46,40 @@ export class SessionBrowser {
     await rm(address, { force: true });
     const server = createServer((client) => {
       client.on('error', () => client.destroy());
-      this.#starting ??= this.#start(directory, desktop).finally(() => {
-        this.#starting = undefined;
-      });
-      this.#starting.then(
-        (port) => client.end(String(port)),
-        () => client.end(),
-      );
+      requestOf(client)
+        .then((request) => this.#answer(request, () => this.#ready(directory, desktop)))
+        .then(
+          (answer) => client.end(answer),
+          () => client.end(),
+        );
     });
     this.#socket = server;
     server.listen(address);
     await once(server, 'listening');
+  }
+
+  /** The port, or why there is none: `off`, `held`, and `done` for what a person did. */
+  async #answer(request: Request, ready: () => Promise<number>): Promise<string> {
+    if (request.kind === 'open') {
+      // Said at once: the first link may have to wait for the installation.
+      if (request.text !== '') this.shared.opened(request.text);
+      return String(await ready());
+    }
+    if (!this.agentMayUse) return 'off';
+    if (request.kind === 'ask') {
+      // So that whoever opens the desktop finds it there.
+      ready().catch(() => undefined);
+      return (await this.shared.ask(request.text)) === 'free' ? 'done' : 'held';
+    }
+    if ((await this.shared.free()) === 'held') return 'held';
+    return String(await ready());
+  }
+
+  #ready(directory: string, desktop: () => Promise<Record<string, string>>): Promise<number> {
+    this.#starting ??= this.#start(directory, desktop).finally(() => {
+      this.#starting = undefined;
+    });
+    return this.#starting;
   }
 
   async #start(directory: string, desktop: () => Promise<Record<string, string>>): Promise<number> {
@@ -104,4 +149,25 @@ export class SessionBrowser {
     this.#socket?.close();
     this.stop();
   }
+}
+
+/** The first line. Refuses what is not one of ours. */
+async function requestOf(client: Socket): Promise<Request> {
+  let text = '';
+  client.setEncoding('utf8');
+  return new Promise((resolve, reject) => {
+    client.on('data', (chunk) => {
+      text += String(chunk);
+      const end = text.indexOf('\n');
+      if (end === -1 && text.length <= MAX_REQUEST) return;
+      try {
+        resolve(Request.parse(JSON.parse(text.slice(0, end))));
+      } catch {
+        reject(new Error('not a request'));
+      }
+    });
+    client.once('close', () => {
+      reject(new Error('left without a request'));
+    });
+  });
 }

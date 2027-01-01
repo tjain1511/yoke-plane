@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { DesktopProblem, type DesktopStep } from '@yoke/contracts';
+import { DesktopProblem, type DesktopStep, type MachineBrowser } from '@yoke/contracts';
 import type { Logger } from 'pino';
 import { SessionBrowser } from './browser.ts';
 import { joinVnc, newVncPassword, type VncConnection, vncPasswordFile } from './rfb.ts';
@@ -91,6 +91,36 @@ export class Desktop {
 
   get offersBrowser(): boolean {
     return this.#browser !== undefined;
+  }
+
+  /** Who has the browser, and what people should know of it. Undefined without one to share. */
+  get browserState(): MachineBrowser | undefined {
+    return this.#browser?.shared.state;
+  }
+
+  onBrowserChange(listener: () => void): void {
+    this.#browser?.shared.onChange(listener);
+  }
+
+  /** At the start and the end of each turn. Without one nobody waits for a person. */
+  letAgentBrowse(may: boolean): void {
+    if (this.#browser) this.#browser.agentMayUse = may;
+  }
+  endAgentRequests(): void {
+    this.#browser?.shared.forget();
+  }
+
+  /** For one connection of somebody who uses the desktop. `end` is for when it is gone. */
+  holdBrowser(): { hold: (held: boolean) => void; end: () => void } {
+    const holder = {};
+    const shared = this.#browser?.shared;
+    return {
+      hold: (held) => {
+        if (held) shared?.take(holder);
+        else shared?.handBack(holder);
+      },
+      end: () => shared?.leave(holder),
+    };
   }
 
   async enableBrowser(): Promise<void> {

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { ActivityId } from './activities.ts';
-import { AccessPort, ListeningPort, MachineAccessKind, MAX_LISTENING_PORTS } from './access.ts';
+import {
+  AccessPort,
+  ListeningPort,
+  MachineAccessKind,
+  MachineBrowser,
+  MAX_LISTENING_PORTS,
+} from './access.ts';
 import { Attachment } from './attachments.ts';
 import { HarnessKind, Id, Timestamp, ToolEffect } from './common.ts';
 import { HarnessEvent } from './events.ts';
@@ -122,6 +128,8 @@ export const TurnStart = z.object({
    * it keeps none. Only sent to a runtime with `workspace` in its hello.
    */
   workspace: z.object({ maxArtifactBytes: z.number().int().positive().nullable() }).optional(),
+  /** Whether the agent may use the browser of the desktop. Missing: yes. */
+  agentBrowser: z.boolean().optional(),
   /** The request that asked for the turn. The runtime only writes it in its log. */
   requestId: Id.optional(),
 });
@@ -442,6 +450,8 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     listening: z.array(ListeningPort).max(MAX_LISTENING_PORTS),
     /** Where terminals and SSH logins start. */
     directory: z.string().max(1_000),
+    /** Missing: it has none to share, or its runtime is from before there was one. */
+    browser: MachineBrowser.optional(),
   }),
   z.object({ type: z.literal('heartbeat'), working: z.boolean(), activeTurnId: Id.nullable() }),
 ]);
