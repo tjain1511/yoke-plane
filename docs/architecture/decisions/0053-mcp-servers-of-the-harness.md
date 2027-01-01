@@ -88,6 +88,7 @@ Everything above holds for Codex too, tried with Codex 0.179.0. Its program is d
 | Servers of a repository | `.mcp.json` | `.codex/config.toml`, in the directory of the turn and those above it |
 | Sign-in by hand | `claude mcp login <name>` | `codex mcp login <name> --no-browser` |
 | Sign-in and renewal in the sign-in service | on a pseudo-terminal | `codex mcp login --no-browser` over pipes; `codex app-server` renews, without a login of Codex |
+| Redirect address of a client of one's own | `http://localhost:<port>/callback` | the same, then `/` and a part that Codex derives from the address of the server |
 | A new access during a turn | the CLI connects again | `config/mcpServer/reload` |
 
 1. **Two folders, because Codex has one file.** `config.toml` holds the servers, and also the provider, the approvals and the address of the gateway with the token of the turn. A turn needs its own. The adapter reads the one of the person before each turn and writes the servers into the other. A file that Codex could not read counts as empty, and never fails a turn.
@@ -95,8 +96,11 @@ Everything above holds for Codex too, tried with Codex 0.179.0. Its program is d
 3. **The sign-ins of the person are lent.** A turn has copies for the servers that it uses, and Codex may renew one. After the turn, or before the next one if it had no end, a renewed copy takes the place of the original, unless the person signed in again meanwhile. A link to the one file does not work: Codex renews and then cannot write it.
 4. **With a connector of the harness, Codex is never told `never`.** With this approval policy Codex calls the tools of MCP servers without any question, whatever `default_tools_approval_mode` says. So a turn that has such a connector runs with `untrusted` in Auto too. The adapter then answers each question by the rules, and nobody is asked about more than they say. Allow, ask and deny were tried in Plan, Ask and Auto.
 
+5. **A client of one's own works too.** Codex ends its redirect address with the first 12 characters of the SHA-256 of the server's address, in base64url, so an application needs another address for Codex than for Claude Code. The form shows each. Codex looks for the client secret in its configuration only, also to renew, so the platform keeps it beside the entry.
+
 What this does not do:
 
+- A sign-in is kept from a machine with its client secret only if that is in a table of its own, `[mcp_servers.<name>.oauth]`, as Codex's documentation writes it. Otherwise it ends at the first renewal.
 - If a terminal and a turn renew the sign-in to the same server at the same moment, a server that detects this may end it.
 - A login to Codex that somebody made by hand in a terminal of an older runtime is not in the new folder. Turns never used it.
 - `codex mcp add --url` starts a sign-in at once and waits for a browser on the machine. It can be stopped: the server is added already.
