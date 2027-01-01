@@ -13,6 +13,7 @@ import {
   PROCESS_STREAM,
   type ProcessStart,
 } from '@yoke/contracts';
+import { Samples } from '@yoke/domain';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
 import { runtimeUrl } from './connection.ts';
@@ -46,6 +47,8 @@ interface Target {
   eof?: () => void;
   /** Takes the browser of a desktop from the agent, or gives it back. */
   hold?: (held: boolean) => void;
+  /** How long it takes to answer, where that can be asked. Otherwise the echo of what is typed tells. */
+  answerMs?: () => Promise<number | null>;
   /** Of a process. */
   ended?: Promise<ProcessEnd>;
   close: () => Promise<void>;
@@ -56,6 +59,8 @@ const CONNECT_LIMIT_MS = 5_000;
 const START_LIMIT_MS = 10_000;
 /** What a process left behind may hold its output open. After it ended, this much silence is the end. */
 const LAST_WORDS_MS = 1_000;
+/** Output that comes later than this after a key was hardly its echo. */
+const ECHO_LIMIT_MS = 1_000;
 /** Bytes that wait for the network before the target is no longer read, and is read again. */
 export const HIGH_WATER = 512 * 1024;
 const LOW_WATER = 128 * 1024;
@@ -170,7 +175,7 @@ export class AccessTunnels {
       if (socket.readyState !== WebSocket.OPEN) return;
       log.info('access opened');
       const window = request.kind === 'port' ? undefined : request.window;
-      say(socket, { type: 'opened', ...(window !== undefined && { flow: true }) });
+      say(socket, { type: 'opened', measures: true, ...(window !== undefined && { flow: true }) });
       join(socket, target, window, log);
       await closed;
     } finally {
@@ -226,6 +231,7 @@ async function openDesktop(
     input,
     outputs: [{ stream: output }],
     ...(holder && { hold: holder.hold }),
+    answerMs: () => desktop.answerMs(),
     close: () => {
       holder?.end();
       output.destroy();
@@ -314,7 +320,9 @@ function watchdog(socket: WebSocket): { stop: () => void } {
  * that is what the screen of a person takes, not only what the network does.
  */
 function join(socket: WebSocket, target: Target, window: number | undefined, log: Logger): void {
-  const { input, outputs, resize, eof, hold, ended } = target;
+  const { input, outputs, resize, eof, hold, answerMs, ended } = target;
+  const [waited, echoes] = [new Samples(64), new Samples(16)];
+  let typedAt: number | undefined;
   let sent = 0;
   let drawn = 0;
   let heardAt = performance.now();
@@ -328,10 +336,21 @@ function join(socket: WebSocket, target: Target, window: number | undefined, log
   };
   for (const { stream, tag } of outputs) {
     stream.on('data', (chunk: Buffer) => {
-      heardAt = performance.now();
+      const arrivedAt = (heardAt = performance.now());
+      if (typedAt !== undefined) {
+        if (arrivedAt - typedAt < ECHO_LIMIT_MS) echoes.add(arrivedAt - typedAt);
+        typedAt = undefined;
+      }
       if (socket.readyState !== WebSocket.OPEN) return;
       sent += chunk.length;
-      socket.send(tag === undefined ? chunk : Buffer.concat([Buffer.of(tag), chunk]), { binary: true }, goOn);
+      socket.send(
+        tag === undefined ? chunk : Buffer.concat([Buffer.of(tag), chunk]),
+        { binary: true },
+        () => {
+          waited.add(performance.now() - arrivedAt);
+          goOn();
+        },
+      );
       if (socket.bufferedAmount > HIGH_WATER || !isOpen()) for (const each of outputs) each.stream.pause();
     });
     if (ended) stream.on('error', () => undefined);
@@ -362,6 +381,7 @@ function join(socket: WebSocket, target: Target, window: number | undefined, log
   });
   socket.on('message', (data: Buffer, isBinary) => {
     if (isBinary) {
+      typedAt ??= performance.now();
       if (input.writable && !input.write(data)) socket.pause();
       return;
     }
@@ -369,7 +389,12 @@ function join(socket: WebSocket, target: Target, window: number | undefined, log
     if (command?.type === 'resize') resize?.(command.cols, command.rows);
     else if (command?.type === 'eof') eof?.();
     else if (command?.type === 'hold') hold?.(command.held);
-    else if (command?.type === 'ack') {
+    else if (command?.type === 'measure') {
+      void (answerMs?.() ?? Promise.resolve(echoes.at(0.5))).then((ms) => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        say(socket, { type: 'measured', runtimeMs: waited.at(0.5), answerMs: ms });
+      });
+    } else if (command?.type === 'ack') {
       drawn = Math.min(sent, Math.max(drawn, command.bytes));
       goOn();
     } else log.warn('ignored an unknown access command');

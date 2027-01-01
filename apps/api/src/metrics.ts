@@ -58,6 +58,14 @@ export const approvalWait = new Histogram({
   buckets: LONG_BUCKETS,
   registers,
 });
+/** Without the browsers of pages and SSH, which are in this process. */
+export const accessDelay = new Histogram({
+  name: 'yoke_access_delay_seconds',
+  help: 'Terminals and desktops: round trips to the browser and to the machine, and what the machine takes to answer.',
+  labelNames: ['part'] as const,
+  buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 1, 2.5],
+  registers,
+});
 
 export function registerMetrics(
   app: FastifyInstance,

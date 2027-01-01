@@ -266,7 +266,13 @@ class DemoTerminal extends EventTarget {
     }
     const frame = AccessClientFrame.parse(JSON.parse(data));
     if (frame.type === 'ping') {
-      this.#frame({ type: 'pong', id: frame.id, received: this.#received, machineMs: MACHINE_MS });
+      this.#frame({
+        type: 'pong',
+        id: frame.id,
+        received: this.#received,
+        machineMs: MACHINE_MS,
+        parts: { relayMs: 0.1, runtimeMs: 0.1, answerMs: 4 },
+      });
     }
   }
 

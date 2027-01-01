@@ -1,5 +1,5 @@
 import type { Session } from '@yoke/contracts';
-import { BusyMark, Button, cn, IconButton, LoadingLine, StatusText, Tooltip } from '@yoke/ui';
+import { BusyMark, Button, cn, IconButton, LoadingLine, StatusText } from '@yoke/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, RotateCw, Search, X } from 'lucide-react';
 import {
@@ -19,6 +19,7 @@ import { useMachinePower } from '../machine/machine-power.ts';
 import { progressOf, WakeAction } from '../machine/wake-action.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { MOST_TABS, type OpenTerminals, type TerminalTab } from './kept-terminals.ts';
+import { Distance } from './distance.tsx';
 import type { KeptTerminal, Latency } from './terminal-link.ts';
 import { TerminalMenu } from './terminal-menu.tsx';
 import { type TerminalPreferences, useTerminalPreferences } from './terminal-preferences.ts';
@@ -111,7 +112,14 @@ export function TerminalPanel({ org, session, terminals, start = null, onStarted
           </IconButton>
         </div>
         {report && <Status state={report.state} />}
-        {report?.state.status === 'connected' && report.latency && <Distance latency={report.latency} />}
+        {report?.state.status === 'connected' && report.latency && (
+          <Distance
+            latency={report.latency}
+            isSlow={report.latency.totalMs >= FAR_MS}
+            answers="The shell"
+            note="What you type at a prompt is shown at once, before the machine answers."
+          />
+        )}
         <p className="ml-auto text-xs whitespace-nowrap text-muted-foreground max-lg:sr-only">
           <kbd className="font-mono">F6</kbd> leaves the terminal
         </p>
@@ -568,29 +576,6 @@ function Status({ state }: { state: ConnectionState }) {
 
 /** From here on somebody notices, whatever is shown before the echo. */
 const FAR_MS = 200;
-
-/** So that a slow terminal explains itself. */
-function Distance({ latency: { totalMs, machineMs } }: { latency: Latency }) {
-  const whole = `${String(Math.round(totalMs))} ms`;
-  const parts =
-    machineMs === null
-      ? 'A key takes this long to the machine and back.'
-      : `A key takes this long to the machine and back: ${String(Math.round(totalMs - machineMs))} ms between you and Yoke Plane, ${String(Math.round(machineMs))} ms between Yoke Plane and the machine.`;
-  return (
-    <Tooltip content={parts}>
-      <button
-        type="button"
-        aria-label={`Distance: ${whole}`}
-        className={cn(
-          'cursor-default rounded-sm text-xs tabular-nums pointer-coarse:min-h-11 pointer-coarse:min-w-11',
-          totalMs >= FAR_MS ? 'text-warning' : 'text-muted-foreground',
-        )}
-      >
-        {whole}
-      </button>
-    </Tooltip>
-  );
-}
 
 /** Changes the height by dragging, or with the arrow keys. */
 function ResizeHandle({ height, onChange }: { height: number; onChange: (height: number) => void }) {

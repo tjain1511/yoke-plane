@@ -117,6 +117,31 @@ describe('typing', () => {
     expect(shell.seen).toBe(`${PROMPT}git status|`);
   });
 
+  it('knows the prompt of another directory by its end', async () => {
+    const shell = await atPrompt();
+    shell.type(...Array.from('cd /tmp'), '\r');
+    shell.answer('cd /tmp\r\nyoke@machine:/tmp$ ');
+    await shell.wait(400);
+    shell.type('l', 's');
+    expect(shell.seen).toBe('yoke@machine:/tmp$ ls|');
+    // One that did not echo is forgotten, with all that end like it.
+    await shell.wait(3_000);
+    await shell.say(`\r\n${PROMPT}`);
+    shell.type('l');
+    expect(shell.seen).toBe(`${PROMPT}|`);
+  });
+
+  it('marks what is ahead of the shell only where somebody would see the difference', async () => {
+    for (const [roundTrip, tentative] of [
+      [45, false],
+      [250, true],
+    ] as const) {
+      const shell = await atPrompt({ roundTrip });
+      shell.type('a');
+      expect(shell.predictor.prediction(shell.view())).toMatchObject({ tentative });
+    }
+  });
+
   it('shows erasing and moving, and inserts between what is there', async () => {
     const shell = await atPrompt();
     shell.type('c', 'a', 't', 's', ERASE);

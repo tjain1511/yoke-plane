@@ -41,6 +41,7 @@ import {
   ProfileDeletion,
   ProviderProfileDetail,
   ProviderProfileList,
+  ProviderRegionList,
   type PutConnectorOAuth,
   type PutConnectorToolRule,
   Session,
@@ -331,6 +332,8 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
 
     providerProfiles: (org: string, signal?: AbortSignal) =>
       authenticated('GET', `${orgPath(org)}/provider-profiles`, { schema: ProviderProfileList, signal }),
+    providerRegions: (org: string, signal?: AbortSignal) =>
+      authenticated('GET', `${orgPath(org)}/provider-regions`, { schema: ProviderRegionList, signal }),
     providerProfile: (org: string, profileId: string, signal?: AbortSignal) =>
       authenticated('GET', profilePath(org, profileId), { schema: ProviderProfileDetail, signal }),
     createProviderProfile: (org: string, body: CreateProviderProfile) =>

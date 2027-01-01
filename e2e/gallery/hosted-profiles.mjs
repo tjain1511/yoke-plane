@@ -36,7 +36,7 @@ export function profiles(context, tools) {
     await page.getByRole('radio', { name: /^Daytona/ }).click();
     await button(page, 'Continue').click();
     await page.getByRole('textbox', { name: /^Name/ }).fill(name);
-    if (region) await page.getByRole('textbox', { name: /^Region/ }).fill(region);
+    if (region) await page.getByRole('combobox', { name: /^Region/ }).fill(region);
     for (const [other, label] of Object.entries(NAMES)) {
       const version = page.getByRole('textbox', { name: `${label} version` });
       if (other !== kind) await version.fill('');

@@ -1,6 +1,6 @@
 # 0040 · The desktop of a machine
 
-**Status:** accepted · 2026-12-30 · extends [0018](0018-remote-access-relay.md) and [0030](0030-typing-into-a-terminal-far-away.md) · the browser on it is extended by [0049](0049-shared-session-browser.md) and [0052](0052-taking-the-browser-of-a-session.md)
+**Status:** accepted · 2026-12-30 · extends [0018](0018-remote-access-relay.md) and [0030](0030-typing-into-a-terminal-far-away.md) · its picture at a distance by [0055](0055-delay-on-the-way-to-a-machine.md), the browser on it by [0049](0049-shared-session-browser.md) and [0052](0052-taking-the-browser-of-a-session.md)
 
 **Context.** Agents start programs with windows, and browsers. People want to see them, and to help: sign in somewhere, close a dialog, try the page. Requirement R23 asks for it. Machines have no display and accept no connection from outside, and a desktop is hundreds of megabytes that most sessions never need.
 

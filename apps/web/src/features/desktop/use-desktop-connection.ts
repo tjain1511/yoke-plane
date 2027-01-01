@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useServices } from '../../services.tsx';
 import { type Latency, TerminalLink, type TerminalState } from '../terminal/terminal-link.ts';
 import { DesktopChannel } from './desktop-channel.ts';
+import { type Distance, rateDistance } from './desktop-preferences.ts';
 import { DESKTOP_TEXTS } from './desktop-texts.ts';
 
 export type DesktopState = TerminalState | { status: 'preparing'; step: DesktopStep };
@@ -10,6 +11,8 @@ export type DesktopState = TerminalState | { status: 'preparing'; step: DesktopS
 export interface DesktopConnection {
   state: DesktopState;
   latency: Latency | null;
+  /** What to call it. */
+  distance: Distance | null;
   /** What the open desktop allows. Null until it is known. */
   grant: Pick<AccessGrant, 'viewOnly' | 'clipboard'> | null;
   /** Null while there is none. Another one is another connection. */
@@ -38,6 +41,7 @@ export function useDesktopConnection(org: string, sessionId: string, viewOnly: b
   const { api, openAccessSocket } = useServices();
   const [state, setState] = useState<DesktopState>({ status: 'connecting' });
   const [latency, setLatency] = useState<Latency | null>(null);
+  const [distance, setDistance] = useState<Distance | null>(null);
   const [grant, setGrant] = useState<DesktopConnection['grant']>(null);
   const [channel, setChannel] = useState<DesktopChannel | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -72,7 +76,10 @@ export function useDesktopConnection(org: string, sessionId: string, viewOnly: b
       },
       onState: (next) => {
         if (left) return;
-        if (next.status !== 'connected') setLatency(null);
+        if (next.status !== 'connected') {
+          setLatency(null);
+          setDistance(null);
+        }
         if (next.status === 'connected') {
           wasConnected = true;
           setChannel(ownChannel);
@@ -93,7 +100,9 @@ export function useDesktopConnection(org: string, sessionId: string, viewOnly: b
         setState(next);
       },
       onLatency: (next) => {
-        if (!left) setLatency(next);
+        if (left) return;
+        setLatency(next);
+        setDistance((before) => rateDistance(before, next.totalMs));
       },
     });
     link.current = own;
@@ -112,6 +121,7 @@ export function useDesktopConnection(org: string, sessionId: string, viewOnly: b
   return {
     state,
     latency,
+    distance,
     grant,
     channel,
     active: useCallback(() => {

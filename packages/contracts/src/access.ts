@@ -346,6 +346,18 @@ const ProcessExit = z.object({
   signal: z.string().nullable(),
 });
 
+const Delay = z.number().nonnegative().nullable();
+/** Time that is not distance, in milliseconds, as a median of what happened last. Null while it is not known. */
+export const AccessDelays = z.object({
+  /** From the arrival of bytes at the platform until they are on their way again. */
+  relayMs: Delay,
+  /** The same in the runtime on the machine. */
+  runtimeMs: Delay,
+  /** What the shell takes to echo a key, or the screen of a desktop to answer a question. */
+  answerMs: Delay,
+});
+export type AccessDelays = z.infer<typeof AccessDelays>;
+
 /** Text frames to the browser. After `ended` the stream closes. */
 export const AccessServerFrame = z.discriminatedUnion('type', [
   z.object({
@@ -378,6 +390,8 @@ export const AccessServerFrame = z.discriminatedUnion('type', [
     received: ByteCount,
     /** The last known round trip from the platform to the machine. */
     machineMs: z.number().nonnegative().nullable(),
+    /** What the two ends add to the distance. Missing from an older api. */
+    parts: AccessDelays.optional(),
   }),
 ]);
 export type AccessServerFrame = z.infer<typeof AccessServerFrame>;
@@ -399,6 +413,7 @@ export type ProcessStart = z.infer<typeof ProcessStart>;
 
 /**
  * Text frames to the machine on the socket that carries the bytes. `ack` only if `opened` said `flow`,
+ * `measure` only if it said `measures`,
  * `start` and `eof` only for an `exec`, `hold` only for a desktop that is more than watched.
  */
 export const AccessMachineCommand = z.discriminatedUnion('type', [
@@ -407,6 +422,8 @@ export const AccessMachineCommand = z.discriminatedUnion('type', [
   ProcessStart,
   z.object({ type: z.literal('eof') }),
   Hold,
+  /** Asks for `measured`. */
+  z.object({ type: z.literal('measure') }),
 ]);
 export type AccessMachineCommand = z.infer<typeof AccessMachineCommand>;
 /** The first byte of every binary frame that an `exec` sends says where the rest comes from. */
@@ -423,7 +440,10 @@ export const AccessMachineFrame = z.discriminatedUnion('type', [
     type: z.literal('opened'),
     /** It keeps to the `window` of `access.open`. Missing from older runtimes, which only stop when the network does. */
     flow: z.boolean().optional(),
+    /** It answers `measure`. Missing from older runtimes. */
+    measures: z.boolean().optional(),
   }),
+  AccessDelays.omit({ relayMs: true }).extend({ type: z.literal('measured') }),
   z.object({ type: z.literal('failed'), problem: DesktopProblem.optional() }),
   ProcessExit,
 ]);

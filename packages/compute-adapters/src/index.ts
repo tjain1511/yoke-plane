@@ -10,5 +10,6 @@ export * from './local/adapter.ts';
 export type { NetworkReport, PrivateNetwork } from './private-networks.ts';
 export { createRailwayAdapter, type RailwayAdapterOptions } from './railway/adapter.ts';
 export { RailwayConfig } from './railway/config.ts';
+export { amazonRegion, type Region, REGIONS, roundTrip } from './regions.ts';
 export * from './registry.ts';
 export { type SshKey, sshKeyFrom } from './ssh-key.ts';

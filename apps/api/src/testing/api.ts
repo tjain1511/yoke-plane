@@ -25,6 +25,7 @@ import type { FastifyInstance } from 'fastify';
 import { type ApiConfig, loadConfig } from '../config.ts';
 import { type ApiDependencies, DEFAULT_TIMINGS, type Timings } from '../dependencies.ts';
 import { loggerOptions } from '../http/logging.ts';
+import { ProviderRegions } from '../provider-regions.ts';
 import { buildServer } from '../server.ts';
 import { TEST_CLIENT } from './idp.ts';
 
@@ -173,6 +174,8 @@ export async function startTestApi(
     skills: databaseSkillStore,
     plugins: databasePluginStore,
     computeAdapterFor: options.computeAdapterFor ?? computeAdapters({}),
+    // Tests measure nothing on the internet.
+    providerRegions: new ProviderRegions(() => Promise.resolve(null)),
     vendorFetch: options.vendorFetch ?? (() => Promise.reject(new Error('tests reach no vendor'))),
     newId,
     logger: { ...loggerOptions('trace'), stream: { write: (line: string) => logs.push(line) } },

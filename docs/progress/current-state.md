@@ -148,6 +148,21 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
 
+### 2027-01-02 · The delay on the way to a machine
+
+Measured on the hosted installation before the change, with machines made for it and no turn. Medians in ms; in brackets the 95th percentile. All parts and reasons are in [decision 0055](../architecture/decisions/0055-delay-on-the-way-to-a-machine.md).
+
+| | Before | After |
+| --- | --- | --- |
+| Echo of a key, EC2 in the region of the server | 48 (100) | not measured; the distance is the same |
+| Echo of a key, Daytona without a fixed region, twice | 174 (200), 160 (164) | a new profile starts in the nearest region: 161 (165) in Frankfurt |
+| Echo of a key, Railway without a region | 255 (403) | a new profile starts in the nearest region: 121 (126) in Singapore |
+| Keys shown at once in a shell 44 ms away | 303 of 324 | 307 of 324, and no longer dimmed |
+| 170 KiB after two seconds of silence, 124 ms away (container with an added delay) | 501 | 127 |
+| A full screen of text, 80 to 200 ms away | 223 KiB | 169 KiB |
+
+**Not verified:** the change on the hosted installation, which needs a deployment; the setting of TCP on real machines; pictures of a busy desktop over the real way.
+
 ### 2027-01-01 · MCP servers and connectors of Antigravity
 
 The real CLI 1.6.6 with a stand-in model and a stand-in MCP server, in a container (`antigravity-servers.live.test.ts`, 15 tests, not in CI): a server added with `agy mcp add` was used in the next turn after the question, without the login in its environment, and the one of a repository only after it was agreed to. A sign-in on the screen `/mcp` was used and renewed by turn and terminal from one file. The sign-in service signed in, renewed and listed tools through its proxy. Rules of a connector held in Plan, Ask and Auto, also for a tool that the agent calls directly. An access that the server refused was replaced before the turn; one that ended during it was not, and the chat said so. Not tried: a real MCP server, a real login of Google, the hosted installation. [0053](../architecture/decisions/0053-mcp-servers-of-the-harness.md#amendment-of-2027-01-01-antigravity) has the differences to Claude Code.

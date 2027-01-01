@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { DesktopProblem, type DesktopStep, type MachineBrowser } from '@yoke/contracts';
 import type { Logger } from 'pino';
 import { SessionBrowser } from './browser.ts';
+import { DisplayProbe } from './display-probe.ts';
 import { joinVnc, newVncPassword, type VncConnection, vncPasswordFile } from './rfb.ts';
 import { BROWSER_SCRIPT, MANAGED_BROWSER_SCRIPT, windowManagerConfig } from './session.ts';
 
@@ -52,6 +53,7 @@ interface Running {
   directory: string;
   passwords: { drive: string; watch: string };
   server: ChildProcess;
+  probe?: DisplayProbe;
 }
 
 const SERVER = 'Xvnc';
@@ -108,6 +110,11 @@ export class Desktop {
   }
   endAgentRequests(): void {
     this.#browser?.shared.forget();
+  }
+
+  /** How long the display takes to answer now. Null while there is none. */
+  async answerMs(): Promise<number | null> {
+    return (await this.#running?.probe?.ask()) ?? null;
   }
 
   /** For one connection of somebody who uses the desktop. `end` is for when it is gone. */
@@ -338,11 +345,13 @@ export class Desktop {
       const running: Running = { display: '', browser, socket: file('vnc'), directory, passwords, server };
       try {
         running.display = `:${await displayNumber(server, this.#timing.startMs)}`;
+        running.probe = new DisplayProbe(running.display);
       } catch (error) {
         await this.#end(running);
         throw error;
       }
       server.once('exit', (code, signal) => {
+        running.probe?.close();
         if (!this.#closed) log.warn({ code, signal }, 'the desktop ended');
         if (this.#running === running) {
           this.#browser?.stop();

@@ -10,8 +10,8 @@ export default defineConfig({
     testTimeout: 900_000,
     hookTimeout: 300_000,
     fileParallelism: false,
-    // The tests continue one conversation.
-    bail: 1,
+    // The tests continue one conversation, but for those of regions.
+    bail: process.env['HOSTED_REGIONS'] === undefined ? 1 : 0,
     // What the support files want to know about a stack of their own. Nothing here reads the database.
     env: {
       E2E_DATABASE_URL: 'postgres://unused.invalid/unused',
