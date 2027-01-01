@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -11,6 +12,7 @@ import { FakeControlPlane } from '@yoke/testing/control-plane';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { detectAccess, HIGH_WATER } from './access.ts';
+import type { Desktop } from './desktop/desktop.ts';
 import { createLogger } from './logger.ts';
 import { Redactor } from './redactor.ts';
 import { Runtime } from './runtime.ts';
@@ -53,7 +55,7 @@ async function until(check: () => boolean, what: string, limitMs = 5_000): Promi
   }
 }
 
-async function setUp() {
+async function setUp(desktop?: Desktop) {
   const plane = await FakeControlPlane.start();
   cleanups.push(() => plane.close());
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -86,6 +88,7 @@ async function setUp() {
     workdir,
     harnesses: ['fake'],
     access: await detectAccess(workdir, log),
+    ...(desktop && { desktop, portPollMs: 50 }),
     getAdapter: getHarnessAdapter,
     redactor,
     log,
@@ -341,6 +344,45 @@ describe('a port', () => {
     side.type('over the relay');
     await until(() => side.text === 'over the relay', 'the echo');
     side.socket.close();
+  });
+
+  it('never leads to the browser that the agent controls, nor is one of them reported', async () => {
+    const [firefox, controller, app] = [18_481, 18_482, 18_483];
+    const serve = async (port: number, argv0: string) => {
+      const script = `require('node:net').createServer((s) => s.end('reached')).listen(${String(port)}, '127.0.0.1', () => console.log('up'))`;
+      const child = spawn(process.execPath, ['-e', script], { argv0, stdio: ['ignore', 'pipe', 'inherit'] });
+      cleanups.push(async () => {
+        const exited = once(child, 'exit');
+        child.kill();
+        await exited;
+      });
+      await once(child.stdout, 'data');
+    };
+    await serve(firefox, 'firefox');
+    await serve(controller, '/opt/yoke/desktop/agent-browser');
+    await serve(app, 'app');
+    const desktop: Pick<Desktop, 'shellEnv' | 'offersBrowser' | 'browserPort' | 'close'> = {
+      shellEnv: {},
+      offersBrowser: true,
+      browserPort: firefox,
+      close: () => Promise.resolve(),
+    };
+    const { plane, open } = await setUp(desktop as Desktop);
+    for (const port of [firefox, controller]) {
+      const side = await open({ kind: 'port', port });
+      expect(side.frames).toEqual([{ type: 'failed' }]);
+      await until(() => side.closed, 'the end');
+      expect(side.text).toBe('');
+    }
+    const side = await open({ kind: 'port', port: app });
+    await until(() => side.text === 'reached', 'the program of the person');
+    const reported = () =>
+      plane.received.flatMap(({ frame }) =>
+        frame.type === 'machine.report' ? frame.listening.map(({ port }) => port) : [],
+      );
+    await until(() => reported().includes(app), 'the report');
+    expect(reported()).not.toContain(firefox);
+    expect(reported()).not.toContain(controller);
   });
 
   it('says so when nothing listens', async () => {
