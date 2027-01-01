@@ -164,6 +164,7 @@ describe('session event stream', () => {
         resource: { kind: 'skill', id: crypto.randomUUID(), name: 'a' },
         problem: null,
       },
+      { ...turn, type: 'servers.changed', servers: [], news: [] },
       { ...turn, type: 'repository.changes', counts },
       { v: 1, type: 'repository.added', repository },
       {
