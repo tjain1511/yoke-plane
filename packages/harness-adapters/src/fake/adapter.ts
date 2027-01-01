@@ -6,20 +6,33 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
-import type { HarnessAdapter, TurnInput } from '../adapter.ts';
+import type { HarnessAdapter, HarnessPlace, TurnContext, TurnInput } from '../adapter.ts';
 import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, type LateMessage, type TurnControl } from '../control.ts';
 import { GATEWAY, NOT_IN_PLAN_MODE } from '../cli/turn-output.ts';
 import { EventQueue } from '../cli/event-queue.ts';
 import { harnessHome } from '../cli/home.ts';
 import { PluginHooks } from '../cli/hooks.ts';
-import { pluginServers, usedCommand, writePlugins, writeServers } from '../cli/plugins.ts';
+import {
+  asLastSeen,
+  directoriesOf,
+  isRemote,
+  planServers,
+  readObject,
+  readRecord,
+  reportServers,
+  repositoryServers,
+  serversIn,
+  type ServerPlan,
+  writeRecord,
+} from '../cli/machine-servers.ts';
+import { pluginServers, startServer, usedCommand, writePlugins, writeServers } from '../cli/plugins.ts';
 import { SecretFilter } from '../cli/redaction.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { LimitsUnavailableError } from '../vendor-limits.ts';
 import { FakeActivities } from './activities.ts';
-import { callGatewayTool } from './gateway-client.ts';
+import { callGatewayTool, probeServer } from './gateway-client.ts';
 import { FAKE_MODELS } from './models.ts';
 import { callServerTool } from './server-client.ts';
 import { factsFrom, type FakeQuestion, parseScript, type Step } from './script.ts';
@@ -49,11 +62,70 @@ export function createFakeHarness(): HarnessAdapter {
     prepare: async (turn) => {
       await writePlugins(turn, 'fake');
       await writeSkills(turn, SKILLS);
-      await writeServers(turn, { kind: 'fake', login: [] });
+      const plan = await planTurn(turn);
+      const others = plan.used.flatMap(({ name, definition }) =>
+        isRemote(definition) ? [] : [{ name, ...definition }],
+      );
+      await writeServers(turn, { kind: 'fake', login: [], others });
+    },
+    ownServers: {
+      shellEnv: (place) => ({ FAKE_CONFIG_DIR: harnessHome(place, 'fake') }),
+      list: async (place, use) => {
+        const { reported, plugins } = await readRecord(harnessHome(place, 'fake'));
+        return asLastSeen(planServers(await findServers(place), use, plugins).servers, reported);
+      },
+      remove: async (place, { name, origin }) => {
+        const path = join(harnessHome(place, 'fake'), OWN_SERVERS);
+        const { mcpServers = {} } = ((await readObject(path, MAX_CONFIG)) ?? {}) as { mcpServers?: object };
+        if (origin !== 'user' || !Object.hasOwn(mcpServers, name)) return false;
+        const left = Object.entries(mcpServers).filter(([other]) => other !== name);
+        await writeFile(path, JSON.stringify({ mcpServers: Object.fromEntries(left) }));
+        return true;
+      },
     },
     readLimits: readFakeLimits,
     run,
   };
+}
+
+/** In its home: `{"mcpServers": {…}}`, which a person writes in a terminal. */
+const OWN_SERVERS = 'servers.json';
+const MAX_CONFIG = 1024 * 1024;
+
+const findServers = async (place: HarnessPlace) => [
+  ...serversIn(await readObject(join(harnessHome(place, 'fake'), OWN_SERVERS), MAX_CONFIG), 'user'),
+  ...(await repositoryServers(await directoriesOf(place.workdir))),
+];
+
+/** Its own servers, decided about as for the real ones. */
+async function planTurn(turn: TurnContext): Promise<ServerPlan> {
+  if (!turn.servers) return { servers: [], used: [] };
+  const plugins = pluginServers(turn, 'fake').map(({ key }) => key);
+  const home = harnessHome(turn, 'fake');
+  await writeRecord(home, { ...(await readRecord(home)), plugins });
+  return planServers(await findServers(turn), turn.servers, plugins);
+}
+
+/** Looks at each once, and says so when something is new. */
+async function newsOfServers(turn: TurnContext): Promise<HarnessEvent[]> {
+  const { servers, used } = await planTurn(turn);
+  const seen = await Promise.all(
+    servers.map(async (server) => {
+      const definition = used.find(({ name }) => server.state === 'new' && name === server.name)?.definition;
+      if (!definition) return server;
+      const state = isRemote(definition)
+        ? await probeServer(definition.url, definition.headers)
+        : 'connected';
+      return { ...server, state, problem: state === 'failed' ? 'it does not answer' : null };
+    }),
+  );
+  const news: HarnessEvent[] = [];
+  if (turn.servers) {
+    await reportServers(harnessHome(turn, 'fake'), seen, (all) => {
+      news.push({ type: 'servers.reported', servers: all });
+    });
+  }
+  return news;
 }
 
 /** The fake harness has them in files too, so that they come and go as for the others. */
@@ -113,6 +185,7 @@ async function* followScript(
     factsFrom(turn.restore?.text ?? ''),
   );
   if (turn.harnessSessionId === null) yield { type: 'session.started', harnessSessionId: sessionId };
+  yield* await newsOfServers(turn);
   const command = usedCommand(turn.input, turn, 'fake');
   if (command) yield { type: 'command.used', command: command.command };
   const input = command?.text ?? turn.input;
@@ -530,7 +603,10 @@ async function* callTool(
   const effect = rule === 'allow' && before.ask !== undefined ? 'ask' : rule;
   let refusal = effect === 'deny' ? 'denied by policy' : before.block;
   // As the real ones: it only reads, and leaves the tools of the gateway to the gateway.
-  const planned = turn.permissionMode === 'plan' && server !== GATEWAY && !READING.test(tool);
+  const { servers, used } = await planTurn(turn);
+  const own = used.find(({ name }) => name === server)?.definition;
+  const reads = own === undefined && READING.test(tool);
+  const planned = turn.permissionMode === 'plan' && server !== GATEWAY && !reads;
   if (planned) refusal ??= NOT_IN_PLAN_MODE;
   if (effect === 'ask' && refusal === undefined) {
     const approvalId = `${turn.turnId}:${callId}`;
@@ -547,7 +623,19 @@ async function* callTool(
     const all = [text, ...after.context, ...(after.block === undefined ? [] : [after.block])].join('\n');
     return { type: 'tool.completed', callId, ok, ...(ok ? { text: all } : { error: all }) };
   };
-  const started = pluginServers(turn, 'fake').find(({ key }) => key === server);
+  if (own && isRemote(own)) {
+    const call = { name: tool, args };
+    const { ok, text } = await callGatewayTool(own.url, call, control.signal, own.headers);
+    yield await completed(ok, text);
+    return ok ? `${server}/${tool} ran: ${text}` : `${server}/${tool} failed: ${text}`;
+  }
+  if (!own && servers.some(({ name }) => name === server)) {
+    yield await completed(false, 'there is no such tool');
+    return `${server}/${tool} failed: there is no such tool`;
+  }
+  const started = own
+    ? startServer(turn, 'fake', server)
+    : pluginServers(turn, 'fake').find(({ key }) => key === server);
   if (started) {
     const env = cleanEnv(process.env, { ...turn.env, ...turn.secretEnv });
     const place = { cwd: turn.workdir, env, signal: control.signal };

@@ -9,6 +9,7 @@ import {
   type HarnessEvent,
   type HookRun,
   type LimitHit,
+  type MachineServer,
   type PlanLimits,
   type TurnUsage,
 } from '@yoke/contracts';
@@ -186,6 +187,11 @@ export class TurnOutput {
     if (!opened || !result.ok || this.#used.has(opened.skill)) return;
     this.#used.add(opened.skill);
     this.#emit({ type: 'skill.used', callId, ...opened });
+  }
+
+  /** The servers of the harness's own configuration, as they are now. */
+  servers(servers: MachineServer[]): void {
+    this.#emit({ type: 'servers.reported', servers });
   }
 
   commandUsed(command: string): void {

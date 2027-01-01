@@ -4,6 +4,7 @@ import {
   type AgentQuestion,
   type ImageMediaType,
   type LimitHit,
+  type MachineServer,
   type ModelUsage,
   type PermissionMode,
   type PluginHookEvent,
@@ -14,6 +15,7 @@ import type { TurnImage } from '../adapter.ts';
 import { hookOutput, type PluginHooks } from '../cli/hooks.ts';
 import type { JsonObject } from '../cli/json-lines.ts';
 import { PAUSED, type TurnIo, type TurnProtocol } from '../cli/run-turn.ts';
+import { plainProblem } from '../cli/machine-servers.ts';
 import { readFileTail } from '../cli/file-tail.ts';
 import type { ToolCall, ToolResult } from '../cli/turn-output.ts';
 import {
@@ -119,7 +121,12 @@ const Message = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('control_response'),
-    response: z.object({ request_id: z.string(), subtype: z.string(), error: z.string().optional() }),
+    response: z.object({
+      request_id: z.string(),
+      subtype: z.string(),
+      error: z.string().optional(),
+      response: z.unknown().optional(),
+    }),
   }),
   z.object({
     type: z.literal('result'),
@@ -169,6 +176,18 @@ const Questions = z.object({
 });
 /** In front of the IDs of requests that change the model or the permissions. */
 const CHOICE = 'yoke-choice-';
+/** Asks how the MCP servers are. */
+const SERVERS = 'yoke-servers';
+const ServerStatus = z.object({
+  mcpServers: z.array(
+    z.object({
+      name: z.string(),
+      status: z.string(),
+      error: z.string().nullish(),
+      tools: z.array(z.unknown()).optional(),
+    }),
+  ),
+});
 /** How long the reason for the end of a task may take after the end itself. */
 const REASON_MS = 250;
 const NO_ANSWER =
@@ -213,13 +232,35 @@ export interface ClaudeCodeTurn {
   savesPlan: (call: Pick<ToolCall, 'tool' | 'args'>) => boolean;
   /** The control requests that make the process go on with another choice. */
   change: (choice: AgentChoice) => JsonObject[];
+  /** The servers of the CLI's own configuration. Those that are `new` are used. */
+  servers: readonly MachineServer[];
+  /** Called once, with how they are in this turn. */
+  report: (servers: MachineServer[]) => Promise<void>;
+}
+
+/** What the CLI says about a server, as people see it. */
+function withStatus(server: MachineServer, { mcpServers }: z.infer<typeof ServerStatus>): MachineServer {
+  const now = mcpServers.find(({ name }) => name === server.name);
+  if (server.state !== 'new' || !now) return server;
+  switch (now.status) {
+    case 'connected':
+      return { ...server, state: 'connected', tools: now.tools?.length ?? null };
+    case 'needs-auth':
+      return { ...server, state: 'needs_sign_in' };
+    case 'pending':
+      return server;
+    default: {
+      const problem = now.status === 'disabled' ? 'it is disabled' : plainProblem(now.error ?? '');
+      return { ...server, state: 'failed', problem: problem || null };
+    }
+  }
 }
 
 /** The stream-json protocol of `claude -p`, including its permission requests. */
 export function connectClaudeCode(
   io: TurnIo,
   content: UserContent,
-  { hooks, events, permissionMode, savesPlan, change }: ClaudeCodeTurn,
+  { hooks, events, permissionMode, savesPlan, change, servers, report }: ClaudeCodeTurn,
 ): TurnProtocol {
   const { output, activities } = io;
   let mode = permissionMode;
@@ -235,6 +276,15 @@ export function connectClaudeCode(
   io.send({ type: 'user', message: { role: 'user', content } });
   /** Tasks by the call that started them. */
   const taskOf = new Map<string, string>();
+  let askedAboutServers = false;
+  /** Once it has started them, which is before the first step. */
+  const onStarted = () => {
+    if (askedAboutServers) return;
+    askedAboutServers = true;
+    if (servers.some(({ state }) => state === 'new')) {
+      io.send({ type: 'control_request', request_id: SERVERS, request: { subtype: 'mcp_status' } });
+    } else io.background(() => report([...servers]));
+  };
   /** What was called, and by which task. */
   const calls = new Map<string, { input: unknown; activityId: string | undefined }>();
   const ofAgent = (from: { parent_tool_use_id?: string | null | undefined; agent_id?: string | undefined }) =>
@@ -507,6 +557,7 @@ export function connectClaudeCode(
           if (message.subtype === 'compact_boundary') io.background(() => hooks.compacted());
           if (message.subtype !== 'init') break;
           activities.working();
+          onStarted();
           if (message.session_id) output.session(message.session_id);
           if (message.model !== undefined) output.model(message.model);
           break;
@@ -543,6 +594,10 @@ export function connectClaudeCode(
           break;
         case 'control_response': {
           const { request_id, subtype, error = subtype } = message.response;
+          if (request_id === SERVERS) {
+            const status = ServerStatus.safeParse(message.response.response).data ?? { mcpServers: [] };
+            io.background(() => report(servers.map((server) => withStatus(server, status))));
+          }
           // It would go on with what it may no longer do.
           if (request_id.startsWith(CHOICE) && subtype === 'error') {
             io.finish({ ok: false, error: `Claude Code did not take the new choice: ${error}` });
