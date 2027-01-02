@@ -9,8 +9,10 @@ export interface TestVault {
   /** A policy that can read these paths of the API. Returns its name. */
   policy: (paths: string[]) => Promise<string>;
   /** A token with this policy. */
-  token: (policy: string, ttl?: string) => Promise<string>;
-  /** An AppRole with this policy. Its logins last for `ttl`. */
+  token: (policy: string) => Promise<string>;
+  /** Ends a token now. For Vault it is the same as one that expired, without waiting for that. */
+  revoke: (token: string) => Promise<void>;
+  /** An AppRole with this policy. Its logins last for `ttl`, which is for what Vault says, not to wait for. */
   appRole: (policy: string, ttl?: string) => Promise<{ roleId: string; secretId: string }>;
 }
 
@@ -45,8 +47,15 @@ export function testVault(): TestVault | undefined {
       await call('PUT', `sys/policies/acl/${name}`, { policy });
       return name;
     },
-    token: async (policy, ttl = '1h') =>
-      field(await call('POST', 'auth/token/create', { policies: [policy], ttl }), 'auth', 'client_token'),
+    token: async (policy) =>
+      field(
+        await call('POST', 'auth/token/create', { policies: [policy], ttl: '1h' }),
+        'auth',
+        'client_token',
+      ),
+    revoke: async (token) => {
+      await call('POST', 'auth/token/revoke', { token });
+    },
     appRole: async (policy, ttl = '1h') => {
       // Two test files may get here at once; whoever is second finds it enabled.
       if (!('approle/' in (await call('GET', 'sys/auth')))) {

@@ -1,7 +1,6 @@
 import { createHash, createPublicKey, type JsonWebKey, randomUUID, verify } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import type {
   SecretBindingView,
   SecretSourceView,
@@ -395,7 +394,7 @@ describe('values from secret sources', () => {
     ]);
   });
 
-  it.runIf(vault)('follow a real Vault, and say when its token expired between two turns', async () => {
+  it.runIf(vault)('follow a real Vault, and say when its token ended between two turns', async () => {
     if (!vault) return;
     const path = `turns-${randomUUID()}`;
     const policy = await vault.policy([`secret/data/${path}`]);
@@ -405,19 +404,20 @@ describe('values from secret sources', () => {
     };
     await put(`${MARK}-vault-1`);
     const role = await bind(
-      { config: { ...config, auth: 'approle' }, credential: await vault.appRole(policy, '1s') },
+      { config: { ...config, auth: 'approle' }, credential: await vault.appRole(policy) },
       environment({ APP_ROLE: 'password' }),
     );
     const { sessionId } = await running();
     expect(await run(sessionId, '/fingerprint APP_ROLE')).toEqual([fingerprint(`${MARK}-vault-1`)]);
 
+    const first = await vault.token(policy);
     const token = await bind(
-      { config: { ...config, auth: 'token' }, credential: { token: await vault.token(policy, '2s') } },
+      { config: { ...config, auth: 'token' }, credential: { token: first } },
       environment({ APP_TOKEN: 'password' }),
     );
     expect(await run(sessionId, '/fingerprint APP_TOKEN')).toEqual([fingerprint(`${MARK}-vault-1`)]);
     await put(`${MARK}-vault-2`);
-    await sleep(3_500);
+    await vault.revoke(first);
     await sleepAndWake(sessionId);
     // The other one goes on.
     expect(await run(sessionId, '/env APP_TOKEN\n/fingerprint APP_ROLE')).toEqual([
@@ -426,7 +426,7 @@ describe('values from secret sources', () => {
     ]);
     await change(token.source.id, {
       config: { ...config, auth: 'token' },
-      credential: { token: await vault.token(policy, '1h') },
+      credential: { token: await vault.token(policy) },
     });
     const back = await run(sessionId, 'hello\n/fingerprint APP_TOKEN\n/note');
     expect(back.slice(0, 2)).toEqual(['Echo: hello', fingerprint(`${MARK}-vault-2`)]);

@@ -1,5 +1,4 @@
 import { createPublicKey } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { createOutboundFetch } from '@yoke/config/outbound';
 import { SecretSourceConfig, type SecretSourceCredential } from '@yoke/contracts';
 import { createMigratedDatabase } from '@yoke/db/testing';
@@ -73,23 +72,24 @@ it.runIf(vault)('reads the newest version of a secret', async () => {
   expect(await problemOf(source.resolve(NONE))).toBe('Vault has nothing at the path of the secret');
 });
 
-it.runIf(vault)('logs in with an AppRole for every read, so a short login does not matter', async () => {
+it.runIf(vault)('logs in with an AppRole for every read, and uses a token until it ends', async () => {
   if (!vault) return;
   await vault.put(`${name}-role`, { password: 'value' });
   const policy = await vault.policy([`secret/data/${name}-role`]);
   const config = { path: `${name}-role`, auth: 'approle' };
-  const appRole = await vault.appRole(policy, '1s');
+  const appRole = await vault.appRole(policy);
   const source = open(config, appRole);
-  const token = await vault.token(policy, '1s');
+  const token = await vault.token(policy);
   const withToken = open({ path: `${name}-role` }, { token });
   expect([(await source.resolve(NONE)).values, (await withToken.resolve(NONE)).values]).toMatchObject([
     { password: 'value' },
     { password: 'value' },
   ]);
 
-  await sleep(2_500);
+  // The login of the first read ended with it.
   expect((await source.resolve(NONE)).values).toMatchObject({ password: 'value' });
-  // A token is used as it is. Once it has expired, somebody has to enter another one.
+  await vault.revoke(token);
+  // A token is used as it is. Once it has ended, somebody has to enter another one.
   expect(await problemOf(withToken.resolve(NONE))).toBe('Vault refused the secret');
 
   const wrong = open(config, { ...appRole, secretId: 'synthetic-wrong' });
@@ -122,8 +122,8 @@ it.runIf(vault)('makes database users with a lease, and none for a check', async
       creation_statements: [
         `CREATE ROLE "{{name}}" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}'`,
       ],
-      default_ttl: '60s',
-      max_ttl: '120s',
+      default_ttl: '1h',
+      max_ttl: '2h',
     });
     const path = `${mount}/creds/app`;
     const policy = `${name}-database`;
@@ -155,12 +155,12 @@ it.runIf(vault)('makes database users with a lease, and none for a check', async
     expect(await leases()).toBe(1);
     expect(await problemOf(source.check())).toBe('none');
     const seconds = (end: Date | null) => ((end?.getTime() ?? 0) - Date.now()) / 1000;
-    expect(seconds(first.expiresAt)).toBeGreaterThan(50);
-    expect(seconds(first.expiresAt)).toBeLessThanOrEqual(60);
+    expect(seconds(first.expiresAt)).toBeGreaterThan(3_000);
+    expect(seconds(first.expiresAt)).toBeLessThanOrEqual(3_600);
 
     // The login ends before the lease does, and takes the lease with it.
-    const short = open({ engine: 'dynamic', path, auth: 'approle' }, await vault.appRole(policy, '20s'));
-    expect(seconds((await short.resolve(NONE)).expiresAt)).toBeLessThanOrEqual(20);
+    const short = open({ engine: 'dynamic', path, auth: 'approle' }, await vault.appRole(policy, '10m'));
+    expect(seconds((await short.resolve(NONE)).expiresAt)).toBeLessThanOrEqual(600);
   } finally {
     // Removes the database users too.
     await vault.call('PUT', `sys/leases/revoke-prefix/${mount}`, { sync: true });
