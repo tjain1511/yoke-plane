@@ -44,6 +44,7 @@ export const queryKeys = {
   sessions: (org: string) => ['org', org, 'sessions'] as const,
   sessionList: (org: string, query: SessionFilter) => ['org', org, 'sessions', query] as const,
   session: (org: string, sessionId: string) => ['org', org, 'session', sessionId] as const,
+  sessionDeletions: (org: string, owner: 'me' | 'all') => ['org', org, 'session-deletions', owner] as const,
   sshKeys: () => ['ssh-keys'] as const,
   access: (org: string, sessionId: string) => ['org', org, 'access', sessionId] as const,
   providerProfiles: (org: string) => ['org', org, 'provider-profiles'] as const,
@@ -357,6 +358,63 @@ export function useEndSession(org: string, sessionId: string) {
   return useMutation({ mutationFn: () => api.endSession(org, sessionId), onSuccess: store });
 }
 
+/** What to look at again once sessions were deleted. Nothing remembered of their pages is of use any more. */
+function useForgetSessions(org: string) {
+  const queryClient = useQueryClient();
+  return (sessionIds: readonly string[]) => {
+    for (const sessionId of sessionIds) {
+      // The page of one that is open asks for nothing more, and is left.
+      queryClient.removeQueries({ queryKey: queryKeys.session(org, sessionId), type: 'inactive' });
+    }
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.sessions(org) }),
+      queryClient.invalidateQueries({ queryKey: ['org', org, 'session-deletions'] }),
+    ]);
+  };
+}
+
+/** Deletes a session for good. */
+export function useDeleteSession(org: string) {
+  const { api } = useServices();
+  const forget = useForgetSessions(org);
+  return useMutation({
+    mutationFn: (sessionId: string) => api.deleteSession(org, sessionId),
+    onSuccess: (_answer, sessionId) => {
+      void forget([sessionId]);
+    },
+  });
+}
+
+/** How often to look whether the machines of deleted sessions are gone. */
+const DELETING_POLL_MS = 5_000;
+
+export function useSessionDeletions(org: string, owner: 'me' | 'all') {
+  const { api } = useServices();
+  return useQuery({
+    queryKey: queryKeys.sessionDeletions(org, owner),
+    queryFn: ({ signal }) => api.sessionDeletions(org, owner, signal),
+    refetchInterval: ({ state }) => (state.data?.deleting ? DELETING_POLL_MS : false),
+  });
+}
+
+/** Every session of a list, on all its pages. */
+export function useAllSessions(org: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: async (query: Omit<SessionFilter, 'cursor' | 'limit'>) => {
+      const found = new Map<string, SessionListItem>();
+      let cursor: string | undefined;
+      do {
+        const { items, nextCursor } = await api.sessions(org, { ...query, limit: 100, cursor });
+        // One that was used meanwhile can come twice.
+        for (const item of items) found.set(item.id, item);
+        cursor = nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return [...found.values()];
+    },
+  });
+}
+
 /** Wakes the machine of a session without a message, or has a new one started. */
 export function useWakeMachine(org: string) {
   const { api } = useServices();
@@ -419,7 +477,10 @@ export function useStopTurn(org: string) {
   });
 }
 
-export type SessionsChange = 'pin' | 'unpin' | 'archive' | 'reopen' | 'end';
+export type SessionsChange = 'pin' | 'unpin' | 'archive' | 'reopen' | 'end' | 'delete';
+
+/** It belongs to somebody else, or is gone already. */
+export class SessionNotDeleted extends Error {}
 
 export interface SessionsChanged {
   changed: SessionListItem[];
@@ -428,12 +489,15 @@ export interface SessionsChanged {
 
 /** Few enough to leave room for what else the page asks for. */
 const CHANGES_AT_ONCE = 4;
+/** Sessions that are deleted with one request. Few enough to show how far it is. */
+const DELETED_AT_ONCE = 50;
 
-/** The same change to several sessions, one request for each. One that is refused does not stop the others. */
+/** The same change to several sessions. One that is refused does not stop the others. */
 export function useChangeSessions(org: string) {
   const { api } = useServices();
   const queryClient = useQueryClient();
-  const send: Record<SessionsChange, (sessionId: string) => Promise<unknown>> = {
+  const forget = useForgetSessions(org);
+  const send: Record<Exclude<SessionsChange, 'delete'>, (sessionId: string) => Promise<unknown>> = {
     pin: (sessionId) => api.setSessionPinned(org, sessionId, true),
     unpin: (sessionId) => api.setSessionPinned(org, sessionId, false),
     archive: (sessionId) => api.updateSession(org, sessionId, { status: 'archived' }),
@@ -453,7 +517,20 @@ export function useChangeSessions(org: string) {
       const waiting = [...sessions];
       const errors = new Map<string, unknown>();
       let done = 0;
-      const work = async () => {
+      const remove = async () => {
+        while (waiting.length > 0) {
+          const ids = waiting.splice(0, DELETED_AT_ONCE).map(({ id }) => id);
+          try {
+            const { refused } = await api.deleteSessions(org, ids);
+            for (const { sessionId } of refused) errors.set(sessionId, new SessionNotDeleted());
+          } catch (error) {
+            for (const id of ids) errors.set(id, error);
+          }
+          done += ids.length;
+          onProgress(done);
+        }
+      };
+      const work = async (change: Exclude<SessionsChange, 'delete'>) => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {
           try {
             await send[change](next.id);
@@ -464,7 +541,10 @@ export function useChangeSessions(org: string) {
           onProgress(done);
         }
       };
-      await Promise.all(Array.from({ length: CHANGES_AT_ONCE }, work));
+      if (change === 'delete') {
+        await remove();
+        await forget(sessions.filter(({ id }) => !errors.has(id)).map(({ id }) => id));
+      } else await Promise.all(Array.from({ length: CHANGES_AT_ONCE }, () => work(change)));
       return {
         changed: sessions.filter(({ id }) => !errors.has(id)),
         refused: sessions

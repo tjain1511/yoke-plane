@@ -20,7 +20,7 @@ import {
 } from '@yoke/ui';
 import { type SubmitEvent, useState } from 'react';
 import { errorMessage } from '../../../api/api-error.ts';
-import { useEndSession } from '../../../api/queries.ts';
+import { useDeleteSession, useEndSession } from '../../../api/queries.ts';
 
 const TITLE_LIMIT = UpdateSession.shape.title.unwrap().maxLength ?? undefined;
 
@@ -179,6 +179,57 @@ export function EndSessionDialog({
             }}
           >
             End session
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** It stays until the server has answered, because there is no way back. */
+export function DeleteSessionDialog({
+  org,
+  session,
+  onClose,
+  onFocusBack,
+  onDeleted,
+}: SessionDialogProps & { org: string; onDeleted: () => void }) {
+  const remove = useDeleteSession(org);
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onFocusBack();
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete this session?</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">
+            “{session.title}”: the conversation and its files are deleted, and the machine is removed with
+            everything on it that was not pushed or exported. This cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {remove.isError && (
+          <Alert variant="destructive" title="The session was not deleted">
+            {errorMessage(remove.error)}
+          </Alert>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep it</AlertDialogCancel>
+          <AlertDialogAction
+            loading={remove.isPending}
+            onClick={(event) => {
+              event.preventDefault();
+              remove.mutate(session.id, { onSuccess: onDeleted });
+            }}
+          >
+            Delete session
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

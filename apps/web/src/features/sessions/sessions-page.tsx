@@ -1,6 +1,7 @@
 import type { SessionListItem } from '@yoke/contracts';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
+  Alert,
   Avatar,
   Button,
   Card,
@@ -22,7 +23,7 @@ import { Archive, ListChecks, Pin } from 'lucide-react';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
 import type { SessionFilter } from '../../api/client.ts';
-import { useSessions } from '../../api/queries.ts';
+import { useAllSessions, useSessionDeletions, useSessions } from '../../api/queries.ts';
 import { shortId } from '../../lib/format.ts';
 import { useCursorPages } from '../../lib/use-cursor-pages.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
@@ -101,6 +102,7 @@ export function SessionsPage() {
           Select
         </Button>
       </div>
+      <Deletions owner={owner} />
       {/* Another filter is another list, so the page number starts again. */}
       <SessionList
         key={`${owner} ${status}`}
@@ -113,6 +115,24 @@ export function SessionsPage() {
         }}
       />
     </>
+  );
+}
+
+/** Deleted sessions are in no list, so this says that their machines are still being removed. */
+function Deletions({ owner }: { owner: 'me' | 'all' }) {
+  const { slug } = useOrg();
+  const { data } = useSessionDeletions(slug, owner);
+  if (!data || data.deleting === 0) return null;
+  const count = (number: number) => `${String(number)} deleted ${number === 1 ? 'session' : 'sessions'}`;
+  return data.delayed > 0 ? (
+    <Alert variant="warning" className="mb-4" title={`${count(data.delayed)} may still have a machine`}>
+      The provider has not removed it yet. This is tried again until it works, and the machine can cost money
+      until then.
+    </Alert>
+  ) : (
+    <p role="status" className="mb-4 text-sm text-muted-foreground">
+      Removing what is left of {count(data.deleting)}.
+    </p>
   );
 }
 
@@ -137,6 +157,7 @@ function SessionList({
   const glide = useGlide(list);
   const { act, dialogs, focusRow } = useSessionActions({ sessions: items, container: list });
   const selection = useSelection(items);
+  const all = useAllSessions(slug);
 
   if (sessions.isPending) return <SessionListSkeleton />;
   // A failed refresh keeps the list on screen.
@@ -196,6 +217,7 @@ function SessionList({
             items={items}
             selected={selection.selected}
             onSelect={selection.select}
+            readAll={(onPrevious ?? onNext) ? () => all.mutateAsync(query) : undefined}
             archived={query.status === 'archived'}
             onDone={onStopSelecting}
           />

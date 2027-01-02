@@ -25,6 +25,8 @@ export const apiError = (
 const answerForSidebar = (route: string): Handler | undefined => {
   if (/^GET .*\/sessions\?pinned=/.test(route)) return () => page([]);
   if (/^PUT .*\/seen$/.test(route)) return () => new Response(null, { status: 204 });
+  // All sessions says what is still being removed.
+  if (/^GET .*\/session-deletions$/.test(route)) return () => Response.json({ deleting: 0, delayed: 0 });
   // The details of a session name its account.
   if (/^GET .*\/harnesses$/.test(route)) return () => page([]);
   // Whether a sign-in of the person for a connection ended.

@@ -51,7 +51,12 @@ export function actionsOf(session: ActionSession, access: SessionAccess, isOpen 
       mayWrite && status === 'open' && 'clear',
       mayWrite && 'move',
     ],
-    [mayWrite && (status === 'archived' ? 'reopen' : 'archive'), mayWrite && hasMachine(session) && 'end'],
+    [
+      mayWrite && (status === 'archived' ? 'reopen' : 'archive'),
+      mayWrite && hasMachine(session) && 'end',
+      // Only admins see the sessions of others, and this is the one change that they may make to them.
+      access !== 'viewer' && 'delete',
+    ],
   ];
   return groups.map((group) => group.filter((action) => action !== false)).filter(({ length }) => length > 0);
 }

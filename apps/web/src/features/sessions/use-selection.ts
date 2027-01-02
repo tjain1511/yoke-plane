@@ -1,11 +1,20 @@
 import { useState } from 'react';
 
-/** Which rows of a list are chosen. What leaves the list is no longer chosen. */
+/**
+ * Which rows of a list are chosen. What leaves the list is no longer chosen, except what was chosen on other
+ * pages.
+ */
 export function useSelection<T extends { id: string }>(items: readonly T[]) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   /** Where a range starts: the last one that was chosen alone. */
   const [anchor, setAnchor] = useState<string | null>(null);
-  const selected = items.filter(({ id }) => ids.has(id));
+  /** Chosen without being on this page. */
+  const [elsewhere, setElsewhere] = useState<readonly T[]>([]);
+  const isShown = (one: T) => items.some(({ id }) => id === one.id);
+  const selected = [
+    ...items.filter(({ id }) => ids.has(id)),
+    ...elsewhere.filter((one) => ids.has(one.id) && !isShown(one)),
+  ];
   return {
     selected,
     has: (id: string) => ids.has(id),
@@ -25,6 +34,7 @@ export function useSelection<T extends { id: string }>(items: readonly T[]) {
     },
     select: (chosen: readonly T[]) => {
       setIds(new Set(chosen.map(({ id }) => id)));
+      setElsewhere(chosen.filter((one) => !isShown(one)));
       setAnchor(null);
     },
   };
