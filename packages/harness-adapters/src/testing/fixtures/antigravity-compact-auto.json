@@ -1,0 +1,143 @@
+{
+  "source": "Recorded from Antigravity 1.6.7 on 2027-01-02, answered by a local stand-in for the Gemini API; identifiers replaced. Reduced to what the adapter reads.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {}
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "session/resume"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "sessionId": "00000000-0000-4000-8000-000000000001"
+        }
+      }
+    },
+    {
+      "append": ".gemini/antigravity-cli/mcp/yoke/echo_marker.json",
+      "text": "{}"
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "session/prompt",
+        "params": {
+          "prompt": [
+            {
+              "type": "text",
+              "text": "the message"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "append": ".gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001/.system_generated/logs/transcript.jsonl",
+      "text": "{\"step_index\": 2, \"source\": \"USER_EXPLICIT\", \"type\": \"USER_INPUT\", \"status\": \"DONE\", \"created_at\": \"2027-01-02T12:01:01Z\", \"content\": \"<USER_REQUEST>\\nsecond\\n</USER_REQUEST>\\n<ADDITIONAL_METADATA>\\nThe current local time is: 2027-01-02T12:01:01Z.\\n</ADDITIONAL_METADATA>\"}\n{\"step_index\": 3, \"source\": \"SYSTEM\", \"type\": \"CHECKPOINT\", \"status\": \"DONE\", \"created_at\": \"2027-01-02T12:01:01Z\", \"input_tokens\": 1000000, \"cache_read_tokens\": 0, \"output_tokens\": 2, \"content\": \"# Resuming from a compaction\\n\\nYou are continuing work on the task described above, but you have lost access to the full conversation history, and need to resume work efficiently using the progress summary below:\\n\\nThis summary was generated at 2027-01-02T12:01:01Z.\\n\\n# User Requests\\nThe following were user requests from the truncated conversation in chronological order:\\n1. hello ORCHID\\n2. second\\n\\nanswer to second\\n\\n# Conversation Logs\\nThe compaction summary above is lossy and incomplete; exact details, constraints, and earlier tool outputs may be omitted or paraphrased. To recover lost context or verify specific details, query the conversation transcript at `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl` programmatically using CLI tools or an inline script to project only the fields you need rather than reading raw lines directly.\"}\n"
+    },
+    {
+      "out": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 1000002,
+            "size": 1048576,
+            "_meta": {
+              "antigravity": {
+                "turnUsage": {
+                  "inputTokens": 1000000,
+                  "outputTokens": 2,
+                  "cachedReadTokens": 0,
+                  "cachedWriteTokens": 0,
+                  "thoughtTokens": 0,
+                  "totalTokens": 1000002
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "sessionUpdate": "usage_update",
+            "used": 1000002,
+            "size": 1048576,
+            "_meta": {
+              "antigravity": {
+                "turnUsage": {
+                  "inputTokens": 2000000,
+                  "outputTokens": 4,
+                  "cachedReadTokens": 0,
+                  "cachedWriteTokens": 0,
+                  "thoughtTokens": 0,
+                  "totalTokens": 2000004
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "update": {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+              "type": "text",
+              "text": "more"
+            },
+            "messageId": "step-4"
+          }
+        }
+      }
+    },
+    {
+      "append": ".gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000001/.system_generated/logs/transcript.jsonl",
+      "text": "{\"step_index\": 4, \"source\": \"MODEL\", \"type\": \"PLANNER_RESPONSE\", \"status\": \"DONE\", \"created_at\": \"2027-01-02T12:01:01Z\", \"model\": \"gemini-4-neon-high\", \"input_tokens\": 1000000, \"cache_read_tokens\": 0, \"output_tokens\": 2, \"content\": \"more\"}\n"
+    },
+    {
+      "out": {
+        "jsonrpc": "2.0",
+        "result": {
+          "stopReason": "end_turn",
+          "usage": {
+            "inputTokens": 2000000,
+            "outputTokens": 4,
+            "cachedReadTokens": 0,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 0,
+            "totalTokens": 2000004
+          }
+        },
+        "id": 3
+      }
+    }
+  ]
+}

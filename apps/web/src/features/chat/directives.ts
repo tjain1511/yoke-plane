@@ -1,4 +1,4 @@
-import type { PluginContents } from '@yoke/contracts';
+import { COMPACT_COMMAND, type CompactionSupport, type PluginContents } from '@yoke/contracts';
 
 /** Something that a message can begin with. */
 export interface Directive {
@@ -31,6 +31,16 @@ export const CLEAR: Directive = {
   usage: '/clear',
   description: 'The agent forgets the conversation. Files and messages stay',
 };
+
+/** What the harness does itself with the conversation, when it can. Undefined: it cannot on request. */
+export const compactDirective = ({ manual, instructions }: CompactionSupport): Directive | undefined =>
+  manual
+    ? {
+        command: COMPACT_COMMAND,
+        usage: instructions ? `${COMPACT_COMMAND} [what to keep]` : COMPACT_COMMAND,
+        description: 'The agent goes on with a summary of the conversation. Files and messages stay',
+      }
+    : undefined;
 
 interface WithCommands {
   name: string;

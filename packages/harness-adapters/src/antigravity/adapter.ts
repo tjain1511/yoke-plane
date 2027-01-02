@@ -42,6 +42,7 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
       background: { messages: true, keepsBackground: false },
+      compaction: { manual: true, instructions: true },
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
     }),
     models: () => ANTIGRAVITY_MODELS,
@@ -98,12 +99,12 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
         options,
         {
           ...{ kind: KIND, configFile: CONFIG_FILE, reads, skills: SKILLS },
-          ...{ loginVariables: LOGIN_VARIABLES, relaysCalls: true, secretsOf },
+          ...{ loginVariables: LOGIN_VARIABLES, relaysCalls: true, secretsOf, compactsAsTold: true },
           relayHook: (event, input, hooks, authorize) =>
             relayAntigravityHook(event, input, hooks, authorize, readCall),
           cleanUp: () => bringBack(turn, KIND),
         },
-        async ({ text }) => {
+        async ({ text, compact }) => {
           const access = login(turn.secretEnv);
           await deliver(harnessHome(turn, KIND), connectors);
           // The last thing before the CLI starts, which looks for them at once.
@@ -114,7 +115,9 @@ export function createAntigravityHarness(options: CliHarnessOptions = {}): Harne
             login: access,
             connect: (io) =>
               connectAntigravity(io, {
-                text: [...asideNote(paths), text].join('\n\n'),
+                // A command has to come first.
+                text: compact ? text : [...asideNote(paths), text].join('\n\n'),
+                compact,
                 images: turn.images ?? [],
                 cwd: turn.workdir,
                 home: harnessHome(turn, KIND),

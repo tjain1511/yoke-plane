@@ -174,6 +174,26 @@ describe.each(['claude-code', 'codex', 'antigravity'] as const)('%s', (kind) => 
     expect(sessionOf(second)).toBe('');
   });
 
+  it('compacts on request, and remembers what the summary has', async () => {
+    const session = await open();
+    const first = await session.turn('The code word is ORCHID. Reply with exactly: noted');
+    const harnessSessionId = sessionOf(first);
+    const { instructions } = getHarnessAdapter(kind).capabilities().compaction;
+    const asked = await session.turn(instructions ? '/compact keep the code word' : '/compact', {
+      harnessSessionId,
+    });
+    const compacted = asked.filter((event) => event.type === 'conversation.compacted');
+    expect(compacted).toMatchObject([{ trigger: 'manual' }]);
+    expect(asked.at(-1)).toMatchObject({ type: 'turn.completed' });
+    if (kind !== 'codex') expect(JSON.stringify(compacted)).toContain('ORCHID');
+    const last = await session.turn('What is the code word? Reply with only that word.', {
+      harnessSessionId,
+    });
+    expect(finalText(last)).toContain('ORCHID');
+    // What it took is worth a line, because one of them does not say.
+    console.log(kind, JSON.stringify({ end: asked.at(-1), ...compacted[0], summary: undefined }));
+  });
+
   it('uses restored messages in a new session', async () => {
     const session = await open();
     const restore = {

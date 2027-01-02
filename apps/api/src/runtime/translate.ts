@@ -120,6 +120,10 @@ export function translate(turnId: string, event: TurnEvent, userInterrupted = fa
       const { type, callId, questions } = event;
       return { kind: 'relay', event: { ...base, type, callId, questions, ...byActivity(event) } };
     }
+    case 'conversation.compacted': {
+      const { type, trigger, summary, tokensBefore, tokensAfter } = event;
+      return { kind: 'relay', event: { ...base, type, trigger, summary, tokensBefore, tokensAfter } };
+    }
     case 'message.delta':
       return { kind: 'relay', event: { ...base, type: 'message.delta', text: event.text } };
     case 'message.completed':

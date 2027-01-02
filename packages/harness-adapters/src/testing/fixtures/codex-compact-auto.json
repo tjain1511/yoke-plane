@@ -1,0 +1,292 @@
+{
+  "source": "Recorded from codex app-server 0.179.0 on 2027-01-02, answered by a local stand-in for the Responses API; identifiers replaced. Reduced to what the adapter reads.",
+  "steps": [
+    {
+      "in": {
+        "id": 1,
+        "method": "initialize"
+      }
+    },
+    {
+      "out": {
+        "id": 1,
+        "result": {}
+      }
+    },
+    {
+      "in": {
+        "method": "initialized"
+      }
+    },
+    {
+      "in": {
+        "id": 2,
+        "method": "model/list"
+      }
+    },
+    {
+      "out": {
+        "id": 2,
+        "result": {
+          "data": []
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 3,
+        "method": "thread/resume"
+      }
+    },
+    {
+      "out": {
+        "id": 3,
+        "result": {
+          "thread": {
+            "id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000002",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 250002,
+              "inputTokens": 250000,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 2,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 250002,
+              "inputTokens": 250000,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 2,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "in": {
+        "id": 4,
+        "method": "turn/start"
+      }
+    },
+    {
+      "out": {
+        "id": 4,
+        "result": {
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "clientTurnId": null,
+            "rootTurnId": "00000000-0000-4000-8000-000000000003",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null,
+            "startedAt": null,
+            "completedAt": null,
+            "durationMs": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/started",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "clientTurnId": null,
+            "rootTurnId": "00000000-0000-4000-8000-000000000003",
+            "items": [],
+            "itemsView": "notLoaded",
+            "status": "inProgress",
+            "error": null,
+            "startedAt": 1798890811,
+            "completedAt": null,
+            "durationMs": null
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "contextCompaction",
+            "id": "00000000-0000-4000-8000-000000000004",
+            "startedAtMs": 1798890811833,
+            "completedAtMs": null
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000003",
+          "startedAtMs": 1798890811833
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000003",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 250002,
+              "inputTokens": 250000,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 2,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 12208,
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 0,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "contextCompaction",
+            "id": "00000000-0000-4000-8000-000000000004",
+            "startedAtMs": 1798890811833,
+            "completedAtMs": 1798890817760
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000003",
+          "contentTokenCount": null,
+          "completedAtMs": 1798890817760
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_3",
+            "text": "answer 3",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1798890817802,
+            "completedAtMs": null
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000003",
+          "startedAtMs": 1798890817802
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_3",
+            "text": "answer 3",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1798890817802,
+            "completedAtMs": 1798890817802
+          },
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000003",
+          "contentTokenCount": null,
+          "completedAtMs": 1798890817802
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turnId": "00000000-0000-4000-8000-000000000003",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 250014,
+              "inputTokens": 250010,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 4,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 12,
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 2,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 258400
+          }
+        }
+      }
+    },
+    {
+      "out": {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000001",
+          "turn": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "clientTurnId": null,
+            "rootTurnId": "00000000-0000-4000-8000-000000000003",
+            "items": [
+              {
+                "type": "agentMessage",
+                "moderation": null,
+                "id": "msg_3",
+                "text": "answer 3",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null,
+                "startedAtMs": 1798890817802,
+                "completedAtMs": 1798890817802
+              }
+            ],
+            "itemsView": "summary",
+            "status": "completed",
+            "error": null,
+            "startedAt": 1798890811,
+            "completedAt": 1798890817,
+            "durationMs": 6008
+          }
+        }
+      }
+    }
+  ]
+}

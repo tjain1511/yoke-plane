@@ -71,6 +71,10 @@ curl -sS "$API/sessions/$SESSION/machine/wake" -H "Authorization: Bearer $TOKEN"
 curl -sS -X POST "$API/sessions/$SESSION/clear" -H "Authorization: Bearer $TOKEN" \
   -H "Idempotency-Key: $(uuidgen)"
 
+# Let the agent go on with a summary of the conversation. What to keep is not for Codex.
+curl -sS "$API/sessions/$SESSION/messages" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" -d '{"body": "/compact keep the API notes"}'
+
 # Stream events. After a lost connection, send the last ID as Last-Event-ID.
 curl -sSN "$API/sessions/$SESSION/events" -H "Authorization: Bearer $TOKEN" -H 'Last-Event-ID: 0'
 

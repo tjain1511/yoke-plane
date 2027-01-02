@@ -24,12 +24,14 @@ import {
   type QuestionPart,
   type TimelineItem,
   type CommandPart,
+  type CompactedPart,
   type HookPart,
   type SkillPart,
   type ToolPart,
 } from './timeline.ts';
 import type { Outgoing } from './drafts.ts';
 import { TokenBreakdown } from './token-breakdown.tsx';
+import { CompactionNote } from './compaction-note.tsx';
 import { CommandNote, HookNote } from './plugin-notes.tsx';
 import { QueuedNote } from './queued-note.tsx';
 import { AskedQuestion } from './question-card.tsx';
@@ -171,6 +173,10 @@ const CommandPartView = ({ data }: DataMessagePartProps) => (
 );
 const HookPartView = ({ data }: DataMessagePartProps) => <HookNote run={(data as HookPart).run} />;
 
+const CompactedPartView = ({ data }: DataMessagePartProps) => (
+  <CompactionNote compaction={(data as CompactedPart).compaction} />
+);
+
 const ActivitiesPartView = ({ data }: DataMessagePartProps) => (
   <ActivityGroup parts={data as ActivityPart[]} />
 );
@@ -186,6 +192,7 @@ const PARTS = {
       skill: SkillPartView,
       command: CommandPartView,
       hook: HookPartView,
+      compacted: CompactedPartView,
       activities: ActivitiesPartView,
     },
   },

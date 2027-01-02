@@ -80,6 +80,7 @@ const LIMIT_ERRORS: ReadonlySet<unknown> = new Set([
 export const isLimitError = (info: unknown): boolean => LIMIT_ERRORS.has(info);
 
 const Tokens = z.object({
+  totalTokens: z.number().int().nonnegative().optional().catch(undefined),
   /** With what came from the cache or went into it. */
   inputTokens: z.number(),
   cachedInputTokens: z.number(),
@@ -96,7 +97,7 @@ export const TokensUpdated = z.object({
 });
 type TokensUpdated = z.infer<typeof TokensUpdated>;
 
-const subtract = (a: Tokens, b: Tokens): Tokens => ({
+const subtract = (a: Tokens, b: Tokens): Omit<Tokens, 'totalTokens'> => ({
   inputTokens: a.inputTokens - b.inputTokens,
   cachedInputTokens: a.cachedInputTokens - b.cachedInputTokens,
   cacheWriteInputTokens:

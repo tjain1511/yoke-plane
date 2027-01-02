@@ -50,6 +50,8 @@ function toPart(part: Exclude<AssistantPart, ActivityPart>): MessagePart {
       return { type: 'data-command', id: part.key, data: part };
     case 'hook':
       return { type: 'data-hook', id: part.key, data: part };
+    case 'compacted':
+      return { type: 'data-compacted', id: part.key, data: part };
   }
 }
 

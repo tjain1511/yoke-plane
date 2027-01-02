@@ -106,6 +106,8 @@ const CommandOutput = z.object({
 
 export interface AntigravityTurn {
   text: string;
+  /** The message is `/compact`, a command that the CLI offers over this protocol. */
+  compact?: boolean;
   images: readonly TurnImage[];
   cwd: string;
   home: string;
@@ -186,6 +188,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     abandoned = true;
     activities.ended(id, end);
   };
+  let compacted = false;
   const conversations = new Conversations(turn.home, {
     readCall: turn.readCall,
     output,
@@ -193,6 +196,11 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
     ended,
     endedUnheard,
     findCommand: (line) => io.findCommand(line),
+    compacted: (summary) => {
+      const trigger = turn.compact && !compacted ? 'manual' : 'auto';
+      compacted = true;
+      io.compacted({ trigger, summary, tokensBefore: null, tokensAfter: null });
+    },
     stopAgent: (id) => {
       toAgent(id, () => {
         io.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: id } });
@@ -396,7 +404,7 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
         })
         .catch(() => undefined);
     }
-    const conversation = converse(await partsOf(turn.text, turn.images));
+    const conversation = converse(await partsOf(turn.text, turn.images, turn.compact));
     begun();
     await conversation;
   };
@@ -665,13 +673,18 @@ export function connectAntigravity(io: TurnIo, turn: AntigravityTurn): TurnProto
  */
 export const plainText = (text: string): string => (/^\s*\//.test(text) ? `\u200b${text}` : text);
 
-async function partsOf(message: string, images: readonly TurnImage[] = []): Promise<object[]> {
+async function partsOf(
+  message: string,
+  images: readonly TurnImage[] = [],
+  /** It is a command that the CLI is to run. */
+  isCommand = false,
+): Promise<object[]> {
   const files = images.map(async ({ path, mediaType }) => ({
     type: 'image',
     mimeType: mediaType,
     data: await readFile(path, 'base64'),
   }));
-  const text = plainText(message);
+  const text = isCommand ? message : plainText(message);
   return [...(await Promise.all(files)), ...(text === '' ? [] : [{ type: 'text', text }])];
 }
 

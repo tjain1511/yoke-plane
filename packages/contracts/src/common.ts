@@ -85,6 +85,8 @@ export const ErrorCode = z.enum([
   'too_many_images',
   /** The harness, or this model of it, cannot take images. */
   'images_not_supported',
+  /** The harness cannot compact a conversation on request, or not like this. */
+  'compaction_not_supported',
   /** The machine could not answer about its files. `details.problem` is a `WorkspaceProblem`. */
   'workspace_failed',
 ]);

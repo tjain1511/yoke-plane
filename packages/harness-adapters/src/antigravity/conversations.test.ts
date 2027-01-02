@@ -38,6 +38,7 @@ it('says of a subagent whose command a person stopped that it was stopped, and n
       progress: nothing,
     },
     findCommand: () => nothing,
+    compacted: nothing,
     stopAgent: nothing,
     ended,
     endedUnheard: ended,

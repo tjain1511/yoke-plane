@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ImageOffer } from './attachments.ts';
 import { HarnessKind, Id } from './common.ts';
+import { CompactionSupport } from './compaction.ts';
 import { PermissionMode, PermissionModeView } from './modes.ts';
 
 /**
@@ -104,6 +105,7 @@ export const HarnessModelsView = z.object({
   defaultMode: PermissionMode,
   images: ImageOffer,
   background: BackgroundSupport,
+  compaction: CompactionSupport,
 });
 export type HarnessModelsView = z.infer<typeof HarnessModelsView>;
 

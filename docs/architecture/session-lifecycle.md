@@ -177,6 +177,14 @@ sequenceDiagram
 
 `POST …/sessions/:id/clear` lets the agent start over on the same machine. Files, repositories, connections, skills and plugins stay. In one transaction `sessions.cleared_through_seq` becomes the `seq` of the last message, the machine forgets the ID of the harness's conversation, and `session.cleared` goes to the stream. The next turn starts a new conversation of the harness, and a later machine is only told of messages after that line. Nothing is deleted. It is refused while a turn is queued or running, and does nothing when nothing was said since the last time.
 
+## Compacting the conversation
+
+A message that is `/compact`, with or without words after it, is a turn like any other, and the adapter turns it into what its harness documents ([the three ways](../../packages/harness-adapters/README.md#compacting)). Each harness also does it by itself in the middle of a turn when the context of its model is full. Both send `conversation.compacted` with `trigger`, `summary`, `tokensBefore` and `tokensAfter`; the last three are null where the harness does not say. The harness keeps its conversation and its ID, so the next turn resumes it as before. The messages in the database stay, and a later machine is told of them as if nothing had happened.
+
+- The API refuses what the harness has no way for with 422 `compaction_not_supported`, so that no model reads the command as words. `compaction` in `GET …/harness-models` says what each can do.
+- It never joins a running turn, and no message joins the turn that compacts. A message that waits behind it can still go to an agent that only has background work left.
+- The turn gets no note about the machine, no restored history and nothing of plugins. They wait for the next message.
+
 ## Moving to another provider
 
 `POST …/sessions/:id/move` with `{ providerProfileId }` changes where the machines of a session come from. Whoever may send messages to the session may move it. **Only the conversation moves.** Files on the old machine are lost unless they were pushed somewhere, a long conversation comes back as the extract described above, and what the harness kept for itself about the conversation stays behind: the next machine starts a new harness session, as after any replacement. The [repositories](#the-repositories-of-a-session) of a session are cloned again, as on every next machine.

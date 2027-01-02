@@ -5,7 +5,14 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import type { HarnessEvent, LimitWindow, ModelUsage, PlanLimits } from '@yoke/contracts';
+import {
+  compactCommand,
+  type Compaction,
+  type HarnessEvent,
+  type LimitWindow,
+  type ModelUsage,
+  type PlanLimits,
+} from '@yoke/contracts';
 import type { HarnessAdapter, HarnessPlace, TurnContext, TurnInput } from '../adapter.ts';
 import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, type LateMessage, type TurnControl } from '../control.ts';
@@ -28,6 +35,7 @@ import {
 } from '../cli/machine-servers.ts';
 import { pluginServers, startServer, usedCommand, writePlugins, writeServers } from '../cli/plugins.ts';
 import { SecretFilter } from '../cli/redaction.ts';
+import { NOTHING_TO_COMPACT } from '../cli/run-turn.ts';
 import { type SkillFormat, writeSkills } from '../cli/skills.ts';
 import { toolEffect } from '../tool-rules.ts';
 import { LimitsUnavailableError } from '../vendor-limits.ts';
@@ -58,6 +66,7 @@ export function createFakeHarness(): HarnessAdapter {
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
       background: { messages: true, keepsBackground: true },
+      compaction: { manual: true, instructions: true },
       // Has no use for subagents that somebody else wrote.
       plugins: { agents: false, hookEvents: [...HOOK_EVENTS] },
     }),
@@ -194,6 +203,11 @@ async function* followScript(
   if (turn.harnessSessionId === null) yield { type: 'session.started', harnessSessionId: sessionId };
   yield* await newsOfServers(turn);
   yield* await connectors.look();
+  const asked = compactCommand(turn.input);
+  if (asked) {
+    yield* compactOnRequest(turn, asked.instructions);
+    return;
+  }
   const command = usedCommand(turn.input, turn, 'fake');
   if (command) yield { type: 'command.used', command: command.command };
   const input = command?.text ?? turn.input;
@@ -250,6 +264,7 @@ async function* followScript(
     if (step.kind === 'limits') {
       yield { type: 'limits.reported', limits: { plan: 'fake-plus', windows: fakeWindows(step.used) } };
     }
+    if (step.kind === 'autocompact') yield compaction('auto', '');
     if (step.kind === 'usage') {
       usage.inputTokens = step.input;
       usage.outputTokens = step.output;
@@ -301,6 +316,24 @@ async function* followScript(
     yield { type: 'message.completed', text: `Going on: ${block}`, final: true };
   }
   yield { type: 'turn.completed', ok: true, denied, ...used };
+}
+
+const compaction = (trigger: Compaction['trigger'], keep: string): HarnessEvent => ({
+  type: 'conversation.compacted',
+  trigger,
+  summary: `What was said until now, in short.${keep && ` Kept: ${keep}`}`,
+  tokensBefore: 180_000,
+  tokensAfter: 6_000,
+});
+
+/** It forgets nothing: a later turn can still ask for every fact. */
+function* compactOnRequest(turn: TurnInput, keep: string): Generator<HarnessEvent> {
+  if (turn.harnessSessionId === null) {
+    yield { type: 'turn.failed', error: NOTHING_TO_COMPACT };
+    return;
+  }
+  yield compaction('manual', keep);
+  yield { type: 'turn.completed', ok: true, denied: [], modelUsage: [usageOf(turn)] };
 }
 
 async function* startActivity(
@@ -389,6 +422,7 @@ async function answer(
         | 'mode'
         | 'usage'
         | 'limits'
+        | 'autocompact'
         | 'env'
         | 'write'
         | 'git'
@@ -422,6 +456,8 @@ async function answer(
       return `Mode: ${turn.permissionMode}`;
     case 'usage':
       return `Using ${String(step.input)} tokens in and ${String(step.output)} out`;
+    case 'autocompact':
+      return 'The context was full';
     case 'limits':
       return `Limits: ${step.used.join('%, ')}%`;
     case 'read':

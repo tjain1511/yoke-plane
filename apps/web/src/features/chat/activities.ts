@@ -111,6 +111,7 @@ export function nowDoing(part: ActivityPart, connectors: ConnectorNames): string
     case 'skill':
     case 'command':
     case 'hook':
+    case 'compacted':
       return 'Thinking';
   }
 }

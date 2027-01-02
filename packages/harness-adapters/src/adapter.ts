@@ -1,6 +1,7 @@
 import type {
   Attachment,
   BackgroundSupport,
+  CompactionSupport,
   HarnessAuthMode,
   HarnessEvent,
   MachineServer,
@@ -38,6 +39,11 @@ export interface HarnessCapabilities {
   plugins: PluginSupport;
   /** What a person can do while something runs next to the main agent. See ADR 0051. */
   background: BackgroundSupport;
+  /**
+   * Whether it compacts the conversation when a person asks for it with `/compact`. Each does it by itself when
+   * the context of its model is full.
+   */
+  compaction: CompactionSupport;
 }
 
 /** An image of the message, in a file that is deleted after the turn. */

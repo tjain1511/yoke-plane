@@ -19,6 +19,8 @@ const TASK_ENDED = new RegExp(
   `Task id "(${ID})/task-(\\d+)" finished with result:\\n([\\s\\S]*?)` +
     '(?:\\nLog: .*)?(?:\\n</SYSTEM_MESSAGE>\\s*)?$',
 );
+/** The step with which a conversation goes on after the CLI compacted it. */
+const CHECKPOINT = 'CHECKPOINT';
 const RUNS_ON = 'Tool is running as a background task';
 
 const Tokens = z.number().int().min(0).default(0);
@@ -111,6 +113,8 @@ export interface ConversationsIo extends Pick<TurnIo, 'output' | 'findCommand'> 
   ended(id: string, end: ActivityEnd): void;
   /** The same, when the CLI tells no agent about it. */
   endedUnheard(id: string, end: ActivityEnd): void;
+  /** The CLI replaced the older part of the main conversation by this. */
+  compacted(summary: string | null): void;
   /** Stops one subagent. The main agent does not hear of it. */
   stopAgent(id: string): void;
 }
@@ -242,6 +246,13 @@ export class Conversations {
   #take(conversation: Conversation, line: Line): void {
     const main = conversation === this.#main;
     if (main) this.idle = false;
+    if (line.type === CHECKPOINT) {
+      if (!main) return;
+      // The model was asked for it, and that is counted with its answers.
+      this.models.push(null);
+      this.#io.compacted(summaryIn(line.content));
+      return;
+    }
     if (line.source === 'SYSTEM') this.#onNews(line.content);
     if (line.source !== 'MODEL') return;
     if (line.type === 'PLANNER_RESPONSE') this.#onAnswer(conversation, line, main);
@@ -411,6 +422,13 @@ export class Conversations {
     const { said: result } = conversation;
     this.#io.ended(id, { status: 'completed', ending: 'finished', exitCode: null, result });
   }
+}
+
+/** Without what the CLI adds for the agent: how to go on, what the person asked for, and where its records are. */
+function summaryIn(content: string): string | null {
+  const [, after = content] = /^# User Requests\n([\s\S]*)$/m.exec(content) ?? [];
+  const [, summary = after] = /^([\s\S]*)^# Conversation Logs$/m.exec(after) ?? [];
+  return summary.trim() || null;
 }
 
 /** What a message of the CLI says about a command that ended, without the words around its output. */

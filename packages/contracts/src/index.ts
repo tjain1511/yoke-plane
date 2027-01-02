@@ -7,6 +7,7 @@ export * from './availability.ts';
 export * from './aws-sign-ins.ts';
 export * from './background.ts';
 export * from './common.ts';
+export * from './compaction.ts';
 export * from './connector-sign-ins.ts';
 export * from './connectors.ts';
 export * from './events.ts';

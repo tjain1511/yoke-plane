@@ -57,6 +57,8 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
       permissionModes: ['plan', 'ask', 'auto'],
       images: true,
       background: { messages: true, keepsBackground: true },
+      // It decides itself what stays.
+      compaction: { manual: true, instructions: false },
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
     }),
     models: () => CODEX_MODELS,
@@ -76,7 +78,7 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
           cleanUp: () => giveBack(turn),
           secretsOf,
         },
-        async ({ text }) => {
+        async ({ text, compact }) => {
           const servers = await planned(turn);
           return {
             name: NAME,
@@ -85,6 +87,7 @@ export function createCodexHarness(options: CliHarnessOptions = {}): HarnessAdap
             connect: (io) =>
               connectCodex(io, {
                 text,
+                compact,
                 images: (turn.images ?? []).map(({ path }) => path),
                 cwd: turn.workdir,
                 hooksIn: codexEvents(turn).length > 0 ? harnessHome(turn, KIND) : null,

@@ -1,12 +1,13 @@
-import type {
-  CreateSession,
-  HarnessKind,
-  MessageAbout,
-  PostMessage,
-  PostMessageAccepted,
-  Session,
-  SessionDefaults,
-  TurnChoice,
+import {
+  compactCommand,
+  type CreateSession,
+  type HarnessKind,
+  type MessageAbout,
+  type PostMessage,
+  type PostMessageAccepted,
+  type Session,
+  type SessionDefaults,
+  type TurnChoice,
 } from '@yoke/contracts';
 import {
   appendEvent,
@@ -46,6 +47,7 @@ import { requireCostBudget } from './cost-budgets.ts';
 import { chooseAccount } from './harness-accounts.ts';
 import { chooseRepositories } from './git-repositories.ts';
 import { ApiError, notFound } from './http/errors.ts';
+import { requireCompaction } from './compaction.ts';
 import { chooseImages } from './images.ts';
 import { type Action, requirePermission, triggerOf } from './http/tenant.ts';
 import { chooseSecretBindings } from './secret-bindings.ts';
@@ -277,6 +279,7 @@ export async function sendMessage(
   if (session.status !== 'open') {
     throw new ApiError('session_closed', 'the session is archived; reopen it to continue');
   }
+  requireCompaction(session.harness, { body, attachmentIds: ids, about });
   const settings = await requireTurnAllowed(call, config, session);
   const choice = chooseForTurns(settings, session.harness, change, session);
   const changed = await applyChoice(call, session, choice);
@@ -297,7 +300,8 @@ export async function sendMessage(
     sessionId: session.id,
     event: { v: 1, type: 'message.created', message },
   });
-  if (sendNow) await hurry(call, { sessionId, turnId, choice: used });
+  // It has a turn of its own: the agent cannot shorten what it is working with.
+  if (sendNow && !compactCommand(body)) await hurry(call, { sessionId, turnId, choice: used });
   return { messageId: message.id, turnId };
 }
 
