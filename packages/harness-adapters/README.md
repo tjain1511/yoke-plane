@@ -159,7 +159,14 @@ Decision 0047. `prepare` writes the plugins of the turn and removes those of the
 
 The unit tests replay transcripts in `src/testing/fixtures`, recorded from the real CLIs. The Antigravity ones used a local stand-in for the model. Its sign-in and its live limits are tested with `fake-agy-login.mjs`, which says what 1.6.6 says, and `google-stub.ts`; compare them with a new version before its number is raised. `src/testing/fake-cli.mjs` describes the format.
 
-Live tests run the real CLIs and use the plans of the operator's logins. They are not part of the gate. The image needs about 3 GB of free disk in the Podman machine.
+The `*.live.test.ts` files run the real CLIs. All but `harnesses.live.test.ts` have a stand-in for the model and need neither login nor network, so CI runs them (`vitest.clis.config.ts`). The same on a computer, in an image that needs about 3 GB of free disk in the Podman machine:
+
+```sh
+podman compose run --rm --build clis
+podman compose run --rm clis vitest run --config vitest.clis.config.ts skills    # one file
+```
+
+`harnesses.live.test.ts` uses real models and the plans of the operator's logins, and never runs in CI:
 
 ```sh
 podman compose --env-file .env.live -f compose.yaml -f deploy/compose/harness-live.yaml \
@@ -167,8 +174,6 @@ podman compose --env-file .env.live -f compose.yaml -f deploy/compose/harness-li
 ```
 
 `.env.live` provides `YOKE_LIVE_BUDGET_USD` and `CLAUDE_CODE_OAUTH_TOKEN`. The other logins are read from the volume `yoke-plane_harness-home`, which `deploy/compose/harness-live.yaml` says how to fill. A harness without a login is skipped, and so is Antigravity below 5% of its weekly limit. Its tests with a stand-in model always run.
-
-`src/skills.live.test.ts` and `src/plugins.live.test.ts` run skills, plugins and connector calls with all three CLIs and a stand-in for the model (`model-stub.ts`, `gemini-stub.ts`). They need neither login nor network, only an image with the CLIs in it.
 
 ## Fake harness
 

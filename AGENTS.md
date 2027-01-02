@@ -44,6 +44,10 @@ assets/      the logo and its sources
 - **Parallel agents and containers:** use a unique Compose project name (`-p yoke-<task>`) and do not publish host ports in tests, so agents do not collide.
 - **Checks:** a targeted change needs only the affected tier, and may be deployed after it (GitHub Actions runs it on every push of a branch; `[full-checks]` in the last commit message forces the full set). The full set is for a major feature or a change to several areas; `scripts/ci/plan.mjs` decides and says why. Report which tier ran. Heavy tests run in CI only: on this computer run format, lint, types and your own test files, then push the branch and read its run (no login needed). See "Checks in GitHub Actions" in `docs/development/testing.md`.
 - **Definition of done:** acceptance criteria met; the checks of the change's tier pass in a container; containerized run verified where it applies; docs and `docs/progress/tasks.md` updated; committed atomically. Never mark unverified work as done; say what was not verified.
+- **Flaky tests:** never skip, sleep or retry a flaky test: find the cause, or delete it and record why. A red run is explained before the next push.
+- **Three rounds:** after three failed fix rounds on one problem, stop and hand over to the owner with what you tried and what you know.
+- **See it work:** `scripts/verify.sh [step]` drives the offline stack in a browser and keeps pictures ([feature map](docs/development/feature-map.md), and the skill in `.claude/skills/verify/`). Read the [reliability checklist](docs/development/testing.md#reliability-checklist) against your diff.
+- **Merges say how they were verified:** the message of a merge into `develop` ends with `Verified: <tier>, run <id>` ([conventions](docs/development/conventions.md#commits)).
 - **Decisions:** anything expensive to reverse gets a record in `docs/architecture/decisions/`. A product question the documents leave open goes to `docs/progress/blockers.md` with the default you built on.
 - **At each checkpoint** update `docs/progress/current-state.md`: what changed, what is verified, limitations, next tasks.
 

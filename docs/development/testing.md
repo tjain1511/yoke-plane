@@ -6,14 +6,34 @@ Tests run in containers, the same way locally and in automation. Nothing require
 
 | Level | What it proves | Where | Runs |
 | --- | --- | --- | --- |
-| **Unit** | Pure rules: state transitions, clock arithmetic, permissions, settings resolution, restore budgeting, schema round-trips | `packages/*/src/**/*.test.ts` | every change |
-| **Integration** | Repositories and row-level security, job queue claims and leases, API routes against a real PostgreSQL, runtime protocol over a real socket | `*.integration.test.ts`, beside the code | every change |
-| **Component** | UI components: rendering, keyboard paths, focus, states, both themes | `packages/ui`, `apps/web` (Vitest + Testing Library) | every change |
-| **End to end** | The walk-through over HTTP and SSE against the real services, with the fake harness and local provider | `e2e/` (Vitest, `e2e/run.sh`) | affected, or the full set |
-| **Browser** | Every page state in demo mode (accessibility, overflow, console errors) | `visual-app` Compose service | affected, or the full set |
-| **Browser, real stack** | What a member, an admin and a viewer do and see, from the sign-in form to the archived session, with a reload in between; a session started by typing and pressing Enter, and one with another harness, model and mode; a session pinned, found and followed from the sidebar; a connector from its setup to a refused call; a sign-in with OAuth on the page of a test server, cancelled, finished and ended; a secret from its form to the turn that has it; a model, an effort and a permission mode chosen in the composer; a setting changed, read by a member and rolled back; a model that gets a price, the cost of the turns before and after, and the limits of a plan, from turns and asked for, until one is reached; images attached, removed, sent and looked at; two subagents and a background command watched, one stopped, and the same after a reload; a message with a code block written with the keys of the box, sent and copied, and the tokens of its turn; a git account, a repository and a branch for a new session, a change of the agent committed, pushed and opened as a pull request, and the move of that session to another provider; an invitation; tokens and a webhook whose secrets are seen once; a terminal | `e2e/gallery/walk-through.mjs` (`e2e/run.sh --browser`) | affected, or the full set |
-| **Live** | Our code against a real provider or a real harness CLI, under an explicit budget | `*.live.test.ts` | on demand only |
-| **Live, whole product** | Sessions with real Claude Code and Codex on the local provider, through API, connector gateway and web app | `e2e/src/harness/`, `e2e/gallery/harness.mjs` (`e2e/run.sh --live-harness`) | on demand only |
+| **Unit** | Pure rules: state transitions, clock arithmetic, permissions, settings resolution, restore budgeting, schema round-trips. Some start real shells, git or local servers | `*.test.ts`, beside the code | affected, or the full set |
+| **Component** | UI components and pages: rendering, keyboard paths, focus, states, both themes | `*.test.tsx` in `packages/ui` and `apps/web` (Vitest, Testing Library, jsdom) | affected, or the full set |
+| **Integration** | Repositories and row-level security, job queue claims and leases, API routes against a real PostgreSQL, runtime protocol over a real socket, sign-in through Dex, a real Vault, a real WireGuard server | `*.integration.test.ts`, beside the code | affected, or the full set |
+| **Rollout gates** | Tenant isolation, secrets, revocation, budgets, cleanup ([rollout-gates.md](rollout-gates.md)) | `*.gate.integration.test.ts` | with the integration tests |
+| **Upgrade** | The migrations of a change on a database that has those of the base branch, and rows: the same schema as from scratch, and no row lost | `packages/db/src/upgrade.integration.test.ts` | with the integration tests |
+| **Real CLIs** | Our adapters with the unmodified Claude Code, Codex and Antigravity, and a stand-in for the model. No account, no money and no network | `*.live.test.ts` of `packages/harness-adapters` and `apps/sign-in`, but for `harnesses.live.test.ts` (`vitest.clis.config.ts`, the `clis` service) | when adapters, the runtime or the sign-in service change, or the full set |
+| **End to end** | Scenarios over HTTP and SSE against the real services, with the fake harness and local provider | `e2e/src/{scenarios,governance,afterwards}` (Vitest, `e2e/run.sh`) | affected, or the full set |
+| **Browser, real stack** | What a member, an admin and a viewer do and see, from the sign-in form to the archived session. [The feature map](feature-map.md) says which step shows what | `e2e/gallery/walk-through.mjs` (`e2e/run.sh --browser`) | affected, or the full set |
+| **Browser, demo pages** | Every page state with invented data, in both themes and several sizes: accessibility, overflow, size for fingers, console errors. Pictures are taken, and nothing compares them | `e2e/gallery/app.mjs`, the `visual-app` service | affected, or the full set |
+| **Browser, components** | The gallery of components: accessibility with real layout and colours | `e2e/gallery/gallery.mjs`, the `visual` service | affected, or the full set |
+| **Hosted stack** | The production images behind their proxy, a restart, and a search of the logs for secrets | `e2e/hosted.sh`, `deploy/hosted/*.test.sh` | affected, or the full set |
+| **The checks themselves** | The plan, the map, the guards below | `scripts/ci/*.test.mjs` (`pnpm test:plan`) | every push |
+| **Live** | Our code against a real provider, a real model or a real installation, under an explicit budget | see [below](#what-never-runs-in-ci) | by hand only |
+
+### What never runs in CI
+
+The repository is public and its CI has no secrets, so whatever needs an account, a login or money is started by a person. `scripts/ci/test-files.test.mjs` has the list, and a test file that is neither there nor in a job of CI fails the plan.
+
+| What | Needs | How | When |
+| --- | --- | --- | --- |
+| Compute providers: `packages/compute-adapters/src/{daytona,ec2,railway}/*.live.test.ts` | `.env.live`, a few cents | `scripts/live.sh <provider>` | a change to that adapter, and before a release |
+| Harnesses with real models: `harnesses.live.test.ts` | the logins, a few short turns | the `harness-live` service ([README](../../packages/harness-adapters/README.md#tests)) | another version of a CLI, and before a release |
+| Real harnesses through the whole product: `e2e/src/harness/`, `e2e/gallery/harness.mjs` | the logins, about 28 turns | `e2e/run.sh --live-harness` | the same |
+| An installation with a real provider: `e2e/src/hosted/`, `e2e/gallery/hosted-*.mjs` | an installation, a provider | `e2e/hosted-live.sh <provider> [harness]` ([hosted.md](hosted.md#check-it-with-a-real-provider)) | after a deployment that touches machines. Never while a deployment runs |
+| The desktop with real browsers | 400 MB of downloads | `e2e/desktop-browser.sh` | a change to the browser of a session |
+| The delay of a terminal | a database | `apps/api/src/access/terminal.bench.ts`, [below](#how-smooth-a-terminal-is) | a measurement, not a test |
+
+**Before a release** run the first four, one provider at a time, and write into `docs/progress/current-state.md` what ran, on which combination, and what was not tried. A result for one provider and harness says nothing about another.
 
 ## Rules
 
@@ -24,7 +44,8 @@ Tests run in containers, the same way locally and in automation. Nothing require
 - **Secret test:** a turn runs with synthetic secret values, then logs, events, API responses and the machine's working directory are searched for them. Zero matches required.
 - **Idempotency test:** every route that takes an idempotency key is called twice concurrently and must produce one effect.
 - **Cleanup test:** after any test that creates machines, the compute adapter's inventory for that test is empty.
-- Flaky tests are fixed or deleted, not retried.
+- **Never skip, sleep or retry a flaky test.** Find the cause, which has been a fault of the product several times, or delete the test and record why. `retry:` and `.only` fail the plan.
+- **A test that skips itself fails in CI.** The containers have every service and program that tests ask for, and set `YOKE_NO_SKIPS`, so a skip there means that Dex, Vault or the VPN did not start. `scripts/ci/no-skips.mjs` is the reporter that fails the run. Its list of exceptions is empty.
 - A test waits for what it needs, never for a time. When the code under test measures time, the test controls that clock (`vi.useFakeTimers({ toFake: ['performance'] })`).
 - A fixed wait is right only where a test shows that **nothing** happens, or where the time itself is the subject, such as frames or the rhythm of keys. A busy computer cannot make such a test fail. Before it, the test waits for the state from which nothing may happen. In the browser scripts `settled(page)` (`e2e/gallery/settled.mjs`) waits until a page has come to rest.
 - A test server listens on port 0 and says where it is. Never look for a free port to use it later: another process can get it in between. What has to know an address in advance starts after the server, as the api does after the gateway in `startTestGateway`, or gets the address of a forwarder.
@@ -33,6 +54,25 @@ Tests run in containers, the same way locally and in automation. Nothing require
 - A component test file that opens pages imports them at its top. Pages load their code on demand, and on a busy machine that alone takes longer than a test may wait.
 - Test servers close through `teardownStep` (`packages/testing/src/teardown.ts`). A close that takes longer than 10 seconds prints the sockets and timers that are still open.
 - Test output uses a fixed, non-interactive reporter; some Compose providers attach a terminal.
+
+## Reliability checklist
+
+Read the diff for the trigger, then do the check. Every row comes from something that went wrong here.
+
+| The diff has | Check | What happened |
+| --- | --- | --- |
+| A file in `packages/db/migrations/` | Its number is higher than every one on `develop` *now*. CI checks that, and the upgrade with rows | A branch added a lower number than one that was merged meanwhile. CI starts from an empty database and was green, and an installation refused to start |
+| A change to a migration that is on `develop` | Undo it, and write a new one | The migrator compares checksums and stops |
+| An answer sent, or an event published, in a transaction | It goes out after the commit | A file that its owner had deleted was still there for the next request |
+| A connection or a grant that is opened | It is written down before the first byte passes | A connection was in use while a revocation did not know it |
+| A scenario that changes an account, a connection or a setting | A person of its own, or the folder `governance/`, whose files run alone | Scenarios ran side by side as the same member, and the token of one was on the machine of the other |
+| A port number, or a helper that finds a free one | The server takes port 0 and says which it got | A port was opened, closed and given away, and another process took it |
+| `sleep`, `setTimeout` or a number of milliseconds in a test | Wait for the thing itself: a line in a file, an event, a row. A clock that the code measures is a fake one | A file was read before the program that writes it had run; an audit entry was looked for right after the effect |
+| `truncate` or a reset between tests | Nothing of the test before still works on the database | Truncating met a request that was still finishing, and PostgreSQL ended one of them as a deadlock |
+| A value or secret that a machine has outside of a turn | What takes it away again: the end of the turn, a pause, a revocation, the end of the connection | The token of a person's account reached all machines of that person, also those of a scenario that expected none |
+| A new type of event | An entry in `events.integration.test.ts` and in the recording of `timeline.test.ts` | Eight branches forgot it. The tests said so each time, after a whole run |
+| A setting that is changed and used at once | Wait until the service that decides has read it | A test typed right after a setting was off, and could meet a relay with the old answer |
+| A deployment | No hosted check is running, and none starts before it is over | A deployment restarted the services under a check, whose failures said nothing about the product |
 
 ## End-to-end tests
 
@@ -78,7 +118,17 @@ The first part of the demo pages also measures how the app moves on a phone whos
 | Tier | When | What runs |
 | --- | --- | --- |
 | **Affected** | A targeted change | Format and lint of the changed files; types and builds of their workspaces and of those that use them; the unit, component and integration tests that import what changed (`vitest related`); scenarios, pages and the hosted stack only where `scripts/ci/map.json` says so. Documents alone run nothing but a check for conflict markers and stray white space. |
-| **Full** | Contracts, `domain`, migrations, dependencies, tooling, containers or the workflow changed; more than 40 files or 3 workspaces; several feature branches merged in one push; or somebody asks for it | Everything: the gate, all scenarios, both browser passes, the gallery and the hosted stack |
+| **Full** | Contracts, `domain`, migrations, dependencies, tooling or containers changed; what decides about a change did (below); more than 40 files or 3 workspaces; several feature branches merged in one push; or somebody asks for it | Everything: the gate, the real CLIs, all scenarios, both browser passes, the gallery and the hosted stack |
+
+Before all of them, for every push, the Plan job runs what takes seconds and needs no package:
+
+| Guard | Fails when | What to do |
+| --- | --- | --- |
+| `scripts/ci/migrations.mjs` | A new migration does not come after the newest one of `develop`, or one that `develop` has was changed, renamed or deleted | The message has the `git mv` to run |
+| `scripts/ci/test-files.test.mjs` | A test file is in no job, or in two; a config of Vitest is unknown; a test has `.only` or `retry` | Name the file as the configs expect, or add it to the list of those that need an account |
+| `scripts/ci/plan.test.mjs` | A scenario, a feature of the web app or a workspace is not reached by the map, or the map names something that is gone | Add the paths that it proves to `scripts/ci/map.json` |
+
+**A change does not judge itself.** `.github/`, `scripts/ci/`, every `vitest*.config.ts` and the two scripts `e2e/run.sh` and `e2e/hosted.sh` get the full set, whatever was asked for. Because the rule is in a file of the branch, `scripts/ci/judge.sh` also asks the copy of `scripts/ci` on `develop` about the same files, and the larger tier wins. The limit: GitHub runs the workflow of the branch, so a change to the workflow itself can still leave out a job. That shows in the diff, and has to be read there.
 
 **The policy (owner, 2026-12-30).** A targeted change may be merged and deployed after the affected tier. A deploy alone is no reason for the full set. That is for a major feature, or a change to several areas at once. The accepted risk: a targeted change that breaks a part it does not reach by an import or by the map is found after the deploy, not before.
 
@@ -86,7 +136,7 @@ The first part of the demo pages also measures how the app moves on a phone whos
 - **To force the full set:** write `[full-checks]` into the message of the last commit that you push, choose `full` when starting it by hand, or put the label `full-checks` on the pull request.
 - **Say which tier ran** when you report a change, and what was not run. An affected run does not verify the whole product.
 - **On your computer:** `scripts/check-affected.sh [base]` runs the affected static checks, tests and builds in containers, for work without a connection. For one check: `scripts/ci/run.sh <check> [arguments]`.
-- **The map:** an import shows which unit and integration tests a change reaches. What imports do not show is in `scripts/ci/map.json`: which pages, steps of the walk-through and scenarios belong to a path. A path of the web app, a service or `e2e/` without an entry runs all of its kind. Add an entry with a new feature; `pnpm test:plan` fails when a feature of the web app has none, or when an entry names something that is gone.
+- **The map:** an import shows which unit and integration tests a change reaches. What imports do not show is in `scripts/ci/map.json`: which pages, steps of the walk-through and scenarios belong to a path. A path of the web app, a service or `e2e/` without an entry runs all of its kind. Add an entry with a new feature; A change to the adapters, the runtime or the sign-in service runs the real CLIs. `pnpm test:plan` fails when a feature of the web app or a scenario has no entry, when something that the fake harness or the local provider imports reaches no scenario, or when an entry names something that is gone.
 - **Slow tests:** the summary of each check lists its five slowest tests that took a second or more, as `slow:`. Look there when a test starts to fail now and then.
 - **Results:** see below. Every job keeps its logs and pictures for 7 days as an artefact.
 - **No secrets.** These checks are the offline path and must stay so. Actions of others are pinned to a commit.
@@ -112,6 +162,7 @@ Compare the commit with yours before you believe a result. Whole logs and artefa
 ### What only the full set finds
 
 - A page that a change to a shared component makes too wide or unreadable, when the page is not in the component's map entry.
+- A migration that an installation with other data refuses, and `e2e/src/afterwards/`, which looks at what all scenarios left.
 - A scenario that depends on the timing or the order of a service that the map does not connect to it.
 - Things that are only true of all parts together: a secret in the log of a service that the change did not touch, or a machine left over by another scenario.
 - A test that was already wrong on `develop` and has nothing to do with the change.
@@ -120,12 +171,13 @@ Compare the commit with yours before you believe a result. Whole logs and artefa
 
 - A public repository pays nothing for the standard runners. GitHub lists 4 processors, 16 GB of memory and 14 GB of disk for them. Every job says what it had and the most memory that was in use. An account on the free plan has 20 jobs at a time, for all branches together; more of them wait.
 - Memory is not short; processors are. Vitest, the scenarios and the demo pass start as many workers as the runner has processors for.
-- **The full set takes about 5 minutes** (16 with five jobs, 10.5 with seven). The plan makes at most 12 jobs of it, so that two branches can be checked at once: `runners` in `scripts/ci/plan.mjs` divides the demo pages, the integration tests and the walk-through. A selection stays in one piece. A change to one component takes 4 minutes, documents half a minute.
+- **The full set takes about 8 minutes**, which is the median of 40 green runs on 2027-01-02, and the longest took 12. The demo pages, the unit tests and the real CLIs are the longest jobs. The plan makes at most 13 jobs of it, so that other branches find runners too: `runners` in `scripts/ci/plan.mjs` divides the demo pages, the integration tests and the walk-through. A selection stays in one piece. A change to one component takes about 4 minutes, documents half a minute.
 - **"All checks"** is the last job and has one result for all of them. The others go on when one fails.
+- **The programs of the vendors** are pinned in `deploy/containers/Containerfile.harness-live`: Claude Code and Codex by their exact npm version, Antigravity by its release and a SHA-512 checksum. CI keeps the image with them in its cache, by the content of that file, so a run does not depend on the vendors' servers. GitHub deletes a cache that nobody used for 7 days, and only one that was made on `develop` is there for every branch. The tests run without a network.
 - **Every job builds its own images**, in 45 to 60 s. To build them once and share them would be slower: all jobs would wait for that build, its upload and their download. Of a build, a cache would save only the download of the packages, 6 to 13 s.
 - Nothing is installed with `apt-get` in the image of the browser checks: the package mirror needed 200 s once.
 - The demo pass uses a built app (`deploy/compose/demo-built.yaml`), which opens pages faster than the development server.
-- Only amd64 is tested. The live tests never run here.
+- Only amd64 is tested. What needs an account never runs here.
 - Not tried yet: a pull request, the label, and starting it by hand. Tried on 2026-12-30: the marker, a branch that needs the affected checks only, and a push that ends the run before it.
 
 ## What "verified" means in the tracker

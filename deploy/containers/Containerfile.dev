@@ -20,7 +20,7 @@ WORKDIR /workspace
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack install && pnpm fetch
 
-COPY --chown=node:node .editorconfig .prettierignore .prettierrc eslint.config.js tsconfig.base.json tsconfig.json vitest.config.ts vitest.integration.config.ts vitest.live.config.ts compose.yaml ./
+COPY --chown=node:node .editorconfig .prettierignore .prettierrc eslint.config.js tsconfig.base.json tsconfig.json vitest.config.ts vitest.integration.config.ts vitest.clis.config.ts vitest.live.config.ts compose.yaml ./
 COPY --chown=node:node scripts/ scripts/
 COPY --chown=node:node .github/ .github/
 COPY --chown=node:node assets/ assets/
