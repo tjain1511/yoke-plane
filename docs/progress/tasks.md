@@ -10,6 +10,10 @@ Update this file in the same merge. IDs are never used again.
 
 Format: `ID · status · title — acceptance (depends on)`.
 
+## Demo tooling
+
+- DEMO-01 · doing · Capture the synthetic Sessions list with Playwright and render a 1080p Remotion preview in Podman. Local capture and render verified, full CI pending.
+
 ## M0 · Foundations
 
 - M0-01 · done · Workspace scaffold and Compose stack — one command to a healthy stack; check gate passes; data survives restart
