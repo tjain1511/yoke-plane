@@ -86,6 +86,14 @@ describe('resolution', () => {
     });
   });
 
+  it('lets a lock that comes later override a cap that was set below', () => {
+    const organization = layer('organization', { [IDLE]: { value: 1800, locked: true } });
+    const project = layer('project', { [IDLE]: { cap: 60 } });
+    expect(resolved(IDLE, organization, project)).toEqual({
+      ...{ value: 1800, source: 'organization', capped: false, lockedBy: 'organization' },
+    });
+  });
+
   it('locks an inherited value too', () => {
     const organization = layer('organization', { [IDLE]: { locked: true } });
     const project = layer('project', { [IDLE]: { value: 300 } });

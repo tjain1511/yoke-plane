@@ -1084,7 +1084,7 @@ function resolveOne(
         cappedBy = cap === undefined ? undefined : scope;
       }
     }
-    if (entry.cap !== undefined && definition.capKind) {
+    if (entry.cap !== undefined && definition.capKind && !lockedBy) {
       const next = tighter(cap, entry.cap);
       if (JSON.stringify(next) !== JSON.stringify(cap)) cappedBy = scope;
       cap = next;
