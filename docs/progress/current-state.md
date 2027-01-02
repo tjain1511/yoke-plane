@@ -10,6 +10,10 @@ _Last updated: 2027-01-02. One section says how the product is now. The evidence
 
 People delete one session or many for good, from the menu of a session, from **Select** in All sessions, or through the API ([decision 0056](../architecture/decisions/0056-deleting-sessions.md)). The machine goes first, then the content; usage and the audit log stay. Verified with tests of the database, the api and the worker on the fake provider, with one that fails, and with component tests. Not verified: a deletion on a hosted installation, and with Daytona, AWS EC2 or Railway. Next: a retention setting could use the same job.
 
+## Notes on compute providers (2027-01-02)
+
+A provider profile can have a note of up to 200 characters that says what it is good for. It stands below the name wherever somebody chooses a provider, with the size of the machines and the region from the configuration ([how](../development/setup.md#provider-profiles), [API](../architecture/api.md#describe-a-provider-profile)). Changing it makes no version. Verified with tests and the demo pages, also at 360 pixels. Not verified: the hosted installation and a real screen reader. Limitations: an EC2 profile shows its instance type without processors and memory, and an option that cannot be chosen shows why instead of its note in a new session and when moving.
+
 ## State of the product (2027-01-01)
 
 The product works end to end: a person signs in, starts a session with Claude Code, Codex or Antigravity on a machine at Daytona, AWS EC2 or Railway, works with it in the browser, and the machine is paused and destroyed on the platform's clocks. Offline the same runs with a scripted harness and the local provider.
