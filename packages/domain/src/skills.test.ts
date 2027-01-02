@@ -1,10 +1,4 @@
-import {
-  MAX_SKILL_INSTRUCTIONS,
-  SkillContent,
-  SkillFilePath,
-  SkillName,
-  SkillPackage,
-} from '@yoke/contracts';
+import { MAX_SKILL_INSTRUCTIONS, SkillContent, SkillFilePath, SkillName } from '@yoke/contracts';
 import { describe, expect, it } from 'vitest';
 import { parseSkillMarkdown } from './skill-markdown.ts';
 import { SKILL_TEMPLATES } from './skill-templates.ts';
@@ -17,7 +11,6 @@ import {
   skillBytes,
   skillFits,
   skillNameFrom,
-  skillPackage,
   skillProblem,
   skillScope,
 } from './skills.ts';
@@ -79,6 +72,11 @@ describe('parseSkillMarkdown', () => {
     });
   });
 
+  it('reads every escape of quoted text, and characters that end a line elsewhere', () => {
+    const quoted = JSON.stringify('a\r\nb\fc\td "e" \\f \u2028g');
+    expect(parseSkillMarkdown(`---\ndescription: ${quoted}\n---\n`).description).toBe('a b c d "e" \\f g');
+  });
+
   it('continues plain text on indented lines', () => {
     expect(parseSkillMarkdown('---\ndescription: One\n  two\n---\nx').description).toBe('One two');
   });
@@ -134,15 +132,6 @@ describe('skillProblem', () => {
   });
 });
 
-describe('skillPackage', () => {
-  it('is the same for the same content in another order', () => {
-    const [one, two] = [file('b'), file('a')];
-    const bytes = skillPackage('x', content({ files: [one, two] }));
-    expect(Buffer.from(bytes)).toEqual(Buffer.from(skillPackage('x', content({ files: [two, one] }))));
-    expect(SkillPackage.parse(JSON.parse(Buffer.from(bytes).toString()))).toMatchObject({ name: 'x' });
-  });
-});
-
 describe('findSkills and readSkill', () => {
   const folder = (files: Record<string, string>) =>
     Object.entries(files).map(([path, text]) => ({ path, executable: path.endsWith('.sh'), text }));
@@ -189,6 +178,13 @@ describe('findSkills and readSkill', () => {
       name: 'Not A Name',
       problem: expect.stringMatching(/name/) as unknown,
       content: { instructions: 'Do it.' },
+    });
+  });
+
+  it('takes none with a wrong name when its files are wrong too', () => {
+    const files = { 'a/SKILL.md': markdown('Not A Name'), 'a/run': 'x\0' };
+    expect(read(files)[0]).toMatchObject({
+      ...{ addable: false, content: null, problem: expect.stringMatching(/^run is neither text/) as unknown },
     });
   });
 });

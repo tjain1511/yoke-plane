@@ -12,6 +12,7 @@ it('replaces text jsonb cannot hold and keeps valid pairs and literal escapes', 
   const parsed: unknown = JSON.parse(toJson({ a: ['x\0y', '\uD83D', '\u{1F600}', '\\u0000'], b: null }));
   expect(parsed).toEqual({ a: ['x\uFFFDy', '\uFFFD', '\u{1F600}', '\\u0000'], b: null });
   expect(toJson(undefined)).toBe('null');
+  expect(toJson({ 'x\0y': [{ '\uD83D': 1 }] })).toBe('{"x\uFFFDy":[{"\uFFFD":1}]}');
 });
 
 it('matches a token only with its own hash', () => {

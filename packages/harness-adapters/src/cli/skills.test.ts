@@ -22,10 +22,13 @@ describe('skillMarkdown', () => {
     );
   });
 
-  it('cuts a description at what every harness takes', () => {
-    const [, line = ''] =
-      /description: (.*)/.exec(skillMarkdown(skill('one', { whenToUse: 'x'.repeat(2_000) }))) ?? [];
-    expect(JSON.parse(line)).toHaveLength(1024);
+  it('cuts a description at what every harness takes, and never through a character', () => {
+    const cut = (whenToUse: string): unknown => {
+      const [, line = ''] = /description: (.*)/.exec(skillMarkdown(skill('one', { whenToUse }))) ?? [];
+      return JSON.parse(line);
+    };
+    expect(cut('x'.repeat(2_000))).toHaveLength(1024);
+    expect(cut(`x${'\u{1F600}'.repeat(1_000)}`)).toMatch(/^Synthetic\. x(?:\u{1F600}){505}…$/u);
   });
 });
 

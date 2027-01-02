@@ -29,9 +29,7 @@ export class Redactor {
   /** Also finds values as they appear inside JSON text, where some characters are escaped. */
   text(input: string): string {
     let output = input;
-    // Longest first, so a secret that contains another one is removed whole.
-    const values = [...this.#values.values()].flat().sort((a, b) => b.length - a.length);
-    for (const value of values) {
+    for (const value of this.#longestFirst()) {
       output = output.replaceAll(JSON.stringify(value).slice(1, -1), MASK).replaceAll(value, MASK);
     }
     return output;
@@ -53,12 +51,17 @@ export class Redactor {
 
   /** Overwrites the values in a file, whatever kind of file it is. Its length stays the same. */
   bytes(content: Buffer): void {
-    for (const value of [...this.#values.values()].flat()) {
+    for (const value of this.#longestFirst()) {
       const secret = Buffer.from(value);
       for (let at = content.indexOf(secret); at !== -1; at = content.indexOf(secret, at + secret.length)) {
         content.fill('*', at, at + secret.length);
       }
     }
+  }
+
+  /** So that a secret that contains another one goes whole. */
+  #longestFirst(): string[] {
+    return [...this.#values.values()].flat().sort((a, b) => b.length - a.length);
   }
 
   #deep(value: unknown): unknown {

@@ -201,13 +201,14 @@ export function readSkill<File extends FolderFile>(
     })),
   });
   if (!content.success) return refuse(describe(content.error.issues[0]));
-  const problem =
-    skillProblem(content.data, maxBytes) ??
-    (SkillName.safeParse(name).success ? null : 'Its name is not one that every harness accepts.');
+  const problem = skillProblem(content.data, maxBytes);
+  if (problem !== null) return refuse(problem);
   // With a wrong name it can still be added, under another one.
-  return problem !== null && SkillName.safeParse(name).success
-    ? refuse(problem)
-    : { ...found, content: content.data, addable: true, problem };
+  const isNamed = SkillName.safeParse(name).success;
+  return {
+    ...{ ...found, content: content.data, addable: true },
+    problem: isNamed ? null : 'Its name is not one that every harness accepts.',
+  };
 }
 
 function describe(issue: { path: PropertyKey[]; message: string } | undefined): string {
