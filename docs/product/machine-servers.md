@@ -31,6 +31,7 @@ In `agy`, type `/mcp`, choose the server and **Authenticate**. Open the address 
 
 - **Where you see them:** in the panel of the session, under **Connectors**, as **Added on this machine**: connected, needs a sign-in, or what went wrong. **Remove** takes one out, with its sign-in.
 - **Who is asked:** the permission mode decides about their tools, as about the agent's commands. In Auto nobody is asked. There are no rules for single tools.
+- **Servers of plugins** that run on the machine are in the same row, as **Required by** the plugin. They go only [with the plugin](plugins.md#its-mcp-servers-stay-with-it).
 - **The same name twice:** a connector of the session wins. The chat says which of yours is not used.
 - **A new machine starts without them.** For a server that should follow you to every session, add a [connector](../development/setup.md#connectors). If you signed in to it here already, you may be able to [keep that sign-in](harness-connectors.md#keep-a-sign-in-from-a-machine).
 
