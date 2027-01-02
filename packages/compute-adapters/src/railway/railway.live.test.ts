@@ -127,12 +127,31 @@ describe('the adapter on Railway', () => {
     expect(await list()).toEqual([]);
   });
 
+  it('gives a machine the most that the plan allows, and the machine has it', async () => {
+    const { maxCpu: cpu, maxMemoryMib: memoryMib } = await adapter.capabilities(ctx);
+    const most = context({ cpu, memoryMib });
+    expect(await adapter.validateProfile(most)).toEqual({ ok: true });
+    const request = { machineKey: `${runId}-most:1`, lifetimeDeadlineAt: new Date(Date.now() + LIFETIME_MS) };
+    const ref = await timed('create-most', () => adapter.create(most, request));
+    born.set(ref.providerId, Date.now());
+    const command = 'nproc; cat /sys/fs/cgroup/memory.max; grep MemTotal /proc/meminfo';
+    const { stdout } = await client.shell(environmentId, ref.providerId).run({ command, env: {} }, 30_000);
+    log('machine-most', { stdout });
+    const [vcpus, memory] = stdout.split(/\s+/).map(Number);
+    expect(vcpus).toBe(cpu);
+    // The machine starts with less and gets more as it uses it. This is how much it may have.
+    expect(memory).toBeGreaterThan(memoryMib * 1024 ** 2 * 0.99);
+    await destroy(ref);
+    expect(await adapter.get(ctx, ref)).toBeNull();
+  });
+
   it('refuses memory above the plan, and leaves nothing', async () => {
     const request = { machineKey: `${runId}-big:1`, lifetimeDeadlineAt: new Date(Date.now() + LIFETIME_MS) };
     const error: unknown = await adapter
       .create(context({ memoryMib: 4096 }), request)
       .catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect((error as Error).message).toContain('The account at Railway does not allow this machine: ');
     log('refused', { message: (error as Error).message.slice(0, 200) });
     expect(await list()).toEqual([]);
   });

@@ -148,17 +148,43 @@ const InstalledHarnesses = z
 export const MachineDesktop = z.enum(['on_demand', 'always', 'off']);
 export type MachineDesktop = z.infer<typeof MachineDesktop>;
 
-/** The settings of a Daytona profile that users may choose. The adapter knows the defaults. */
-export const DaytonaProviderConfig = z.strictObject({
-  /** A region ID. Without it Daytona chooses. */
-  region: z.string().min(1).max(200).optional(),
-  image: z.string().min(1).max(500).optional(),
-  cpu: z.number().positive().optional(),
-  memoryMib: z.number().int().positive().optional(),
-  diskMib: z.number().int().positive().optional(),
-  harnesses: InstalledHarnesses.optional(),
-  desktop: MachineDesktop.optional(),
-});
+const DAYTONA_LIMITS = [
+  ['cpu', 'cpuMax'],
+  ['memoryMib', 'memoryMaxMib'],
+  ['diskMib', 'diskMaxMib'],
+] as const;
+/** What a machine is guaranteed cannot be more than what it may use. */
+export function checkDaytonaLimits({
+  value,
+  issues,
+}: z.core.ParsePayload<Partial<Record<(typeof DAYTONA_LIMITS)[number][number], number | undefined>>>): void {
+  for (const [least, most] of DAYTONA_LIMITS) {
+    const limit = value[most];
+    if (limit === undefined || (value[least] ?? 0) <= limit) continue;
+    issues.push({ code: 'custom', input: limit, path: [most], message: `must not be less than ${least}` });
+  }
+}
+
+/**
+ * The settings of a Daytona profile that users may choose. The adapter knows the defaults. `cpu`,
+ * `memoryMib` and `diskMib` are guaranteed and paid for while a machine runs. `cpuMax`, `memoryMaxMib` and
+ * `diskMaxMib` are what it may use. A core is two vCPU.
+ */
+export const DaytonaProviderConfig = z
+  .strictObject({
+    /** A region ID. Without it Daytona chooses. */
+    region: z.string().min(1).max(200).optional(),
+    image: z.string().min(1).max(500).optional(),
+    cpu: z.number().positive().optional(),
+    cpuMax: z.number().positive().multipleOf(0.5).optional(),
+    memoryMib: z.number().int().positive().optional(),
+    memoryMaxMib: z.number().int().positive().optional(),
+    diskMib: z.number().int().positive().optional(),
+    diskMaxMib: z.number().int().positive().optional(),
+    harnesses: InstalledHarnesses.optional(),
+    desktop: MachineDesktop.optional(),
+  })
+  .check(checkDaytonaLimits);
 export type DaytonaProviderConfig = z.infer<typeof DaytonaProviderConfig>;
 
 /** The settings of an AWS EC2 profile that users may choose. The adapter knows the defaults. */

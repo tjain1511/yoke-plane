@@ -45,6 +45,7 @@ import { execute, installRuntime, runtimeBundleLoader } from '../bootstrap.ts';
 import { type Look, type Ready, whenReady, withWait } from '../ready.ts';
 import {
   ComputeNotAllowedError,
+  beyondLimit,
   ComputeRejectedError,
   ComputeTimeoutError,
   MachineNotFoundError,
@@ -151,6 +152,9 @@ function observedState(state: InstanceStateName | undefined): ObservedMachineSta
       return 'running';
   }
 }
+
+/** The quota of processors, that of instances, and a type that the plan of the account leaves out. */
+const BEYOND_LIMIT = /: ((?:VcpuLimitExceeded|InstanceLimitExceeded): .*|.*not eligible for Free Tier.*)$/s;
 
 interface InstanceTypeInfo {
   architecture: 'amd64' | 'arm64';
@@ -689,8 +693,10 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
           ]);
         } catch (error) {
           // Nothing was launched, so nothing may stay.
-          if (error instanceof ComputeRejectedError) await removeRemains(session, machineKey);
-          throw error;
+          if (!(error instanceof ComputeRejectedError)) throw error;
+          await removeRemains(session, machineKey);
+          const [, said] = BEYOND_LIMIT.exec(error.message) ?? [];
+          throw said === undefined ? error : beyondLimit('AWS', said);
         }
         instance = isRefused(answer)
           ? await until(`EC2 does not list machine ${machineKey} yet`, timing.searchLagMs, async () => {

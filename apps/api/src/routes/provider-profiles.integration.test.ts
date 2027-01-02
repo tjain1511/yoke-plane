@@ -209,6 +209,19 @@ describe('provider profiles', () => {
     }
   });
 
+  it('say which limit of the account a size exceeds, and refuse one that contradicts itself', async () => {
+    const { id } = await create({ config: { cpuMax: 65, diskMaxMib: 1_048_576 } });
+    expect((await act(id, 'validate')).body.validation.problems).toEqual([
+      'cpuMax: at most 64 cores on this account',
+      'diskMaxMib: at most 524288 MiB on this account',
+    ]);
+    const refused = await act(id, 'versions', { config: { memoryMib: 4096, memoryMaxMib: 2048 } });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({
+      error: { code: 'validation_failed', details: { fields: [{ path: 'config.memoryMaxMib' }] } },
+    });
+  });
+
   it('change by adding versions, and sessions keep theirs', async () => {
     const { id, versions } = await enabled({ config: codex });
     const [first] = versions;
@@ -220,8 +233,22 @@ describe('provider profiles', () => {
       disabled: false,
       versions: [{ version: 2, current: false, validation: { state: 'draft' } }, first],
     });
+    const before = (await session(id)).body;
     await act(id, 'validate');
     expect((await act(id, 'enable')).body).toMatchObject({ version: 2, capabilities: { harnesses: [] } });
+    const after = (await session(id)).body;
+    const pinned = await api.db.owner
+      .selectFrom('sessions as s')
+      .innerJoin('provider_profile_versions as v', 'v.id', 's.provider_profile_version_id')
+      .select(['s.id', 'v.version'])
+      .where('s.id', 'in', [before.id, after.id])
+      .execute();
+    expect(new Map(pinned.map((row) => [row.id, row.version]))).toEqual(
+      new Map([
+        [before.id, 1],
+        [after.id, 2],
+      ]),
+    );
     // Back to an earlier version.
     expect((await act(id, 'enable', { version: 1 })).body.version).toBe(1);
     expect((await act(id, 'enable', { version: 9 })).status).toBe(404);

@@ -194,8 +194,17 @@ describe('create', () => {
   it("reports what EC2 refuses, in EC2's words, and leaves nothing behind", async () => {
     const error = await failure(create(context({ instanceType: 't3.medium' })));
     expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect(error.message).toContain('The account at AWS does not allow this machine: ');
     expect(error.message).toContain('not eligible for Free Tier');
     expect(ec2.instances.size).toBe(0);
+    expect(ec2.groups.size).toBe(0);
+  });
+
+  it('names the quota of processors when that is used up', async () => {
+    ec2.failNext('RunInstances', 'VcpuLimitExceeded');
+    const error = await failure(create());
+    expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect(error.message).toContain('The account at AWS does not allow this machine: VcpuLimitExceeded: ');
     expect(ec2.groups.size).toBe(0);
   });
 

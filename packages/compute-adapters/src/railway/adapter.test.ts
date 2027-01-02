@@ -145,7 +145,12 @@ describe('create', () => {
   it("reports what Railway refuses, in Railway's words", async () => {
     const error = await failure(create(context({ memoryMib: 4096 })));
     expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect(error.message).toContain('The account at Railway does not allow this machine: memoryGB must be');
     expect(error.message).toContain('at most 2 GB');
+    const cpu = await failure(create(context({ cpu: 8 })));
+    expect(cpu.message).toContain(
+      'does not allow this machine: cpu must be greater than 0 and at most 2 vCPU',
+    );
     expect(railway.sandboxes.size).toBe(0);
   });
 
