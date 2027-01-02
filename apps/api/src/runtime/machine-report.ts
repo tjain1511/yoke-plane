@@ -3,12 +3,15 @@ import {
   appendEvent,
   type Db,
   getMachine,
+  listPagesOfMachine,
   lockSession,
   type RuntimeBinding,
+  setServerGoneAt,
   type Trx,
   updateMachine,
   withTenant,
 } from '@yoke/db';
+import { type MachineServers, serverGoneAt } from '@yoke/domain';
 
 /** Ports that a machine has announced are remembered up to this number, so that a row cannot grow forever. */
 const MAX_ANNOUNCED = 500;
@@ -23,12 +26,15 @@ export async function ingestMachineReport(
   db: Db,
   binding: RuntimeBinding,
   { listening, directory, browser }: MachineReport,
+  now: Date,
 ): Promise<void> {
   await withTenant(db, binding, async (trx) => {
     if (!(await lockSession(trx, binding, binding.sessionId))) return;
     const machine = await getMachine(trx, binding, binding.machineId);
     if (!machine) throw new Error('a connected runtime has no machine');
     if (browser) await noteBrowser(trx, binding, machine.browser, browser);
+    // Also when the list is the same: pages can be older than what this api knows of their servers.
+    await followServers(trx, binding, { listening, announcedPorts: machine.announcedPorts }, now);
     const sameDirectory = machine.directory === directory;
     if (sameDirectory && JSON.stringify(ordered(machine.listening)) === JSON.stringify(ordered(listening))) {
       return;
@@ -47,6 +53,21 @@ export async function ingestMachineReport(
       event: { v: 1, type: 'ports.changed', listening, opened },
     });
   });
+}
+
+/** Writes down which pages lost their server, and which have it back. `AccessHub` ends them in time. */
+async function followServers(
+  trx: Trx,
+  binding: RuntimeBinding,
+  servers: MachineServers,
+  now: Date,
+): Promise<void> {
+  const { sessionId, machineId } = binding;
+  for (const page of await listPagesOfMachine(trx, binding, { sessionId, machineId, now })) {
+    const goneAt = serverGoneAt(page, servers, now);
+    if (goneAt?.getTime() === page.serverGoneAt?.getTime()) continue;
+    await setServerGoneAt(trx, binding, { grantId: page.id, goneAt });
+  }
 }
 
 /** What is said in the conversation is said once: a report comes again after each connection. */

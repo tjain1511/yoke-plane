@@ -3,7 +3,12 @@ import type { Db } from '../client.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { hashToken, newNamePart, newToken } from '../tokens.ts';
 import { newId } from '../values.ts';
-import { getAccessGrant, notifyAccessChanged, type StoredGrant } from './access-grants.ts';
+import {
+  getAccessGrant,
+  listOpenAccessGrants,
+  notifyAccessChanged,
+  type StoredGrant,
+} from './access-grants.ts';
 
 /** How much went through the connections of a shared grant that are over. */
 export interface AccessBytes {
@@ -37,7 +42,13 @@ const shareRow = (ctx: TenantContext, input: NewShare) => ({
 export async function createPageGrant(
   trx: Trx,
   ctx: TenantContext,
-  input: NewShare & { port: number; label: string | null; isPublic: boolean },
+  input: NewShare & {
+    port: number;
+    label: string | null;
+    isPublic: boolean;
+    followsServer: boolean;
+    serverGoneAt: Date | null;
+  },
 ): Promise<StoredGrant> {
   const last = await trx
     .selectFrom('access_grants')
@@ -59,11 +70,41 @@ export async function createPageGrant(
       target_port: input.port,
       label: input.label,
       is_public: input.isPublic,
+      follows_server: input.followsServer,
+      server_gone_at: input.serverGoneAt,
       page_name: last?.page_name ?? `${String(input.port)}-${newNamePart(16)}`,
       ticket_hash: hashToken(newToken()),
     })
     .execute();
+  if (input.serverGoneAt) await notifyAccessChanged(trx, row.id);
   return existing(await getAccessGrant(trx, ctx, row.id));
+}
+
+/** The pages of a machine that nobody has ended yet, oldest first. */
+export async function listPagesOfMachine(
+  trx: Trx,
+  tenant: TenantScope,
+  { sessionId, machineId, now }: { sessionId: string; machineId: string; now: Date },
+): Promise<StoredGrant[]> {
+  const open = await listOpenAccessGrants(trx, tenant, { sessionId, now });
+  return open.filter((grant) => grant.kind === 'page' && grant.machineId === machineId);
+}
+
+/** Its server went, or came back (null). Tells every api instance, which ends the page when it is time. */
+export async function setServerGoneAt(
+  trx: Trx,
+  tenant: TenantScope,
+  { grantId, goneAt }: { grantId: string; goneAt: Date | null },
+): Promise<void> {
+  await trx
+    .updateTable('access_grants')
+    .set({ server_gone_at: goneAt })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', grantId)
+    .where('kind', '=', 'page')
+    .where('ended_at', 'is', null)
+    .execute();
+  await notifyAccessChanged(trx, grantId);
 }
 
 /** Pages of a session whose time is over and which nobody has ended yet. They still hold their names. */

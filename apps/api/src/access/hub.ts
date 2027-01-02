@@ -18,10 +18,12 @@ import {
   listOpenSharedGrants,
   listOverduePages,
   listStaleAccessGrants,
+  lockSession,
   markAccessConnected,
   type PageVisitor,
   requestMachineAccess,
   recordAccessBytes,
+  setPagePublic,
   sharedBytes,
   type StoredGrant,
   takeAccessMachineToken,
@@ -31,7 +33,7 @@ import {
   type Trx,
   withTenant,
 } from '@yoke/db';
-import { countsAsActivity } from '@yoke/domain';
+import { afterServer, countsAsActivity, serverGraceEnd } from '@yoke/domain';
 import type { FastifyBaseLogger } from 'fastify';
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
@@ -108,6 +110,33 @@ export async function endShared(
   return result;
 }
 
+/** What a page has to do because its server did not come back. Looks again, because it may just have. */
+function settleServer(db: Db, tenant: TenantScope, page: StoredGrant, now: Date): Promise<void> {
+  return withTenant(db, tenant, async (trx) => {
+    // As when the machine reports.
+    if (!(await lockSession(trx, tenant, page.sessionId))) return;
+    const grant = await getAccessGrant(trx, tenant, page.id);
+    if (!grant || grant.endedAt) return;
+    const step = afterServer(grant, now);
+    if (step === 'end') await endShared(trx, tenant, { grantId: grant.id, reason: 'server_stopped', now });
+    if (step !== 'make_private') return;
+    const changed = await setPagePublic(trx, tenant, { grantId: grant.id, isPublic: false });
+    if (!changed) return;
+    await appendUserAction(
+      trx,
+      {
+        ...tenant,
+        userId: grant.userId,
+        action: 'access.made_private',
+        target: { type: 'session', id: grant.sessionId },
+        // Nobody did this.
+        detail: { ...describeGrant(changed), reason: 'server_stopped' },
+      },
+      now,
+    );
+  });
+}
+
 /** Ends the pages of a session whose time is over, so that their names are free again. */
 export async function endOverdue(
   trx: Trx,
@@ -132,6 +161,8 @@ export class AccessHub {
   readonly #publicOrigin: string;
   readonly #listeners = new Set<(id: string) => void>();
   #sweep: NodeJS.Timeout | undefined;
+  /** Pages whose server is gone, until their patience with it ends. */
+  readonly #waiting = new Map<string, NodeJS.Timeout>();
   #closing = false;
 
   constructor(deps: HubDeps, log: FastifyBaseLogger) {
@@ -168,12 +199,33 @@ export class AccessHub {
     for (const { id, organizationId } of await listOpenSharedGrants(db, { changed, now: clock.now() })) {
       const tenant = { organizationId };
       const grant = await withTenant(db, tenant, (trx) => getAccessGrant(trx, tenant, id));
-      const reason = grant && !grant.endReason && (await sharedStanding(this.#deps, tenant, grant)).end;
-      if (!reason) continue;
+      if (!grant || grant.endReason) continue;
+      const reason = (await sharedStanding(this.#deps, tenant, grant)).end;
+      if (reason === null || reason === 'server_stopped') {
+        // Without a lock for the many pages that have their server.
+        if (afterServer(grant, clock.now())) await settleServer(db, tenant, grant, clock.now());
+        this.#waitForServer(grant);
+        continue;
+      }
       await withTenant(db, tenant, (trx) =>
         endShared(trx, tenant, { grantId: id, reason, now: clock.now() }),
       );
     }
+  }
+
+  /** So that a page goes when it is time. The sweep does it when this process was not there to wait. */
+  #waitForServer(grant: StoredGrant): void {
+    const waitMs = (serverGraceEnd(grant)?.getTime() ?? 0) - this.#deps.clock.now().getTime();
+    clearTimeout(this.#waiting.get(grant.id));
+    this.#waiting.delete(grant.id);
+    if (waitMs <= 0 || this.#closing) return;
+    const timer = setTimeout(() => {
+      this.#waiting.delete(grant.id);
+      this.#checkShared(grant.id).catch((error: unknown) => {
+        this.#log.warn({ err: error }, 'could not check a page whose server is gone');
+      });
+    }, waitMs);
+    this.#waiting.set(grant.id, timer.unref());
   }
 
   /**
@@ -259,6 +311,8 @@ export class AccessHub {
   async close(): Promise<void> {
     this.#closing = true;
     clearInterval(this.#sweep);
+    for (const timer of this.#waiting.values()) clearTimeout(timer);
+    this.#waiting.clear();
     const relays = [...this.#relays.values()];
     for (const relay of relays) relay.end('platform_unavailable');
     await Promise.all(relays.map(({ ended }) => ended));

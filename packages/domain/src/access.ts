@@ -7,6 +7,7 @@ import type {
 } from '@yoke/contracts';
 import { type Actor, allows, can, canAccessSession } from './permissions.ts';
 import { coversPorts } from './ports.ts';
+import { afterServer } from './page-servers.ts';
 import type { ResolvedSettings } from './settings.ts';
 
 /** How long a browser has to connect with its ticket. */
@@ -112,6 +113,9 @@ export interface GrantFacts {
     machineId: string;
     /** It was opened with the clipboard of a desktop. */
     clipboard?: boolean;
+    /** Of a page. */
+    followsServer?: boolean;
+    serverGoneAt?: Date | null;
   };
   /** The browser it was opened in is still signed in. */
   signedIn: boolean;
@@ -152,9 +156,13 @@ export function accessEnd({ now, grant, signedIn, request }: GrantFacts): Access
       return 'machine_unreachable';
     case null:
       if (grant.clipboard && !request.settings['access.desktopClipboard'].value) return 'disabled';
-      return request.machine?.id === grant.machineId ? null : 'machine_stopped';
+      if (request.machine?.id !== grant.machineId) return 'machine_stopped';
+      return isServerOver(grant, now) ? 'server_stopped' : null;
   }
 }
+
+const isServerOver = ({ followsServer = false, serverGoneAt = null }: GrantFacts['grant'], now: Date) =>
+  afterServer({ followsServer, serverGoneAt, isPublic: false }, now) === 'end';
 
 /** Neither can outlast the machine: access never moves its deadline. */
 export const accessExpiry = (now: Date, maxGrantSeconds: number, lifetimeDeadlineAt: Date): Date =>

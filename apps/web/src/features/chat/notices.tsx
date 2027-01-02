@@ -321,7 +321,7 @@ function PortsNotice({ ports }: Extract<Notice, { type: 'ports_opened' }>) {
   return (
     <div className="grid gap-1">
       {ports.map(({ port, process }) => {
-        const listens = access?.listening.some((one) => one.port === port) ?? false;
+        const listens = machine?.ports.listening.some((one) => one.port === port) ?? false;
         const canOpen = access?.page.available === true && listens && isAllowed(port, access.allowedPorts);
         return (
           <Line key={port} icon={RadioTower}>

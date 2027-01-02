@@ -81,6 +81,8 @@ const newGrant = (session: Session): AccessGrant => ({
   openedHere: true,
   address: null,
   public: false,
+  followsServer: false,
+  listens: null,
   ssh: null,
 });
 /** An editor with a one-time name, and a shell with a key. */
@@ -176,12 +178,14 @@ export function accessRoute(
     );
   }
   if (resource === 'pages') {
-    const { port, label = null } = OpenPage.parse(body);
+    const { port, label = null, followsServer = false } = OpenPage.parse(body);
     const page: AccessGrant = {
       ...grant,
       kind: 'page',
       port,
       label,
+      followsServer,
+      listens: port === 5173,
       address: `https://${String(port)}-demo234567demo23.ports.example.test/`,
     };
     DEMO_PAGES.set(session.id, [...pages, page]);

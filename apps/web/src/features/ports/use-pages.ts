@@ -3,10 +3,11 @@ import { toast } from '@yoke/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
+import { backgroundKey } from '../../api/background-queries.ts';
 import { queryKeys } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useServices } from '../../services.tsx';
-import { PAGE_ENDS } from './port-texts.ts';
+import { goesQuietly, PAGE_ENDS } from './port-texts.ts';
 import { explainWait } from './waiting-tab.ts';
 
 /** Nothing tells the browser that a page has ended, so the list is asked for again. */
@@ -42,6 +43,8 @@ export function usePages(org: string, session: Session, { enabled, watched, port
     placeholderData: (before) => before,
     // The list is on the screen for as long as the chat is, so it is not asked for when it is empty.
     refetchInterval: ({ state: { data } }) => {
+      // Somebody may look at it, and it is about to go.
+      if (data?.grants.some((one) => isPage(one) && one.listens === false)) return REFRESH_MS.watched;
       if (data?.grants.some(isPage) || (watched && data?.grants.some(isSsh))) {
         return REFRESH_MS[watched ? 'watched' : 'open'];
       }
@@ -60,6 +63,7 @@ export function usePages(org: string, session: Session, { enabled, watched, port
       if (known.current.has(page.id)) continue;
       api.accessGrant(org, session.id, page.id).then(
         ({ endReason }) => {
+          if (goesQuietly(page, endReason)) return;
           setEnded((all) => [...all, { grant: page, why: PAGE_ENDS[endReason ?? 'expired'] }]);
         },
         // The session itself is out of reach then, and its page says so.
@@ -69,7 +73,10 @@ export function usePages(org: string, session: Session, { enabled, watched, port
   }, [api, org, pages, session.id]);
 
   useEffect(() => {
-    if (portsSeq > 0) void queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
+    if (portsSeq === 0) return;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
+    // Background work says on which ports it listens.
+    void queryClient.invalidateQueries({ queryKey: backgroundKey(org, session.id) });
   }, [org, portsSeq, queryClient, session.id]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.access(org, session.id) });
@@ -94,7 +101,10 @@ export function usePages(org: string, session: Session, { enabled, watched, port
       api.changePage(org, session.id, id, { public: isPublic }),
     onSettled: refresh,
   });
-  const shown = access.data?.grants.filter(isPage) ?? [];
+  // The last answer stays until the next one is there. What is in it is gone with the machine.
+  const answer = session.machine?.status === 'running' ? access.data : undefined;
+  const shown = answer?.grants.filter(isPage) ?? [];
+  const listening = answer?.listening ?? [];
 
   /** Shows what listens on a port in a new tab of the browser. */
   const visit = (port: number) => {
@@ -110,7 +120,7 @@ export function usePages(org: string, session: Session, { enabled, watched, port
       explainWait(tab, port);
     }
     open.mutate(
-      { port },
+      { port, followsServer: true },
       {
         onSuccess: ({ address }) => {
           if (address !== null) tab?.location.replace(address);
@@ -126,7 +136,7 @@ export function usePages(org: string, session: Session, { enabled, watched, port
       },
     );
   };
-  return { access, pages: shown, ended, open, close, endSsh, change, visit };
+  return { access, pages: shown, listening, ended, open, close, endSsh, change, visit };
 }
 
 export type Pages = ReturnType<typeof usePages>;

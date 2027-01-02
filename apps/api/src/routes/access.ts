@@ -18,6 +18,7 @@ import {
   describeSshLogins,
   endAccessGrant,
   getAccessGrant,
+  getCurrentMachine,
   hasSshKey,
   listOpenAccessGrants,
   listUserRefs,
@@ -26,7 +27,14 @@ import {
   type StoredGrant,
   toAccessGrant,
 } from '@yoke/db';
-import { ACCESS_TICKET_SECONDS, accessRefusal, allows, desktopOffer } from '@yoke/domain';
+import {
+  ACCESS_TICKET_SECONDS,
+  accessRefusal,
+  allows,
+  desktopOffer,
+  pageListens,
+  serverGoneAt,
+} from '@yoke/domain';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { auditAccessEnd, describeGrant, endOverdue, endShared, isShared } from '../access/hub.ts';
@@ -62,15 +70,22 @@ async function withUsers(
   );
   const logins = await describeSshLogins(call.trx, call.ctx, { grants, now: call.now });
   const webSessionId = atBrowser(call.request);
+  const page = grants.find(({ kind }) => kind === 'page');
+  const machine = page && (await getCurrentMachine(call.trx, call.ctx, page.sessionId));
   return grants.map((grant) =>
     toAccessGrant(grant, {
       user: users.get(grant.userId) ?? null,
       webSessionId,
       address: addressOfPage(base, grant),
+      listens: grant.kind === 'page' ? pageListens(grant, machine) : null,
       ssh: logins.get(grant.id) ?? null,
     }),
   );
 }
+
+/** Everybody may see only what somebody decided to show, and not whatever listens there next. */
+const nothingToShow = (port: number | null) =>
+  new ApiError('conflict', `nothing listens on port ${String(port)}, so it cannot be made public now`);
 
 async function grantOf(call: TenantCall, sessionId: string): Promise<StoredGrant> {
   const { grantId } = parse(GrantParams, call.request.params);
@@ -182,7 +197,8 @@ export function registerAccessRoutes(
     tenant(async (call): Promise<AccessGrant> => {
       const { trx, ctx, now, request, reply } = call;
       const webSessionId = atBrowser(request);
-      const { port, label = null, public: isPublic = false } = parse(OpenPage, request.body);
+      const body = parse(OpenPage, request.body);
+      const { port, label = null, public: isPublic = false, followsServer = false } = body;
       const wanted = { kind: 'page', port, isPublic } as const;
       const { session, machine, expiresAt, open } = await allowAccess(
         call,
@@ -194,6 +210,8 @@ export function registerAccessRoutes(
       if (open.some((grant) => grant.kind === 'page' && grant.port === port)) {
         throw new ApiError('conflict', `port ${String(port)} is already open`);
       }
+      const goneAt = serverGoneAt({ port, followsServer, serverGoneAt: null }, machine, now);
+      if (isPublic && goneAt) throw nothingToShow(port);
       await endOverdue(trx, ctx, { sessionId: session.id, now });
       const grant = await createPageGrant(trx, ctx, {
         sessionId: session.id,
@@ -202,6 +220,8 @@ export function registerAccessRoutes(
         port,
         label,
         isPublic,
+        followsServer,
+        serverGoneAt: goneAt,
         expiresAt,
         now,
       });
@@ -229,6 +249,7 @@ export function registerAccessRoutes(
       const asked = await accessRequest(trx, ctx, config, { actor: ctx, session, ...wanted });
       const refusal = accessRefusal(asked);
       if (refusal) throw refused(refusal, session.id, wanted, asked.settings);
+      if (isPublic && !page.isPublic && page.serverGoneAt) throw nothingToShow(page.port);
       const changed = await setPagePublic(trx, ctx, { grantId: page.id, isPublic });
       if (!changed) throw new ApiError('conflict', 'this page is closed');
       if (page.isPublic !== isPublic) {
