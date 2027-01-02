@@ -9,7 +9,11 @@
 node_modules/
 dist/
 .pnpm-store/
-.claude/
+# Settings and worktrees of one computer, but for the skill that belongs to the code.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
 
 # Made by deploy/hosted.
 hosted.env

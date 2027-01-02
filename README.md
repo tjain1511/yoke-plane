@@ -78,6 +78,7 @@ More is under [known limitations](docs/progress/current-state.md#known-limitatio
 podman compose run --rm --build gate    # format, lint, types, unit and integration tests, build
 scripts/check-affected.sh               # only what a change affects
 e2e/run.sh                              # end-to-end scenarios, in a project of their own
+scripts/verify.sh                       # a smoke flow in a browser, with pictures
 ```
 
 GitHub Actions checks every branch that is pushed. A targeted change runs the checks that it **affects**; contracts, domain rules, migrations, dependencies, containers and changes to several areas run the **full** set. `scripts/ci/plan.mjs` decides, and the summary of the run says why. See [testing](docs/development/testing.md#checks-in-github-actions).

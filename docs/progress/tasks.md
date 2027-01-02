@@ -297,3 +297,10 @@ Owner's request of 2026-12-30. Decisions 0035 and 0036.
 ## M24 · Connections on the whole machine
 
 - M24-01 · review · The values of connections on the whole machine of a session, renewed and taken away while it runs, and `GITHUB_TOKEN` from the owner's GitHub connection by default, both with settings that can be locked. Decision 0057 (owner's request of 2027-01-02) — tests of the domain, the database, the api, the runtime with real bash, zsh and git, the worker, gate 3, component tests, and scenarios over SSH and in a terminal on the local provider. Missing: a real AWS sign-in, a real GitHub token with `gh` and a private package, an editor over SSH, and machines of Daytona, AWS EC2 and Railway
+
+## M25 · Checks that can be believed
+
+- M25-01 · review · Every test runs in CI or is listed as needing an account; a skip, `.only` or a retry fails; migrations are checked against the base branch and by an upgrade with rows; the real CLIs run with a stand-in for the model; the plan of the base branch decides too (owner's request of 2027-01-02) — each guard failed on a deliberate violation. Missing: the first run on `develop`
+- M25-02 · todo · Every month: prune tests and rules. Look at the 20 slowest tests (`slow:` in the summaries), tests that prove what another one proves, the fixed waits that are left, steps in `e2e/gallery/hosted-*.mjs` that nobody ran, rules in AGENTS.md and `conventions.md` that nothing refers to, and rows of the reliability checklist whose trigger cannot occur any more. Delete them or write down why they stay, put back two old faults to see that a test still fails, and write the date here — acceptance: one merge with what went and why. Last done: never (M25-01)
+- M25-03 · todo · The tests with a stand-in model in `harnesses.live.test.ts` ("antigravity with a stand-in model") need no account but share a file with those that do. Move them to a file of their own, so that CI runs them (M25-01)
+- M25-04 · todo · Require "All checks" before a merge into `develop` with a branch protection, which a branch cannot change — the owner decides
