@@ -75,13 +75,19 @@ export const pluginServersAllowed = (
   plugin: Pick<PluginOwner, 'ownerUserId'>,
 ): boolean => pluginAllowed(settings, plugin) && settings['plugin.allowServers'].value;
 
+/** A plugin whose servers it cannot have would not work, so nobody can add it or give it to a session. */
+export const pluginServersDenied = (
+  settings: Pick<ResolvedSettings, 'plugin.allowServers'>,
+  { servers, remoteServers }: Pick<PluginContents, 'servers' | 'remoteServers'>,
+): boolean => servers.length + remoteServers.length > 0 && !settings['plugin.allowServers'].value;
+
 /** Why, in words for the person. */
 export const PLUGIN_DENIALS: Record<keyof PluginSettings | 'plugin.allowServers', string> = {
   'plugin.enabled': 'plugins are turned off here',
   'plugin.allowPersonal': 'personal plugins are turned off here',
   'plugin.allowedSources': 'plugins cannot be added in this way here',
   'plugin.allowedOwners': 'plugins cannot be imported from repositories of this owner here',
-  'plugin.allowServers': 'MCP servers of plugins are turned off here',
+  'plugin.allowServers': 'the plugin needs its MCP servers, and those of plugins are turned off here',
 };
 
 /** Whether what somebody confirmed is what the plugin runs. A plugin that runs nothing needs no word. */

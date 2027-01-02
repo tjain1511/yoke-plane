@@ -59,6 +59,27 @@ afterEach(() => {
   expect(JSON.stringify(logged.map((spy) => spy.mock.calls))).not.toContain(SECRET);
 });
 
+describe('a connector that a plugin needs', () => {
+  it('has the plugin to turn off instead of a button of its own, and no default of "Deny"', async () => {
+    const board = details.find(({ plugin }) => plugin !== null);
+    if (!board?.plugin) throw new Error('no example');
+    const { user, container } = open(`/${board.id}`);
+    expect(await screen.findByText('Required by the plugin delivery')).toBeInTheDocument();
+    for (const name of ['Disable', 'Delete']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open the plugin' })).toHaveAttribute(
+      ...['href', `/o/acme/settings/plugins/${board.plugin.id}`],
+    );
+    expect(screen.getByRole('link', { name: /Set up its sign-in/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/connectors/new?plugin=${board.plugin.id}&server=board`),
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Default for tools' }));
+    expect(screen.getByRole('option', { name: 'Deny' })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
 describe('the catalogue', () => {
   it('shows a placeholder, then what each connector is and whether one can use it', async () => {
     const answer = deferred<Response>();

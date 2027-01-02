@@ -109,9 +109,17 @@ const HttpConnector = z.strictObject({
   /**
    * For a server that a plugin has at an address. Sessions then have the connector while they have the
    * plugin, and never by itself. `url` and `scope` have to be those of the plugin: its own person's for a
-   * personal plugin, and otherwise the organization's.
+   * personal plugin, and otherwise the organization's. Adding a plugin makes these connectors already.
+   * `replace` puts this one in the place of the one that is there, for another way to sign in: everybody's
+   * credentials for that one are deleted.
    */
-  plugin: z.strictObject({ id: Id, server: z.string().min(1).max(100) }).optional(),
+  plugin: z
+    .strictObject({
+      id: Id,
+      server: z.string().min(1).max(100),
+      replace: z.boolean().optional(),
+    })
+    .optional(),
   /**
    * The program of these harnesses connects to the server itself, and the gateway does not. For servers
    * that only admit official clients. Needs the setting `connector.allowHarness`.
@@ -411,8 +419,9 @@ export const ConnectorDetail = ConnectorView.extend({ tools: z.array(ConnectorTo
 export type ConnectorDetail = z.infer<typeof ConnectorDetail>;
 
 /**
- * Replaces the connectors that were chosen for a session. Those of its plugins stay whether they are named
- * or not. Calls feel it at once, the agent's tool list next turn.
+ * Replaces the connectors that were chosen for a session. Those that its plugins need have to be named too:
+ * leaving one out is refused with `conflict` and a `RequiredByPlugin`. Naming one does not make it chosen.
+ * Calls feel it at once, the agent's tool list next turn.
  */
 export const PutSessionConnectors = z.strictObject({ connectorIds: ConnectorIds });
 export type PutSessionConnectors = z.infer<typeof PutSessionConnectors>;
@@ -424,11 +433,24 @@ export const SessionConnectorView = z.object({
   displayName: z.string(),
   scope: ConnectorScope,
   status: ConnectorStatus,
-  /** Set when the session has it because it has the plugin. It cannot be taken away by itself. */
+  /** Set when it was made for a plugin. */
   plugin: ConnectorPlugin.nullable(),
+  /**
+   * The plugins of the session that need it, with their names for the server. While there is one, the
+   * connector cannot be taken away.
+   */
+  requiredBy: z.array(ConnectorPlugin),
   /** The harnesses whose own program connects to it. Null: the gateway does. */
   harnesses: z.array(HarnessKind).nullable(),
   needsCredential: z.boolean(),
   grantedAt: Timestamp,
 });
 export type SessionConnectorView = z.infer<typeof SessionConnectorView>;
+
+/** `details` of a refusal to take away, disable or deny a connector that a plugin needs. */
+export const RequiredByPlugin = z.object({
+  reason: z.literal('required_by_plugin'),
+  connector: z.object({ id: Id, name: ConnectorName }),
+  plugins: z.array(ConnectorPlugin.pick({ id: true, name: true })),
+});
+export type RequiredByPlugin = z.infer<typeof RequiredByPlugin>;

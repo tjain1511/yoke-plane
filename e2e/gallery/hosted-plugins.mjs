@@ -210,13 +210,15 @@ export function pluginSteps(context, tools) {
     const { url } = context.connector;
     const name = `far-${tag}`;
     const content = Buffer.from(JSON.stringify({ mcpServers: { far: { type: 'http', url } } }));
-    const { id } = await api('POST', '/plugins', {
+    const { id, servers } = await api('POST', '/plugins', {
       ...{ from: 'upload', name, scope: 'personal' },
       upload: { files: [{ path: '.mcp.json', content: content.toString('base64') }] },
     });
     // Its connector goes with it.
     added(name, id);
-    const short = `far-${tag}`.slice(0, 24);
+    const connector = servers[0]?.connector;
+    assert.ok(connector, 'the plugin brought no connector');
+    const short = connector.name;
     const ask =
       `Call one tool of the yoke MCP server whose name begins with ${short} once, one that only reads, with ` +
       'small arguments. If there is none, do nothing else and reply: none. Otherwise reply with one line of ' +
@@ -231,20 +233,11 @@ export function pluginSteps(context, tools) {
       );
     };
 
-    await check('the page of the plugin leads to a connector for its server', async () => {
+    await check('the page of the plugin leads to the connector that came with it', async () => {
       await page.goto(`${settings}/${id}`);
-      await page.getByRole('link', { name: 'Add connector for far' }).click();
-      await page.getByText(`Sessions with the plugin ${name} have it`).waitFor();
-      await button(page, 'Continue').click();
-      assert.equal(await page.getByRole('textbox', { name: 'Address' }).inputValue(), url);
-      await look(page, picture('plugin-remote-address'));
-      await button(page, 'Continue').click();
-      await page.getByRole('radio', { name: 'No sign-in' }).click();
-      await button(page, 'Continue').click();
-      await page.getByRole('textbox', { name: 'Short name' }).fill(short);
-      await button(page, 'Create connector').click();
+      await page.getByRole('link', { name: 'Open connector for far' }).click();
       await button(page, 'Refresh tools').click();
-      await page.getByText(/^It offers \d+ tools?$/).waitFor({ timeout: 60_000 });
+      await page.getByRole('table', { name: 'Tools' }).getByRole('row').nth(1).waitFor({ timeout: 60_000 });
       await look(page, picture('plugin-remote-tools'));
     });
 
@@ -262,7 +255,7 @@ export function pluginSteps(context, tools) {
       await (
         await openRow(page, 'Connectors')
       )
-        .getByRole('list', { name: 'Connectors of plugins' })
+        .getByRole('list', { name: 'MCP servers of plugins' })
         .waitFor();
       await look(page, picture('plugin-remote'));
     });
@@ -271,7 +264,7 @@ export function pluginSteps(context, tools) {
       await (await box('Plugins', name)).click();
       await eventually('the change', 10_000, async () => {
         const { items } = await api('GET', `/sessions/${session()}/connectors`);
-        return items.every(({ plugin }) => plugin === null);
+        return items.every(({ requiredBy }) => requiredBy.length === 0);
       });
       await say(ask);
       assert.ok(!worked(await finished('plugin-remote-off', 'Allow')), 'a call still worked');

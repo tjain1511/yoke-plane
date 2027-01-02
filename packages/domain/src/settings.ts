@@ -356,7 +356,7 @@ export const SETTINGS: SettingRegistry = {
     ...access,
     title: 'MCP servers of plugins',
     description:
-      'Whether the MCP servers of plugins are started on the machines of sessions. The rules for tools apply to what they offer.',
+      'Whether sessions get the MCP servers of plugins. The rules for tools apply to what they offer. Turned off, nobody can add a plugin that needs one, or give it to a session.',
     default: true,
     scopes: DOWN_TO_PROJECT,
   },

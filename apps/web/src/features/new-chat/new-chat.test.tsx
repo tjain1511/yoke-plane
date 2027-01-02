@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { axeViolations } from '@yoke/ui/testing';
 import { describe, expect, it } from 'vitest';
 import { accountPools, createDemoAutomation } from '../../demo/demo-automation.ts';
+import { pluginViews } from '../../demo/demo-plugins.ts';
 import { CONNECTOR_IDS } from '../../demo/demo-connectors.ts';
 import { COLLEAGUE_ID, listed, ME, PROJECT_ID, projects, sessions } from '../../demo/demo-data.ts';
 import { BINDING_IDS, secretBindings } from '../../demo/demo-secrets.ts';
@@ -545,6 +546,28 @@ describe('the row below the composer', () => {
     expect(button.querySelectorAll('svg')).toHaveLength(1);
     await user.click(button);
     expect(await screen.findByRole('option', { name: /^Local/ })).toHaveTextContent(/Isolation/);
+  });
+
+  it('has the servers of the chosen plugins locked among the connectors', async () => {
+    const { server, user } = open(serverFor('admin', { plugins: pluginViews(0) }));
+    await user.click(await chip('Connectors'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Connectors' }));
+    const list = within(await dialog.findByRole('list', { name: 'MCP servers of plugins' }));
+    expect(list.getByRole('checkbox', { name: 'Delivery board' })).toHaveAttribute('aria-disabled', 'true');
+    expect(list.getByRole('checkbox', { name: 'tickets' })).toHaveAccessibleDescription(/TICKETS_TOKEN/);
+    expect(await axeViolations(document.body)).toEqual([]);
+    const [remove] = list.getAllByRole('button', { name: 'Remove the plugin delivery' });
+    if (!remove) throw new Error('no button');
+    await user.click(remove);
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(dialog.queryByRole('list', { name: 'MCP servers of plugins' })).toBeNull();
+    });
+    await user.keyboard('{Escape}');
+    await user.type(await composer(), 'Hello{Enter}');
+    await waitFor(() => {
+      expect(bodies(server)).toMatchObject([{ pluginIds: [] }]);
+    });
   });
 
   it('counts the connectors of the session', async () => {

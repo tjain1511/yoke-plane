@@ -93,13 +93,17 @@ describe('plugins (M20)', () => {
     expect(stream.all('hook.ran')).toHaveLength(1);
   });
 
-  it('reach a server with an address through a connector, for as long as the session has the plugin', async () => {
+  it('bring a connector for a server with an address, which goes only with the plugin', async () => {
     await setTokens();
     const url = `${FIXTURE}/mcp`;
     const id = await add('e2e-far', { '.mcp.json': JSON.stringify({ mcpServers: { far: { url } } }) });
+    // It is there with the plugin. This server wants a token, which its address does not say.
+    const { servers } = await member.get(`${ORG}/plugins/${id}`, PluginView);
+    expect(servers).toMatchObject([{ name: 'far', place: 'connector' }]);
+    expect(servers[0]?.connector).not.toBeNull();
     const connector = await member.post(`${ORG}/connectors`, ConnectorDetail, {
       ...{ name: 'e2e-far', displayName: 'Far', scope: 'personal', transport: 'http', url },
-      ...{ auth: 'bearer_token', plugin: { id, server: 'far' } },
+      ...{ auth: 'bearer_token', plugin: { id, server: 'far', replace: true } },
       policy: { defaultEffect: 'allow', allowReadOnly: false, locked: false },
     });
     const conversation = await Conversation.start(member, 'hello', { pluginIds: [id] });
@@ -117,6 +121,13 @@ describe('plugins (M20)', () => {
     const put = { method: 'PUT', body: { credential: TOKENS.member } };
     expect((await member.call(`${path}/credential`, put)).status).toBe(200);
     expect(await call('one')).toBe('marker:member:one');
+
+    // Nobody can take it away while the plugin is there.
+    const without = { method: 'PUT', body: { connectorIds: [] } };
+    const locked = await member.call(`${conversation.path}/connectors`, without);
+    expect(locked.status).toBe(409);
+    expect(locked.body).toMatchObject({ error: { details: { reason: 'required_by_plugin' } } });
+    expect((await member.call(path, { method: 'DELETE' })).status).toBe(409);
 
     const none = PutSessionPlugins.parse({ pluginIds: [] });
     await member.call(`${conversation.path}/plugins`, { method: 'PUT', body: none });

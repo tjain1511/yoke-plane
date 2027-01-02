@@ -1,4 +1,4 @@
-import type { ConnectorDetail } from '@yoke/contracts';
+import type { ConnectorDetail, ConnectorPlugin } from '@yoke/contracts';
 import { Link, Navigate, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
   Alert,
@@ -234,7 +234,8 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
         )}
         {auth === 'oauth' && manageable && <ClientCard connector={connector} />}
         <ToolsCard connector={connector} />
-        {manageable && (
+        {plugin && <OfPlugin plugin={plugin} manageable={manageable} />}
+        {manageable && !plugin && (
           <EndingActions
             what="this connector"
             disable={
@@ -273,6 +274,41 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
       )}
       {open === 'delete' && <DeleteDialog connector={connector} onClose={close} />}
     </>
+  );
+}
+
+/** Why it has no button to turn it off or delete it, and what to do instead. */
+function OfPlugin({ plugin, manageable }: { plugin: ConnectorPlugin; manageable: boolean }) {
+  const { slug: orgSlug } = useOrg();
+  const { id: pluginId, name, server } = plugin;
+  return (
+    <Alert
+      title={`Required by the plugin ${name}`}
+      action={
+        <Button asChild size="sm" variant="outline">
+          <Link to="/o/$orgSlug/settings/plugins/$pluginId" params={{ orgSlug, pluginId }}>
+            Open the plugin
+          </Link>
+        </Button>
+      }
+    >
+      <div className="grid justify-items-start gap-2">
+        <p>
+          The plugin does not work without this connector, so it cannot be disabled, deleted or denied as a
+          whole. Disable or delete the plugin instead. Single tools can be denied above.
+        </p>
+        {manageable && (
+          <Link
+            to="/o/$orgSlug/settings/connectors/new"
+            params={{ orgSlug }}
+            search={{ plugin: pluginId, server }}
+            className="rounded-sm underline underline-offset-4"
+          >
+            Set up its sign-in in another way
+          </Link>
+        )}
+      </div>
+    </Alert>
   );
 }
 

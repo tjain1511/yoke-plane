@@ -267,98 +267,287 @@ describe('the plugins of a session', () => {
   });
 });
 
-describe('a server of a plugin with an address', () => {
+describe('a server that a plugin needs', () => {
   const FAR = 'https://mcp.example.test/mcp';
-  const remote = (url = FAR) => ({
+  const SIGNED = { Authorization: 'Bearer ${FAR_TOKEN}' };
+  const remote = (
+    servers: Record<string, object> = { far: { type: 'http', url: FAR, headers: SIGNED } },
+  ) => ({
     '.claude-plugin/plugin.json': JSON.stringify({ name: 'remote', description: 'Synthetic.' }),
-    '.mcp.json': JSON.stringify({
-      mcpServers: { far: { type: 'http', url }, odd: { url: 'https://mcp.example.test/${TEAM}' } },
-    }),
+    '.mcp.json': JSON.stringify({ mcpServers: servers }),
   });
-  const add = async (browser: TestBrowser, name: string, scope: object = { scope: 'personal' }) => {
-    const answer = await browser.post<PluginView>(`${ORG}/plugins`, {
-      ...{ from: 'upload', name, upload: zipped(remote()), ...scope },
+  const at = (url: string) => remote({ far: { url, headers: SIGNED } });
+  const attempt = async (browser: TestBrowser, name: string, files = remote(), change: object = {}) => {
+    const look = await browser.post<FoundPlugins>(`${ORG}/plugins/read`, zipped(files));
+    const runs = look.body.items[0]?.contents?.runs;
+    return browser.post<PluginView>(`${ORG}/plugins`, {
+      ...{
+        from: 'upload',
+        name,
+        scope: 'personal',
+        upload: zipped(files),
+        ...(runs && { acknowledge: runs }),
+      },
+      ...change,
     });
+  };
+  const add = async (...input: Parameters<typeof attempt>) => {
+    const answer = await attempt(...input);
     expect(answer.status, JSON.stringify(answer.body)).toBe(201);
     return answer.body;
   };
-  const connect = (browser: TestBrowser, { id, name }: PluginView, change: object = {}) =>
+  const remove = async (browser: TestBrowser, { id }: PluginView) => {
+    expect((await browser.call('DELETE', `${ORG}/plugins/${id}`)).status).toBe(204);
+  };
+  const connectorOf = ({ servers }: PluginView) => {
+    const id = servers.find(({ place }) => place === 'connector')?.connector?.id;
+    if (id === undefined) throw new Error('the plugin has no connector');
+    return id;
+  };
+  const connect = (browser: TestBrowser, change: object) =>
     browser.post<ConnectorDetail>(`${ORG}/connectors`, {
-      ...{ name: `${name}-far`, displayName: 'Far', scope: 'personal', transport: 'http', url: FAR },
-      ...{ auth: 'bearer_token', plugin: { id, server: 'far' }, ...change },
+      ...{ name: 'plain', displayName: 'Plain', scope: 'personal', transport: 'http', url: FAR },
+      ...{ auth: 'bearer_token', ...change },
     });
   const connectorsOf = async (id: string) =>
     (await member.get<{ items: SessionConnectorView[] }>(`${ORG}/sessions/${id}/connectors`)).body.items;
+  const pluginsOf = async (id: string) =>
+    (await member.get<{ items: SessionPluginView[] }>(`${ORG}/sessions/${id}/plugins`)).body.items;
+  const choose = (sessionId: string, connectorIds: string[]) =>
+    member.call('PUT', `${ORG}/sessions/${sessionId}/connectors`, { connectorIds });
+  const give = (sessionId: string, pluginIds: string[]) =>
+    member.call('PUT', `${ORG}/sessions/${sessionId}/plugins`, { pluginIds });
   const status = async (id: string) => (await member.get(`${ORG}/connectors/${id}`)).status;
+  const signIn = (id: string) =>
+    member.call('PUT', `${ORG}/connectors/${id}/credential`, { credential: 'synthetic' });
 
-  it('becomes a connector that a session has with the plugin, and never by itself', async () => {
-    const plugin = await add(member, 'personal-remote');
-    const created = await connect(member, plugin);
-    expect(created.status, JSON.stringify(created.body)).toBe(201);
-    const { id } = created.body;
-    expect(created.body).toMatchObject({
-      ...{ url: FAR, needsCredential: true, policy: { defaultEffect: 'ask' } },
-      plugin: { id: plugin.id, name: 'personal-remote', server: 'far' },
+  it('comes and goes with the plugin, and says what it still needs', async () => {
+    const plugin = await add(member, 'bringing');
+    const id = connectorOf(plugin);
+    expect(plugin.servers).toMatchObject([
+      {
+        ...{ name: 'far', place: 'connector', url: FAR, state: 'needs_credential' },
+        ...{
+          connector: { name: 'bringing-far', own: true },
+          reason: 'it needs a credential for "bringing far"',
+        },
+      },
+    ]);
+    expect((await member.get<ConnectorDetail>(`${ORG}/connectors/${id}`)).body).toMatchObject({
+      ...{ url: FAR, scope: 'personal', auth: 'bearer_token', policy: { defaultEffect: 'ask' } },
+      plugin: { id: plugin.id, name: 'bringing', server: 'far' },
     });
-    expect(refused(await connect(member, plugin, { name: 'again' }))).toEqual([409, 'conflict']);
-
     const session = await api.createSession(member, { pluginIds: [plugin.id] });
     expect(await connectorsOf(session.id)).toMatchObject([
-      { id, needsCredential: true, plugin: { name: 'personal-remote' } },
+      { id, needsCredential: true, requiredBy: [{ id: plugin.id, name: 'bringing', server: 'far' }] },
     ]);
-    const put = (sessionId: string, connectorIds: string[]) =>
-      member.call('PUT', `${ORG}/sessions/${sessionId}/connectors`, { connectorIds });
-    // Somebody sends back what they read, or leaves it out: it stays either way.
-    for (const ids of [[id], []]) {
-      expect((await put(session.id, ids)).status).toBe(200);
-      expect(await connectorsOf(session.id)).toHaveLength(1);
-    }
-    const { id: without } = await api.createSession(member, { pluginIds: [] });
-    expect(refused(await put(without, [id]))).toEqual([422, 'connector_not_allowed']);
-    await member.call('PUT', `${ORG}/sessions/${session.id}/plugins`, { pluginIds: [] });
+    expect(await pluginsOf(session.id)).toMatchObject([{ servers: [{ state: 'needs_credential' }] }]);
+    expect((await signIn(id)).status).toBe(200);
+    expect(await pluginsOf(session.id)).toMatchObject([{ servers: [{ state: 'ready', reason: null }] }]);
+    expect((await give(session.id, [])).status).toBe(200);
     expect(await connectorsOf(session.id)).toEqual([]);
+    const gone = (await api.audit()).filter(({ action }) => action === 'session.plugins').at(-1);
+    expect(gone?.detail).toMatchObject({ revoked: [plugin.id], connectors: { granted: [], revoked: [id] } });
 
-    expect((await member.call('DELETE', `${ORG}/plugins/${plugin.id}`)).status).toBe(204);
+    await remove(member, plugin);
     expect(await status(id)).toBe(404);
-    expect((await api.audit()).filter(({ action }) => action === 'connector.remove')).toMatchObject([
-      { detail: { name: 'personal-remote-far', credentials: 0, plugin: plugin.id } },
-    ]);
+    expect((await api.audit()).filter(({ action }) => action === 'connector.remove').at(-1)).toMatchObject({
+      detail: { name: 'bringing-far', credentials: 1, plugin: plugin.id },
+    });
   });
 
-  it('is only at the address of the plugin, in its scope, and as far as the settings go', async () => {
-    const plugin = await add(member, 'checked');
-    const attempt = async (change: object, browser = member) =>
-      refused(await connect(browser, plugin, change));
-    expect(await attempt({ url: 'https://other.example.test/' })).toEqual([409, 'conflict']);
-    const server = (name: string) => ({ plugin: { id: plugin.id, server: name } });
-    expect(await attempt(server('none'))).toEqual([404, 'not_found']);
-    expect(await attempt({ ...server('odd'), url: 'https://mcp.example.test/${TEAM}' })).toEqual([
-      ...[422, 'connector_not_allowed'],
+  it('cannot be taken away, disabled or denied as a whole, and single tools can be denied', async () => {
+    const plugin = await add(member, 'locking');
+    const id = connectorOf(plugin);
+    const session = await api.createSession(member, { pluginIds: [plugin.id] });
+    const conflict = {
+      code: 'conflict',
+      details: {
+        reason: 'required_by_plugin',
+        connector: { id, name: 'locking-far' },
+        plugins: [{ id: plugin.id, name: 'locking' }],
+      },
+    };
+    const left = await choose(session.id, []);
+    expect(left.status).toBe(409);
+    expect(errorOf(left.body)).toMatchObject(conflict);
+    expect((await choose(session.id, [id])).status).toBe(200);
+    // Naming it did not make it the person's own choice.
+    await give(session.id, []);
+    expect(await connectorsOf(session.id)).toEqual([]);
+    // Nor can it be chosen by itself.
+    expect(refused(await choose(session.id, [id]))).toEqual([422, 'connector_not_allowed']);
+
+    const path = `${ORG}/connectors/${id}`;
+    const policy = (defaultEffect: string, allowReadOnly = false) => ({
+      policy: { defaultEffect, allowReadOnly, locked: false },
+    });
+    for (const [method, body] of [
+      ['DELETE', undefined],
+      ['PATCH', { status: 'disabled' }],
+      ['PATCH', policy('deny')],
+    ] as const) {
+      const answer = await member.call(method, path, body);
+      expect(errorOf(answer.body), method).toMatchObject(conflict);
+    }
+    for (const body of [policy('deny', true), policy('ask')]) {
+      expect((await member.call('PATCH', path, body)).status).toBe(200);
+    }
+    const rule = { level: 'user', tool: 'erase', effect: 'deny' };
+    expect((await member.call('PUT', `${path}/tool-rules`, rule)).status).toBe(200);
+    await remove(member, plugin);
+  });
+
+  it('stays while another plugin needs it, and is handed over with its sign-ins', async () => {
+    const [first, second] = [await add(member, 'first'), await add(member, 'second')];
+    const id = connectorOf(first);
+    expect(second.servers).toMatchObject([{ connector: { id, own: false } }]);
+    await signIn(id);
+    const session = await api.createSession(member, { pluginIds: [first.id, second.id] });
+    await give(session.id, [second.id]);
+    expect(await connectorsOf(session.id)).toMatchObject([{ id, requiredBy: [{ name: 'second' }] }]);
+    await remove(member, first);
+    expect(await connectorsOf(session.id)).toMatchObject([
+      { id, needsCredential: false, plugin: { id: second.id, server: 'far' } },
     ]);
-    expect(await attempt({}, other)).toEqual([404, 'not_found']);
+    expect((await api.audit()).filter(({ action }) => action === 'connector.hand_over')).toMatchObject([
+      { detail: { plugin: second.id, from: first.id } },
+    ]);
+    await remove(member, second);
+    expect(await status(id)).toBe(404);
+  });
+
+  it('is the connector that is there for the same address, which then is locked as well', async () => {
+    const { id } = (await connect(member, { name: 'mine' })).body;
+    const plugin = await add(member, 'linking');
+    expect(plugin.servers).toMatchObject([{ connector: { id, name: 'mine', own: false } }]);
+    const session = await api.createSession(member, { connectorIds: [id], pluginIds: [plugin.id] });
+    const left = await choose(session.id, []);
+    expect(errorOf(left.body).details).toMatchObject({ reason: 'required_by_plugin' });
+    await give(session.id, []);
+    // The person chose this one themselves.
+    expect(await connectorsOf(session.id)).toMatchObject([{ id, requiredBy: [] }]);
+    expect((await choose(session.id, [])).status).toBe(200);
+
+    // It is nobody's but theirs, so they can delete it, and the plugin says what it lacks.
+    await give(session.id, [plugin.id]);
+    expect((await member.call('DELETE', `${ORG}/connectors/${id}`)).status).toBe(204);
+    expect(await pluginsOf(session.id)).toMatchObject([{ servers: [{ state: 'missing', connector: null }] }]);
+    const again = await member.call<PluginView>('PATCH', `${ORG}/plugins/${plugin.id}`, { status: 'active' });
+    expect(again.body.servers).toMatchObject([{ state: 'needs_credential', connector: { own: true } }]);
+    await remove(member, plugin);
+  });
+
+  it('gives way to a chosen connector with its name, and nobody can choose one afterwards', async () => {
+    const plugin = await add(member, 'named');
+    const { id } = (
+      await connect(admin, { name: 'named-far', scope: 'organization', url: 'https://x.example.test/' })
+    ).body;
+    const session = await api.createSession(member, { connectorIds: [id], pluginIds: [plugin.id] });
+    expect(await pluginsOf(session.id)).toMatchObject([{ servers: [{ state: 'name_taken' }] }]);
+    const other = await api.createSession(member, { pluginIds: [plugin.id] });
+    const both = await choose(other.id, [connectorOf(plugin), id]);
+    expect([both.status, errorOf(both.body).message]).toEqual([
+      409,
+      'the plugin "named" needs another connector with the name "named-far"',
+    ]);
+    await remove(member, plugin);
+  });
+
+  it('is set up in another way by whoever manages it, and the old sign-ins are deleted', async () => {
+    const plugin = await add(member, 'again', remote({ far: { url: FAR } }));
+    const old = connectorOf(plugin);
+    expect(plugin.servers).toMatchObject([{ state: 'needs_sign_in' }]);
+    const wish = (change: object = {}) => ({
+      ...{ name: 'again-far', plugin: { id: plugin.id, server: 'far', ...change } },
+    });
+    const twice = await connect(member, wish());
+    expect(errorOf(twice.body).details).toMatchObject({ reason: 'server_has_connector' });
+    const denied = { policy: { defaultEffect: 'deny', allowReadOnly: false, locked: false } };
+    expect(refused(await connect(member, { ...wish({ replace: true }), ...denied }))).toEqual([
+      ...[400, 'validation_failed'],
+    ]);
+    const made = await connect(member, wish({ replace: true }));
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect([await status(old), await status(made.body.id)]).toEqual([404, 200]);
+    const moved = { ...wish({ replace: true }), url: 'https://other.example.test/' };
+    expect(refused(await connect(member, moved))).toEqual([409, 'conflict']);
+    expect(refused(await connect(other, wish()))).toEqual([404, 'not_found']);
+    await remove(member, plugin);
+  });
+
+  it('can have an address that only a machine knows, and then the plugin is not ready', async () => {
+    const plugin = await add(member, 'odd', remote({ odd: { url: 'https://mcp.example.test/${TEAM}' } }));
+    expect(plugin.servers).toMatchObject([{ state: 'unsupported', connector: null }]);
+    await remove(member, plugin);
+  });
+
+  it('can be a program, which needs the variables that it names', async () => {
+    const files = remote({ local: { command: 'node', args: ['x.mjs'], env: { KEY: '${LOCAL_KEY}' } } });
+    const plugin = await add(member, 'local', files);
+    const program = { name: 'local', place: 'machine', state: 'needs_variables', variables: ['LOCAL_KEY'] };
+    expect(plugin.servers).toMatchObject([program]);
+    const session = await api.createSession(member, { pluginIds: [plugin.id] });
+    expect(await pluginsOf(session.id)).toMatchObject([{ servers: [program] }]);
+    expect(await connectorsOf(session.id)).toEqual([]);
+    await remove(member, plugin);
+  });
+
+  it('is refused with the plugin where the settings do not allow it', async () => {
+    const usual = await add(member, 'usual-remote', remote(), { onByDefault: true });
+    const local = remote({ local: { command: 'node' } });
+    const { id: kept } = await api.createSession(member, { pluginIds: [usual.id] });
+    const wish = { projectId: api.acme.projectId, harness: 'fake', pluginIds: [usual.id] };
+    const denied = async (answer: Promise<{ status: number; body: unknown }>, key: string) => {
+      const { status: code, body } = await answer;
+      expect([code, errorOf(body).code, errorOf(body).details?.['setting']]).toEqual([
+        ...[422, 'not_allowed_by_policy', key],
+      ]);
+    };
     await setting('plugin.allowServers', false);
-    expect(await attempt({})).toEqual([422, 'not_allowed_by_policy']);
+    await denied(attempt(member, 'x', local), 'plugin.allowServers');
+    await denied(attempt(member, 'x'), 'plugin.allowServers');
+    await denied(member.post(`${ORG}/sessions`, wish), 'plugin.allowServers');
+    const on = { onByDefault: true };
+    await denied(member.call('PATCH', `${ORG}/plugins/${usual.id}`, on), 'plugin.allowServers');
+    expect(await pluginsOf((await api.createSession(member)).id)).toEqual([]);
+    // A session that has it keeps it, and says why it does not work.
+    expect((await give(kept, [usual.id])).status).toBe(200);
+    expect(await pluginsOf(kept)).toMatchObject([{ servers: [{ state: 'not_allowed' }] }]);
+    // Nothing keeps anybody from turning it off.
+    const off = { onByDefault: false };
+    expect((await member.call('PATCH', `${ORG}/plugins/${usual.id}`, off)).status).toBe(200);
     await setting('plugin.allowServers', true);
-    expect((await connect(member, plugin)).status).toBe(201);
+    await remove(member, usual);
+
+    await setting('connector.allowPersonal', false);
+    await denied(attempt(member, 'x'), 'connector.allowPersonal');
+    await setting('connector.allowPersonal', true);
+    await setting('connector.defaultEffect', 'deny');
+    await denied(attempt(member, 'x'), 'connector.defaultEffect');
+    await setting('connector.defaultEffect', 'ask');
+    // Nothing of a refused plugin is left.
+    const names = (await member.get<PluginList>(`${ORG}/plugins`)).body.items.map(({ name }) => name);
+    expect(names).not.toContain('x');
   });
 
-  it('of a project needs an administrator, who adds it for the organization', async () => {
+  it('of a project is one of the organization, and only sessions with the plugin have it', async () => {
     const { projectId } = api.acme;
-    const plugin = await add(admin, 'of-project', { scope: 'project', projectId });
-    expect(refused(await connect(member, plugin))).toEqual([400, 'validation_failed']);
-    const shared = { scope: 'organization' };
-    expect(refused(await connect(member, plugin, shared))).toEqual([403, 'forbidden']);
-    const created = await connect(admin, plugin, shared);
-    expect(created.status, JSON.stringify(created.body)).toBe(201);
-    const { id } = await api.createSession(member, { projectId, pluginIds: [plugin.id] });
-    expect(await connectorsOf(id)).toMatchObject([{ id: created.body.id, scope: 'organization' }]);
+    const plugin = await add(admin, 'of-project', remote(), { scope: 'project', projectId });
+    const id = connectorOf(plugin);
+    const session = await api.createSession(member, { projectId, pluginIds: [plugin.id] });
+    expect(await connectorsOf(session.id)).toMatchObject([{ id, scope: 'organization' }]);
+    expect(refused(await member.call('DELETE', `${ORG}/connectors/${id}`))).toEqual([403, 'forbidden']);
+    // Somebody's personal plugin does not get what belongs to the project.
+    const own = await add(member, 'own-remote');
+    expect(own.servers).toMatchObject([{ connector: { own: true } }]);
+    await remove(member, own);
+    await remove(admin, plugin);
   });
 
   it('is not reached from a session whose creator may not use connectors, and the session says so', async () => {
-    const plugin = await add(admin, 'by-default', { scope: 'organization', onByDefault: true });
-    const late = await add(admin, 'late', { scope: 'organization' });
-    const shared = { scope: 'organization' };
-    const { id: connectorId } = (await connect(admin, plugin, shared)).body;
+    const plugin = await add(admin, 'by-default', remote(), { scope: 'organization', onByDefault: true });
+    const connectorId = connectorOf(plugin);
     const token = async (scopes: string[]) => {
       const { organizationId } = api.acme;
       const wish = { organizationId, name: scopes.join(), scopes };
@@ -369,60 +558,59 @@ describe('a server of a plugin with an address', () => {
     const base = ['session.create', 'session.read_own', 'plugin.use'];
     const program = await token(base);
     const names = async (id: string) => (await connectorsOf(id)).map(({ name }) => name);
-    const pluginsOf = async (id: string) =>
-      (await member.get<{ items: SessionPluginView[] }>(`${ORG}/sessions/${id}/plugins`)).body.items;
 
     const session = await api.createSession(program);
-    expect(await pluginsOf(session.id)).toMatchObject([{ name: 'by-default', withoutConnectors: true }]);
+    expect(await pluginsOf(session.id)).toMatchObject([
+      { name: 'by-default', withoutConnectors: true, servers: [{ state: 'not_allowed', connector: null }] },
+    ]);
     expect(await names(session.id)).toEqual([]);
-    // Nor when the connector is added after somebody chose the plugin.
-    const other = await api.createSession(program, { pluginIds: [late.id] });
-    expect((await connect(admin, late, shared)).status).toBe(201);
-    expect(await names(other.id)).toEqual([]);
     // Chosen by name it is refused.
     const wish = { projectId: api.acme.projectId, harness: 'fake', pluginIds: [plugin.id] };
     expect(refused(await program.post(`${ORG}/sessions`, wish))).toEqual([403, 'forbidden']);
 
     // The owner may use connectors, and gives it the plugin anew.
-    const put = (pluginIds: string[]) =>
-      member.call('PUT', `${ORG}/sessions/${session.id}/plugins`, { pluginIds });
-    await put([plugin.id]);
+    await give(session.id, [plugin.id]);
     expect(await names(session.id)).toEqual([]);
-    await put([]);
-    await put([plugin.id]);
+    await give(session.id, []);
+    await give(session.id, [plugin.id]);
     expect(await names(session.id)).toEqual(['by-default-far']);
     expect(await pluginsOf(session.id)).toMatchObject([{ withoutConnectors: false }]);
 
     const allowed = await token([...base, 'connector.use']);
     expect(await connectorsOf((await api.createSession(allowed)).id)).toMatchObject([{ id: connectorId }]);
-    await admin.call('PATCH', `${ORG}/plugins/${plugin.id}`, { onByDefault: false });
+    await remove(admin, plugin);
   });
 
-  it('loses its connector and the credentials when an update has it at another address', async () => {
+  it('gets a new connector when an update has it at another address, and the credentials go', async () => {
     const source = { host: 'github', url: `${host.url}/open/remote` };
     await host.addRepository({ fullName: 'open/remote', files: remote() });
     const { commit } = (await member.post<FoundPlugins>(`${ORG}/plugins/look`, source)).body;
     const wish = { from: 'git', name: 'moving', scope: 'personal', source, commit };
     const plugin = (await member.post<PluginView>(`${ORG}/plugins`, wish)).body;
-    const { id } = (await connect(member, plugin)).body;
-    await member.call('PUT', `${ORG}/connectors/${id}/credential`, { credential: 'synthetic' });
+    const id = connectorOf(plugin);
+    await signIn(id);
     const update = async (files: Record<string, string>) => {
       await host.commit('open/remote', files);
       const look = (await member.post<PluginUpdate>(`${ORG}/plugins/${plugin.id}/look`)).body;
-      const done = await member.post(`${ORG}/plugins/${plugin.id}/refresh`, { commit: look.commit });
+      const path = `${ORG}/plugins/${plugin.id}/refresh`;
+      const done = await member.post<PluginView>(path, { commit: look.commit });
       expect(done.status, JSON.stringify(done.body)).toBe(200);
-      return look.remoteServers;
+      return { ...look.remoteServers, connector: connectorOf(done.body) };
     };
-    expect(await update({ 'README.md': 'x' })).toEqual({ added: [], changed: [], removed: [] });
-    expect(await status(id)).toBe(200);
-    const moved = 'https://moved.example.test/mcp';
-    expect(await update(remote(moved))).toMatchObject({
-      ...{ added: [`far: ${moved}`], removed: [`far: ${FAR}`] },
+    const nothing = { added: [], changed: [], removed: [] };
+    expect(await update({ 'README.md': 'x' })).toEqual({ ...nothing, connector: id });
+    // Under another name it is the same server, and nobody has to sign in again.
+    const renamed = await update(remote({ away: { url: FAR, headers: SIGNED } }));
+    expect(renamed.connector).toBe(id);
+    expect((await member.get<ConnectorDetail>(`${ORG}/connectors/${id}`)).body).toMatchObject({
+      ...{ needsCredential: false, plugin: { server: 'away' } },
     });
+    const moved = await update(at('https://moved.example.test/mcp'));
+    expect(moved.removed).toEqual([`away: ${FAR}`]);
+    expect(moved.connector).not.toBe(id);
     expect(await status(id)).toBe(404);
     const { rows } = await sql<{ open: number }>`select count(*)::int as open from connector_credentials
       where connector_id = ${id} and revoked_at is null`.execute(api.db.owner);
     expect(rows).toEqual([{ open: 0 }]);
-    expect((await connect(member, plugin, { url: moved })).status).toBe(201);
   });
 });

@@ -34,6 +34,7 @@ export * from './session-deletion.ts';
 export * from './settings.ts';
 export * from './plugins.ts';
 export * from './plugin-files.ts';
+export * from './plugin-servers.ts';
 export * from './skill-markdown.ts';
 export * from './skill-templates.ts';
 export * from './skills.ts';

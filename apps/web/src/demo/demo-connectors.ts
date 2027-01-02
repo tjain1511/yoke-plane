@@ -309,7 +309,8 @@ export const listConnectors = (details: ConnectorDetail[]) => ({
 export const grantedOf = (connector: ConnectorView, grantedAt: string): SessionConnectorView => {
   const { id, name, displayName, scope, status, plugin, needsCredential } = connector;
   const harnesses = connector.harnesses?.map(({ harness }) => harness) ?? null;
-  return { id, name, displayName, scope, status, plugin, harnesses, needsCredential, grantedAt };
+  const requiredBy = plugin ? [plugin] : [];
+  return { id, name, displayName, scope, status, plugin, requiredBy, harnesses, needsCredential, grantedAt };
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -432,6 +433,9 @@ export function createDemoConnectors(now: number) {
         item.name === name ? { ...item, rules: { ...item.rules, ...rule } } : item,
       );
       return save({ ...connector, tools });
+    }
+    if (connector.plugin && (method === 'DELETE' || UpdateConnector.parse(body).status === 'disabled')) {
+      return refuse(409, 'conflict', `the plugin "${connector.plugin.name}" needs the connector`);
     }
     if (method === 'DELETE') {
       connectors = connectors.filter(({ id }) => id !== connector.id);

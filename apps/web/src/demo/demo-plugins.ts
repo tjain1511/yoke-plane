@@ -3,6 +3,7 @@ import {
   type FoundPlugins,
   type PluginContents,
   type PluginHookEvent,
+  type PluginServerView,
   type PluginSupportByHarness,
   type PluginUpdate,
   type PluginView,
@@ -68,6 +69,29 @@ const NOTES: PluginContents = {
   ...{ ...EMPTY, description: 'Keeps notes in one form.' },
   skills: [{ name: 'take-notes', description: 'Use when asked to write something down.' }],
 };
+/** The board has its connector. For the other address somebody deleted the one that was used. */
+const DELIVERY_SERVERS: PluginServerView[] = [
+  {
+    ...{ name: 'tickets', place: 'machine', url: null, connector: null, variables: ['TICKETS_TOKEN'] },
+    ...{ state: 'needs_variables', reason: 'it needs values for TICKETS_TOKEN' },
+  },
+  {
+    ...{ name: 'board', place: 'connector', url: 'https://board.example.test/mcp', variables: [] },
+    connector: {
+      ...{ id: demoId('012', 8), name: 'delivery-board', displayName: 'Delivery board', own: true },
+    },
+    ...{ state: 'ready', reason: null },
+  },
+  {
+    ...{ name: 'metrics', place: 'connector', url: 'https://metrics.example.test/mcp', variables: [] },
+    ...{ connector: null, state: 'missing', reason: 'there is no connector for its address' },
+  },
+];
+/** In a session, whose project has the variable. */
+const inSession = (servers: readonly PluginServerView[]): PluginServerView[] =>
+  servers.map((server) =>
+    server.place === 'machine' ? { ...server, variables: [], state: 'ready', reason: null } : server,
+  );
 const START = '#!/bin/sh\necho "Follow the plan of the team."\n';
 
 export function pluginViews(now: number): PluginView[] {
@@ -79,7 +103,7 @@ export function pluginViews(now: number): PluginView[] {
   return [
     {
       ...{ ...common, id: PLUGIN_IDS.delivery, name: 'delivery', scope: 'organization', onByDefault: true },
-      ...{ version: 2, contents: DELIVERY, fileCount: 14, bytes: 48_200 },
+      ...{ version: 2, contents: DELIVERY, servers: DELIVERY_SERVERS, fileCount: 14, bytes: 48_200 },
       origin: {
         ...{ kind: 'git', host: 'github', fullName: 'acme/delivery', path: '', ref: null },
         ...{ url: 'https://github.com/acme/delivery', commit: '7be21f04'.repeat(5), authenticated: true },
@@ -87,7 +111,7 @@ export function pluginViews(now: number): PluginView[] {
     },
     {
       ...{ ...common, id: PLUGIN_IDS.notes, name: 'notes', scope: 'personal', onByDefault: false },
-      ...{ version: 1, contents: NOTES, fileCount: 2, bytes: 1_900, origin: { kind: 'upload' } },
+      ...{ version: 1, contents: NOTES, servers: [], fileCount: 2, bytes: 1_900, origin: { kind: 'upload' } },
     },
   ];
 }
@@ -154,6 +178,7 @@ export function createDemoPlugins(now: number) {
     return save(
       {
         ...{ ...template, id: crypto.randomUUID(), name, scope, projectId, onByDefault, contents },
+        servers: contents === DELIVERY ? DELIVERY_SERVERS : [],
         ...{ version: 1, ...(input.from === 'upload' && { origin: { kind: 'upload' } }) },
       },
       201,
@@ -210,8 +235,9 @@ export function createDemoPlugins(now: number) {
     const ids = granted.get(sessionId) ?? [];
     const items = plugins
       .filter(({ id }) => ids.includes(id))
-      .map(({ id, name, scope, status, version, contents, createdAt }): SessionPluginView => ({
+      .map(({ id, name, scope, status, version, contents, servers, createdAt }): SessionPluginView => ({
         ...{ id, name, scope, status, version, contents, grantedAt: createdAt, withoutConnectors: false },
+        servers: inSession(servers),
       }));
     return json({ items, nextCursor: null });
   }

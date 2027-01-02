@@ -40,6 +40,7 @@ function open(
   answer('POST');
   answer('POST', 'look');
   answer('POST', 'read');
+  server.on('POST /api/v1/orgs/acme/connector-address-checks', () => Response.json({ kind: 'sign_in' }));
   for (const plugin of plugins) {
     const { id } = plugin;
     if (views.includes(plugin)) answer('GET', id);
@@ -53,7 +54,7 @@ function open(
       Response.json({ path: 'hooks/start.sh', bytes: 9, text: 'echo hi', truncated: false }),
     );
   }
-  return { server, ...renderApp(`${PAGES}${path}`, server) };
+  return { server, ...renderApp(path.startsWith('/o/') ? path : `${PAGES}${path}`, server) };
 }
 const bodies = (calls: RecordedCall[]) => calls.map(({ body }) => body);
 
@@ -102,6 +103,14 @@ describe('a new plugin', () => {
     const harnesses = form.getByRole('list', { name: 'In each harness' });
     expect(harnesses).toHaveTextContent('Claude Code: everything above');
     expect(harnesses).toHaveTextContent('without hooks for PostToolUseFailure');
+    const servers = form.getByRole('list', { name: 'MCP servers with an address' });
+    await waitFor(() => {
+      expect(servers).toHaveTextContent(/board.*Needs a sign-in/);
+    });
+    expect(servers).toHaveTextContent(/metrics.*Needs a credential, for X-Metrics-Key/);
+    expect(
+      form.getByText(/It brings 3 MCP servers\. Each of them adds the descriptions/),
+    ).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
 
     const add = form.getByRole('button', { name: 'Add plugin' });
@@ -142,6 +151,44 @@ describe('a server of a plugin with an address', () => {
       expect.stringContaining(`/connectors/new?plugin=${PLUGIN_IDS.delivery}&server=metrics`),
     );
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('keeps the plugin from being ready, which its page says first, with the way to solve it', async () => {
+    const needing = {
+      ...delivery,
+      servers: delivery.servers.map((server) =>
+        server.name === 'board'
+          ? { ...server, state: 'needs_sign_in' as const, reason: 'it needs a sign-in to "Delivery board"' }
+          : server,
+      ),
+    };
+    open(`/${needing.id}`, { plugins: [needing] });
+    const problems = within(await screen.findByRole('list', { name: 'What delivery still needs' }));
+    expect(problems.getByRole('link', { name: 'Sign in to Delivery board' })).toHaveAttribute(
+      ...['href', `/o/acme/settings/connectors/${CONNECTOR_IDS.board}`],
+    );
+    expect(problems.getByText(/it needs values for TICKETS_TOKEN/)).toBeInTheDocument();
+  });
+
+  it('is set up anew in the place of the connector that is there', async () => {
+    const { server, user } = open(
+      `/o/acme/settings/connectors/new?plugin=${PLUGIN_IDS.delivery}&server=board`,
+    );
+    const connectors = 'POST /api/v1/orgs/acme/connectors';
+    server.on(connectors, () => apiError(500, 'internal', 'Not in this test.'));
+    expect(await screen.findByText(/takes the place of Delivery board/)).toBeInTheDocument();
+    for (let step = 0; step < 3; step++) {
+      await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    }
+    await user.click(screen.getByRole('button', { name: 'Create connector' }));
+    await waitFor(() => {
+      expect(bodies(server.callsTo(connectors))).toMatchObject([
+        {
+          ...{ name: 'delivery-board', url: 'https://board.example.test/mcp' },
+          plugin: { id: PLUGIN_IDS.delivery, server: 'board', replace: true },
+        },
+      ]);
+    });
   });
 
   it('is for administrators to connect when the plugin is shared, also of a project', async () => {

@@ -44,7 +44,7 @@ export interface Connector {
   refreshProblem: string | null;
   createdAt: Date;
   disabledAt: Date | null;
-  /** Set when it is for a server of a plugin: sessions have it with the plugin only. */
+  /** Set when it was made for a server of a plugin: sessions have it with a plugin that needs it only. */
   plugin: ConnectorPlugin | null;
 }
 
@@ -186,6 +186,25 @@ export async function listPluginConnectors(
     .orderBy('name')
     .execute();
   return rows.map(toConnector);
+}
+
+/**
+ * Makes the connector of one plugin that of another, which needs the same address. Lock both plugins, and
+ * check that the people who use the other one could have it.
+ */
+export async function handOverConnector(
+  trx: Trx,
+  tenant: TenantScope,
+  { connectorId, to }: { connectorId: string; to: ConnectorPlugin },
+): Promise<void> {
+  await trx
+    .updateTable('connectors')
+    .set({ plugin_id: to.id, plugin_name: to.name, plugin_server: to.server })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', connectorId)
+    .where('removed_at', 'is', null)
+    .execute();
+  await notifyConnectorChange(trx, tenant);
 }
 
 /** Any connector of the organization that was not removed. Check the owner before using it. */

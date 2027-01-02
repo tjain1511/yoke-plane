@@ -1908,7 +1908,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow', exact: true }).waitFor();
-      const list = (await openRow(page, 'Connectors')).getByRole('list', { name: 'Connectors of plugins' });
+      const list = (await openRow(page, 'Connectors')).getByRole('list', { name: 'MCP servers of plugins' });
       await list.scrollIntoViewIfNeeded();
       return list;
     },

@@ -41,8 +41,9 @@ const sort = (
 });
 
 /**
- * Connectors whose sign-in ended, or that were disabled. One that the person never signed in to is not in it:
- * nothing stopped working, and the session says where to sign in.
+ * Connectors whose sign-in ended, or that were disabled. One that the person chose and never signed in to is
+ * not in it: nothing stopped working, and the session says where to sign in. One that a plugin needs is: the
+ * plugin does not work without it, and nobody chose the connector.
  */
 export async function connectorsForTurn(
   trx: Trx,
@@ -53,7 +54,8 @@ export async function connectorsForTurn(
   for (const connector of await listSessionConnectors(trx, tenant, session.id)) {
     // `harnessConnectorsForTurn` knows about these.
     if (connector.harnesses !== null) continue;
-    const { id, displayName: name, auth, disabledAt } = connector;
+    const { id, displayName: name, auth, disabledAt, requiredBy } = connector;
+    const [needing] = requiredBy;
     const holder = credentialHolder(connector, session.ownerUserId);
     const stored =
       auth === 'none' ? undefined : await getConnectorCredential(trx, tenant, { connectorId: id, holder });
@@ -61,7 +63,12 @@ export async function connectorsForTurn(
       ? ({ code: 'disabled', reason: 'it is disabled' } as const)
       : stored?.signInRequired
         ? ({ code: 'sign_in_required', reason: 'its sign-in has expired' } as const)
-        : null;
+        : needing && auth !== 'none' && !stored
+          ? ({
+              code: 'sign_in_required',
+              reason: `the plugin "${needing.name}" needs it, and nobody has signed in to it`,
+            } as const)
+          : null;
     entries.push({ kind: 'connector', id, name, problem });
   }
   return sort(entries);

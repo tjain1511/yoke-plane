@@ -12,6 +12,7 @@ import {
   type PluginView,
   PutSessionPlugins,
   RefreshPlugin,
+  type Session,
   SkillGitSource,
   UpdatePlugin,
 } from '@yoke/contracts';
@@ -23,8 +24,8 @@ import {
   getProject,
   listPlugins,
   listPluginVersions,
-  listSessionPlugins,
   lockPlugin,
+  newId,
   type Plugin,
   removePlugin,
   updatePlugin,
@@ -67,7 +68,8 @@ import {
   type ReadPlugin,
   readUploadedPlugin,
 } from '../plugin-import.ts';
-import { grantPlugins, pluginRefused, pluginSupport, pluginView, sessionPluginView } from '../plugins.ts';
+import { askAddresses, bringServers, serversToBring } from '../plugin-servers.ts';
+import { grantPlugins, pluginRefused, pluginSupport, pluginViews, sessionPluginViews } from '../plugins.ts';
 import { loadSettings } from '../settings.ts';
 import { chooseSkillRepository, type SkillRepository } from '../skill-import.ts';
 
@@ -90,10 +92,16 @@ export function registerPluginRoutes(
   const { config, plugins: store } = deps;
   const settingsOf = ({ trx, ctx }: TenantCall, projectId?: string): ReturnType<typeof loadSettings> =>
     loadSettings(trx, ctx, config, { userId: ctx.userId, ...(projectId !== undefined && { projectId }) });
+  const settingsFor = (call: TenantCall, { projectId }: Plugin) => settingsOf(call, projectId ?? undefined);
   const viewAgain = async (call: TenantCall, id: string): Promise<PluginView> => {
     const plugin = await getPlugin(call.trx, call.ctx, id);
     if (!plugin) throw notFound('plugin');
-    return pluginView(call, plugin);
+    return viewOf(call, plugin);
+  };
+  const viewOf = async (call: TenantCall, plugin: Plugin): Promise<PluginView> => {
+    const [view] = await pluginViews(call, config, [plugin]);
+    if (!view) throw notFound('plugin');
+    return view;
   };
 
   app.get(
@@ -104,7 +112,7 @@ export function registerPluginRoutes(
       const plugins = await listPlugins(call.trx, call.ctx, { projectId });
       const items = plugins.filter((plugin) => canSeePlugin(call.ctx, plugin));
       return {
-        items: items.map((plugin) => pluginView(call, plugin)),
+        items: await pluginViews(call, config, items),
         nextCursor: null,
         harnesses: pluginSupport(),
       };
@@ -113,7 +121,7 @@ export function registerPluginRoutes(
 
   app.get(
     '/plugins/:pluginId',
-    tenant(async (call) => pluginView(call, await usablePlugin(call))),
+    tenant(async (call) => viewOf(call, await usablePlugin(call))),
   );
 
   // So that whoever uses a plugin can read what it runs.
@@ -207,9 +215,18 @@ export function registerPluginRoutes(
     const { runs } = read.contents;
     if (!isAcknowledged(read.contents, input.acknowledge)) throw notAcknowledged(runs);
 
+    const servers = await runInTenant(deps, request, reply, async (call) => {
+      const { name, projectId = null } = input;
+      const ownerUserId = personal ? call.ctx.userId : null;
+      // None has this ID yet, so nothing is its own.
+      const planned = { id: newId(), name, ownerUserId, projectId, contents: read.contents };
+      return serversToBring(call, config, await check(call), planned);
+    });
+    const kinds = await askAddresses(config, servers);
+
     return runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
-      await check(call);
+      const settings = await check(call);
       await stayMember(call);
       reply.code(201);
       return idempotent(call, input, async () => {
@@ -225,28 +242,35 @@ export function registerPluginRoutes(
           ...counts(read),
           acknowledged: runs && shortHash(runs),
         });
-        return pluginView(call, created.value);
+        await bringServers(call, config, settings, created.value, kinds);
+        return viewOf(call, created.value);
       });
     });
   });
 
   // ---------------------------------------------------------------- Changing
 
-  app.patch(
-    '/plugins/:pluginId',
-    tenant(async (call) => {
+  app.patch('/plugins/:pluginId', async (request, reply) => {
+    const { status, onByDefault } = parse(UpdatePlugin, request.body);
+    const isGiven = status === 'active' || onByDefault === true;
+    const servers = await runInTenant(deps, request, reply, async (call) => {
+      const plugin = await manageablePlugin(call);
+      return isGiven ? serversToBring(call, config, await settingsFor(call, plugin), plugin) : [];
+    });
+    const kinds = await askAddresses(config, servers);
+    return runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
       const plugin = await manageablePlugin(call);
-      const { status, onByDefault } = parse(UpdatePlugin, call.request.body);
       const disabled = status === undefined ? undefined : status === 'disabled';
       await updatePlugin(trx, ctx, plugin, { onByDefault, disabled, now });
       await audit(call, 'update', plugin.id, {
         ...(status && { status }),
         ...(onByDefault !== undefined && { onByDefault }),
       });
+      if (isGiven) await bringServers(call, config, await settingsFor(call, plugin), plugin, kinds);
       return viewAgain(call, plugin.id);
-    }),
-  );
+    });
+  });
 
   /**
    * Reads the repository of a plugin again, as the caller, who may be another person than the one who added
@@ -297,6 +321,10 @@ export function registerPluginRoutes(
     const { plugin: before, read } = await readAgain(request, reply, commit);
     const { runs } = read.contents;
     if (!isAcknowledged(read.contents, acknowledge, before.contents)) throw notAcknowledged(runs);
+    const servers = await runInTenant(deps, request, reply, async (call) =>
+      serversToBring(call, config, await settingsFor(call, before), { ...before, contents: read.contents }),
+    );
+    const kinds = await askAddresses(config, servers);
     const updated = await runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
       let ending: EndingGrant[] = [];
@@ -314,13 +342,18 @@ export function registerPluginRoutes(
         });
         ending = await removePluginConnectors(deps, call, plugin.id, read.contents.remoteServers);
       }
-      return { ctx, ending, view: await viewAgain(call, plugin.id) };
+      const current = await getPlugin(trx, ctx, plugin.id);
+      if (!current) throw notFound('plugin');
+      // Also without a change: somebody may have deleted the connector that it used.
+      await bringServers(call, config, await settingsFor(call, current), current, kinds);
+      return { ctx, ending, view: await viewOf(call, current) };
     });
     await endGrants(deps, updated.ctx, updated.ending, request.log);
     return updated.view;
   });
 
-  // Its connectors go with it, and so do everybody's credentials for them.
+  // Its connectors go with it, and so do everybody's credentials for them. One that another plugin needs
+  // stays as that one's.
   app.delete('/plugins/:pluginId', async (request, reply) => {
     const removed = await runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
@@ -350,14 +383,14 @@ export function registerPluginRoutes(
 
   // ---------------------------------------------------------------- Sessions
 
-  const sessionPlugins = async ({ trx, ctx }: TenantCall, sessionId: string) => ({
-    items: (await listSessionPlugins(trx, ctx, sessionId)).map(sessionPluginView),
+  const sessionPlugins = async (call: TenantCall, session: Session) => ({
+    items: await sessionPluginViews(call, config, session),
     nextCursor: null,
   });
 
   app.get(
     '/sessions/:sessionId/plugins',
-    tenant(async (call) => sessionPlugins(call, (await readableSession(call, sessionIdOf(call.request))).id)),
+    tenant(async (call) => sessionPlugins(call, await readableSession(call, sessionIdOf(call.request)))),
   );
 
   // The agent has the new set from its next turn on.
@@ -367,7 +400,7 @@ export function registerPluginRoutes(
       const session = await writableSession(call, sessionIdOf(call.request), 'plugin.use');
       const { pluginIds } = parse(PutSessionPlugins, call.request.body);
       await grantPlugins(call, await settingsOf(call, session.projectId), session, pluginIds);
-      return sessionPlugins(call, session.id);
+      return sessionPlugins(call, session);
     }),
   );
 }

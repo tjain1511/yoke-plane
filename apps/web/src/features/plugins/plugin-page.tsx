@@ -1,10 +1,4 @@
-import {
-  hasPlaceholder,
-  type PluginDifference,
-  type PluginRemoteServer,
-  type PluginUpdate,
-  type PluginView,
-} from '@yoke/contracts';
+import { type PluginDifference, type PluginUpdate, type PluginView } from '@yoke/contracts';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Alert,
@@ -23,7 +17,6 @@ import {
   Panel,
   RelativeTime,
   Section,
-  Skeleton,
   Switch,
   toast,
 } from '@yoke/ui';
@@ -40,10 +33,7 @@ import {
   useRemovePlugin,
   useUpdatePlugin,
 } from '../../api/plugins-queries.ts';
-import { useConnectors } from '../../api/queries.ts';
-import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
-import { connectorProblem } from '../connectors/connectors.ts';
 import { ConfirmDialog } from '../settings/confirm-dialog.tsx';
 import { EndingActions } from '../settings/ending-actions.tsx';
 import { EnabledBadge } from '../settings/provider-status.tsx';
@@ -53,6 +43,7 @@ import { useOrg } from '../shell/org-context.ts';
 import { reasonOf } from '../skills/skill-problems.ts';
 import { originText, SCOPE_NAMES, sizeText } from '../skills/skills.ts';
 import { Acknowledge, PluginContentsView } from './plugin-contents.tsx';
+import { NotReady, SERVERS_COST, stateOf } from './plugin-servers.tsx';
 
 export function PluginPage() {
   useDocumentTitle('Plugin');
@@ -138,6 +129,7 @@ function Plugin({ plugin }: { plugin: PluginView }) {
             Sessions keep it, and have it again as soon as it is enabled.
           </Alert>
         )}
+        {!disabled && <NotReady plugin={name} servers={plugin.servers} />}
         <FormSection title="About">
           <About plugin={plugin} />
           {manageable && (
@@ -161,7 +153,7 @@ function Plugin({ plugin }: { plugin: PluginView }) {
               contents={contents}
               harnesses={harnesses}
               script={(path) => <FileView plugin={plugin} path={path} />}
-              remote={(server) => <ServerConnector plugin={plugin} server={server} />}
+              remote={({ name: server }) => <ServerConnector plugin={plugin} name={server} />}
             />
           </Panel>
         </Section>
@@ -276,32 +268,22 @@ function About({ plugin }: { plugin: PluginView }) {
 }
 
 /** The connector for a server with an address, or the way to one. */
-function ServerConnector({ plugin, server }: { plugin: PluginView; server: PluginRemoteServer }) {
+function ServerConnector({ plugin, name }: { plugin: PluginView; name: string }) {
   const { slug, access } = useOrg();
-  const connectors = useConnectors(slug, { enabled: access.useConnectors });
+  const server = plugin.servers.find((one) => one.place === 'connector' && one.name === name);
   const text = (value: string) => <span className="text-xs text-muted-foreground">{value}</span>;
-  if (hasPlaceholder(server)) {
-    return text('Its address has a value of the machine in it. Add a connector of its own instead.');
-  }
-  if (!access.useConnectors) return null;
-  if (connectors.isPending) return <Skeleton className="w-24" />;
-  // Whether there is one is not known, so none is offered.
-  if (!connectors.data) return text('The connectors could not be loaded.');
-  const connector = connectors.data.items.find(
-    (one) => one.plugin?.id === plugin.id && one.plugin.server === server.name,
-  );
+  if (!server || !access.useConnectors) return null;
+  const { connector, state } = server;
   if (connector) {
-    const problem = connectorProblem(connector);
     return (
       <span className="flex flex-wrap items-center gap-2">
-        <Badge variant={problem === null ? 'success' : 'warning'}>
-          {problem === null ? 'Added' : sentence(problem)}
-        </Badge>
+        <Badge variant={state === 'ready' ? 'success' : 'warning'}>{stateOf(server)}</Badge>
+        {!connector.own && text(`Uses ${connector.displayName}, which has the same address`)}
         <Button asChild size="sm" variant="outline">
           <Link
             to="/o/$orgSlug/settings/connectors/$connectorId"
             params={{ orgSlug: slug, connectorId: connector.id }}
-            aria-label={`Open connector for ${server.name}`}
+            aria-label={`Open connector for ${name}`}
           >
             Open connector
           </Link>
@@ -309,6 +291,7 @@ function ServerConnector({ plugin, server }: { plugin: PluginView; server: Plugi
       </span>
     );
   }
+  if (state !== 'missing') return text(stateOf(server));
   if (plugin.scope !== 'personal' && !access.manageSharedConnectors) {
     return text('An administrator can add a connector for it.');
   }
@@ -318,8 +301,8 @@ function ServerConnector({ plugin, server }: { plugin: PluginView; server: Plugi
         <Link
           to="/o/$orgSlug/settings/connectors/new"
           params={{ orgSlug: slug }}
-          search={{ plugin: plugin.id, server: server.name }}
-          aria-label={`Add connector for ${server.name}`}
+          search={{ plugin: plugin.id, server: name }}
+          aria-label={`Add connector for ${name}`}
         >
           Add connector
         </Link>
@@ -366,9 +349,12 @@ function Update({
       )}
       {update.remoteServers.removed.length > 0 && (
         <p>
-          A connector for a server that is gone or has moved is deleted with the update, and so are
-          everybody&apos;s credentials for it.
+          A connector that came for a server that is gone or has moved is deleted with the update, and so are
+          everybody&apos;s credentials for it, unless another plugin needs it.
         </p>
+      )}
+      {update.remoteServers.added.length > 0 && (
+        <p>A connector for each new address is added with the update. {SERVERS_COST}</p>
       )}
       {asks && <Acknowledge checked={seen} shared={plugin.scope !== 'personal'} onChange={setSeen} />}
       {refresh.isError && (
@@ -513,8 +499,9 @@ function DeleteDialog({
       }}
     >
       Sessions that have it lose it from their next turn on. All its versions are deleted for good
-      {contents.remoteServers.length > 0 && ', with its connectors and everybody’s credentials for them'}. To
-      stop it for a while, disable it instead.
+      {contents.remoteServers.length > 0 &&
+        ', with the connectors that came with it and everybody’s credentials for them, unless another plugin needs them'}
+      . To stop it for a while, disable it instead.
     </ConfirmDialog>
   );
 }

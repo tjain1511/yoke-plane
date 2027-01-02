@@ -193,6 +193,18 @@ export async function listPlugins(
   return query.orderBy('p.name').orderBy('p.id').execute();
 }
 
+/** Those that belong to one person, or to none, disabled ones included, the oldest first. */
+export const listPluginsOwnedBy = (
+  trx: Trx,
+  tenant: TenantScope,
+  ownerUserId: string | null,
+): Promise<Plugin[]> =>
+  currentPlugins(trx, tenant)
+    .where('p.owner_user_id', ownerUserId === null ? 'is' : '=', ownerUserId)
+    .orderBy('p.created_at')
+    .orderBy('p.id')
+    .execute();
+
 /** Check with the domain whether the caller may see it. */
 export const getPlugin = (trx: Trx, tenant: TenantScope, id: string): Promise<Plugin | undefined> =>
   currentPlugins(trx, tenant).where('p.id', '=', id).executeTakeFirst();

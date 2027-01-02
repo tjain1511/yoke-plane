@@ -305,7 +305,9 @@ describe('isolation', () => {
   });
 
   it('reaches the server of a plugin for as long as the session has the plugin', async () => {
-    const config = { mcpServers: { far: { type: 'http', url: marker.url } } };
+    // Of its own, so that no connector of another test serves it.
+    const url = `${marker.url}?of=plugin`;
+    const config = { mcpServers: { far: { type: 'http', url } } };
     const content = Buffer.from(JSON.stringify(config)).toString('base64');
     const added = await admin.post<PluginView>(`${ORG}/plugins`, {
       ...{ from: 'upload', name: 'remote', scope: 'organization' },
@@ -313,7 +315,7 @@ describe('isolation', () => {
     });
     expect(added.status, JSON.stringify(added.body)).toBe(201);
     const { id } = added.body;
-    const one = await connector({ plugin: { id, server: 'far' } });
+    const one = await connector({ url, plugin: { id, server: 'far', replace: true } });
     const running = await turn(member, [(await connector()).id]);
     const has = async (pluginIds: string[]) => {
       const answer = await member.call('PUT', `${ORG}/sessions/${running.session.id}/plugins`, { pluginIds });
