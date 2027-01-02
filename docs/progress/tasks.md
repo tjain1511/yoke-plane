@@ -283,3 +283,7 @@ Owner's request of 2026-12-30. Decisions 0035 and 0036.
 ## M22 · Delay
 
 - M22-01 · review · Terminals and desktops respond sooner: the way is measured in parts and shown, new profiles start with the nearest region, TCP does not start slowly after a pause, keys look final at once, three levels for pictures, a budget for the relay. Decision 0055 (owner's request of 2027-01-01) — measured on a hosted installation before the change at all three providers. Missing: the same numbers after a deployment, and whether machines of Daytona and Railway let root change TCP
+
+## M23 · Deleting sessions
+
+- M23-01 · review · Delete one session or many for good: gone for everybody at once, the machine before the content, usage and the audit log stay, for the owner and for admins. Decision 0056 — tests of the database, the api, the worker with a provider that fails, and component tests. Missing: a deletion with a real provider
