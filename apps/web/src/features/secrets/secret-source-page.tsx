@@ -473,11 +473,11 @@ function Replace({ source, onClose }: { source: SecretSourceView; onClose: () =>
         isNetwork
           ? 'Machines that are awake join again with the new settings. Addresses that stay keep their keys. Enter a preshared key again, if there is one.'
           : isStatic
-            ? 'Turns that start from now on get the new value. One that runs keeps the old one.'
+            ? 'Machines that are awake get the new value within seconds, and so do turns that start from now on. A program that has read the old one keeps it.'
             : source.config.kind === 'aws_sso'
-              ? 'Turns that start from now on use the new settings. For another access portal, somebody has to sign in again.'
+              ? 'Machines that are awake and turns that start from now on use the new settings. For another access portal, somebody has to sign in again.'
               : source.identity
-                ? 'Turns that start from now on use the new settings.'
+                ? 'Machines that are awake and turns that start from now on use the new settings.'
                 : 'Enter the credential again too: a stored one is never sent to an address or role that was entered after it.'
       }
     >
