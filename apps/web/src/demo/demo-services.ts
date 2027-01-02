@@ -17,6 +17,7 @@ export function createDemoServices(): Services {
     () => {
       sessionStorage.setItem(SIGNED_OUT_KEY, '1');
     },
+    new URLSearchParams(location.search).has('video'),
   );
   return {
     api: createApiClient({

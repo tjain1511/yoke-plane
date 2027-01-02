@@ -14,4 +14,4 @@ compose_video build video
 compose_video up --exit-code-from video video
 mkdir -p demo/dist demo/public
 compose_video cp video:/demo/dist/sessions.mp4 demo/dist/sessions.mp4
-compose_video cp video:/demo/public/sessions.png demo/public/sessions.png
+compose_video cp video:/demo/public/. demo/public/

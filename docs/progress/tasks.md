@@ -12,7 +12,7 @@ Format: `ID · status · title — acceptance (depends on)`.
 
 ## Demo tooling
 
-- DEMO-01 · doing · Capture the synthetic Sessions list with Playwright and render a 1080p Remotion preview in Podman. Local capture and render verified, full CI pending.
+- DEMO-01 · doing · Capture staged checkout chats with model and compute labels with Playwright and render a 1080p Remotion preview in Podman. Local capture and render verified, full CI pending.
 
 ## M0 · Foundations
 
