@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:gates": "vitest run --config vitest.integration.config.ts .gate. tenancy previews.integration schema.integration access.integration clocks reconciler usage worker/src/worker.integration stream/events secrets/src/store runtime/secrets runtime/git",
-    "test:plan": "node --test scripts/ci/plan.test.mjs",
+    "test:plan": "node --test \"scripts/ci/*.test.mjs\"",
+    "test:clis": "vitest run --config vitest.clis.config.ts",
     "test:live": "vitest run --config vitest.live.config.ts",
     "build": "pnpm -r build",
     "gate": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:plan && pnpm test && pnpm test:integration && pnpm build"

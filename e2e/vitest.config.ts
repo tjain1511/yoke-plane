@@ -12,7 +12,7 @@ const project = (name: string, groupOrder: number, limits: { maxWorkers?: number
 // a scenario gives them.
 export default defineConfig({
   test: {
-    reporters: ['verbose'],
+    reporters: ['verbose', '../scripts/ci/no-skips.mjs'],
     globalSetup: ['src/support/addresses.ts'],
     testTimeout: 240_000,
     hookTimeout: 60_000,

@@ -156,8 +156,8 @@ describe('installing Antigravity on a machine', () => {
     expect(MACHINE_SETTINGS.harnesses.parse(harnesses)).toEqual(harnesses);
   });
 
-  it('has the same release as the image of the sign-in service', async () => {
-    const image = await readFile('deploy/containers/Containerfile.prod', 'utf8');
+  it.each(['prod', 'harness-live'])('has the same release as the image %s', async (name) => {
+    const image = await readFile(`deploy/containers/Containerfile.${name}`, 'utf8');
     const [version = '', build = ''] = /release=([\d.]+)-(\d+)/.exec(image)?.slice(1) ?? [];
     const release = ANTIGRAVITY_RELEASES[version];
     expect(release?.build).toBe(build);

@@ -35,10 +35,12 @@ test('what everything depends on needs the full set', () => {
     'e2e/gallery/Containerfile',
     '.github/workflows/ci.yml',
     'scripts/ci/map.json',
+    'vitest.config.ts',
+    'e2e/run.sh',
   ]) {
     const result = planFor([path]);
     assert.equal(result.tier, 'full', path);
-    assert.equal(running(result).length, 9);
+    assert.equal(running(result).length, 10);
   }
 });
 
@@ -69,6 +71,35 @@ test('either tier can be asked for', () => {
   assert.match(result.why.join(), /would be full/);
   const uses = workspaces.filter(({ name }) => name !== '@yoke/config');
   for (const { name } of uses) assert.ok(result.jobs.static.args.includes(name), name);
+  const because = planFor(['README.md'], { tier: 'full', because: 'the base branch says so' });
+  assert.deepEqual(because.why, ['the base branch says so']);
+});
+
+test('what decides about a change gets the full set, also when less was asked for', () => {
+  for (const path of [
+    'scripts/ci/plan.mjs',
+    'scripts/ci/no-skips.mjs',
+    '.github/actions/check/action.yml',
+    'vitest.integration.config.ts',
+    'e2e/vitest.config.ts',
+    'e2e/hosted.sh',
+  ]) {
+    assert.equal(planFor([path], { tier: 'affected' }).tier, 'full', path);
+  }
+});
+
+test('the programs of the vendors run for what they go through', () => {
+  const runs = (path) => planFor([path]).jobs.clis.run;
+  for (const path of [
+    'packages/harness-adapters/src/codex/adapter.ts',
+    'packages/harness-adapters/src/skills.live.test.ts',
+    'apps/runtime/src/turn-runner.ts',
+    'apps/sign-in/src/server.ts',
+  ]) {
+    assert.equal(runs(path), true, path);
+  }
+  assert.equal(runs('packages/harness-adapters/src/messages.test.ts'), false);
+  assert.equal(runs('apps/worker/src/loop.ts'), false);
 });
 
 test('a component reaches the web app and its pages, and no service', () => {
@@ -128,7 +159,7 @@ test('every check that runs has a runner, and no other', () => {
 test('the full set runs in parts, a selection in one piece', () => {
   const names = (paths) => runners(planFor(paths)).map(({ name }) => name);
   const full = names(['pnpm-lock.yaml']);
-  assert.ok(full.length <= 12, 'other branches need runners too');
+  assert.ok(full.length <= 13, 'other branches need runners too');
   assert.equal(new Set(full).size, full.length);
   assert.deepEqual(full.filter((name) => name.startsWith('demo')).length, 3);
   assert.ok(names(['apps/web/src/features/connectors/index.ts']).includes('browser'));
@@ -141,13 +172,56 @@ test('the parts of the walk-through are all of its steps', () => {
   assert.deepEqual(WALK_PARTS.join(' ').split(' ').sort(), names.sort());
 });
 
+const scenarios = ['scenarios', 'governance'].flatMap((folder) =>
+  readdirSync(join(ROOT, 'e2e/src', folder)).map((file) => `${folder}/${file}`),
+);
+
+test('every scenario is named in the map, so that a targeted change can reach it', () => {
+  const named = Object.values(map.paths).flatMap(({ e2e }) => (Array.isArray(e2e) ? e2e : []));
+  for (const file of scenarios) {
+    assert.ok(
+      named.some((part) => file.includes(part)),
+      `${file}: add its name to the paths in scripts/ci/map.json that it proves`,
+    );
+  }
+});
+
+test('a change to any workspace runs its tests, and what starts it on the real stack', () => {
+  const REAL = ['e2e', 'browser', 'demo', 'gallery', 'hosted', 'clis'];
+  for (const { folder } of workspaces.filter(({ folder }) => folder !== 'e2e')) {
+    const { tier, jobs } = planFor([`${folder}/src/made-up.ts`]);
+    if (tier === 'full') continue;
+    assert.ok(jobs.static.run && jobs.unit.run, folder);
+    // Only tests use it, and those that do are found by their imports.
+    if (folder === 'packages/testing') continue;
+    assert.ok(
+      REAL.some((name) => jobs[name].run),
+      `${folder}: nothing that starts it runs`,
+    );
+  }
+});
+
+test('whatever the offline stack runs of the adapters reaches scenarios', () => {
+  // Followed through the imports, from the scripted harness and the local provider.
+  const found = new Set();
+  const follow = (path) => {
+    if (found.has(path)) return;
+    found.add(path);
+    const code = readFileSync(join(ROOT, path), 'utf8');
+    for (const [, name] of code.matchAll(/^(?:import|export|\}) (?!type).*?from '(\.[^']+)';$/gm)) {
+      follow(join(path, '..', name));
+    }
+  };
+  follow('packages/harness-adapters/src/fake/adapter.ts');
+  follow('packages/compute-adapters/src/local/adapter.ts');
+  assert.ok(found.size > 20, `followed only ${found.size} files`);
+  for (const path of found) assert.ok(planFor([path]).jobs.e2e.run, `${path} reaches no scenario`);
+});
+
 test('everything that the map names exists', () => {
   const pages = readFileSync(join(ROOT, 'e2e/gallery/app.mjs'), 'utf8').matchAll(/\bname: '([\w-]+)'/g);
   const pageNames = [...pages].map(([, name]) => name);
   const walk = readFileSync(join(ROOT, 'e2e/gallery/walk-through.mjs'), 'utf8');
-  const scenarios = ['scenarios', 'governance'].flatMap((folder) =>
-    readdirSync(join(ROOT, 'e2e/src', folder)).map((file) => `${folder}/${file}`),
-  );
   for (const [path, { demo = [], steps = [], e2e = [] }] of Object.entries(map.paths)) {
     // The rest is not in the image.
     if (/^(apps|packages|deploy|e2e)\//.test(path)) {

@@ -1,7 +1,8 @@
 // Decides which checks a change needs: the affected ones, or the full set.
 //
 //   git diff --name-status --no-renames <base> <head> | node scripts/ci/plan.mjs [--tier auto|affected|full]
-//     [--branches <how many feature branches are merged>] [--format text|json|github]
+//     [--branches <how many feature branches are merged>] [--because <why full was asked for>]
+//     [--format text|json|github]
 //
 // Node only, no packages, so it runs before anything is installed.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -15,21 +16,32 @@ const ROOT = join(import.meta.dirname, '../..');
 export const MAX_FILES = 40;
 export const MAX_WORKSPACES = 3;
 
+/**
+ * What decides about a change: which tests exist, which of them run, and what counts as passed. A change to any of
+ * it gets the full set, whatever was asked for. scripts/ci/judge.sh adds the opinion of the base branch's copy.
+ */
+const JUDGE = [
+  [/^\.github\//, 'the workflow itself'],
+  [/^scripts\/ci\//, 'what chooses and runs the checks'],
+  [/(^|\/)vitest[^/]*\.config\.ts$/, 'which tests run'],
+  [/^e2e\/(run|hosted)\.sh$/, 'what runs the scenarios'],
+];
 /** What can break anything, so that tests of the changed packages alone are not enough. */
 const FULL = [
   [/^packages\/contracts\/(?!.*\.test\.ts$)/, 'the contracts between all parts'],
   [/^packages\/domain\/(?!.*\.test\.ts$)/, 'the rules that all services share'],
   [/^packages\/db\/migrations\//, 'a migration of the database'],
   [/^(pnpm-lock\.yaml|pnpm-workspace\.yaml|(.+\/)?package\.json|\.nvmrc)$/, 'dependencies'],
-  [/(^|\/)(tsconfig[^/]*\.json|vite(st)?[^/]*\.config\.ts|eslint\.config\.js)$/, 'tooling'],
+  [/(^|\/)(tsconfig[^/]*\.json|vite\.config\.ts|eslint\.config\.js)$/, 'tooling'],
   [/^\.(prettierrc|prettierignore|editorconfig|containerignore)$/, 'tooling'],
-  [/^scripts\/(bundle\.mjs|ci\/)/, 'tooling'],
+  [/^scripts\/bundle\.mjs$/, 'tooling'],
   [/(^|\/)(Containerfile[^/]*|compose\.yaml)$|^deploy\/(compose|containers)\//, 'containers'],
-  [/^\.github\//, 'the workflow itself'],
 ];
 const DOCUMENTS = /^docs\/|(^|\/)[^/]+\.md$|^(LICENSE|\.gitignore|\.env[^/]*\.example)$/;
 const CODE = /\.(ts|tsx|js|mjs)$/;
 const TEST = /\.test\.tsx?$/;
+/** What the tests with the real programs of the vendors go through (vitest.clis.config.ts). */
+const WITH_CLIS = /^(apps\/(runtime|sign-in)|packages\/(harness-adapters|testing\/fixtures))\//;
 const IN_WORKSPACE = /^(apps|packages)\//;
 const IN_SOURCES = /^(apps|packages)\/[^/]+\/src\//;
 
@@ -67,19 +79,21 @@ function withDependents(names, workspaces) {
  * `changes` has `{ status, path }` as git prints them. The result has the tier, the reasons, and for each job
  * whether it runs, its arguments and why.
  */
-export function plan({ changes, tier = 'auto', branches = 1, workspaces, map }) {
+export function plan({ changes, tier = 'auto', because, branches = 1, workspaces, map }) {
   const product = unique(changes.map(({ path }) => path)).filter((path) => !DOCUMENTS.test(path));
   const folderOf = (path) => workspaces.find(({ folder }) => path.startsWith(`${folder}/`));
   const touched = unique(
     product.filter((path) => !TEST.test(path)).flatMap((path) => folderOf(path)?.name ?? []),
   ).filter((name) => name !== '@yoke/e2e');
 
-  const forced = [];
-  for (const [pattern, what] of FULL) {
-    const hits = product.filter((path) => pattern.test(path));
-    if (hits.length > 0)
-      forced.push(`${hits[0]}${hits.length > 1 ? ` and ${hits.length - 1} more` : ''}: ${what}`);
-  }
+  const reasons = (patterns) =>
+    patterns.flatMap(([pattern, what]) => {
+      const hits = product.filter((path) => pattern.test(path));
+      if (hits.length === 0) return [];
+      return [`${hits[0]}${hits.length > 1 ? ` and ${hits.length - 1} more` : ''}: ${what}`];
+    });
+  const judge = reasons(JUDGE);
+  const forced = [...judge, ...reasons(FULL)];
   if (product.length > MAX_FILES)
     forced.push(`${product.length} files besides documents, more than ${MAX_FILES}`);
   if (touched.length > MAX_WORKSPACES) {
@@ -87,8 +101,9 @@ export function plan({ changes, tier = 'auto', branches = 1, workspaces, map }) 
   }
   if (branches > 1 && product.length > 0) forced.push(`${branches} feature branches came together`);
 
-  if (tier === 'full' || (tier === 'auto' && forced.length > 0)) {
-    return { tier: 'full', why: tier === 'full' ? ['it was asked for'] : forced, jobs: fullJobs() };
+  if (tier === 'full' || judge.length > 0 || (tier === 'auto' && forced.length > 0)) {
+    const why = tier === 'full' ? [because ?? 'it was asked for'] : forced;
+    return { tier: 'full', why, jobs: fullJobs() };
   }
   const why = [
     product.length === 0
@@ -99,15 +114,17 @@ export function plan({ changes, tier = 'auto', branches = 1, workspaces, map }) 
   return { tier: 'affected', why, jobs: affectedJobs({ changes, product, workspaces, map, folderOf }) };
 }
 
+// The tests of scripts/ci are not here: the Plan job runs them for every change, before anything else.
 const STATIC_PARTS = {
   lint: ['pnpm lint:apps', 'pnpm lint:rest'],
-  types: ['pnpm format:check', 'pnpm test:plan', 'pnpm typecheck'],
+  types: ['pnpm format:check', 'pnpm typecheck'],
 };
 const all = (args = '') => ({ run: true, args, why: 'full set' });
 const fullJobs = () => ({
   static: all([...STATIC_PARTS.lint, ...STATIC_PARTS.types].join(' && ')),
   unit: all('pnpm test'),
   integration: all('pnpm test:integration'),
+  clis: all(),
   build: all('pnpm build'),
   e2e: all(),
   browser: all(),
@@ -180,6 +197,15 @@ function affectedJobs({ changes, product, workspaces, map, folderOf }) {
         )
       : undefined,
     needsDatabase ? `reaches ${services.join(', ')}` : 'reaches no service',
+  );
+
+  const withClis = product.filter(
+    (path) => WITH_CLIS.test(path) && (!TEST.test(path) || path.endsWith('.live.test.ts')),
+  );
+  job(
+    'clis',
+    withClis.length > 0 ? '' : undefined,
+    withClis.length > 0 ? `because of ${withClis[0]}` : 'nothing that runs a harness changed',
   );
 
   const built = tested.some((path) => !TEST.test(path)) ? inOrder.filter(({ builds }) => builds) : [];
@@ -283,6 +309,7 @@ export function runners({ tier, jobs }) {
       ? numbered(INTEGRATION_PARTS).map((part) => ({ args: `${jobs.integration.args} --shard=${part}` }))
       : [whole('integration')],
   );
+  runner('clis', 'Real CLIs, stand-in model', whole('clis'));
   runner('e2e', 'End to end', whole('e2e'));
   inParts(
     'browser',
@@ -318,6 +345,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: {
       tier: { type: 'string', default: 'auto' },
+      because: { type: 'string' },
       branches: { type: 'string', default: '1' },
       format: { type: 'string', default: 'text' },
     },
@@ -333,6 +361,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = plan({
     changes,
     tier: values.tier,
+    because: values.because,
     branches: Number(values.branches),
     workspaces: readWorkspaces(),
     map: readMap(),
