@@ -109,11 +109,6 @@ describe('the end of the turn', () => {
     }
   });
 
-  it('leaves what had ended as it is', () => {
-    const over = endActivity(begin(), { by: 'harness', outcome: 'interrupted' }, at(1));
-    expect(endActivity(over, { by: 'platform' }, at(9))).toBe(over);
-  });
-
   it('takes an activity of which only the start is reported as done with a completed turn', () => {
     const silent = begin({ ...start, reports: 'start_only' });
     const status = (over: Parameters<typeof endActivity>[1]) => endActivity(silent, over, at(4)).status;

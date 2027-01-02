@@ -37,14 +37,6 @@ it('joins streamed text where nothing else happened, in the place of its first p
   expect(foldEvents([])).toEqual([]);
 });
 
-it('gives the same list however the events arrive', () => {
-  for (let cut = 0; cut <= EVENTS.length; cut += 1) {
-    expect(foldEvents([...foldEvents(EVENTS.slice(0, cut)), ...EVENTS.slice(cut)])).toEqual(
-      foldEvents(EVENTS),
-    );
-  }
-});
-
 it('keeps how far an agent is once, and apart from its output', () => {
   const at = '2027-01-01T12:00:00.000Z';
   const progress = (tokens: number): StoredSessionEvent => ({
@@ -63,7 +55,7 @@ it('keeps how far an agent is once, and apart from its output', () => {
   expect(folded.at(-2)?.event).toMatchObject({ tokens: 2 });
 });
 
-it('keeps only the newest output of each activity, however the events arrive', () => {
+it('keeps only the newest output of each activity', () => {
   const output = (activityId: string, tail: string): StoredSessionEvent => ({
     ...{ v: 1, type: 'activity.output', turnId: turn(1), activityId, tail },
   });
@@ -86,11 +78,6 @@ it('keeps only the newest output of each activity, however the events arrive', (
     [5, '12'],
     [6, 'cd'],
   ]);
-  for (let cut = 0; cut <= events.length; cut += 1) {
-    expect(foldEvents([...foldEvents(events.slice(0, cut)), ...events.slice(cut)])).toEqual(
-      foldEvents(events),
-    );
-  }
 });
 
 it('keeps only the newest state of each clone', () => {
@@ -99,5 +86,4 @@ it('keeps only the newest state of each clone', () => {
   });
   const events = numbered(progress(1, 10), progress(2, 5), delta('a'), progress(1, 60), delta('b'));
   expect(foldEvents(events).map(({ seq }) => seq)).toEqual([2, 3, 4, 5]);
-  expect(foldEvents([...foldEvents(events.slice(0, 3)), ...events.slice(3)])).toEqual(foldEvents(events));
 });

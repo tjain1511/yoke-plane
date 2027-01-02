@@ -9,8 +9,10 @@ export const storableText = (text: string): string =>
 
 /** Text for a jsonb column. */
 export const toJson = (value: unknown): string =>
-  JSON.stringify(value ?? null, (_key, item: unknown) =>
-    typeof item === 'string' ? storableText(item) : item,
-  );
+  JSON.stringify(value ?? null, (_key, item: unknown) => {
+    if (typeof item === 'string') return storableText(item);
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.entries(item).map(([key, inside]) => [storableText(key), inside]));
+  });
 
 export const isoOrNull = (date: Date | null): string | null => date?.toISOString() ?? null;

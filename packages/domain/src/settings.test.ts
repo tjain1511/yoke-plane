@@ -86,6 +86,14 @@ describe('resolution', () => {
     });
   });
 
+  it('lets a lock that comes later override a cap that was set below', () => {
+    const organization = layer('organization', { [IDLE]: { value: 1800, locked: true } });
+    const project = layer('project', { [IDLE]: { cap: 60 } });
+    expect(resolved(IDLE, organization, project)).toEqual({
+      ...{ value: 1800, source: 'organization', capped: false, lockedBy: 'organization' },
+    });
+  });
+
   it('locks an inherited value too', () => {
     const organization = layer('organization', { [IDLE]: { locked: true } });
     const project = layer('project', { [IDLE]: { value: 300 } });
@@ -140,6 +148,12 @@ describe('resolution', () => {
     const platform = layer('platform', { [connectors]: { cap: ['ask', 'deny'] } });
     const allows = layer('organization', { [connectors]: { value: 'allow' } });
     expect(resolved(connectors, platform, allows)).toMatchObject({ value: 'deny', capped: true });
+  });
+
+  it('has a value also when a later cap above leaves nothing of the one below', () => {
+    const platform = layer('platform', { [EFFECT]: { cap: ['ask', 'allow'] } });
+    const organization = layer('organization', { [EFFECT]: { cap: ['deny'] } });
+    expect(resolved(EFFECT, platform, organization)).toMatchObject({ value: 'ask', cap: ['ask'] });
   });
 
   it('falls back to the nearest one where the default allows the most', () => {

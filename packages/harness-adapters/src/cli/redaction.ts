@@ -59,22 +59,32 @@ export class SecretFilter {
 
   /** Text that is safe to stream now. An ending that may be the start of a secret is held back. */
   delta(input: string): string {
-    const text = this.text(this.#held + input);
+    const text = this.#held + input;
     let hold = 0;
     for (const secret of this.#secrets) {
       let length = Math.min(secret.length - 1, text.length);
       while (length > hold && !text.endsWith(secret.slice(0, length))) length--;
       hold = Math.max(hold, length);
     }
-    this.#held = text.slice(text.length - hold);
-    return text.slice(0, text.length - hold);
+    const end = this.#wholeSecrets(text, text.length - hold);
+    this.#held = text.slice(end);
+    return this.text(text.slice(0, end));
   }
 
   /** What `delta` still held back, once the message is complete. */
   flush(): string {
-    const held = this.#held;
+    const held = this.text(this.#held);
     this.#held = '';
     return held;
+  }
+
+  /** The last place up to `end` at which a cut goes through no secret. */
+  #wholeSecrets(text: string, end: number): number {
+    for (const secret of this.#secrets) {
+      const at = text.indexOf(secret, Math.max(0, end - secret.length + 1));
+      if (at !== -1 && at < end) return this.#wholeSecrets(text, at);
+    }
+    return end;
   }
 
   #deep(value: unknown): unknown {
