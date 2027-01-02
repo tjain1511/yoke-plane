@@ -96,6 +96,7 @@ export const SESSION_IDS = {
   waking: id('004', 15),
   waiting: id('004', 16),
   cleared: id('004', 17),
+  compacted: id('004', 18),
 } as const;
 export type DemoSessionName = keyof typeof SESSION_IDS;
 
@@ -187,6 +188,9 @@ export function sessions(now: number): Session[] {
       provider: RAILWAY,
       machine: machine(now, { status: 'destroyed', idleDeadlineAt: null, failure: 'idle_no_pause' }),
     }),
+    session('compacted', 'Split the settings page', -70 * MINUTE, {
+      machine: machine(now, { status: 'destroyed', idleDeadlineAt: null }),
+    }),
     session('archived', 'Rename the billing module', -9 * DAY, {
       status: 'archived',
       machine: machine(now, { status: 'destroyed', idleDeadlineAt: null }),
@@ -254,6 +258,10 @@ const HISTORY: Record<DemoSessionName, readonly (readonly [Message['role'], stri
     ['user', 'Move the import to the new parser, and keep the old one as a fallback.'],
     ['assistant', 'Done, in `src/import/parser.ts`. The old one is used when the new one fails.'],
   ],
+  compacted: [
+    ['user', 'Split the settings page into one file for each section.'],
+    ['assistant', 'Done for the first four sections. The tests pass.'],
+  ],
   broken: [['user', 'Move the jobs of the queue to the new schema.']],
   onboarding: [
     ['user', 'Draft a guide for somebody who joins the platform team.'],
@@ -263,6 +271,13 @@ const HISTORY: Record<DemoSessionName, readonly (readonly [Message['role'], stri
 };
 
 export const TURN_ID = id('006', 1);
+
+const COMPACTED = [
+  'The person wants **one file for each section** of the settings page.',
+  '',
+  '- Done: `general.tsx`, `members.tsx`, `budgets.tsx`, `audit.tsx`',
+  '- Left: `apps/web/src/features/settings/sections/a-section-with-a-rather-long-name-that-must-wrap.tsx`',
+].join('\n');
 
 /** What each turn of the demo uses, with an API key. */
 export const TURN_COST: TurnCost = {
@@ -413,6 +428,18 @@ const RECORDED: Partial<Record<DemoSessionName, (now: number) => StoredSessionEv
       type: 'machine.status',
       machine: machine(now, { status: 'destroyed', idleDeadlineAt: null, failure: 'idle_no_pause' }),
     },
+  ],
+  // Asked for, by a harness that says nothing about it, and by itself with everything.
+  compacted: (now) => [
+    {
+      ...{ v: 1, type: 'conversation.compacted', turnId: TURN_ID, trigger: 'manual' },
+      ...{ summary: null, tokensBefore: null, tokensAfter: null },
+    },
+    {
+      ...{ v: 1, type: 'conversation.compacted', turnId: TURN_ID, trigger: 'auto' },
+      ...{ summary: COMPACTED, tokensBefore: 180_000, tokensAfter: 6_000 },
+    },
+    { v: 1, type: 'machine.status', machine: machine(now, { status: 'destroyed', idleDeadlineAt: null }) },
   ],
   paused: (now) => [
     { v: 1, type: 'machine.status', machine: machine(now, { status: 'paused', idleDeadlineAt: null }) },

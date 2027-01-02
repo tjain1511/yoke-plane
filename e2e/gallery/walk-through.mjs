@@ -9,6 +9,7 @@ import {
   acceptTokens,
   addMarkerConnector,
   button,
+  call,
   chooseAgent,
   chooseMode,
   content,
@@ -27,6 +28,7 @@ import {
   WEB_URL,
 } from './real-browser.mjs';
 import { caretDrift, typeMarkdown } from './caret.mjs';
+import { noteOnProvider, recentFeatures, renameConnector, valuesInTerminal } from './recent-features.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 
 const TOOL = '/tool github create_issue {"title":"x"}';
@@ -180,13 +182,20 @@ const chosen = (process.env.WALK_STEPS ?? '').split(' ').filter(Boolean);
 
 const STEPS = {
   'first-seconds': ({ browser }) => logoFromTheStart(browser),
-  chat: ({ browser, admin, member }) => chat(browser, admin, member),
+  chat: async ({ browser, admin, member }) => {
+    await chat(browser, admin, member);
+    await recentFeatures(browser, admin);
+  },
   desktop: ({ member }) => desktopOfMachine(member),
   connectors: async ({ admin, member }) => {
     await connectors(admin, member);
+    await renameConnector(admin, member);
     await signInToConnector(admin, member);
   },
-  secrets: ({ admin, member }) => secrets(admin, member),
+  secrets: async ({ admin, member }) => {
+    await secrets(admin, member);
+    await valuesInTerminal(member);
+  },
   governance: ({ admin, member }) => governance(admin, member),
   costs: ({ admin, member }) => costs(admin, member),
   repositories: ({ admin, member }) => repositories(admin, member),
@@ -760,26 +769,6 @@ async function secrets(admin, member) {
   done('the member took it away, and the next turn does not have it');
 }
 
-/** Asks the api as the person who is signed in, for what no page is about here. */
-const call = (page, method, path, body) =>
-  page.evaluate(
-    async ([method, path, body]) => {
-      const { csrfToken } = await (await fetch('/api/v1/me')).json();
-      const response = await fetch(`/api/v1/orgs/acme${path}`, {
-        method,
-        headers: {
-          'content-type': 'application/json',
-          'x-csrf-token': csrfToken,
-          'idempotency-key': globalThis.crypto.randomUUID(),
-        },
-        ...(body && { body: JSON.stringify(body) }),
-      });
-      if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
-      return response.status === 204 ? null : response.json();
-    },
-    [method, path, body],
-  );
-
 /** A member connects an account of a git host and works in a private repository, also on another machine. */
 async function repositories(admin, member) {
   await member.goto(`${WEB_URL}/o/acme/settings/git`);
@@ -906,11 +895,12 @@ async function repositories(admin, member) {
   for (const action of ['validate', 'enable']) {
     await call(admin, 'POST', `/provider-profiles/${id}/${action}`, { version: 1 });
   }
-  // The page keeps the list of providers for a few seconds.
-  await member.reload();
+  // Loads the page again, which keeps the list of providers for a few seconds.
+  const note = await noteOnProvider(admin, member, { id, name: 'second' });
   await sessionMenu(member).click();
   await member.getByRole('menuitem', { name: 'Move to another provider' }).click();
   const moving = member.getByRole('dialog', { name: 'Move to another provider' });
+  await moving.getByText(note).waitFor();
   await moving.getByRole('radio', { name: /second/ }).click();
   await look(member, 'm9-real-move', '[role=dialog]');
   await button(moving, 'Move session').click();

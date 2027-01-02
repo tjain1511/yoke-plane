@@ -129,6 +129,8 @@ export function accessRoute(
   }
   if (method === 'GET') {
     const offer = { available: refusal === null, refusal };
+    // For a picture of a port whose server stopped.
+    const isStopped = sessionStorage.getItem('yoke-demo-server-stopped') !== null;
     return Response.json({
       terminal: offer,
       port: offer,
@@ -142,9 +144,9 @@ export function accessRoute(
       desktop: { ...offer, mayDrive: refusal === null, watchFirst: false },
       allowedPorts: ['1-65535'],
       publicPages: true,
-      listening: refusal ? [] : [{ port: 5173, process: 'node' }],
+      listening: refusal || isStopped ? [] : [{ port: 5173, process: 'node' }],
       sshServer: DEMO_SSH,
-      grants: refusal ? [] : pages,
+      grants: refusal ? [] : isStopped ? pages.map((page) => ({ ...page, listens: false })) : pages,
     } satisfies AccessState);
   }
   if (method === 'PATCH') {

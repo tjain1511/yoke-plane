@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-02. One section says how the product is now. The evidence log below it keeps what was measured, and when._
 
+## Flows of the newest features in tests (2027-01-02)
+
+What a person does with compacting, deleting, renaming a connector, notes on providers, ports, values on the machine and the servers of plugins is tested from start to end, with the scripted harness and the local provider: three scenarios (`compaction`, `sessions-delete`, `connectors-rename`), steps in the browser walk-through (`e2e/gallery/recent-features.mjs`) and eight demo pages (`e2e/gallery/recent-pages.mjs`). Each scenario and each group of steps was seen to fail with a fault in the product. Not covered: the same with real providers and models, and a harness that takes no instructions for compacting, which only the tests of the api and the web app refuse, since a stack with only the scripted harness has none.
+
 ## Checks in CI (2027-01-02)
 
 Every test runs in CI or is listed as needing an account, and CI fails when one skips itself ([testing.md](../development/testing.md#checks-in-github-actions)). New: a guard for the order of migrations and an upgrade test with rows, a job with the real Claude Code, Codex and Antigravity and a stand-in for the model, a map that reaches every scenario, and a plan that the base branch's copy can only enlarge. Verified in GitHub Actions: each guard fails on a deliberate violation (a migration with a low number, one that was changed, a test that no job runs, `.only`, a Dex that is not there, a plan that was made smaller), and the full set is green. The job with the real CLIs has 156 tests and takes 5 to 6 minutes beside the others, so the whole takes 8 minutes as before (run 53338443912). Not verified: a pull request, and the first run on `develop`. Limitations: GitHub runs the workflow of the branch, so only a branch protection would keep a change from leaving out a job; the base images and the Debian packages beside the CLIs are pinned by tag and by release, not by digest. Next: M25-02 to M25-04.
