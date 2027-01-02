@@ -26,11 +26,13 @@ export interface RenameDialogProps {
   onEdit: () => void;
   onRename: (name: string) => void;
   onClose: () => void;
+  /** For one opened from a menu, which is gone by then. Called once the dialog is gone too. */
+  onFocusBack?: (() => void) | undefined;
 }
 
 /** Open while it is rendered. */
 export function RenameDialog(props: RenameDialogProps) {
-  const { name: current, limit, children, isPending, error, onEdit, onRename, onClose } = props;
+  const { name: current, limit, children, isPending, error, onEdit, onRename, onClose, onFocusBack } = props;
   const [name, setName] = useState(current);
   const [empty, setEmpty] = useState(false);
   const problem = empty ? 'Enter a name.' : error !== null ? sentence(errorMessage(error)) : undefined;
@@ -41,7 +43,14 @@ export function RenameDialog(props: RenameDialogProps) {
         if (!isOpen) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        {...(onFocusBack && {
+          onCloseAutoFocus: (event: Event) => {
+            event.preventDefault();
+            onFocusBack();
+          },
+        })}
+      >
         <DialogHeader>
           <DialogTitle>Rename {current}</DialogTitle>
           <DialogDescription>{children}</DialogDescription>

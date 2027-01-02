@@ -763,11 +763,20 @@ export function useCreateConnector(org: string) {
 
 export function useUpdateConnector(org: string, connectorId: string) {
   const { api } = useServices();
+  const queryClient = useQueryClient();
+  const store = useStoreConnector(org);
   return useMutation({
     mutationFn: (change: UpdateConnector) => api.updateConnector(org, connectorId, change),
     // One after the other, so that the last choice is the one that stays.
     scope: { id: `connector-${connectorId}` },
-    onSuccess: useStoreConnector(org),
+    onSuccess: (connector) => {
+      store(connector);
+      // Sessions show its name and status too.
+      void queryClient.invalidateQueries({
+        queryKey: ['org', org, 'session'],
+        predicate: ({ queryKey }) => queryKey[4] === 'connectors',
+      });
+    },
   });
 }
 

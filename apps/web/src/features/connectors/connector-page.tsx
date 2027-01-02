@@ -31,6 +31,7 @@ import { ToolsCard } from './connector-tools.tsx';
 import { SCOPE_NAMES } from './connectors.ts';
 import { HarnessSignInCard } from './harness-sign-in.tsx';
 import { ClientCard } from './oauth-client.tsx';
+import { RenameConnectorDialog } from './rename-connector.tsx';
 
 export function ConnectorPage() {
   useDocumentTitle('Connector');
@@ -153,7 +154,7 @@ function aboutFacts(connector: ConnectorDetail, slug: string): Fact[] {
 function Connector({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
   const update = useUpdateConnector(slug, connector.id);
-  const [open, setOpen] = useState<'disable' | 'delete' | null>(null);
+  const [open, setOpen] = useState<'rename' | 'disable' | 'delete' | null>(null);
   const { displayName, scope, status, manageable, auth, plugin, harnesses } = connector;
   const disabled = status === 'disabled';
   const close = () => {
@@ -175,6 +176,18 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
             : scope === 'personal'
               ? 'Only you can use this connector.'
               : 'Every member can use this connector.') + (manageable ? '' : ' Administrators manage it.')
+        }
+        actions={
+          manageable && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setOpen('rename');
+              }}
+            >
+              Rename
+            </Button>
+          )
         }
         action={
           manageable &&
@@ -242,6 +255,7 @@ function Connector({ connector }: { connector: ConnectorDetail }) {
           />
         )}
       </div>
+      {open === 'rename' && <RenameConnectorDialog connector={connector} onClose={close} />}
       {open === 'disable' && (
         <ConfirmDialog
           title={`Disable ${displayName}?`}
