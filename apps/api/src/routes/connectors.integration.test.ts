@@ -209,6 +209,55 @@ describe('the catalogue', () => {
   });
 });
 
+describe('a new name', () => {
+  it('is for people: rules, credentials and sessions stay, and so does what agents call it', async () => {
+    const made = await create(admin, { displayName: 'tracker-2' });
+    await discover(made.id, { read: {}, wipe: {} });
+    await ask(member, 'PUT', `/connectors/${made.id}/credential`, { credential: `${MARK}-rename` });
+    for (const [browser, rule] of [
+      [admin, { level: 'connector', tool: 'wipe', effect: 'deny', locked: true }],
+      [member, { level: 'user', tool: 'read', effect: 'allow' }],
+    ] as const) {
+      expect(await outcome(browser, 'PUT', `/connectors/${made.id}/tool-rules`, rule)).toBe('ok');
+    }
+    const session = await api.createSession(member, { connectorIds: [made.id] });
+    const seen = async () => ConnectorDetail.parse((await ask(member, 'GET', `/connectors/${made.id}`)).body);
+    const before = await seen();
+
+    const renamed = await ask(admin, 'PATCH', `/connectors/${made.id}`, { displayName: '  Issue tracker ' });
+    expect(renamed.body).toMatchObject({ name: made.name, displayName: 'Issue tracker' });
+    expect(await seen()).toEqual({ ...before, displayName: 'Issue tracker' });
+    expect(before).toMatchObject({ needsCredential: false });
+    expect(
+      (await ask<{ items: SessionConnectorView[] }>(member, 'GET', `/sessions/${session.id}/connectors`)).body
+        .items,
+    ).toMatchObject([{ id: made.id, name: made.name, displayName: 'Issue tracker', needsCredential: false }]);
+
+    // The same name again is no change.
+    await ask(admin, 'PATCH', `/connectors/${made.id}`, { displayName: 'Issue tracker' });
+    const about = (await api.audit()).filter(({ detail }) =>
+      JSON.stringify(detail).includes('Issue tracker'),
+    );
+    expect(about).toMatchObject([
+      { action: 'connector.rename', detail: { from: 'tracker-2', to: 'Issue tracker' } },
+    ]);
+  });
+
+  it('follows the rules of the first one, and never touches the short name', async () => {
+    const { id, name } = await create(member, { scope: 'personal' });
+    const patch = (body: object, browser = member) => outcome(browser, 'PATCH', `/connectors/${id}`, body);
+    for (const displayName of ['', '   ', 'x'.repeat(121), null]) {
+      expect(await patch({ displayName })).toBe('400 validation_failed');
+    }
+    expect(await patch({ name: 'other' })).toBe('400 validation_failed');
+    // As when it is added: the short name tells two with one name apart.
+    const { displayName } = await create(member, { scope: 'personal', displayName: 'Taken' });
+    expect(await patch({ displayName })).toBe('ok');
+    expect(await patch({ displayName: 'Theirs' }, admin)).toBe('404 not_found');
+    expect((await ask(member, 'GET', `/connectors/${id}`)).body).toMatchObject({ name, displayName });
+  });
+});
+
 describe('credentials', () => {
   it('belong to one user each, and only their fingerprint is shown', async () => {
     const { id } = await create(admin);

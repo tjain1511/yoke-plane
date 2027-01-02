@@ -178,7 +178,10 @@ export const CreateConnector = z
   });
 export type CreateConnector = z.infer<typeof CreateConnector>;
 
-/** Address, command and sign-in are fixed: a change would send stored credentials elsewhere. */
+/**
+ * Address, command and sign-in are fixed: a change would send stored credentials elsewhere. So is `name`,
+ * which the agent, turns that run and past calls know the connector by. People rename `displayName`.
+ */
 export const UpdateConnector = z.strictObject({
   displayName: common.displayName.optional(),
   status: ConnectorStatus.optional(),

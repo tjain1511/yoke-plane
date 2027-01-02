@@ -378,6 +378,8 @@ A connector is an MCP server, reached over Streamable HTTP or run as a command (
 
 Choose the connectors of a session below the message when you start it, or later under **Connectors** in the panel of the session, to the right of the chat. The rules for each tool (allow, ask, deny) are on the page of the connector.
 
+**Rename** is on its page and in the menu of its row in the list, for whoever may change it. It changes the name that people see. The short name, with which agents call the tools, stays as it was when the connector was added, so sign-ins, rules, sessions and running turns go on ([decision 0012](../architecture/decisions/0012-connector-gateway.md#amendment-of-2027-01-02-two-names-and-only-one-of-them-changes)). Over the API it is `PATCH …/connectors/<id>` with `displayName`.
+
 The same over the API: register at `/api/v1/orgs/<org>/connectors`, `PUT …/credential`, `POST …/refresh`, then name it in `connectorIds` of a session.
 
 The agent sees one MCP server called `yoke`, the gateway, with tools named `<connector>__<tool>`. The gateway checks access and policy for every call, asks for approval, and adds the credential of the session's owner. The machine never gets that credential.

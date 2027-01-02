@@ -42,7 +42,7 @@ Afterwards remove the server from the program on that machine, without signing o
 
 ## What is different from other connectors
 
-- Its tools have the same rules, and ask by default. They are called by the name of the connector.
+- Its tools have the same rules, and ask by default. They are called by the short name of the connector, which stays when you rename it. A new name keeps your sign-in and your rules.
 - Calls do not pass the gateway. The audit log has them as the harness reports them.
 - The agent on your machine could read the access. It ends after a while, and machines never get what renews it.
 - **Sign out** deletes what is stored here. The server is not told: to end it there at once, remove the program among the connected apps of your account.

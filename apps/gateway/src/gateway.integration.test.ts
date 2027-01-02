@@ -508,6 +508,26 @@ describe('permission modes', () => {
     await anew.result;
   });
 
+  it('a new name of the connector changes nothing for a turn that runs, or for its answers', async () => {
+    const one = await personal();
+    const rename = (displayName: string) =>
+      member.call('PATCH', `${ORG}/connectors/${one.id}`, { displayName });
+    const auto = await turn(member, [one.id], 'auto');
+    const tools = await toolNames(auto.client);
+    const first = await question(auto, one.whoami);
+    expect((await rename('Renamed while it asks')).status).toBe(200);
+    await answer(auto.session.id, first.approval, { decision: 'allow', remember: 'session' });
+    expect(await first.result).toBe('srv:member:m');
+    expect((await rename('Renamed once more')).status).toBe(200);
+    expect(await call(auto.client, one.whoami)).toBe('srv:member:m');
+    expect(await toolNames(auto.client)).toEqual(tools);
+
+    await gateway.setRule(member, one.id, { level: 'connector', tool: 'whoami_marker', effect: 'deny' });
+    await rename('Renamed with a rule');
+    const next = await turn(member, [one.id], 'auto');
+    expect(await call(next.client, one.whoami)).toMatch(/^ERROR/);
+  });
+
   it('a lock that comes later beats an answer for the session, and cannot be answered away', async () => {
     const one = await connector({ policy: asking });
     const auto = await turn(member, [one.id], 'auto');

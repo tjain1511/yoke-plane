@@ -181,7 +181,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
     '/connectors/:connectorId',
     tenant(async (call) => {
       const connector = await manageableConnector(call);
-      const { status, ...patch } = parse(UpdateConnector, call.request.body);
+      const { status, displayName, ...patch } = parse(UpdateConnector, call.request.body);
       if (patch.credentialMode === 'shared' && connector.ownerUserId !== null) {
         throw new ApiError('validation_failed', 'only connectors of the organization can share a credential');
       }
@@ -190,8 +190,12 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
       }
       const disabledAt =
         status === undefined ? undefined : status === 'active' ? null : (connector.disabledAt ?? call.now);
-      await updateConnector(call.trx, call.ctx, connector.id, { ...patch, disabledAt });
-      await audit(call, 'update', connector.id, { ...patch, ...(status && { status }) });
+      await updateConnector(call.trx, call.ctx, connector.id, { ...patch, displayName, disabledAt });
+      if (displayName !== undefined && displayName !== connector.displayName) {
+        await audit(call, 'rename', connector.id, { from: connector.displayName, to: displayName });
+      }
+      const changes = { ...patch, ...(status && { status }) };
+      if (Object.keys(changes).length > 0) await audit(call, 'update', connector.id, changes);
       return detailOf(call, connector.id);
     }),
   );

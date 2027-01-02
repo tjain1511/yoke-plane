@@ -224,6 +224,31 @@ describe('a connector that the harness connects to', () => {
     ]);
   });
 
+  it('keeps its sign-in, its answers and its sessions under a new name', async () => {
+    const made = await create(member);
+    await signIn(member, made);
+    const { turn, given } = await start([made.id]);
+    const remembered = await turn(call(made.name), { decision: 'allow', remember: 'session' });
+    expect(remembered.results).toMatchObject([answered]);
+
+    const path = `/connectors/${made.id}`;
+    const renamed = await ask<ConnectorDetail>(member, 'PATCH', path, { displayName: 'Drawings' });
+    expect(renamed).toMatchObject({
+      ...{ name: made.name, displayName: 'Drawings', needsCredential: false },
+      harnesses: [{ status: 'signed_in' }],
+    });
+    expect(await given()).toMatchObject([{ id: made.id, displayName: 'Drawings', needsCredential: false }]);
+    const after = await turn(call(made.name));
+    expect(after.asked).toBeUndefined();
+    expect(after.results).toMatchObject([answered]);
+
+    // What the conversation says from now on has the new name.
+    server.revokeAll();
+    expect((await turn(call(made.name))).availability).toMatchObject([
+      { resource: { id: made.id, name: 'Drawings' }, problem: { code: 'sign_in_required' } },
+    ]);
+  });
+
   it('never renews a sign-in twice, however many sessions want it', async () => {
     const made = await create(member);
     await signIn(member, made);
