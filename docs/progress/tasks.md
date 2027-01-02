@@ -291,3 +291,7 @@ Owner's request of 2026-12-30. Decisions 0035 and 0036.
 ## M23 · Deleting sessions
 
 - M23-01 · review · Delete one session or many for good: gone for everybody at once, the machine before the content, usage and the audit log stay, for the owner and for admins. Decision 0056 — tests of the database, the api, the worker with a provider that fails, and component tests. Missing: a deletion with a real provider
+
+## M24 · Connections on the whole machine
+
+- M24-01 · review · The values of connections on the whole machine of a session, renewed and taken away while it runs, and `GITHUB_TOKEN` from the owner's GitHub connection by default, both with settings that can be locked. Decision 0057 (owner's request of 2027-01-02) — tests of the domain, the database, the api, the runtime with real bash, zsh and git, the worker, gate 3, component tests, and scenarios over SSH and in a terminal on the local provider. Missing: a real AWS sign-in, a real GitHub token with `gh` and a private package, an editor over SSH, and machines of Daytona, AWS EC2 and Railway

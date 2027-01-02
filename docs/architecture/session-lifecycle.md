@@ -171,6 +171,8 @@ sequenceDiagram
 
 `POST …/sessions/:id/machine/pause` pauses a running machine now. It is refused while a turn is queued or anything runs (`session_busy`), and where the provider cannot pause (`not_supported_by_machine`).
 
+Before the provider is asked to pause, the runtime takes the values of the session off the machine, because the provider may write its memory to a disk. The worker waits up to five seconds for that. After a wake they are given again ([0057](decisions/0057-values-on-the-whole-machine.md)).
+
 | Provider | Pause keeps | What can be done later |
 | --- | --- | --- |
 | Local, Daytona | Memory and disk | Wake |

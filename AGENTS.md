@@ -33,7 +33,7 @@ assets/      the logo and its sources
 - **Database first.** Write intent before any external call. Every job is idempotent and keyed.
 - **The controller owns both clocks.** Never rely on a provider's idle or lifetime timer.
 - **Adapters stay thin.** Harness-specific behaviour only in `packages/harness-adapters`; provider-specific only in `packages/compute-adapters`. No per-connector code.
-- **Secrets are references.** Resolve per turn, inject into a minimal environment, never at machine creation, never log.
+- **Secrets are references.** Resolve them while the machine runs, for its turns and, unless `secrets.availability` says `turn`, for the whole machine ([0057](docs/architecture/decisions/0057-values-on-the-whole-machine.md)). On the machine only in memory, never at machine creation, gone before it sleeps, never log.
 - **Offline path stays green.** The fake harness, local provider and local identity provider must run the whole product with no cloud account.
 - State transitions go through `packages/domain` functions. No service sets a status column directly.
 

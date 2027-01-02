@@ -1,6 +1,6 @@
 # 0017 · Secret sources read for every turn, and an endpoint in the machine
 
-**Status:** accepted · 2026-12-29 · builds on [0011](0011-envelope-encrypted-secret-store.md) · extended by [0042](0042-connections.md)
+**Status:** accepted · 2026-12-29 · builds on [0011](0011-envelope-encrypted-secret-store.md) · extended by [0042](0042-connections.md) · amended by [0057](0057-values-on-the-whole-machine.md)
 
 **Context.** Sessions need credentials of the applications they work on: a value somebody typed in, a secret in Vault, short-lived keys of an AWS role. They are set up once and used by many sessions. The environment of a machine is fixed when the machine is made, and a machine that slept for a day would wake with keys that ended long ago. A turn can also run for longer than the keys it began with.
 
