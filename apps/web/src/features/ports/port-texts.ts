@@ -1,4 +1,4 @@
-import type { AccessEndReason, AccessRefusal } from '@yoke/contracts';
+import type { AccessEndReason, AccessGrant, AccessRefusal } from '@yoke/contracts';
 
 /** Why a page is gone from the list. */
 export const PAGE_ENDS: Record<AccessEndReason, string> = {
@@ -17,7 +17,16 @@ export const PAGE_ENDS: Record<AccessEndReason, string> = {
   machine_unreachable: 'The machine could not be reached.',
   refused_by_machine: 'The machine refused it.',
   platform_unavailable: 'The platform was interrupted. Open it again.',
+  server_stopped: 'Nothing listens on it any more.',
 };
+
+/** A page that came with a server goes with it, and nobody has to be told. */
+export const goesQuietly = ({ followsServer }: AccessGrant, reason: AccessEndReason | null): boolean =>
+  followsServer &&
+  (reason === 'server_stopped' ||
+    reason === 'machine_paused' ||
+    reason === 'machine_stopped' ||
+    reason === 'session_ended');
 
 /** Why no port can be opened now. Null: it is not for this person, so nothing is shown. */
 export const PAGE_REFUSALS: Record<AccessRefusal, string | null> = {

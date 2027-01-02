@@ -76,6 +76,8 @@ export const AccessEndReason = z.enum([
   'refused_by_machine',
   /** The platform could not check any more whether the access is still allowed, or is restarting. */
   'platform_unavailable',
+  /** The server that a page was opened for stopped listening, and did not come back in time. */
+  'server_stopped',
 ]);
 export type AccessEndReason = z.infer<typeof AccessEndReason>;
 
@@ -114,6 +116,11 @@ export const OpenPage = z.strictObject({
   label: PageLabel.optional(),
   /** For everybody who has the address. Otherwise for signed-in people who could open it themselves. */
   public: z.boolean().optional(),
+  /**
+   * For a server that was found on the machine: the page ends by itself soon after the server does. Without
+   * it the page stays until somebody closes it.
+   */
+  followsServer: z.boolean().optional(),
 });
 export type OpenPage = z.infer<typeof OpenPage>;
 export const ChangePage = z.strictObject({ public: z.boolean() });
@@ -152,6 +159,10 @@ export const AccessGrant = z.object({
   address: z.url().nullable(),
   /** A page that everybody with the address can see. */
   public: z.boolean(),
+  /** A page that ends by itself once its server is gone for good. */
+  followsServer: z.boolean(),
+  /** Whether something listens on the port of a page now. Null: the machine cannot tell, or it is no page. */
+  listens: z.boolean().nullable(),
   /** Null for everything but SSH. */
   ssh: SshLogin.nullable(),
   userId: Id,

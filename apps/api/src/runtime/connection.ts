@@ -424,7 +424,7 @@ export class RuntimeConnection {
     }
 
     if (frame.data.type === 'machine.report') {
-      await ingestMachineReport(this.#deps.db, this.#binding, frame.data);
+      await ingestMachineReport(this.#deps.db, this.#binding, frame.data, this.#deps.clock.now());
       return;
     }
 
@@ -618,9 +618,10 @@ export class RuntimeConnection {
       const { tokenId, ...binding } = consumed;
       await setTenant(trx, binding);
       await lockSession(trx, binding, binding.sessionId);
-      const { machine } = await markRuntimeConnected(trx, binding, now);
+      const { machine, connected } = await markRuntimeConnected(trx, binding, now);
       const abilities = { access: hello.access ?? [], workspace: hello.workspace ?? null };
-      await updateMachine(trx, binding, machine.id, abilities);
+      // What listened before a pause may be gone. The runtime reports what is there right after this.
+      await updateMachine(trx, binding, machine.id, { ...abilities, ...(connected && { listening: [] }) });
       const expiresAt = new Date(
         Math.min(machine.lifetimeDeadlineAt.getTime(), now.getTime() + RESUME_TOKEN_MAX_MS),
       );

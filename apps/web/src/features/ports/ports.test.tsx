@@ -47,6 +47,8 @@ const grant = (changes: Partial<AccessGrant> = {}): AccessGrant => ({
   openedHere: true,
   address: ADDRESS,
   public: false,
+  followsServer: false,
+  listens: true,
   ssh: null,
   ...changes,
 });
@@ -84,8 +86,8 @@ async function openPanel({
   await screen.findByRole('heading', { level: 1, name: session.title });
   app.streams.at(-1)?.open();
   app.streams.at(-1)?.send(snapshotOf([], { session }));
-  const has = (open: AccessGrant[]) => {
-    state = { ...state, grants: open };
+  const has = (open: AccessGrant[], listening = state.listening) => {
+    state = { ...state, grants: open, listening };
   };
   await openTab('Access');
   const show = () => screen.findByRole('region', { name: 'Ports' });
@@ -199,6 +201,62 @@ describe('open ports', () => {
   });
 });
 
+describe('a port whose server stopped', () => {
+  const served = grant({ label: null, followsServer: true });
+  const stopped = { ...served, listens: false };
+  const PAGE = `GET ${path}/access/${served.id}`;
+  const tab = () => screen.getByRole('tab', { name: /^Access/ });
+
+  it('says so instead of leading there, and then leaves without a reload or a word', async () => {
+    const { server, has, show, streams } = await openPanel({
+      ...{ grants: [served], listening: [{ port: 3000, process: 'node' }] },
+    });
+    const panel = await show();
+    expect(await within(panel).findByRole('link', { name: /^Port 3000/ })).toBeInTheDocument();
+    expect(tab()).toHaveTextContent('1 way in is open');
+    server.on(PAGE, () => Response.json({ ...stopped, endReason: 'server_stopped' }));
+    has([stopped], []);
+    streams.at(-1)?.send({ v: 1, type: 'ports.changed', listening: [], opened: [] });
+    expect(await within(panel).findByText(/Not listening/)).toBeInTheDocument();
+    expect(within(panel).getByText('Port 3000')).toBeInTheDocument();
+    expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
+    expect(tab()).not.toHaveTextContent('open');
+    has([]);
+    await within(panel).findByText(/^No port is open/, undefined, { timeout: 5_000 });
+    await waitFor(() => {
+      expect(server.callsTo(PAGE)).toHaveLength(1);
+    });
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
+  }, 10_000);
+
+  it('stays when somebody opened it by its number, and its link says what it is', async () => {
+    const { user, show, container } = await openPanel({ grants: [grant({ listens: false })] });
+    const panel = await show();
+    const link = await within(panel).findByRole('link', { name: /^Preview .*Nothing listens on it now/ });
+    expect(link).toHaveAttribute('href', ADDRESS);
+    expect(within(panel).getByText(/Not listening/)).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(within(panel).getByRole('button', { name: 'More for Preview (port 3000)' }));
+    await screen.findByRole('menuitem', { name: /QR code/ });
+    expect(screen.queryByRole('menuitem', { name: /public/ })).not.toBeInTheDocument();
+  });
+
+  it('is not there while the machine does not run, whatever the last answer was', async () => {
+    const { show, streams } = await openPanel({
+      ...{ grants: [served, grant({ id: '00000000-0000-4000-8000-000000000079', port: 4000 })] },
+      listening: [{ port: 5173, process: 'node' }],
+    });
+    const panel = await show();
+    await within(panel).findByRole('link', { name: /^Port 3000/ });
+    const paused = machine(now, { status: 'paused' });
+    streams.at(-1)?.send({ v: 1, type: 'machine.status', machine: paused });
+    await waitFor(() => {
+      expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
+    });
+    expect(within(panel).queryByText(/Port \d/)).not.toBeInTheDocument();
+  });
+});
+
 describe('ports that the machine reports', () => {
   const listening = [
     { port: 5173, process: 'node' },
@@ -243,7 +301,7 @@ describe('ports that the machine reports', () => {
     );
     // Before the answer came, or the browser would block it.
     expect(open).toHaveBeenCalledWith('about:blank', '_blank');
-    expect(server.callsTo(OPEN)[0]?.body).toEqual({ port: 5173 });
+    expect(server.callsTo(OPEN)[0]?.body).toEqual({ port: 5173, followsServer: true });
     expect(await within(panel).findByRole('link', { name: /^Port 5173/ })).toBeInTheDocument();
     expect(within(panel).getByText(/· node/)).toBeInTheDocument();
   });

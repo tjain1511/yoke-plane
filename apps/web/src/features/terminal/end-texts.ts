@@ -55,6 +55,8 @@ export const END_TEXTS: Record<AccessEndReason, EndText> = {
     title: 'The machine could not open a terminal',
     explanation: 'Its image may lack a program that terminals need.',
   },
+  // Of pages only.
+  server_stopped: { title: 'The server stopped', explanation: 'Start it again to go on.' },
   platform_unavailable: {
     title: 'The connection to the platform was interrupted',
     explanation: 'Try again in a moment.',

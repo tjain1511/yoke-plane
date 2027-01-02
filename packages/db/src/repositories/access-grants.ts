@@ -42,6 +42,10 @@ export interface StoredGrant {
   /** Of a page: the first part of its host name. */
   pageName: string | null;
   isPublic: boolean;
+  /** Of a page: it ends with the server that it was opened for. */
+  followsServer: boolean;
+  /** Of a page: since when nothing listens on its port. */
+  serverGoneAt: Date | null;
   /** The page or the SSH grant that this is one connection of. */
   parentGrantId: string | null;
   createdAt: Date;
@@ -68,6 +72,8 @@ const toGrant = (row: Selectable<Database['access_grants']>): StoredGrant => ({
   label: row.label,
   pageName: row.page_name,
   isPublic: row.is_public,
+  followsServer: row.follows_server,
+  serverGoneAt: row.server_gone_at,
   parentGrantId: row.page_grant_id,
   createdAt: row.created_at,
   expiresAt: row.expires_at,
@@ -85,8 +91,15 @@ export const toAccessGrant = (
     user,
     webSessionId,
     address,
+    listens,
     ssh,
-  }: { user: UserRef | null; webSessionId: string; address: string | null; ssh: SshLogin | null },
+  }: {
+    user: UserRef | null;
+    webSessionId: string;
+    address: string | null;
+    listens: boolean | null;
+    ssh: SshLogin | null;
+  },
 ): AccessGrant => ({
   id: grant.id,
   sessionId: grant.sessionId,
@@ -98,6 +111,8 @@ export const toAccessGrant = (
   label: grant.label,
   address,
   public: grant.isPublic,
+  followsServer: grant.followsServer,
+  listens,
   ssh,
   userId: grant.userId,
   user,

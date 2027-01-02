@@ -338,6 +338,8 @@ export interface Database {
     page_name: string | null;
     is_public: Generated<boolean>;
     ssh_key_id: string | null;
+    follows_server: Generated<boolean>;
+    server_gone_at: Date | null;
   };
   access_ssh_connections: {
     id: string;

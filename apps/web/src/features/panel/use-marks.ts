@@ -1,4 +1,4 @@
-import type { AccessGrant, Session } from '@yoke/contracts';
+import type { Session } from '@yoke/contracts';
 import { useState } from 'react';
 import { useHasUnsavedWork } from '../../api/git-queries.ts';
 import { useSessionConnectors } from '../../api/queries.ts';
@@ -15,9 +15,6 @@ export interface Mark {
   label: string;
 }
 
-/** A way into the machine that is open now, as a page or for SSH. */
-const isWayIn = ({ kind }: AccessGrant) => kind === 'page' || kind === 'ssh';
-
 /** What the tabs say without being opened: only what somebody may have to do something about. */
 export function useMarks(org: string, session: Session, timeline: Timeline): Partial<Record<PanelTab, Mark>> {
   const repositories = repositoriesOf(session);
@@ -27,7 +24,10 @@ export function useMarks(org: string, session: Session, timeline: Timeline): Par
   const connectors = useSessionConnectors(org, session.id).data?.items ?? [];
   const networks = useSessionNetworks(org, session.id, session.machine?.status ?? null).data?.items ?? [];
   const trouble = connectionTrouble(useSessionSecretBindings(org, session.id).data?.items ?? []);
-  const waysIn = useMachine()?.ports.access.data?.grants.filter(isWayIn).length ?? 0;
+  const ports = useMachine()?.ports;
+  const logins = ports?.access.data?.grants.filter(({ kind }) => kind === 'ssh') ?? [];
+  // A page without its server leads nowhere.
+  const waysIn = logins.length + (ports?.pages.filter(({ listens }) => listens !== false).length ?? 0);
 
   const answer = useHasUnsavedWork(org, places, timeline.repositorySeq);
   const [unsaved, setUnsaved] = useState(false);

@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  cn,
   CopyButton,
   DropdownMenu,
   DropdownMenuContent,
@@ -48,7 +49,7 @@ interface PortsSectionProps {
 
 /** What listens on the machine of a session, at addresses of this installation. */
 export function PortsSection({ ports }: PortsSectionProps) {
-  const { access, pages, ended, open, close, change, visit } = ports;
+  const { access, pages, listening, ended, open, close, change, visit } = ports;
   const [adding, setAdding] = useState(false);
   const formId = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -66,7 +67,7 @@ export function PortsSection({ ports }: PortsSectionProps) {
       </PanelSection>
     );
   }
-  const { listening, allowedPorts } = access.data;
+  const { allowedPorts } = access.data;
   // Those that can be opened, and are not yet.
   const found =
     refusal === null
@@ -228,6 +229,9 @@ interface OpenPortProps {
 
 function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onClose }: OpenPortProps) {
   const { address } = page;
+  const isSilent = page.listens === false;
+  // One that somebody opened by its number may get its server any moment, and says so itself until then.
+  const isLinked = address !== null && !(isSilent && page.followsServer);
   const name = nameOf(page);
   const machine = useMachine();
   const { me } = useOrg();
@@ -239,7 +243,7 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
   return (
     <li className="grid gap-0.5">
       <div className="flex min-w-0 items-center gap-1">
-        {address !== null ? (
+        {isLinked ? (
           <a
             href={address}
             target="_blank"
@@ -248,10 +252,16 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
           >
             <span className="min-w-0 wrap-anywhere">{name}</span>
             <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-            <span className="sr-only">Opens in a new tab</span>
+            <span className="sr-only">
+              {isSilent ? 'Nothing listens on it now. Opens in a new tab' : 'Opens in a new tab'}
+            </span>
           </a>
         ) : (
-          <span className="mr-auto min-w-0 font-medium wrap-anywhere">{name}</span>
+          <span
+            className={cn('mr-auto min-w-0 font-medium wrap-anywhere', isSilent && 'text-muted-foreground')}
+          >
+            {name}
+          </span>
         )}
         {address !== null && <CopyButton value={address} label={`Copy the address of ${name}`} />}
         {address !== null && (
@@ -290,7 +300,8 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
                   Make it private
                 </DropdownMenuItem>
               ) : (
-                mayBePublic && (
+                mayBePublic &&
+                !isSilent && (
                   <DropdownMenuItem
                     onSelect={() => {
                       setShown('public');
@@ -324,6 +335,7 @@ function OpenPort({ page, program, mayBePublic, changing, onChange, closing, onC
           >
             {page.public ? 'Public' : 'Private'}
           </span>
+          {isSilent && ' · Not listening'}
           {program?.process != null && ` · ${program.process}`}
           {' · '}
           {page.user?.id !== me.user.id && `${page.user?.displayName ?? 'a former member'}, `}

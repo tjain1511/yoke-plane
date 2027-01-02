@@ -271,6 +271,8 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     page_name: 'text?',
     is_public: 'bool',
     ssh_key_id: 'uuid?',
+    follows_server: 'bool',
+    server_gone_at: 'timestamptz?',
   },
   access_ssh_connections: {
     id: 'uuid',

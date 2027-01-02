@@ -231,6 +231,7 @@ Owner's request of 2026-12-30. Decisions 0035 and 0036.
 - M15-06 · review · Check the hosted installation with real machines: `HOSTED_STEPS=terminal-tabs,ports-auto,ports-private,ssh-endpoint` passed on Daytona with Claude Code on 2026-12-31. The first three passed again at `fc462b4`, where the new tab says "Opening port 4173" and why it takes about ten seconds. `ssh-endpoint` passed again at `9a2cccd`, as an editor uses it. VS Code on a person's own computer is left
 - M15-07 · review · One-time SSH names can be turned off, so that only registered keys open a session; names from before end at once (owner's request of 2026-12-31). Decision 0039, point 8. After M15-04
 - M15-08 · review · SSH access in the details of a session: who, how, since when, until when, and open connections, with End access for each and for all (owner's request of 2026-12-31). Decision 0039, point 9. After M15-04
+- M15-09 · review · Ports follow their servers: a page that was opened for a server waits 30 seconds for it and then leaves the list by itself; one opened by its number stays and says "Not listening"; nothing is listed for a machine that does not run; no port becomes public again by itself. Decision 0038, points 7 to 11 (owner's report of 2027-01-02) — tests of the domain, the api, the runtime, the web app and a scenario on the local provider. Missing: the hosted installation, and a pause at a real provider. After M15-02
 
 ## M16 · Desktop
 

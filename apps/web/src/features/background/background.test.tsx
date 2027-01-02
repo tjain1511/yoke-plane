@@ -73,6 +73,17 @@ async function open(
 }
 
 describe('the background of a session', () => {
+  it('has nothing of a machine that does not run any more', async () => {
+    const left = process({ id: '8-80', command: 'python3 -m http.server', activity: null, ports: [8080] });
+    const { stream } = await open([], { processes: [left] });
+    await openTab('Overview');
+    expect(await screen.findByRole('button', { name: /^Port 8080/ })).toBeInTheDocument();
+    stream.send({ v: 1, type: 'machine.status', machine: machine(Date.now(), { status: 'paused' }) });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^Port 8080/ })).not.toBeInTheDocument();
+    });
+  });
+
   it('is in the overview while there is something, with what the machine says about it', async () => {
     const left = process({ id: '8-80', command: 'python3 -m http.server', activity: null, ports: [] });
     const { server, stream, user } = await open([agent(), command(), prints('ready')], {
