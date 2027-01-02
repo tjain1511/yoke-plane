@@ -81,7 +81,13 @@ export function AppShell({
       >
         Skip to content
       </a>
-      <div className={cn('flex min-h-dvh animate-fade-in pr-safe-right pl-safe-left', fill && 'h-dvh')}>
+      <div
+        className={cn(
+          'flex animate-fade-in pr-safe-right pl-safe-left',
+          // Cut off and not hidden: what is hidden can still be scrolled to by the focus or a script.
+          fill ? 'relative h-dvh overflow-clip' : 'min-h-dvh',
+        )}
+      >
         {wide ? (
           <aside
             aria-label="Sidebar"

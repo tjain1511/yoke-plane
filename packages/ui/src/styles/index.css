@@ -360,6 +360,16 @@
     outline-offset: 2px;
   }
 
+  /*
+   * Whatever scrolls holds everything that is in it. Otherwise text for screen readers (`sr-only`), which is
+   * placed absolutely, neither scrolls nor is cut off with the rest, and makes the page itself higher than the
+   * window. A utility for the position still wins.
+   */
+  [class*='overflow-auto'],
+  [class*='overflow-y-auto'] {
+    position: relative;
+  }
+
   ::selection {
     background: var(--brand-muted);
     color: var(--foreground);

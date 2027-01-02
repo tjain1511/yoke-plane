@@ -1,8 +1,8 @@
 // Opens every page of the app in demo mode, in both themes, on a desktop and on a phone, and in light on a
-// tablet. Fails on accessibility violations, console errors, sideways page scroll, and on a phone or tablet on
-// controls that are too small for a finger. Pictures go to /tmp/app. Arguments choose the pages whose name
-// contains one of them, and VISUAL_ONLY a theme, a size or both, such as "light mobile", or several of these
-// with commas between them.
+// tablet. Fails on accessibility violations, console errors, sideways page scroll, a chat that scrolls as a
+// whole, and on a phone or tablet on controls that are too small for a finger. Pictures go to /tmp/app.
+// Arguments choose the pages whose name contains one of them, and VISUAL_ONLY a theme, a size or both, such as
+// "light mobile", or several of these with commas between them.
 /* global axe, document, getComputedStyle, requestAnimationFrame, sessionStorage */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
@@ -202,7 +202,68 @@ const tabRow = (name, { rem, names }) => ({
   },
 });
 
+/** Everything in the overview open, which is then a few times as high as the window, and a wheel beside it. */
+const openRows = {
+  name: 'panel-rows-open',
+  milestone: 'm11',
+  path: `${chat(3)}?view=overview`,
+  laptop: true,
+  compact: true,
+  mobile: true,
+  pictureAt: 360,
+  ready: async (page, { isTouch }) => {
+    const panel = sessionPanel(page);
+    await panel.getByRole('button', { name: /^Connections/ }).waitFor();
+    const closed = panel.getByRole('tabpanel').locator('button[aria-expanded=false]:not([aria-haspopup])');
+    while ((await closed.count()) > 0) await closed.first().click();
+    const { width, height } = page.viewportSize();
+    if (!isTouch) {
+      // What is here does not scroll itself, so the page would, if it could.
+      for (const [x, y] of [
+        [width / 2, 20],
+        [100, height - 20],
+        [width / 2, height - 60],
+      ]) {
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, 300);
+        await page.waitForTimeout(100);
+      }
+    }
+    // As focus and links to a card do it: everything around that can scroll is scrolled.
+    const details = panel.getByRole('button', { name: /^Details/ });
+    await details.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const around = await details.evaluate((element) => {
+      const isScroller = (one) => getComputedStyle(one).overflowY === 'auto';
+      let scroller = element;
+      while (!isScroller(scroller)) scroller = scroller.parentElement;
+      const found = [];
+      for (let one = scroller.parentElement; one; one = one.parentElement) {
+        const { scrollHeight, clientHeight, scrollTop, tagName } = one;
+        if (scrollHeight > clientHeight || scrollTop !== 0) {
+          found.push(`${tagName} holds ${scrollHeight} px in ${clientHeight}, scrolled by ${scrollTop}`);
+        }
+      }
+      return { found, scrolls: scroller.scrollHeight > scroller.clientHeight };
+    });
+    assert.ok(around.scrolls, 'the overview is higher than its place');
+    assert.deepEqual(around.found, [], 'only the overview itself scrolls');
+    // Whatever else gets out of its place one day is cut off by the shell.
+    const grown = await page.evaluate(() => {
+      const stray = document.createElement('div');
+      stray.style.cssText = 'position: absolute; top: 300vh; height: 1px; width: 1px';
+      document.querySelector('main').append(stray);
+      stray.scrollIntoView();
+      const { scrollHeight, clientHeight, scrollTop } = document.scrollingElement;
+      stray.remove();
+      return scrollHeight - clientHeight + scrollTop;
+    });
+    assert.equal(grown, 0, 'the page cannot grow beyond the window');
+    return details;
+  },
+};
+
 const PAGES = [
+  openRows,
   {
     name: 'signed-out',
     mobile: true,
@@ -3007,6 +3068,17 @@ async function checkWidth(page, where) {
   if (clipped) problems.push(`${where}: the session tabs scroll sideways`);
 }
 
+/** The pages of a chat fill the window, and only parts of them scroll. */
+async function checkHeight(page, where) {
+  if (!/\/o\/[^/]+\/(new\b|sessions\/.)/.test(page.url())) return;
+  const { over, top } = await page.evaluate(() => {
+    const { scrollHeight, clientHeight, scrollTop } = document.scrollingElement;
+    return { over: scrollHeight - clientHeight, top: scrollTop };
+  });
+  if (over > 0) problems.push(`${where}: the page is higher than the window by ${over}px`);
+  if (top > 0) problems.push(`${where}: the page has scrolled by ${top}px`);
+}
+
 async function check(
   browser,
   {
@@ -3055,6 +3127,7 @@ async function check(
     await (await ready(page, { isTouch: Boolean(device.hasTouch) })).waitFor({ timeout: 20_000 });
     await page.waitForTimeout(500);
     await checkWidth(page, where);
+    await checkHeight(page, where);
     if ((await page.locator('[data-token=fence]').count()) > 0) {
       for (const drift of await caretDrift(page)) problems.push(`${where}: the caret drifts: ${drift}`);
     }
@@ -3114,6 +3187,7 @@ async function check(
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
       await checkWidth(page, `${where} at ${width}px`);
+      await checkHeight(page, `${where} at ${width}px`);
       if (pictureAt === width) {
         await page.screenshot({ path: `${OUT}/${milestone}-${name}-${colorScheme}-${width}.png` });
       }
