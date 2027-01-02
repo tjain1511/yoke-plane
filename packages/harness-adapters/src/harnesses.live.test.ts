@@ -186,7 +186,9 @@ describe.each(['claude-code', 'codex', 'antigravity'] as const)('%s', (kind) => 
     expect(compacted).toMatchObject([{ trigger: 'manual' }]);
     expect(asked.at(-1)).toMatchObject({ type: 'turn.completed' });
     if (kind !== 'codex') expect(JSON.stringify(compacted)).toContain('ORCHID');
-    const last = await session.turn('What is the code word? Reply with only that word.', { harnessSessionId });
+    const last = await session.turn('What is the code word? Reply with only that word.', {
+      harnessSessionId,
+    });
     expect(finalText(last)).toContain('ORCHID');
     // What it took is worth a line, because one of them does not say.
     console.log(kind, JSON.stringify({ end: asked.at(-1), ...compacted[0], summary: undefined }));
