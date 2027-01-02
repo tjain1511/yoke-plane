@@ -10,10 +10,7 @@ const refuse = (message: string) => new ApiError('compaction_not_supported', mes
  * Refuses a `/compact` that the harness of the session has no way for. Sent on, the model would read it as
  * words, and answer as if it had done something.
  */
-export function requireCompaction(
-  harness: HarnessKind,
-  { body, attachmentIds = [], about }: Asked,
-): void {
+export function requireCompaction(harness: HarnessKind, { body, attachmentIds = [], about }: Asked): void {
   const asked = compactCommand(body);
   if (!asked) return;
   const { manual, instructions } = getHarnessAdapter(harness).capabilities().compaction;
