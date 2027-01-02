@@ -7,6 +7,7 @@ import type {
   MachineAccessKind,
   ControlFrame,
   CredentialsKind,
+  EnvironmentSet,
   HarnessKind,
   PullRequestAnswer,
   RepositoryOutcome,
@@ -44,6 +45,7 @@ import { PortWatch } from './listening-ports.ts';
 import { commandFor, repositoryNamed, runPullRequestCommand } from './pull-request-command.ts';
 import { AgentProcesses, WORKDIR_VARIABLE } from './processes.ts';
 import type { Redactor } from './redactor.ts';
+import { SessionEnvironment } from './session-environment.ts';
 import { CloneFailedError, SessionRepositories, untilAborted } from './repository.ts';
 import { unavailableNote } from './unavailable-note.ts';
 import { DEFAULT_SPOOL_LIMITS, TurnSpool, type SpoolLimits } from './spool.ts';
@@ -55,6 +57,8 @@ export interface RuntimeOptions {
   token: string;
   runtimeVersion: string;
   workdir: string;
+  /** Of the user of the session, whose shells load its values. Missing: their files are left alone. */
+  home?: string | undefined;
   harnesses: HarnessKind[];
   /** What interactive access this machine can offer. */
   access: MachineAccessKind[];
@@ -159,6 +163,7 @@ export class Runtime {
   readonly #connection: Connection;
   readonly #tunnels: AccessTunnels;
   readonly #ports: PortWatch;
+  readonly #environment: SessionEnvironment;
   /** Turns with unacknowledged events, oldest first. */
   readonly #turns = new Map<string, Turn>();
   readonly #seenTurns = new Set<string>();
@@ -226,10 +231,21 @@ export class Runtime {
     this.#commands = new AgentCommands(join(options.workdir, '.yoke', 'git'), (call) =>
       this.#runCommand(call),
     );
+    this.#environment = new SessionEnvironment({
+      workdir: options.workdir,
+      home: options.home,
+      redactor: options.redactor,
+      log: options.log,
+      askForAws: () => this.#askForCredentials(null, 'aws'),
+    });
     this.#tunnels = new AccessTunnels({
       controlPlaneUrl: options.controlPlaneUrl,
       workdir: () => this.#repositories.directory,
       shellEnv: this.#harnessEnv(),
+      environment: async () => {
+        await this.#environment.ready();
+        return this.#environment.variables;
+      },
       desktop: options.desktop,
       log: options.log,
       onFailed: (grantId) => {
@@ -255,7 +271,9 @@ export class Runtime {
       access: options.access,
       log: options.log,
       backoff: options.backoff ?? { minMs: 250, maxMs: 10_000 },
-      onReady: ({ agentBrowser }) => {
+      onReady: ({ agentBrowser, environment }) => {
+        // First, because whoever opens a shell now waits for it.
+        if (environment) this.#environment.expect();
         this.#options.desktop?.letAgentBrowse(agentBrowser !== false);
         // The previous connection may have lost anything that was not acknowledged.
         for (const turn of this.#turns.values()) turn.sentSeq = turn.spool.ackedSeq;
@@ -282,17 +300,21 @@ export class Runtime {
     rmSync(this.#spoolDir, { recursive: true, force: true });
     rmSync(this.#imagesDir, { recursive: true, force: true });
     rmSync(this.#awsDir, { recursive: true, force: true });
+    this.#environment.start();
     this.#resumed = this.#repositories.resume();
     this.#connection.start();
     this.#ports.start();
     this.#heartbeat = setInterval(() => {
       this.#sendHeartbeat();
       this.#connection.probe();
+      this.#environment.check(this.#connection.ready);
     }, this.#options.heartbeatIntervalMs ?? 5_000);
     // At some providers a pause cuts every connection without telling either side. Missed pongs would
     // show it only after 15 seconds, while a turn that was sent to the old connection waits.
     this.#stopFreezeWatch = watchForFreeze((frozenMs) => {
       this.#options.log.info({ frozenMs }, 'the machine was frozen, connecting again');
+      // They were taken away before it, unless that failed. Who may have them is asked again.
+      void this.#environment.clear('the machine slept');
       this.#connection.renew();
     });
   }
@@ -336,6 +358,9 @@ export class Runtime {
     await this.#options.desktop?.close();
     await this.#repositories.close();
     await this.#commands.close();
+    await this.#environment.close().catch((error: unknown) => {
+      this.#options.log.error({ err: error }, 'could not remove the values of the session');
+    });
     await this.#connection.stop();
     for (const turn of this.#turns.values()) turn.spool.close();
     this.#turns.clear();
@@ -379,6 +404,9 @@ export class Runtime {
       case 'credentials.result':
         this.#asking.get(frame.requestId)?.(frame.result);
         break;
+      case 'environment.set':
+        void this.#applyEnvironment(frame);
+        break;
       case 'git.credentials.result':
         this.#gitAsking.get(frame.requestId)?.(frame.result);
         break;
@@ -411,6 +439,18 @@ export class Runtime {
         void this.stop(`shutdown: ${frame.reason}`);
         break;
     }
+  }
+
+  async #applyEnvironment(frame: EnvironmentSet): Promise<void> {
+    if (this.#stopping) return;
+    try {
+      await this.#environment.apply(frame);
+    } catch {
+      // It is in the log. Without an answer the control plane knows that values may still be there.
+      return;
+    }
+    const applied: RuntimeFrame = { type: 'environment.applied', revision: frame.revision };
+    await this.#connection.send(JSON.stringify(applied));
   }
 
   /** To the agent of the turn that runs, in the order in which they came. */
@@ -938,8 +978,11 @@ export class Runtime {
 
   /** `runTurn`, with an endpoint for credentials next to it when the session has any. */
   async #runWithCredentials(asked: RunTurnOptions): Promise<void> {
-    const options = this.#withDisplay(asked);
-    const { start } = options;
+    const shown = this.#withDisplay(asked);
+    // What the control plane sent for this turn goes before what the whole machine has.
+    const secretEnv = { ...this.#environment.turnVariables, ...shown.start.secretEnv };
+    const start = { ...shown.start, secretEnv };
+    const options = { ...shown, start };
     if (!start.credentials) return runTurn(options);
     const { aws, awsRegion } = start.credentials;
     const endpoint = await openCredentialEndpoint({
@@ -975,7 +1018,7 @@ export class Runtime {
   }
 
   /** Values are masked in events from the moment they arrive, and kept nowhere else. */
-  async #askForCredentials(turnId: string, kind: CredentialsKind): Promise<CredentialsAnswer> {
+  async #askForCredentials(turnId: string | null, kind: CredentialsKind): Promise<CredentialsAnswer> {
     if (!this.#connection.ready) return { ok: false, error: 'the control plane cannot be reached now' };
     const requestId = randomUUID();
     let timer: NodeJS.Timeout | undefined;
@@ -989,8 +1032,8 @@ export class Runtime {
     });
     clearTimeout(timer);
     this.#asking.delete(requestId);
-    if (this.#active?.turnId !== turnId) return { ok: false, error: 'the turn is over' };
-    if (answer.ok) this.#options.redactor.add(turnId, Object.values(answer.values));
+    if (turnId !== null && this.#active?.turnId !== turnId) return { ok: false, error: 'the turn is over' };
+    if (answer.ok) this.#options.redactor.add(turnId ?? 'environment', Object.values(answer.values));
     return answer;
   }
 

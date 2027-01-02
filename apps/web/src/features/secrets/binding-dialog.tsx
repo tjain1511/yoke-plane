@@ -64,8 +64,8 @@ export function BindingDialog({ sources, onClose }: BindingDialogProps) {
             {isNetwork
               ? 'Everybody who runs a session with it reaches what the network lets its machine reach. Machines join when they start or wake.'
               : sources.every(({ scope }) => scope === 'personal')
-                ? 'Programs in your sessions can read the value. It counts from the next turn on.'
-                : 'Everybody who runs a session with it can read the value. It counts from the next turn on.'}
+                ? 'Programs in your sessions can read the value, also in those that run now.'
+                : 'Everybody who runs a session with it can read the value, also in those that run now.'}
           </DialogDescription>
         </DialogHeader>
         <BindingForm sources={sources} onClose={onClose} />

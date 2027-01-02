@@ -3,18 +3,26 @@ import { getSession, listUnfinishedTurns, type RuntimeBinding, withTenant } from
 import { isTurnActive } from '@yoke/domain';
 import { connectionError, planSecrets, readSecrets } from '../session-secrets.ts';
 import { loadSettings } from '../settings.ts';
+import { machineAccess } from './machine-access.ts';
 import type { RuntimeDeps } from './connection.ts';
 
 /**
- * What a process in the machine gets when it asks during a turn: the values of the bindings that count
- * now, read again. Only for the turn that runs on this very machine.
+ * What a process in the machine gets when it asks: the values of the bindings that count now, read again.
+ * Only for the turn that runs on this very machine, or, without a turn, where the whole machine has them.
  */
 export async function answerCredentialsRequest(
   deps: Pick<RuntimeDeps, 'db' | 'clock' | 'config' | 'secrets' | 'sources'>,
   binding: RuntimeBinding,
-  { turnId, kind }: { turnId: string; kind: CredentialsKind },
+  { turnId, kind }: { turnId: string | null; kind: CredentialsKind },
 ): Promise<CredentialsResult['result']> {
   const plan = await withTenant(deps.db, binding, async (trx) => {
+    const purpose = 'refresh';
+    if (turnId === null) {
+      const access = await machineAccess(trx, deps, binding);
+      if (!access) return 'they are only there during a turn';
+      const holder = { machineId: binding.machineId };
+      return planSecrets(trx, binding, deps, { ...access, holder, purpose, only: kind });
+    }
     const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
     const turn = turns.find(({ id }) => id === turnId);
     const session = await getSession(trx, binding, binding.sessionId);
@@ -23,7 +31,7 @@ export async function answerCredentialsRequest(
     }
     const whose = { projectId: session.projectId, userId: session.ownerUserId };
     const settings = await loadSettings(trx, binding, deps.config, whose);
-    return planSecrets(trx, binding, deps, { session, turnId, purpose: 'refresh', settings, only: kind });
+    return planSecrets(trx, binding, deps, { session, holder: { turnId }, purpose, settings, only: kind });
   });
   if (typeof plan === 'string') return { ok: false, error: plan };
   if (!plan) return { ok: false, error: 'the session has no secret bindings any more' };

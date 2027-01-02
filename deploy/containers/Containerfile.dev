@@ -10,6 +10,9 @@ COPY deploy/containers/healthcheck.mjs /opt/yoke/healthcheck.mjs
 # `script`, with which the runtime gives a terminal its PTY (ADR 0018), and git for repositories (ADR 0025).
 # The tests of the SSH server use the client that people have.
 RUN apk add --no-cache git openssh-client util-linux-misc
+# Shells that other machines have, for the tests of what they load (ADR 0057). Not on the PATH, so that the
+# machines of the local provider keep the one of this image.
+RUN apk add --no-cache bash zsh && mkdir -p /opt/yoke/shells && mv /bin/bash /bin/zsh /opt/yoke/shells/
 USER node
 WORKDIR /workspace
 

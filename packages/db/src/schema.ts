@@ -265,6 +265,7 @@ export interface Database {
     cleared_through_seq: number | null;
     deletion_requested_at: Date | null;
     deleted_at: Date | null;
+    github_token: Generated<boolean>;
   };
   session_pins: {
     organization_id: string;
@@ -305,6 +306,8 @@ export interface Database {
     browser: Json<MachineBrowser | null>;
     mcp_servers: Json<MachineServer[] | null>;
     size: Json<MachineSize | null>;
+    environment_at: Date | null;
+    runtime_environment: boolean | null;
   };
   access_grants: {
     id: string;
@@ -740,7 +743,8 @@ export interface Database {
     organization_id: string;
     source_id: string;
     session_id: string;
-    turn_id: string;
+    turn_id: string | null;
+    machine_id: string | null;
     secret_id: string;
     created_at: Date;
     expires_at: Date | null;
@@ -748,6 +752,7 @@ export interface Database {
     next_attempt_at: Date;
     ended_at: Date | null;
     outcome: 'revoked' | 'expired' | 'failed' | null;
+    released_at: Date | null;
   };
   network_peers: {
     id: string;

@@ -76,10 +76,7 @@ export function SecretsChoice({
         aria-label="Connections"
         className="max-h-[min(--spacing(80),var(--radix-popover-content-available-height))] w-96 overflow-y-auto"
       >
-        <Section
-          title="Connections"
-          hint="Read anew for every turn. Anything that runs in the machine during a turn can read them."
-        >
+        <Section title="Connections" hint="Programs on the machine can read them, the agent included.">
           {always.length > 0 && (
             <>
               <p className="text-xs text-muted-foreground">

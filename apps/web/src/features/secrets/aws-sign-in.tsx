@@ -297,7 +297,7 @@ function ChooseAccount({
                 { config: { ...config, ...chosen } },
                 {
                   onSuccess: () => {
-                    toast({ variant: 'success', title: `Sessions get ${roleName} from their next turn on` });
+                    toast({ variant: 'success', title: `Sessions get ${roleName} now` });
                   },
                 },
               );

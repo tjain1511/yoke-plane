@@ -597,8 +597,8 @@ function DeleteDialog({ source, onClose }: { source: SecretSourceView; onClose: 
         });
       }}
     >
-      Its credential is deleted, and sessions get nothing from it from their next turn on. This cannot be
-      undone.
+      Its credential is deleted, and sessions get nothing from it any more, also those that run. This cannot
+      be undone.
     </ConfirmDialog>
   );
 }

@@ -228,6 +228,7 @@ export function buildServer(deps: ApiDependencies, { onRoute }: ServerOptions = 
         [RIGHTS_CHANGES_CHANNEL]: (payload) => {
           streams.wakeAll();
           access.changed(payload);
+          runtimes.rightsChanged(payload);
         },
         [ACCESS_CHANGES_CHANNEL]: (payload) => {
           access.changed(payload);

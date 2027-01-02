@@ -13,7 +13,15 @@ import { useNow } from '../../lib/use-now.ts';
 import { Delivered } from '../secrets/binding-list.tsx';
 import { ConnectionAction } from '../secrets/connection-action.tsx';
 import { SecretChoices } from '../secrets/secret-choices.tsx';
-import { bindingProblem, connectionTrouble, deliveryText, EXPOSURE, signInEnd } from '../secrets/secrets.ts';
+import { SessionGithubTokenRow } from '../secrets/github-token.tsx';
+import {
+  bindingProblem,
+  CHANGE,
+  connectionTrouble,
+  deliveryText,
+  EXPOSURE,
+  signInEnd,
+} from '../secrets/secrets.ts';
 import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
 interface SecretsRowProps extends RowState {
@@ -22,10 +30,11 @@ interface SecretsRowProps extends RowState {
   access: SessionAccess;
 }
 
-/** The names of what the next turn gets, never a value, and for the owner a way to choose. */
+/** The names of what the session gets, never a value, and for the owner a way to choose. */
 export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
   const bindings = useSessionSecretBindings(org, session.id);
   const canChange = access === 'write' && session.status === 'open';
+  const put = usePutSessionSecretBindings(org, session.id);
   const offered = useSecretBindings(org, { projectId: session.projectId, enabled: canChange });
   if (!bindings.data) {
     if (!canChange && !bindings.isError) return null;
@@ -47,8 +56,11 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       </ExpandableRow>
     );
   }
-  const { items: given, leftOut } = bindings.data;
-  if (given.length === 0 && !canChange) return null;
+  const { items: given, leftOut, availability, outdatedMachine, githubToken } = bindings.data;
+  const hasToken = githubToken.state === 'given';
+  // What its owner has and the session does not is of use to nobody else.
+  const showsToken = hasToken || (canChange && githubToken.state !== 'no_account');
+  if (given.length === 0 && !hasToken && !canChange) return null;
   const always = given.filter(({ mode }) => mode === 'always');
   const optional = given.filter(({ mode }) => mode === 'optional');
   // Each where it was before somebody left it out.
@@ -63,8 +75,11 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       {...row}
       icon={Plug}
       label="Connections"
-      summary={namesOf(given.map(({ delivery }) => deliveryText(delivery)))}
-      count={given.length}
+      summary={namesOf([
+        ...given.map(({ delivery }) => deliveryText(delivery)),
+        ...(hasToken ? ['GITHUB_TOKEN'] : []),
+      ])}
+      count={given.length + (hasToken ? 1 : 0)}
       problem={connectionTrouble(given)}
     >
       {!canChange && always.length > 0 && (
@@ -73,6 +88,7 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       {given.length === 0 &&
         !cannotOffer &&
         defaults.length + choices.length === 0 &&
+        !showsToken &&
         (offered.isPending ? (
           <LoadingRows label="Loading the connections" rows={2} />
         ) : (
@@ -86,8 +102,7 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
       {canChange
         ? defaults.length + choices.length > 0 && (
             <Choose
-              org={org}
-              sessionId={session.id}
+              put={put}
               access={access}
               defaults={defaults}
               leftOut={leftOut.map(({ id }) => id)}
@@ -103,7 +118,33 @@ export function SecretsRow({ org, session, access, ...row }: SecretsRowProps) {
           Left out of this session: {leftOut.map(({ delivery }) => deliveryText(delivery)).join(', ')}.
         </p>
       )}
-      {given.length > 0 && <p className="text-xs text-muted-foreground">{EXPOSURE}</p>}
+      {showsToken && (
+        <SessionGithubTokenRow
+          token={githubToken}
+          canChange={canChange}
+          busy={put.isPending}
+          onChange={(wanted) => {
+            put.mutate({ bindingIds: optional.map(({ id }) => id), githubToken: wanted });
+          }}
+        />
+      )}
+      {canChange && defaults.length + choices.length + (showsToken ? 1 : 0) > 0 && (
+        <p className="text-xs text-muted-foreground">{CHANGE[availability]}</p>
+      )}
+      {put.isError && (
+        <Alert variant="destructive" title="The secrets were not changed">
+          {sentence(errorMessage(put.error))}
+        </Alert>
+      )}
+      {(given.length > 0 || hasToken) && (
+        <p className="text-xs text-muted-foreground">{EXPOSURE[availability]}</p>
+      )}
+      {outdatedMachine && (given.length > 0 || hasToken) && (
+        <Alert title="This machine gets them only in turns">
+          It is from before values were on the whole machine. The next machine of this session has them
+          everywhere.
+        </Alert>
+      )}
     </ExpandableRow>
   );
 }
@@ -152,16 +193,14 @@ function Names({
 }
 
 function Choose({
-  org,
-  sessionId,
+  put,
   access,
   defaults,
   leftOut,
   choices,
   chosen,
 }: {
-  org: string;
-  sessionId: string;
+  put: ReturnType<typeof usePutSessionSecretBindings>;
   access: SessionAccess;
   /** Given without being chosen, also those that were left out. */
   defaults: SecretBindingView[];
@@ -169,7 +208,6 @@ function Choose({
   choices: SecretBindingView[];
   chosen: string[];
 }) {
-  const put = usePutSessionSecretBindings(org, sessionId);
   const shared = {
     busy: put.isPending,
     actionFor: ({ source }: SecretBindingView) => <ConnectionAction source={source} access={access} />,
@@ -207,12 +245,6 @@ function Choose({
             }}
           />
         </>
-      )}
-      <p className="text-xs text-muted-foreground">A change counts from the next turn on.</p>
-      {put.isError && (
-        <Alert variant="destructive" title="The secrets were not changed">
-          {sentence(errorMessage(put.error))}
-        </Alert>
       )}
     </div>
   );

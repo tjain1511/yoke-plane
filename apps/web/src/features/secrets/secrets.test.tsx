@@ -1,10 +1,12 @@
-import type { Me, Role, SecretBindingView, SecretSourceView } from '@yoke/contracts';
+import type { GitAccountView, Me, Role, SecretBindingView, SecretSourceView } from '@yoke/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ME, projects } from '../../demo/demo-data.ts';
+import { createDemoGovernance } from '../../demo/demo-governance.ts';
+import { gitAccount } from '../../demo/demo-git.ts';
 import { secretBindings, secretSources } from '../../demo/demo-secrets.ts';
-import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
+import { apiError, deferred, FakeServer, page, type RecordedCall } from '../../testing/fake-server.ts';
 import { kept } from '../../testing/kept.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 // Loaded before the first test, see `renderApp`.
@@ -34,12 +36,26 @@ function open(
     role = 'admin',
     sources = examples,
     bindings = secretBindings(Date.now()),
-  }: { role?: Role; sources?: SecretSourceView[]; bindings?: SecretBindingView[] } = {},
+    accounts = [gitAccount(Date.now())],
+  }: {
+    role?: Role;
+    sources?: SecretSourceView[];
+    bindings?: SecretBindingView[];
+    accounts?: GitAccountView[];
+  } = {},
 ) {
+  const governance = createDemoGovernance(Date.now(), signedInAs(role));
+  const settings = ({ route, query, body }: RecordedCall) => {
+    const url = new URL(`${ORG}/settings?${query.toString()}`, 'http://test.invalid');
+    return governance.route(route.split(' ')[0] ?? '', url, body) ?? apiError(500, 'internal');
+  };
   const server = new FakeServer(signedInAs(role))
     .on(`GET ${ORG}/projects`, () => page(projects(Date.now())))
     .on(`GET ${SOURCES}`, () => page(sources))
-    .on(`GET ${BINDINGS}`, () => page(bindings));
+    .on(`GET ${BINDINGS}`, () => page(bindings))
+    .on(`GET ${ORG}/git/accounts`, () => page(accounts))
+    .on(`GET ${ORG}/settings`, settings)
+    .on(`PUT ${ORG}/settings`, settings);
   for (const source of sources) server.on(`GET ${SOURCES}/${source.id}`, () => Response.json(source));
   return { server, ...renderApp(`${PAGES}${path}`, server) };
 }
@@ -88,8 +104,38 @@ describe('the overview', () => {
       expect.stringMatching(/^My package registryOnly yoursEnabledWorksFixed value/),
     ]);
     // What everybody has to know who gives a value away.
-    expect(screen.getByText(/read anew for every turn\. Anything that runs in the machine/)).toBeVisible();
+    expect(
+      screen.getByText(/^Values are on the whole machine: .*everybody who may use the machine can/),
+    ).toBeVisible();
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('has the token of the GitHub connection, and a switch for it', async () => {
+    const { server, user, container } = open('', { role: 'member', sources: [own] });
+    const token = await screen.findByRole('checkbox', {
+      name: 'Give your sessions GITHUB_TOKEN and GH_TOKEN',
+    });
+    expect(token).toBeChecked();
+    expect(token).toHaveAccessibleDescription(
+      /From the account .*in every repository that it reaches, not only in those of the session/,
+    );
+    await user.click(token);
+    await waitFor(() => {
+      expect(token).not.toBeChecked();
+    });
+    expect(server.callsTo(`PUT ${ORG}/settings`)[0]?.body).toEqual({
+      scope: 'user',
+      changes: [{ key: 'git.machineToken', value: false }],
+    });
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('says how to get a GITHUB_TOKEN to those without an account', async () => {
+    open('', { role: 'member', sources: [], bindings: [], accounts: [] });
+    expect(await screen.findByRole('link', { name: 'connect GitHub' })).toHaveAttribute(
+      'href',
+      '/o/acme/settings/git',
+    );
   });
 
   it('explains what it is for when there is nothing, and what went wrong', async () => {

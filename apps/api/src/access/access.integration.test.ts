@@ -211,7 +211,7 @@ describe('a terminal through the platform', () => {
     // Nothing of what the runtime was started with, and nothing of the platform.
     viewer.type('env; echo "do""ne"\r');
     await until(() => viewer.text.includes('done'), 'the environment');
-    expect(viewer.text).not.toMatch(/YOKE_|TOKEN/);
+    expect(viewer.text).not.toMatch(/YOKE_(?!ENVIRONMENT_REVISION)|TOKEN/);
 
     // Written down before anything passes.
     const listed = await member.get<AccessState>(accessPath(sessionId));

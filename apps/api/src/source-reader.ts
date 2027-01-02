@@ -19,10 +19,11 @@ export type SourceReading =
   /** Follows the name of the source in a sentence, without its full stop. */
   | { ok: false; error: string; code: UnavailableCode };
 
-/** What one turn wants of one source. */
+/** What one turn or one machine wants of one source. */
 export interface SourceRequest {
   source: SecretSourceRecord;
-  turnId: string;
+  /** The ID of the turn or the machine. */
+  holder: string;
   fields: ReadonlySet<string>;
   /** The longest that what is made for it may work. */
   maxSeconds: number;
@@ -31,12 +32,12 @@ export interface SourceRequest {
 /** For everything that one source needs, a login included. */
 const READ_TIMEOUT_MS = 10_000;
 const MAX_ANSWER_BYTES = 1024 * 1024;
-/** How long a reading may serve the same turn again. Another turn never gets it. */
+/** How long a reading may serve the same turn or machine again. Another one never gets it. */
 const KEEP_MS = 10_000;
 /** Linux takes no longer text for one variable. */
 const MAX_VALUE_BYTES = 120_000;
 
-/** Asks secret sources. Keeps a reading for a moment and for its own turn only, in memory. */
+/** Asks secret sources. Keeps a reading for a moment and for its own turn or machine only, in memory. */
 export class SourceReader {
   readonly #clock: Clock;
   readonly #fetch: OutboundFetch;
@@ -153,5 +154,5 @@ export class SourceReader {
   }
 }
 
-const keyOf = ({ turnId, source: { id, version }, fields, maxSeconds }: SourceRequest): string =>
-  JSON.stringify([turnId, id, version, maxSeconds, [...fields].sort()]);
+const keyOf = ({ holder, source: { id, version }, fields, maxSeconds }: SourceRequest): string =>
+  JSON.stringify([holder, id, version, maxSeconds, [...fields].sort()]);

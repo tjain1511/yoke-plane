@@ -30,6 +30,7 @@ const runtime = new Runtime({
   token: config.YOKE_RUNTIME_TOKEN,
   runtimeVersion: config.YOKE_RUNTIME_VERSION,
   workdir: config.YOKE_WORKDIR,
+  home: shellEnv()['HOME'],
   harnesses: registeredHarnessKinds(),
   access: await detectAccess(config.YOKE_WORKDIR, log, desktop),
   desktop,

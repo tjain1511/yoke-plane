@@ -1,5 +1,6 @@
 import { MachineNotFoundError, MachineNotRunningError } from '@yoke/compute-adapters';
-import { getMachine, type TenantScope, withTenant } from '@yoke/db';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { getMachine, type Machine, requestEnvironment, type TenantScope, withTenant } from '@yoke/db';
 import type { JobPayload } from '../jobs/kinds.ts';
 import { DONE, type JobOutcome } from '../jobs/runner.ts';
 import { computeFor, storedRef } from './compute.ts';
@@ -12,6 +13,27 @@ import {
   redispatchQueued,
   withMachine,
 } from './transitions.ts';
+
+/** What a runtime needs to drop values that it holds. One that does not answer must not keep a machine running. */
+const CLEAR_LIMIT_MS = 5_000;
+const CLEAR_POLL_MS = 100;
+
+/**
+ * Waits until the runtime has taken the values of the session off the machine, because a provider may write its
+ * memory to a disk (ADR 0057). The api tells it to, as soon as the machine is `pausing`.
+ */
+async function valuesGone(deps: ControllerDeps, tenant: TenantScope, machine: Machine): Promise<void> {
+  let current: Machine | undefined = machine;
+  const deadline = performance.now() + CLEAR_LIMIT_MS;
+  while (current?.status === 'pausing' && current.environmentAt !== null) {
+    if (performance.now() > deadline) {
+      deps.log.warn({ machineId: machine.id }, 'paused before its runtime said that the values are gone');
+      return;
+    }
+    await sleep(CLEAR_POLL_MS);
+    current = await withTenant(deps.db, tenant, (trx) => getMachine(trx, tenant, machine.id));
+  }
+}
 
 /** `vm.pause`: pauses a machine that is still idle. */
 export async function pauseMachine(
@@ -34,9 +56,11 @@ export async function pauseMachine(
       await beginDestroy(trx, deps, tenant, machine, 'idle_no_pause');
       return undefined;
     }
+    await requestEnvironment(trx, tenant, machineId);
     return applyMachineEvent(trx, deps, tenant, machine, 'idle_deadline');
   });
   if (!pausing) return DONE;
+  await valuesGone(deps, tenant, pausing);
 
   try {
     await adapter.pause(ctx, storedRef(pausing));

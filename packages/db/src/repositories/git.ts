@@ -13,6 +13,7 @@ import { workBranchName } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
 import type { Database } from '../schema.ts';
+import { notifyRightsChange } from './rights-changes.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { hashToken, newToken } from '../tokens.ts';
 import { newId, storableText, toJson } from '../values.ts';
@@ -158,6 +159,7 @@ export async function connectGitAccount(
     'host' | 'hostUserId' | 'login' | 'displayName' | 'auth' | 'secretId' | 'expiresAt'
   > & { now: Date },
 ): Promise<{ account: GitAccount; replacedSecretId: string | null }> {
+  await notifyRightsChange(trx, ctx);
   const identity = {
     organization_id: ctx.organizationId,
     user_id: ctx.userId,
@@ -197,6 +199,7 @@ export async function disconnectGitAccount(
   tenant: TenantScope,
   { accountId, now }: { accountId: string; now: Date },
 ): Promise<void> {
+  await notifyRightsChange(trx, tenant);
   await trx
     .updateTable('git_accounts')
     .set({ revoked_at: now })

@@ -1,7 +1,6 @@
 import { PERSONAL_KINDS, SecretSourceKind } from '@yoke/contracts';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
-  Alert,
   Button,
   Field,
   Input,
@@ -21,7 +20,7 @@ import { sentence } from '../../lib/format.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
-import { EXPOSURE } from './secrets.ts';
+import { ExposureNote } from './exposure-note.tsx';
 import { SourceForm } from './source-form.tsx';
 import { NEW_SOURCE } from './source-values.ts';
 
@@ -58,7 +57,7 @@ function NewSource() {
         }
       />
       <div className="grid grid-cols-1 gap-6">
-        <Alert title="Sessions can read what you give them">{EXPOSURE}</Alert>
+        <ExposureNote />
         <SourceForm
           initial={NEW_SOURCE}
           exists={false}

@@ -16,7 +16,7 @@ podman compose run --rm --build gate pnpm exec vitest run --config vitest.integr
 | --- | --- | --- | --- |
 | 1 Tenant isolation | `apps/{api,gateway,worker}/src/gates/tenancy.gate…`, `packages/db/src/definer-functions.gate…`, `packages/db/src/{tenancy,schema}…` | `tenancy definer-functions schema.integration` | passed, 2026-12-29 |
 | 2 Secret handling | `apps/worker/src/gates/secrets.gate…`, `packages/secrets/src/store…`, `apps/api/src/runtime/{secrets,git}…` | `gates/secrets secrets/src/store runtime/secrets runtime/git` | passed, 2026-12-29 |
-| 3 Access revocation | `apps/gateway/src/gates/revocation.gate…`, `apps/api/src/access/access…` ("the cut"), `apps/api/src/stream/events…` | `revocation access.integration stream/events` | passed, 2026-12-29 |
+| 3 Access revocation | `apps/{api,gateway}/src/gates/revocation.gate…`, `apps/api/src/access/access…` ("the cut"), `apps/api/src/stream/events…` | `revocation access.integration stream/events` | passed, 2026-12-29 |
 | 4 Budget enforcement | `apps/{api,worker}/src/gates/budget.gate…`, `apps/worker/src/usage…` | `budget usage` | passed, 2026-12-29 |
 | 5 Orphan cleanup | `apps/worker/src/gates/cleanup.gate…`, `apps/worker/src/{clocks,reconciler,worker}…` | `cleanup clocks reconciler worker/src/worker` | passed, 2026-12-29 |
 
@@ -61,6 +61,9 @@ Bound: 2 seconds from the request that revokes to the effect. For terminals and 
 | A harness account | The next session or turn with it | 27 ms |
 | A provider profile | The next session on it | 21 ms |
 | API tokens turned off, a harness turned off, by a locked setting | Requests, streams; messages and new sessions | 52 ms |
+| A connection: taken out of the session, changed, disabled | Its values on the whole machine, for shells that are open too | not measured; asserted below 2 s |
+| Member to viewer, `secrets.availability` set to `turn` | All values of connections outside of turns | not measured; asserted below 2 s |
+| A GitHub account, or `git.machineToken` | `GITHUB_TOKEN` on the whole machine | not measured; asserted below 2 s |
 | Any of these, with an open terminal | The connection is cut | below 1.5 s, asserted |
 
 A turn that already runs keeps its harness login or its machine when only the account or the profile is revoked; that is the design. End the session to stop it.

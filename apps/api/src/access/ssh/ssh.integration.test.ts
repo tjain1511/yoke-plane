@@ -156,7 +156,7 @@ describe('SSH with a name from the product', () => {
       err: 'err\n',
       code: 7,
     });
-    expect((await run(client, 'env')).out).not.toMatch(/YOKE_|TOKEN/);
+    expect((await run(client, 'env')).out).not.toMatch(/YOKE_(?!ENVIRONMENT_REVISION)|TOKEN/);
     // Input until its end, and more than fits into one frame.
     const large = 'x'.repeat(3 * 1024 * 1024);
     const count = await exec(client, 'wc -c');

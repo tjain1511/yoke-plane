@@ -47,6 +47,7 @@ import { ArtifactReceiver } from './artifacts.ts';
 import { answerConnectorRequest } from './connector-access.ts';
 import { answerCredentialsRequest } from './credentials.ts';
 import { type DispatchCause, sendDue } from './dispatch.ts';
+import { MachineEnvironment } from './environment.ts';
 import { answerGitCredentialsRequest } from './git-credentials.ts';
 import { answerImageRequest } from './images.ts';
 import { ingestHeartbeat, ingestTurnEvent } from './ingest.ts';
@@ -132,6 +133,8 @@ export class RuntimeConnection {
   #takesConnectors = false;
   #connectorRequests = 0;
   #clonesBetweenTurns = false;
+  /** Missing for a runtime that gives values to its turns only. */
+  #environment: MachineEnvironment | undefined;
   #closeReason: string | undefined;
 
   constructor(socket: WebSocket, deps: RuntimeDeps, log: FastifyBaseLogger, hooks: ConnectionHooks) {
@@ -221,6 +224,11 @@ export class RuntimeConnection {
         }),
       });
     }
+  }
+
+  /** What the whole machine has of its session may have changed. */
+  syncEnvironment(): void {
+    if (this.#isOpen) this.#environment?.sync();
   }
 
   /** Tells the runtime what somebody asked of its repository. */
@@ -390,6 +398,11 @@ export class RuntimeConnection {
     if (frame.data.type === 'credentials.request') {
       // Not awaited: events and heartbeats must not wait for a slow source.
       this.#answer(this.#binding, frame.data);
+      return;
+    }
+
+    if (frame.data.type === 'environment.applied') {
+      await this.#environment?.applied(frame.data.revision);
       return;
     }
 
@@ -619,7 +632,11 @@ export class RuntimeConnection {
       await setTenant(trx, binding);
       await lockSession(trx, binding, binding.sessionId);
       const { machine, connected } = await markRuntimeConnected(trx, binding, now);
-      const abilities = { access: hello.access ?? [], workspace: hello.workspace ?? null };
+      const abilities = {
+        access: hello.access ?? [],
+        workspace: hello.workspace ?? null,
+        takesEnvironment: hello.environment ?? false,
+      };
       // What listened before a pause may be gone. The runtime reports what is there right after this.
       await updateMachine(trx, binding, machine.id, { ...abilities, ...(connected && { listening: [] }) });
       const expiresAt = new Date(
@@ -678,6 +695,14 @@ export class RuntimeConnection {
       machineId: binding.machineId,
     });
     this.#log.info({ generation: binding.generation }, 'runtime connected');
+    if (hello.environment) {
+      this.#environment = new MachineEnvironment(
+        this.#deps,
+        binding,
+        (frame) => this.#send(frame),
+        this.#log,
+      );
+    }
     this.#hooks.onBound(this);
     await this.#send({
       type: 'welcome',
@@ -686,7 +711,10 @@ export class RuntimeConnection {
       generation: binding.generation,
       resumeToken,
       agentBrowser,
+      ...(this.#environment && { environment: true }),
     });
+    // First, because shells wait for it.
+    this.syncEnvironment();
     // Right after a pause the connection before this one was dead, and the page already had its machine back.
     this.openAccess({ repeat: true });
     this.workOnRepository();
@@ -708,13 +736,14 @@ export class RuntimeConnection {
       while (this.#cause && this.#isOpen) {
         const cause = this.#cause;
         this.#cause = undefined;
-        const { db, config, secrets, sources, clock } = this.#deps;
+        const { db, config, secrets, sources, git, clock } = this.#deps;
         const outcome = await sendDue(
           {
             db,
             config,
             secrets,
             sources,
+            git,
             clock,
             binding,
             takesImages: this.#takesImages,
@@ -753,6 +782,7 @@ export class RuntimeConnection {
     clearTimeout(this.#handshakeTimer);
     clearInterval(this.#probeTimer);
     this.#hooks.onClosed(this);
+    this.#environment?.close();
     void this.#receiving.then(() => this.#artifacts?.close());
     if (!this.#binding) return;
     const reason = this.#closeReason ?? 'closed by the runtime';

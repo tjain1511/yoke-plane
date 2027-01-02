@@ -614,6 +614,19 @@ const CASES: Record<string, (world: World) => Promise<void>> = {
       await world.owner(sql`update secret_leases set expires_at = ${world.now} where ${mine}`);
       expect(organizations(await world.app(claim(world.now)))).toEqual([world.acme.organizationId]);
 
+      // One that a whole machine has: it ends with the machine, or when the session does not get it any more.
+      await world.owner(undone);
+      await world.owner(sql`update secret_leases l set turn_id = null, machine_id =
+        (select id from session_vms m where m.session_id = l.session_id limit 1)`);
+      await world.owner(sql`update session_vms set status = 'running'`);
+      expect(await world.app(claim(world.now))).toEqual([]);
+      await world.owner(sql`update secret_leases set released_at = ${world.now} where ${mine}`);
+      expect(organizations(await world.app(claim(world.now)))).toEqual([world.acme.organizationId]);
+      await world.owner(sql`update secret_leases set released_at = null`);
+      await world.owner(undone);
+      await world.owner(sql`update session_vms set status = 'paused' where ${mine}`);
+      expect(organizations(await world.app(claim(world.now)))).toEqual([world.acme.organizationId]);
+
       await world.owner(sql`update secret_leases set ended_at = now(), outcome = 'expired'`);
       expect(await world.app(claim(world.later))).toEqual([]);
     },

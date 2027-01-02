@@ -373,6 +373,10 @@ export const deliveredVariables = (delivery: SecretDelivery): Record<string, str
       ? VAULT_VARIABLES
       : {};
 
+/** Where the values of a session are on its machine: only in its turns, or everywhere on it. */
+export const SecretAvailability = z.enum(['turn', 'machine']);
+export type SecretAvailability = z.infer<typeof SecretAvailability>;
+
 /** `always` counts for every session of the scope. `optional` only where a session chooses it. */
 export const SecretBindingMode = z.enum(['always', 'optional']);
 export type SecretBindingMode = z.infer<typeof SecretBindingMode>;
@@ -416,19 +420,49 @@ export const SecretBindingIds = z
   .array(Id)
   .max(50)
   .refine((ids) => new Set(ids).size === ids.length, { error: 'names a binding twice' });
-/** Replaces the optional bindings that the session chose. Counts from its next turn. */
+/**
+ * Replaces the optional bindings that the session chose. Counts from its next turn, and within seconds for the
+ * rest of a machine that runs.
+ */
 export const PutSessionSecretBindings = z.strictObject({
   bindingIds: SecretBindingIds,
   /** Those with the mode `always` that the session goes without. Missing: as before. */
   leftOutBindingIds: SecretBindingIds.optional(),
+  /** Whether the machine gets the token of the GitHub connection. Missing: as before. */
+  githubToken: z.boolean().optional(),
 });
 export type PutSessionSecretBindings = z.infer<typeof PutSessionSecretBindings>;
 
-/** Every binding that counts for the next turn of a session, the chosen ones marked. */
+/** The variables with the token of a GitHub connection. */
+export const GITHUB_TOKEN_VARIABLES = ['GITHUB_TOKEN', 'GH_TOKEN'] as const;
+
+/**
+ * The token of the owner's GitHub connection in a session.
+ * `given`: the session has it. `off`: the session goes without. `setting`: the setting `git.machineToken` says
+ * no. `limited`: the rules about repositories are narrower than the token. `own_variable`: a binding of the
+ * session sets one of the variables, and wins. `no_account`: the owner has connected none that works.
+ */
+export const GithubTokenState = z.enum(['given', 'off', 'setting', 'limited', 'own_variable', 'no_account']);
+export type GithubTokenState = z.infer<typeof GithubTokenState>;
+export const SessionGithubToken = z.object({
+  state: GithubTokenState,
+  /** The login at the host. Null when there is no connection. */
+  account: z.string().nullable(),
+  /** How it was connected: with the App, or as a token that the person pasted. */
+  auth: z.enum(['app', 'token']).nullable(),
+});
+export type SessionGithubToken = z.infer<typeof SessionGithubToken>;
+
+/** Every binding that counts for a session now, the chosen ones marked. */
 export const SessionSecretBindingList = z.object({
   items: z.array(SecretBindingView.extend({ chosen: z.boolean() })),
   /** Those that would count, had the session not left them out. */
   leftOut: z.array(SecretBindingView).default([]),
+  /** Where the values are: in turns only, or on the whole machine. */
+  availability: SecretAvailability.default('turn'),
+  /** The machine that runs is too old to take them outside of turns. The next one does. */
+  outdatedMachine: z.boolean().default(false),
+  githubToken: SessionGithubToken.default({ state: 'no_account', account: null, auth: null }),
   nextCursor: z.null(),
 });
 export type SessionSecretBindingList = z.infer<typeof SessionSecretBindingList>;

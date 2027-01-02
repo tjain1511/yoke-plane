@@ -71,7 +71,7 @@ erDiagram
 | `session_secret_bindings` | The optional bindings that a session chose, and those for every session that it goes without | `session_id`, `binding_id`, `chosen_by`, `left_out` |
 | `session_unavailable` | What a session goes without until it works again: a connection, connector, skill, plugin or git account. Changed with the event `resource.changed` | `session_id`, `kind`, `resource_id`, `name`, `code`, `reason`, `since` |
 | `aws_sign_ins` | The one login of a connection to AWS IAM Identity Center (M18) | `source_id`, `user_id`, `status` (`pending|signed_in|ended`), `secret_id` (code, then tokens), `user_code` while pending, `expires_at`, `ends_at` (only of a login that AWS does not renew), `next_ask_at` (one process at a time asks AWS), `problem` |
-| `secret_leases` | What a source made for one turn and what can end it early (M18) | `source_id`, `session_id`, `turn_id`, `secret_id` (how to end it), `expires_at`, `attempts`, `next_attempt_at`, `ended_at`, `outcome` (`revoked|expired|failed`) |
+| `secret_leases` | What a source made for one turn or one machine, and what can end it early (M18) | `source_id`, `session_id`, `turn_id` or `machine_id`, `released_at` (the machine has no more use for it), `secret_id` (how to end it), `expires_at`, `attempts`, `next_attempt_at`, `ended_at`, `outcome` (`revoked|expired|failed`) |
 | `network_peers` | The addresses of a private network, each with its key pair (M18) | `source_id`, `address`, `public_key`, `private_secret_id`, `machine_id` (who borrowed it last: it is free when that machine sleeps or is gone), `removed_at` |
 | `machine_networks` | How it went when a machine last joined | `machine_id`, `source_id`, `state` (`joining|connected|failed`), `problem`, `address`, `routes` |
 | `identity_keys` | Key pairs with which the installation signs identity tokens. No tenant | `public_jwk`, the private key sealed like a secret |
@@ -84,7 +84,7 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `sessions` | The durable conversation | `organization_id`, `project_id`, `owner_user_id`, `harness`, `title`, `status`, `model`, `reasoning_effort`, `permission_mode` (null: the default), `cleared_through_seq` (the last message that the agent no longer knows), `config_version`, `last_activity_at`, `next_message_seq`, `deletion_requested_at`, `deleted_at` (`status` is then `deleting` or `deleted`, which nobody sees) |
+| `sessions` | The durable conversation | `organization_id`, `project_id`, `owner_user_id`, `harness`, `title`, `status`, `model`, `reasoning_effort`, `permission_mode` (null: the default), `cleared_through_seq` (the last message that the agent no longer knows), `github_token` (false: the session goes without the token of its owner's GitHub connection), `config_version`, `last_activity_at`, `next_message_seq`, `deletion_requested_at`, `deleted_at` (`status` is then `deleting` or `deleted`, which nobody sees) |
 | `session_vms` | One row per machine generation | `session_id`, `generation`, `profile_version_id`, `machine_key` unique, `provider_ref jsonb`, `status`, `created_at`, `lifetime_deadline_at`, `idle_deadline_at`, `working`, `last_heartbeat_at`, `harness_session_ref`, `destroyed_at`, `failure`, `superseded_at` (when its session moved to another provider) |
 | `session_pins` | What a person keeps at the top of their list | `user_id`, `session_id`, `pinned_at`; key `(organization_id, user_id, session_id)` |
 | `session_views` | When a person last had a session open | `user_id`, `session_id`, `seen_at`; same key |
@@ -134,6 +134,8 @@ erDiagram
 `session_vms.browser` is what the machine last said about the browser of its desktop: who has it, what the agent asked for and which site a program opened. Null is none. Decision [0052](decisions/0052-taking-the-browser-of-a-session.md).
 
 `session_vms.mcp_servers` is the last report of the MCP servers that the harness has in its own configuration on the machine. Null is none. Decision [0053](decisions/0053-mcp-servers-of-the-harness.md).
+
+`session_vms.environment_at` is since when the runtime holds values of the session outside of turns; null is none, which a pause waits for. `session_vms.runtime_environment` is whether it can. Decision [0057](decisions/0057-values-on-the-whole-machine.md).
 
 `session_vms.size` is how large the provider made the machine: processors, memory, disk, and what of that is guaranteed. It is read once, after the machine was made, and only shown to people. Null is unknown.
 

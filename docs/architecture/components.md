@@ -235,7 +235,7 @@ Messages are defined in `packages/contracts/src/runtime.ts`. Rules:
 
 - Events carry a per-turn sequence number. The api acknowledges the highest persisted one; after a reconnect the runtime resends from there. Persisting is idempotent on (turn, seq).
 - `heartbeat.working` is how the controller knows an agent is busy. It is the platform's activity signal, replacing provider timers.
-- Secrets arrive only inside `turn.start` and in answers to `credentials.request`, are held in memory for that turn, and are passed to the harness process environment through the clean-environment launcher. They are never written to disk unless a harness can only read a file, in which case the file is removed when the turn ends.
+- Secrets arrive only inside `turn.start`, `environment.set` and in answers to `credentials.request`. Those of a turn are held in memory for that turn, and are passed to the harness process environment through the clean-environment launcher. They are never written to disk unless a harness can only read a file, in which case the file is removed when the turn ends.
 - If the socket drops, the turn keeps running; the runtime buffers events to a bounded local spool and resumes delivery.
 
 - **After a pause** the runtime replaces its connection at once. A pause that keeps the memory can cut every connection without telling either side (seen on Daytona), and the api may send the next turn to the dead one; it is sent again on the new one. The runtime knows from its clocks, which jump, that it was frozen. A terminal, a desktop or a port that was asked for over the dead one is asked for again too, with another token. The machine may be dialling with the first one at that moment, so either works, once. Whoever opened it waits for up to 30 seconds and sees that it is connecting.
@@ -280,6 +280,35 @@ sequenceDiagram
     R-->>H: values
     H-->>R: the turn ends
     R->>R: close the port, forget the values
+```
+
+### Values for the whole machine
+
+[ADR 0057](decisions/0057-values-on-the-whole-machine.md) has the decision. `MachineEnvironment` (`apps/api/src/runtime/environment.ts`) belongs to one connection of a runtime that said `environment` in its `hello`. It works out what the machine should have, from the bindings of the session, its GitHub connection, the settings and the role of its owner (`machine-access.ts`), and sends the whole set when that changed or something in it is about to end. `SessionEnvironment` (`apps/runtime/src/session-environment.ts`) puts it in place, and `environment-file.ts` writes what the shells read.
+
+```mermaid
+sequenceDiagram
+    participant DB as PostgreSQL
+    participant A as api
+    participant R as runtime (in VM)
+    participant S as shells, editors, programs
+
+    R->>A: hello(environment)
+    A-->>R: welcome(environment): values are on their way
+    A->>DB: what should be there? sources, settings, role
+    A->>DB: environment_at, audit with names
+    A->>R: environment.set(revision, variables and ends, notices)
+    R->>R: memory, and a new file on a memory file system
+    R-->>A: environment.applied(revision)
+    S->>R: read the file before the next command
+    Note over DB,R: a connection, right or setting changes
+    DB-->>A: NOTIFY rights_changes
+    A->>R: environment.set with what is left
+    Note over DB,R: the machine is about to sleep
+    DB-->>A: NOTIFY runtime_control (machine is pausing)
+    A->>R: environment.set, empty
+    R-->>A: environment.applied
+    A->>DB: environment_at is null, so the worker pauses it
 ```
 
 ### Credentials for git

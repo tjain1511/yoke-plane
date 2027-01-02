@@ -24,6 +24,8 @@ For **GitLab** use an access token: make a [personal access token](https://gitla
 
 **Check** tries an account at its host, without changing anything there: whether it is still accepted, how much it reaches, and which permission is missing, by the name that it has at the host. A new token is checked at once. **Replace token** takes another one of the same person: sessions that work with the account go on with it. The page shows when a token ends, and warns a week before.
 
+Your sessions have the token of a GitHub account as `GITHUB_TOKEN`, for `gh`, private packages and scripts; [Connections](connections.md#github_token) says what it reaches and how to turn it off.
+
 Only your own sessions use your account. Administrators see that you are connected, but no token, and cannot use it. **Never enter your password here**; the product does not ask for it.
 
 When the page says **Connect again**, the host does not accept the account any more: a token expired, or you or the host took the access back. An account of the App that is not used for six months ends too.
