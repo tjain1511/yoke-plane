@@ -302,7 +302,7 @@ function OfPlugin({ plugin, manageable }: { plugin: ConnectorPlugin; manageable:
             to="/o/$orgSlug/settings/connectors/new"
             params={{ orgSlug }}
             search={{ plugin: pluginId, server }}
-            className="rounded-sm underline underline-offset-4"
+            className="touch-target relative rounded-sm underline underline-offset-4"
           >
             Set up its sign-in in another way
           </Link>

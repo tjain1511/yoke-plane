@@ -82,13 +82,6 @@ export function RequiredServers({
           const hintId = `${listId}-${String(index)}`;
           return (
             <li key={key} className="flex items-start gap-2">
-              <Checkbox
-                checked
-                // Not `disabled`: whoever gets there with the keyboard should hear why.
-                aria-disabled
-                aria-label={name}
-                aria-describedby={hintId}
-              />
               <div className="grid min-w-0 flex-1 justify-items-start gap-1 pt-px">
                 <span className="font-medium wrap-anywhere">{name}</span>
                 <Badge variant="outline">
@@ -122,6 +115,14 @@ export function RequiredServers({
                   </AskBefore>
                 )}
               </div>
+              <Checkbox
+                checked
+                // Not `disabled`: whoever gets there with the keyboard should hear why.
+                aria-disabled
+                className="mt-0.5 cursor-not-allowed opacity-50"
+                aria-label={name}
+                aria-describedby={hintId}
+              />
             </li>
           );
         })}
