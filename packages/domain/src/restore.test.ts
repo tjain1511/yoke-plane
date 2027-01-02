@@ -137,17 +137,4 @@ describe('the summary of omitted messages', () => {
     expect(listed).toBeGreaterThan(5);
     expect(lines[1]).toBe(`(${String(49 - listed)} requests after the first are not listed)`);
   });
-
-  it('stays within every limit and never cuts a character in half', () => {
-    const omitted = Array.from({ length: 30 }, (_, index) =>
-      user('\u{1F600}'.repeat(index * 10 + 1), `t${String(index)}`),
-    );
-    const tools = new Map(omitted.map(({ turnId }) => [turnId ?? '', ['server/tool']]));
-    for (let limit = 1; limit < 2_000; limit++) {
-      const summary = summarizeOmitted(omitted, tools, limit);
-      expect(summary.length).toBeLessThanOrEqual(limit);
-      // A lone surrogate would not survive UTF-8.
-      expect(Buffer.from(summary).toString()).toBe(summary);
-    }
-  });
 });

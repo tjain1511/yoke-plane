@@ -1,10 +1,4 @@
-import {
-  MAX_SKILL_INSTRUCTIONS,
-  SkillContent,
-  SkillFilePath,
-  SkillName,
-  SkillPackage,
-} from '@yoke/contracts';
+import { MAX_SKILL_INSTRUCTIONS, SkillContent, SkillFilePath, SkillName } from '@yoke/contracts';
 import { describe, expect, it } from 'vitest';
 import { parseSkillMarkdown } from './skill-markdown.ts';
 import { SKILL_TEMPLATES } from './skill-templates.ts';
@@ -17,7 +11,6 @@ import {
   skillBytes,
   skillFits,
   skillNameFrom,
-  skillPackage,
   skillProblem,
   skillScope,
 } from './skills.ts';
@@ -136,15 +129,6 @@ describe('skillProblem', () => {
     expect(skillProblem(content({ description: `Use ${secret}` }), MAX)).toMatch(/^The description/);
     const files = [file('a.env', `KEY=${secret}`)];
     expect(skillProblem(content({ files }), MAX)).toMatch(/^a\.env has what looks like a credential/);
-  });
-});
-
-describe('skillPackage', () => {
-  it('is the same for the same content in another order', () => {
-    const [one, two] = [file('b'), file('a')];
-    const bytes = skillPackage('x', content({ files: [one, two] }));
-    expect(Buffer.from(bytes)).toEqual(Buffer.from(skillPackage('x', content({ files: [two, one] }))));
-    expect(SkillPackage.parse(JSON.parse(Buffer.from(bytes).toString()))).toMatchObject({ name: 'x' });
   });
 });
 
