@@ -278,7 +278,7 @@ With one enabled profile there is nothing to choose. With several, set **Default
 
 | `kind` | `config` | `credentials` |
 | --- | --- | --- |
-| `daytona` | all optional: `region`, `image`, `cpu`, `memoryMib`, `diskMib`, `harnesses` | `apiKey` |
+| `daytona` | all optional: `region`, `image`, `cpu`, `cpuMax`, `memoryMib`, `memoryMaxMib`, `diskMib`, `diskMaxMib`, `harnesses` | `apiKey` |
 | `aws-ec2` | `region`; optional `instanceType` (`t3.small`), `imageId` (newest Ubuntu 26.04), `subnetId` (default VPC), `volumeGib` (16), `harnesses` | `accessKeyId`, `secretAccessKey`, optional `sessionToken` |
 | `railway` | `projectId`; optional `environment` (`production`) or `environmentId`, `region`, `image`, `cpu`, `memoryMib`, `harnesses` | `token` |
 
@@ -292,6 +292,20 @@ With one enabled profile there is nothing to choose. With several, set **Default
   "credentials": { "accessKeyId": "…", "secretAccessKey": "…" }
 }
 ```
+
+### The size of machines
+
+A new size is a new version of the profile. It applies to sessions that are created after that version was enabled. Existing sessions keep the version that they were created with, also when they get a new machine.
+
+| Provider | Fields | Without them |
+| --- | --- | --- |
+| Daytona | `cpu`, `memoryMib`, `diskMib`: guaranteed, and paid for while the machine runs. `cpuMax`, `memoryMaxMib`, `diskMaxMib`: what it may use, paid for as used. One core is two vCPU | 1 core and 2048 MiB guaranteed; at most 16 cores, the most memory that Daytona gives, and 256 GiB of disk |
+| AWS EC2 | `instanceType` decides CPU and memory, `volumeGib` (8 to 1000) the disk, which also costs money while the machine is stopped | `t3.small`, 16 GiB |
+| Railway | `cpu` (vCPU), `memoryMib`. The disk cannot be chosen | The defaults of the plan |
+
+- **Limits.** The check of a profile names what exceeds the limits of the account at Daytona and Railway. AWS says it only when the first machine is made: the plan can exclude a type, and a quota limits the processors of all running instances together. Such a refusal is the error of the message and names the limit.
+- **Most is not always there.** What is above the guaranteed part at Daytona depends on the room on the computer that the machine runs on. Machines of Daytona and Railway show little memory at first (`free`, `/proc/meminfo`) and get more as they use it, up to their limit.
+- **Where it is shown.** The panel of a session, under **Details**.
 
 **AWS EC2.** Use an IAM user of its own, limited to EC2. It needs `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances`, `CreateTags`, `DeleteVolume`, `DeleteNetworkInterface`, `CreateSecurityGroup`, `DeleteSecurityGroup`, `AuthorizeSecurityGroupIngress`, `RevokeSecurityGroupIngress`, and `Describe` for instances, instance types, images, volumes, network interfaces, security groups, subnets and VPCs. A `sessionToken` expires and is not renewed, so it is for tests. The check does not notice a type that the account's plan excludes, such as `t3.medium` on the free plan: AWS refuses that when the first machine is made.
 

@@ -124,6 +124,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 - Railway: the token of the runtime passes through Railway's exec gateway. Only API calls restart its idle timer, not work inside the machine.
 - Railway cannot pause: an idle session gets a new machine with its conversation, and its files are gone.
 - Private networks work at EC2 only.
+- The size in the details of a session is what the provider gave, not what is free. Sessions keep the version of the provider profile that they were created with, so a new size does not reach them, also not with a new machine.
 - The reconciler keeps provider credentials in memory for `YOKE_CREDENTIAL_CACHE_SECONDS` (300) and audits its use of each at most once an hour. The hour is counted by each worker process, so a restart writes one more entry.
 - Cleanup: an orphan in a location that only an older version of a provider profile names may be missed; a revoked provider credential blocks destroying and only raises an alert; destroying can lag a provider's recovery by up to 10 minutes.
 
@@ -152,6 +153,20 @@ What each task still lacks is in [tasks.md](tasks.md).
 ## Evidence log
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
+
+### 2027-01-02 · The size of machines
+
+Live tests of the adapters, with one machine each that was destroyed afterwards (`gives a machine the most that the … allows`):
+
+| | Daytona | Railway |
+| --- | --- | --- |
+| Asked for | The most cores, memory and disk that the account's limits name, with one core and 2 GiB guaranteed | The most CPU and memory that the plan names |
+| The machine had | Twice the cores as processors, the disk, and a program that held three quarters of the memory | The processors, and the memory as the limit of its control group |
+| Memory shown at the start | About 3 GiB, more as it was used | About 1 GB, more as it was used |
+| Time until it ran | 3.8 s, as with the default size | 3.9 s |
+| One step above the limit | Refused, with the limit in the message | Refused, with the limit in the message |
+
+EC2 was not run: no instance of another type was started. The session page was tested with invented data only.
 
 ### 2027-01-02 · Lists, waking and the time limit, hosted
 

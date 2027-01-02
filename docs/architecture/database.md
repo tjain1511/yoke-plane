@@ -135,6 +135,8 @@ erDiagram
 
 `session_vms.mcp_servers` is the last report of the MCP servers that the harness has in its own configuration on the machine. Null is none. Decision [0053](decisions/0053-mcp-servers-of-the-harness.md).
 
+`session_vms.size` is how large the provider made the machine: processors, memory, disk, and what of that is guaranteed. It is read once, after the machine was made, and only shown to people. Null is unknown.
+
 ### Connectors (M3)
 
 | Table | Purpose | Key columns |
