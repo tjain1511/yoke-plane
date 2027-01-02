@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { SessionsDeleting } from '@yoke/contracts';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 import { DESTROY_DELAY, PROMPT, until } from '../support/settings.ts';
@@ -10,9 +10,12 @@ it('deletes sessions with their machines, and leaves nothing of what was said', 
   const member = await Browser.signIn('member');
   const said = `said-${randomUUID()}`;
   const conversations = await Promise.all([
-    Conversation.start(member, `/write note.txt ${said}`),
-    Conversation.start(member, `/write note.txt ${said}`),
+    Conversation.start(member, `/write note.txt ${said}`, { keepOpen: true }),
+    Conversation.start(member, `/write note.txt ${said}`, { keepOpen: true }),
   ]);
+  onTestFinished(() => {
+    for (const { stream } of conversations) stream.close();
+  });
   for (const conversation of conversations) await conversation.answer(await conversation.firstTurn());
   const ids = conversations.map(({ id }) => id);
   const machines = (await Promise.all(ids.map((id) => machinesOf(id)))).flat();
