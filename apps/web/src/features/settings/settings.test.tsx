@@ -196,6 +196,12 @@ describe('compute providers', () => {
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Enter a name.')).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'sandbox-us');
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    await user.click(note);
+    await user.paste('x'.repeat(201));
+    expect(await screen.findByText('The note can have at most 200 characters.')).toBeInTheDocument();
+    await user.clear(note);
+    await user.type(note, 'For quick questions ');
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Enter the API key.')).toBeInTheDocument();
     await user.click(screen.getByLabelText(/^API key/));
@@ -237,6 +243,7 @@ describe('compute providers', () => {
     expect(server.callsTo(`POST ${API}/provider-profiles`)[0]?.body).toEqual({
       kind: 'daytona',
       name: 'sandbox-us',
+      note: 'For quick questions',
       config: {
         region: 'us-west-9',
         cpuMax: 64,
