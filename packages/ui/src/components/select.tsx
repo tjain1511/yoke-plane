@@ -1,6 +1,6 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { Select as RadixSelect } from 'radix-ui';
-import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef } from 'react';
+import { type ComponentPropsWithoutRef, type ComponentRef, forwardRef, type ReactNode, useId } from 'react';
 import { cn } from '../lib/cn.ts';
 import { withClass } from '../lib/with-class.tsx';
 import { useFieldProps } from './field.tsx';
@@ -71,16 +71,35 @@ export const SelectContent = forwardRef<
   );
 });
 
-export const SelectItem = forwardRef<
-  ComponentRef<typeof RadixSelect.Item>,
-  ComponentPropsWithoutRef<typeof RadixSelect.Item>
->(function SelectItem({ className, children, ...props }, ref) {
-  return (
-    <RadixSelect.Item ref={ref} className={cn(menuItemClassName, 'pr-8', className)} {...props}>
-      <RadixSelect.ItemText>{children}</RadixSelect.ItemText>
-      <RadixSelect.ItemIndicator className="absolute right-2">
-        <Check aria-hidden />
-      </RadixSelect.ItemIndicator>
-    </RadixSelect.Item>
-  );
-});
+export interface SelectItemProps extends ComponentPropsWithoutRef<typeof RadixSelect.Item> {
+  /** Below the text, in the list only. It wraps, so limit the width of the SelectContent. */
+  description?: ReactNode;
+}
+
+export const SelectItem = forwardRef<ComponentRef<typeof RadixSelect.Item>, SelectItemProps>(
+  function SelectItem({ className, children, description, ...props }, ref) {
+    const id = useId();
+    return (
+      <RadixSelect.Item
+        ref={ref}
+        {...(description && { 'aria-describedby': id })}
+        className={cn(menuItemClassName, 'pr-8', className)}
+        {...props}
+      >
+        {description ? (
+          <span className="grid min-w-0 gap-0.5">
+            <RadixSelect.ItemText>{children}</RadixSelect.ItemText>
+            <span id={id} className="text-xs text-muted-foreground first-letter:uppercase">
+              {description}
+            </span>
+          </span>
+        ) : (
+          <RadixSelect.ItemText>{children}</RadixSelect.ItemText>
+        )}
+        <RadixSelect.ItemIndicator className="absolute right-2">
+          <Check aria-hidden />
+        </RadixSelect.ItemIndicator>
+      </RadixSelect.Item>
+    );
+  },
+);
