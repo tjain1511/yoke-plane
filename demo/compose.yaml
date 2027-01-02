@@ -1,0 +1,14 @@
+services:
+  video:
+    build:
+      context: ./demo
+      dockerfile: Containerfile
+    user: pwuser
+    network_mode: service:web-demo
+    depends_on:
+      web-demo: { condition: service_healthy }
+    environment:
+      DEMO_ORIGIN: http://127.0.0.1:5173
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

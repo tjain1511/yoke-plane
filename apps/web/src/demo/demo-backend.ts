@@ -41,6 +41,7 @@ import { createDemoMachineServers, MACHINE_SIGN_INS } from './demo-machine-serve
 import { createDemoPlugins } from './demo-plugins.ts';
 import { createDemoSkills } from './demo-skills.ts';
 import * as data from './demo-data.ts';
+import { videoScenes } from './demo-video.ts';
 import { createDemoGovernance } from './demo-governance.ts';
 import { createDemoGit } from './demo-git.ts';
 import { createDemoImages } from './demo-images.ts';
@@ -100,7 +101,11 @@ export interface DemoBackend {
   leaveTo: (address: string) => void;
 }
 
-export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void): DemoBackend {
+export function createDemoBackend(
+  isSignedIn: () => boolean,
+  signOut: () => void,
+  video = false,
+): DemoBackend {
   const now = Date.now();
   const settings = createDemoSettings(now);
   const connectors = createDemoConnectors(now);
@@ -123,19 +128,24 @@ export function createDemoBackend(isSignedIn: () => boolean, signOut: () => void
   const conversations = new Map<string, Conversation>();
   const pinned = new Set<string>([data.SESSION_IDS.expiring]);
   const unread = new Set<string>([data.SESSION_IDS.failed]);
-  for (const session of data.sessions(now)) {
-    const name = nameOf(session.id);
-    if (name) {
-      conversations.set(session.id, conversation(repositories.withWork(session), data.recorded(now, name)));
-    }
-  }
-  stageScenes();
-  // Not in the list of sessions: see there.
   const unlisted = new Set<string>([data.SESSION_IDS.cleared]);
-  for (const { session, events, activeTurn } of activityScenes(now)) {
-    conversations.set(session.id, { ...conversation(session, events), activeTurn });
-    // One of them shows what a list says of background tasks.
-    if (session.id !== ACTIVITY_SESSION_IDS.command) unlisted.add(session.id);
+  if (video) {
+    for (const { session, events } of videoScenes(now)) {
+      conversations.set(session.id, conversation(session, events));
+    }
+  } else {
+    for (const session of data.sessions(now)) {
+      const name = nameOf(session.id);
+      if (name) {
+        conversations.set(session.id, conversation(repositories.withWork(session), data.recorded(now, name)));
+      }
+    }
+    stageScenes();
+    for (const { session, events, activeTurn } of activityScenes(now)) {
+      conversations.set(session.id, { ...conversation(session, events), activeTurn });
+      // One of them shows what a list says of background tasks.
+      if (session.id !== ACTIVITY_SESSION_IDS.command) unlisted.add(session.id);
+    }
   }
 
   function conversation(session: Session, recorded: StoredSessionEvent[]): Conversation {

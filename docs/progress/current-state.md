@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-02. One section says how the product is now. The evidence log below it keeps what was measured, and when._
 
+## Demo tooling checkpoint (2027-01-02)
+
+[Demo tooling](../../demo/README.md) is isolated from the product dependencies. Playwright captured two staged checkout conversations in Podman. Remotion rendered a silent 14-second preview on arm64 Linux. The model and compute labels describe fixtures. No live calls were made. Full CI passed on `f0e450a2` (run 53262958668). Next, use the recording mode for future scenes.
+
 ## State of the product (2027-01-01)
 
 The product works end to end: a person signs in, starts a session with Claude Code, Codex or Antigravity on a machine at Daytona, AWS EC2 or Railway, works with it in the browser, and the machine is paused and destroyed on the platform's clocks. Offline the same runs with a scripted harness and the local provider.
