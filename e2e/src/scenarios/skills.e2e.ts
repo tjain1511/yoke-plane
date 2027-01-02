@@ -2,11 +2,15 @@ import { page, SessionSkillView, SkillView } from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
+import { join } from '../support/people.ts';
 
 let member: Browser;
 let other: Browser;
 beforeAll(async () => {
-  [member, other] = await Promise.all([Browser.signInOwn('skills'), Browser.signIn('member2')]);
+  [member, other] = await Promise.all([
+    join(await Browser.signIn('admin'), 'skills'),
+    Browser.signIn('member2'),
+  ]);
 });
 
 const create = (browser: Browser, name: string, instructions: string) =>

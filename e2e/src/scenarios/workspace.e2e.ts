@@ -11,6 +11,7 @@ import {
 import { expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
+import { join } from '../support/people.ts';
 import { until } from '../support/settings.ts';
 
 const COMMIT = '/git -c user.name=Fake -c user.email=fake@example.test commit -m';
@@ -24,7 +25,7 @@ async function connect(member: Browser): Promise<GitAccountView> {
 }
 
 it('shows the files, the history and the outputs of a session, and keeps the outputs after its end', async () => {
-  const member = await Browser.signInOwn('workspace');
+  const member = await join(await Browser.signIn('admin'), 'workspace');
   const account = await connect(member);
   const conversation = await Conversation.start(
     member,

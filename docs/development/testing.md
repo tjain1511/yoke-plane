@@ -86,7 +86,7 @@ Read the diff for the trigger, then do the check. Every row comes from something
 ## End-to-end tests
 
 - `e2e/src/scenarios/` holds the scenarios. Each creates its own sessions and ends them, and the files run in parallel. `e2e/src/governance/` runs alone after them, because it changes settings and members of the organization; it undoes what it changed. `e2e/src/afterwards/` checks what must hold when all are done: no open session, no live machine, nothing left on the worker.
-- `member` and `member2` are shared by files that run at the same time. A file that changes what **all** sessions of a person have, such as a git account or a skill that is on by default, uses a person of its own: `Browser.signInOwn`, with a name in `deploy/dex/config.yaml`. What belongs to the organization, such as the audit log, is read whole (`auditLog`), not only its newest page.
+- `member` and `member2` are shared by files that run at the same time. A file that changes what **all** sessions of a person have, such as a git account or a skill that is on by default, uses a person of its own: `join` in `e2e/src/support/people.ts`, with a name in `deploy/dex/config.yaml`. What belongs to the organization, such as the audit log, is read whole (`auditLog`), not only its newest page.
 - A scenario is for what only the real stack shows. A rule of the api that its integration tests prove needs none.
 - Actions go through the web address only, after signing in through the identity provider's form. Tests may read the database, over a connection that is read-only.
 - Limits are computed in `e2e/src/support/settings.ts` from the timers in `deploy/compose/e2e.yaml`. Do not write a duration into a test when it depends on a timer.

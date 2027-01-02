@@ -14,6 +14,7 @@ import { beforeAll, expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { accepted, Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
+import { join } from '../support/people.ts';
 import { PROMPT, until } from '../support/settings.ts';
 import { onMachine } from '../support/ssh.ts';
 
@@ -31,7 +32,7 @@ const control = async (path = '') => Control.parse(await (await fetch(`${CONTROL
 
 let member: Browser;
 beforeAll(async () => {
-  member = await Browser.signInOwn('repositories');
+  member = await join(await Browser.signIn('admin'), 'repositories');
 });
 
 /** Connects the account of ada at the git host. */
