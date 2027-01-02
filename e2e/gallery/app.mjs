@@ -12,6 +12,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
 import { measureFrames } from './frames.mjs';
+import { recentPages } from './recent-pages.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
@@ -264,6 +265,7 @@ const openRows = {
 
 const PAGES = [
   openRows,
+  ...recentPages({ chat, demoId }),
   {
     name: 'signed-out',
     mobile: true,
