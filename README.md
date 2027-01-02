@@ -9,6 +9,12 @@ Yoke Plane is a self-hosted control plane for coding-agent sessions, for several
 
 The conversation is kept outside of the machine, so a session goes on after its machine is gone: the next message starts a new one that knows the messages, but not the old files. Harnesses, compute providers and tools (MCP servers) are pluggable, and an organization decides with settings what its sessions may do.
 
+## Demo
+
+https://github.com/user-attachments/assets/c1fc02d4-3fd1-495a-9562-d2c746dd72ee
+
+Two and a half minutes in the running product, with example data and shorter waits. The player starts muted: turn the sound on for the narration. [Watch it in 4K](https://drive.google.com/file/d/1aSdUAMueqlZ10_S493divfHHeSosloN3/view).
+
 ## What it does
 
 | | |
