@@ -30,7 +30,7 @@ import { harnessModels } from '../../demo/demo-models.ts';
 import { listPlugins, pluginViews } from '../../demo/demo-plugins.ts';
 import { ACCOUNT_IDS, demoAccountLimits, harnessAccounts, harnesses } from '../../demo/demo-settings.ts';
 import { BINDING_IDS, secretBindings, secretSources } from '../../demo/demo-secrets.ts';
-import { listProfiles, providerDetails } from '../../demo/demo-settings.ts';
+import { listProfiles, providerDetails, TEAM_NOTE } from '../../demo/demo-settings.ts';
 import { formatDateTime } from '../../lib/format.ts';
 import { apiError, deferred, FakeServer, page } from '../../testing/fake-server.ts';
 import { renderApp } from '../../testing/render-app.tsx';
@@ -2099,6 +2099,9 @@ describe('moving to another provider', () => {
     const unsuited = options.getByRole('radio', { name: 'AWS EC2: aws-ireland' });
     expect(unsuited).toBeDisabled();
     expect(unsuited).toHaveAccessibleDescription('It does not have Claude Code.');
+    expect(options.getByRole('radio', { name: 'Daytona: team-eu' })).toHaveAccessibleDescription(
+      `${TEAM_NOTE} 4 to 16 vCPU · 4 to 32 GiB · from 10 GiB disk · eu`,
+    );
     const confirm = within(dialog).getByRole('button', { name: 'Move session' });
     expect(confirm).toBeDisabled();
     expect(await axeViolations(dialog)).toEqual([]);

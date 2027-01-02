@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
+  Textarea,
 } from '@yoke/ui';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Controller, type UseFormReturn, useForm, useWatch } from 'react-hook-form';
@@ -37,6 +38,7 @@ import {
   INSTALLABLE,
   type Installable,
   newProviderValues,
+  NOTE_HINT,
   PROVIDER_FORMS,
   type ProviderFormValues,
   providerFormSchema,
@@ -78,11 +80,13 @@ export function CreateProviderForm({ kind, ...props }: FormProps & { kind: Compu
       initial={newProviderValues(kind)}
       submitLabel="Create"
       toInput={(values) => {
-        const { name } = values;
-        if (kind === 'local') return { kind, name };
+        const name = values.name;
+        const note = values.note === '' ? {} : { note: values.note };
+        if (kind === 'local') return { kind, name, ...note };
         const input = {
           kind,
           name,
+          ...note,
           config: toConfig(kind, values),
           credentials: toCredentials(kind, values),
         };
@@ -195,6 +199,15 @@ function ProviderForm<Input extends object>({
             error={errors.name?.message}
           >
             <Input {...form.register('name')} autoComplete="off" />
+          </Field>
+        )}
+        {!isVersion && (
+          <Field
+            label="Note"
+            hint={`People see it when they choose a provider. ${NOTE_HINT}`}
+            error={errors.note?.message}
+          >
+            <Textarea {...form.register('note')} rows={2} />
           </Field>
         )}
         {credentials.map(({ name, label, hint, required }, index) => (

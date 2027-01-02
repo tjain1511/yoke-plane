@@ -273,7 +273,11 @@ describe('PickerList', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
     const [local, railway, daytona] = screen.getAllByRole('option');
     expect(local).toHaveAttribute('aria-selected', 'true');
-    expect(railway).toHaveTextContent('does not have Codex');
+    expect(railway).toHaveAccessibleName('Railway');
+    expect(railway).toHaveAccessibleDescription('does not have Codex');
+    expect(daytona).toHaveAccessibleName('Daytona');
+    expect(daytona).toHaveAccessibleDescription('MicroVM');
+    expect(local).not.toHaveAttribute('aria-describedby');
     expect(railway).toHaveAttribute('aria-disabled', 'true');
     expect(await axeViolations(container)).toEqual([]);
 

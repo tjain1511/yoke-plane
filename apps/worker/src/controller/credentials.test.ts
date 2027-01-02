@@ -10,6 +10,7 @@ const profile = (
   id: 'p1',
   kind: 'daytona',
   name: 'Daytona',
+  note: null,
   projectId: null,
   disabled: false,
   removed: false,

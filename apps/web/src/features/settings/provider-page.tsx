@@ -31,6 +31,7 @@ import {
   DeleteDialog,
   DisableDialog,
   EnableDialog,
+  NoteDialog,
   RenameProviderDialog,
 } from './provider-change-dialogs.tsx';
 import { EndingActions } from './ending-actions.tsx';
@@ -68,7 +69,8 @@ export function ProviderPage() {
   );
 }
 
-type Open = { dialog: 'version' | 'rename' | 'disable' | 'delete' } | { dialog: 'enable'; version: number };
+type Open =
+  { dialog: 'version' | 'rename' | 'note' | 'disable' | 'delete' } | { dialog: 'enable'; version: number };
 
 function Provider({ profile }: { profile: ProviderProfileDetail }) {
   const { access, slug } = useOrg();
@@ -77,7 +79,7 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
   const close = () => {
     setOpen(null);
   };
-  const { name, kind, disabled, versions } = profile;
+  const { name, note, kind, disabled, versions } = profile;
   const region = versions.find(({ current }) => current)?.config['region'];
   const advice = regionAdvice(regions, kind, typeof region === 'string' ? region : '');
   return (
@@ -88,14 +90,24 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
         description={`${PROVIDER_NAMES[kind]}. A version never changes: to change a setting, add another one.`}
         actions={
           access.manageProviders && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setOpen({ dialog: 'rename' });
-              }}
-            >
-              Rename
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOpen({ dialog: 'rename' });
+                }}
+              >
+                Rename
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOpen({ dialog: 'note' });
+                }}
+              >
+                {note === null ? 'Add a note' : 'Edit note'}
+              </Button>
+            </>
           )
         }
         action={
@@ -112,6 +124,13 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
         }
       />
       <div className="grid grid-cols-1 gap-8">
+        {note !== null && (
+          <Section title="Note" description="People see it when they choose a provider.">
+            <Panel>
+              <p className="text-sm wrap-anywhere">{note}</p>
+            </Panel>
+          </Section>
+        )}
         {disabled && (
           <Alert title="New sessions cannot use this provider">
             {access.manageProviders
@@ -157,6 +176,7 @@ function Provider({ profile }: { profile: ProviderProfileDetail }) {
         )}
       </div>
       {open?.dialog === 'rename' && <RenameProviderDialog profile={profile} onClose={close} />}
+      {open?.dialog === 'note' && <NoteDialog profile={profile} onClose={close} />}
       {open?.dialog === 'disable' && <DisableDialog profile={profile} onClose={close} />}
       {open?.dialog === 'delete' && <DeleteDialog profile={profile} onClose={close} />}
       {open?.dialog === 'enable' && <EnableDialog profile={profile} version={open.version} onClose={close} />}

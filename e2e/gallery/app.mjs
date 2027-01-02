@@ -1474,6 +1474,17 @@ const PAGES = [
     },
   },
   {
+    name: 'provider-note',
+    milestone: 'm19',
+    path: `/o/acme/settings/providers/${demoId('010', 1)}`,
+    mobile: true,
+    scope: '[role=dialog]',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Edit note' }).click();
+      return page.getByRole('dialog', { name: 'Note on team-eu' }).getByRole('textbox', { name: 'Note' });
+    },
+  },
+  {
     name: 'provider-rotate-key',
     milestone: 'm2',
     path: `/o/acme/settings/providers/${demoId('010', 1)}`,
@@ -2267,6 +2278,18 @@ const PAGES = [
     },
   },
   {
+    name: 'rules-provider',
+    milestone: 'm19',
+    path: '/o/acme/settings/rules',
+    scope: '[role=dialog]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change Default provider profile' }).click();
+      await page.getByRole('radio', { name: 'Set it here' }).click();
+      return page.getByRole('radio', { name: 'team-eu' });
+    },
+  },
+  {
     name: 'rules-preview',
     milestone: 'm5',
     path: '/o/acme/settings/rules',
@@ -2515,6 +2538,17 @@ const PAGES = [
       await page.getByRole('combobox', { name: 'Harness', exact: true }).click();
       await page.getByRole('option', { name: 'Claude Code' }).click();
       return page.getByRole('combobox', { name: 'Harness account or pool' });
+    },
+  },
+  {
+    name: 'webhook-provider',
+    milestone: 'm19',
+    path: '/o/acme/settings/automation/webhooks/new',
+    scope: '[role=listbox]',
+    mobile: true,
+    ready: async (page) => {
+      await page.getByRole('combobox', { name: 'Compute provider' }).click();
+      return page.getByRole('option', { name: 'Daytona: team-eu' });
     },
   },
   {

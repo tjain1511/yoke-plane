@@ -1,3 +1,4 @@
+import type { MachineOutline } from '@yoke/contracts';
 import { z } from 'zod';
 import { MACHINE_SETTINGS } from '../machine-settings.ts';
 
@@ -31,3 +32,10 @@ export const Ec2Credentials = z.object({
   sessionToken: z.string().min(1).optional(),
 });
 export type Ec2Credentials = z.output<typeof Ec2Credentials>;
+
+/** The type decides processors and memory. Only AWS knows how many. */
+export const ec2Outline = ({ region, instanceType, volumeGib }: Ec2Config): MachineOutline => ({
+  region,
+  instanceType,
+  diskMib: { min: volumeGib * 1024, max: volumeGib * 1024 },
+});

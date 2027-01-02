@@ -1,4 +1,4 @@
-import { checkDaytonaLimits } from '@yoke/contracts';
+import { checkDaytonaLimits, type MachineOutline } from '@yoke/contracts';
 import { z } from 'zod';
 import { MACHINE_SETTINGS } from '../machine-settings.ts';
 
@@ -35,3 +35,17 @@ export const DaytonaConfig = z
   })
   .check(checkDaytonaLimits);
 export type DaytonaConfig = z.output<typeof DaytonaConfig>;
+
+/** Daytona counts in cores, of which a machine sees two processors each. */
+export const VCPUS_PER_CORE = 2;
+
+/** The defaults that Daytona chooses itself are left out. */
+export function daytonaOutline(config: DaytonaConfig): MachineOutline {
+  const { region, cpu, cpuMax, memoryMib, memoryMaxMib, diskMib, diskMaxMib } = config;
+  return {
+    region,
+    vcpus: { min: cpu * VCPUS_PER_CORE, max: cpuMax && cpuMax * VCPUS_PER_CORE },
+    memoryMib: { min: memoryMib, max: memoryMaxMib },
+    diskMib: { min: diskMib, max: diskMaxMib },
+  };
+}

@@ -20,7 +20,7 @@ import {
 import { type Look, whenReady, withWait } from '../ready.ts';
 import { installRuntime, type MachineShell, runtimeBundleLoader, sha256 } from '../bootstrap.ts';
 import { DaytonaClient } from './client.ts';
-import { DaytonaConfig } from './config.ts';
+import { DaytonaConfig, VCPUS_PER_CORE } from './config.ts';
 
 export interface DaytonaAdapterOptions {
   /**
@@ -103,8 +103,6 @@ const Process = z.object({
   logs: z.object({ frames: z.array(z.object({ channel: z.string(), data: z.string() })) }).nullish(),
 });
 
-/** Daytona counts in cores, of which a machine sees two processors each. */
-const VCPUS_PER_CORE = 2;
 /** What Daytona calls the parts of a size when it refuses one. */
 const SIZE = /\b(?:cpu|cores_max|(?:memory|disk)(?:_max)?_mib)\b/;
 /** A create that the plan does not allow. Any other error stays as it is. */

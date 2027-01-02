@@ -7,6 +7,7 @@ export type { MachineAccessKeys } from './ec2/keys.ts';
 export * from './errors.ts';
 export type { MachineAddresses } from './installation.ts';
 export * from './local/adapter.ts';
+export { machineOutline } from './outline.ts';
 export type { NetworkReport, PrivateNetwork } from './private-networks.ts';
 export { createRailwayAdapter, type RailwayAdapterOptions } from './railway/adapter.ts';
 export { RailwayConfig } from './railway/config.ts';

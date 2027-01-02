@@ -24,11 +24,32 @@ export const ProfileValidation = z.object({
 });
 export type ProfileValidation = z.infer<typeof ProfileValidation>;
 
+/** From `min`, which is always there, to `max`, the most that it can become. Without either: nobody knows. */
+const SizeRange = z.object({ min: z.number().positive().optional(), max: z.number().positive().optional() });
+export type SizeRange = z.infer<typeof SizeRange>;
+
+/**
+ * What the configuration of a profile says about the machines it makes. Only what is certain: what the
+ * provider decides is left out.
+ */
+export const MachineOutline = z.object({
+  region: z.string().optional(),
+  /** The provider's name for a size. */
+  instanceType: z.string().optional(),
+  vcpus: SizeRange.optional(),
+  memoryMib: SizeRange.optional(),
+  diskMib: SizeRange.optional(),
+});
+export type MachineOutline = z.infer<typeof MachineOutline>;
+
 /** A connected compute provider at the version that new sessions get, without its configuration. */
 export const ProviderProfileView = z.object({
   id: Id,
   kind: ComputeKind,
   name: z.string(),
+  /** For whoever chooses a provider: what it is good for. Plain text. */
+  note: z.string().nullable(),
+  machine: MachineOutline,
   version: z.number().int().positive(),
   /** Null when every project may use it. */
   projectId: Id.nullable(),
@@ -243,32 +264,57 @@ export const RailwayProviderCredentials = z.strictObject({ token: CredentialValu
 
 const ProfileName = z.string().trim().min(1).max(120);
 
+/** In characters. */
+export const PROVIDER_NOTE_LIMIT = 200;
+/** One line of plain text: line breaks and other control characters become spaces. */
+const ProfileNote = z
+  .string()
+  .overwrite((text) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim())
+  .max(PROVIDER_NOTE_LIMIT);
+/** An empty note is none. */
+const Note = { note: ProfileNote.nullable().optional() };
+
 /** Creates version 1 as a draft. The name is unique in the organization. */
 export const CreateProviderProfile = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('local'), name: ProfileName, config: LocalProviderConfig.default({}) }),
+  z.strictObject({
+    kind: z.literal('local'),
+    name: ProfileName,
+    ...Note,
+    config: LocalProviderConfig.default({}),
+  }),
   z.strictObject({
     kind: z.literal('daytona'),
     name: ProfileName,
+    ...Note,
     config: DaytonaProviderConfig.default({}),
     credentials: DaytonaProviderCredentials.optional(),
   }),
   z.strictObject({
     kind: z.literal('aws-ec2'),
     name: ProfileName,
+    ...Note,
     config: AwsEc2ProviderConfig,
     credentials: AwsEc2ProviderCredentials.optional(),
   }),
   z.strictObject({
     kind: z.literal('railway'),
     name: ProfileName,
+    ...Note,
     config: RailwayProviderConfig,
     credentials: RailwayProviderCredentials.optional(),
   }),
 ]);
 export type CreateProviderProfile = z.input<typeof CreateProviderProfile>;
 
-/** A name is no part of a version. The provider, its settings and its credentials stay as they are. */
-export const UpdateProviderProfile = z.strictObject({ name: ProfileName });
+/**
+ * What is left out stays. Neither is part of a version: the provider, its settings and its credentials
+ * stay as they are. A note that is null or empty is removed.
+ */
+export const UpdateProviderProfile = z
+  .strictObject({ name: ProfileName.optional(), ...Note })
+  .refine(({ name, note }) => name !== undefined || note !== undefined, {
+    error: 'send a name, a note or both',
+  });
 export type UpdateProviderProfile = z.infer<typeof UpdateProviderProfile>;
 
 /**

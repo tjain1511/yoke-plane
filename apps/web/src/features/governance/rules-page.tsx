@@ -23,6 +23,7 @@ import type { SettingsPlace } from '../../api/governance.ts';
 import { useSettings } from '../../api/governance-queries.ts';
 import { useHarnessModels, useProjects, useProviderProfiles } from '../../api/queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { providerAbout } from '../providers/provider-about.tsx';
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { PageSkeleton } from '../shell/page-skeleton.tsx';
@@ -74,6 +75,9 @@ export function RulesPage() {
   }[place.scope];
   const names: Names = {
     profiles: new Map((profiles.data?.items ?? []).map(({ id, name }) => [id, name])),
+    aboutProfiles: new Map(
+      (profiles.data?.items ?? []).map((profile) => [profile.id, providerAbout(profile)]),
+    ),
     models: new Map(
       (models.data?.items ?? []).map(({ harness, models: listed }) => [
         harness,

@@ -1,23 +1,39 @@
 import {
   type ComputeKind,
+  PROVIDER_NOTE_LIMIT,
   type ProviderProfileDetail,
   type RemovingProfile,
   UpdateProviderProfile,
 } from '@yoke/contracts';
 import { useNavigate } from '@tanstack/react-router';
-import { toast } from '@yoke/ui';
-import { hasCode } from '../../api/api-error.ts';
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  Textarea,
+  toast,
+} from '@yoke/ui';
+import { useState } from 'react';
+import { errorMessage, hasCode } from '../../api/api-error.ts';
 import {
   useDeleteProviderProfile,
   useDisableProviderProfile,
   useEnableProviderProfile,
   useRemoveProviderProfileNow,
   useRenameProviderProfile,
+  useSetProviderProfileNote,
 } from '../../api/queries.ts';
-import { PROVIDER_NAMES } from '../providers/providers.ts';
+import { sentence } from '../../lib/format.ts';
+import { outlineText, PROVIDER_NAMES } from '../providers/providers.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { ConfirmDialog } from './confirm-dialog.tsx';
-import { credentialWords } from './provider-form-values.ts';
+import { credentialWords, NOTE_HINT } from './provider-form-values.ts';
 import { RenameDialog } from './rename-dialog.tsx';
 
 interface ChangeProps {
@@ -25,7 +41,7 @@ interface ChangeProps {
   onClose: () => void;
 }
 
-const NAME_LIMIT = UpdateProviderProfile.shape.name.maxLength ?? undefined;
+const NAME_LIMIT = UpdateProviderProfile.shape.name.unwrap().maxLength ?? undefined;
 
 export function RenameProviderDialog({ profile, onClose }: ChangeProps) {
   const { slug } = useOrg();
@@ -49,6 +65,74 @@ export function RenameProviderDialog({ profile, onClose }: ChangeProps) {
     >
       Its sessions show the new name. Nothing else changes.
     </RenameDialog>
+  );
+}
+
+export function NoteDialog({ profile, onClose }: ChangeProps) {
+  const { slug } = useOrg();
+  const change = useSetProviderProfileNote(slug, profile.id);
+  const [text, setText] = useState(profile.note ?? '');
+  const facts = outlineText(profile.machine);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Note on {profile.name}</DialogTitle>
+          <DialogDescription>
+            People see it when they choose a provider. {facts && `“${facts}” is shown with it. `}
+            Sessions are not affected.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid grid-cols-1 gap-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (change.isPending) return;
+            change.mutate(text.trim() || null, {
+              onSuccess: ({ note }) => {
+                toast({
+                  variant: 'success',
+                  title: `${profile.name} has ${note === null ? 'no note' : 'a new note'}`,
+                });
+                onClose();
+              },
+            });
+          }}
+        >
+          <Field
+            label="Note"
+            hint={`${NOTE_HINT} At most ${String(PROVIDER_NOTE_LIMIT)} characters. Leave it empty for none.`}
+          >
+            <Textarea
+              maxLength={PROVIDER_NOTE_LIMIT}
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value);
+                change.reset();
+              }}
+            />
+          </Field>
+          {change.isError && (
+            <Alert variant="destructive" title="The note was not saved">
+              {sentence(errorMessage(change.error))}
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={change.isPending}>
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

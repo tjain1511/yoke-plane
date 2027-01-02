@@ -115,7 +115,12 @@ export function OptionsField(props: OptionsFieldProps) {
   return (
     <Group legend={legend} hint={hint} error={error}>
       {options.map((option) => (
-        <Field key={option} label={optionName(setting, option, names)} layout="inline">
+        <Field
+          key={option}
+          label={optionName(setting, option, names)}
+          hint={names.aboutProfiles.get(option)}
+          layout="inline"
+        >
           <Checkbox
             checked={selected.includes(option)}
             // One that is no longer allowed can still be taken away.
@@ -327,6 +332,7 @@ export function ValueField({ setting, draft, names, bound, error, onChange }: Va
                 key={option}
                 value={option}
                 label={optionName(setting, option, names)}
+                description={names.aboutProfiles.get(option)}
                 disabled={Array.isArray(bound) && !bound.includes(option)}
               />
             ))}

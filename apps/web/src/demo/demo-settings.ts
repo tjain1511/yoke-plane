@@ -9,6 +9,7 @@ import {
   type ProviderProfileDetail,
   type ProviderProfileList,
   type ProviderProfileVersionView,
+  MachineOutline,
   ProviderProfileView,
   type ProviderRegion,
   type RemovingProfile,
@@ -63,6 +64,8 @@ export const SESSION_DEFAULTS: SessionDefaults = {
   },
 };
 
+export const TEAM_NOTE = 'For heavy builds and long test runs. Costs more while it runs.';
+
 const DAYTONA = {
   isolation: 'microvm',
   pause: 'disk',
@@ -103,7 +106,7 @@ export function providerDetails(now: number): ProviderProfileDetail[] {
     lastUsedAt: usedMs === null ? null : at(usedMs),
   });
   const teamKey = credential('3fa9c1d2', 1, -12 * MINUTE);
-  const region = { region: 'eu', cpu: 2, memoryMib: 4096, diskMib: 10_240 };
+  const region = { region: 'eu', cpu: 2, cpuMax: 8, memoryMib: 4096, memoryMaxMib: 32_768, diskMib: 10_240 };
   return [
     detail({ id: PROFILE_IDS.local, kind: 'local', name: 'Local' }, [
       {
@@ -134,7 +137,7 @@ export function providerDetails(now: number): ProviderProfileDetail[] {
         createdAt: at(-6 * MINUTE),
       },
     ]),
-    detail({ id: PROFILE_IDS.team, kind: 'daytona', name: 'team-eu' }, [
+    detail({ id: PROFILE_IDS.team, kind: 'daytona', name: 'team-eu', note: TEAM_NOTE }, [
       {
         version: 2,
         current: true,
@@ -190,14 +193,46 @@ export function providerDetails(now: number): ProviderProfileDetail[] {
   ];
 }
 
+const emptyToNull = (note: string | null | undefined) => (note === '' ? null : (note ?? null));
+
+/** The api reads this from the configuration too, with the defaults of each provider. */
+function outlineOf(kind: ComputeKind, config: Record<string, unknown>): MachineOutline {
+  const number = (name: string, times = 1) => {
+    const value = config[name];
+    return typeof value === 'number' ? value * times : undefined;
+  };
+  const range = (min?: number, max?: number) => (min ?? max) && { min, max };
+  const same = (value?: number) => range(value, value);
+  const region = typeof config['region'] === 'string' ? config['region'] : undefined;
+  return MachineOutline.parse(
+    {
+      local: {},
+      daytona: {
+        region,
+        vcpus: range(number('cpu', 2) ?? 2, number('cpuMax', 2)),
+        memoryMib: range(number('memoryMib') ?? 2048, number('memoryMaxMib')),
+        diskMib: range(number('diskMib'), number('diskMaxMib')),
+      },
+      'aws-ec2': {
+        region,
+        instanceType: config['instanceType'] ?? 't3.small',
+        diskMib: same(number('volumeGib', 1024) ?? 16_384),
+      },
+      railway: { region, vcpus: same(number('cpu')), memoryMib: same(number('memoryMib')) },
+    }[kind],
+  );
+}
+
 function detail(
-  profile: Pick<ProviderProfileView, 'id' | 'kind' | 'name'> & { disabled?: boolean },
+  profile: Pick<ProviderProfileView, 'id' | 'kind' | 'name'> & { note?: string | null; disabled?: boolean },
   versions: ProviderProfileVersionView[],
 ): ProviderProfileDetail {
   const current = versions.find((version) => version.current);
   if (!current) throw new Error('a profile has a current version');
-  const { version, capabilities, validation, credential } = current;
+  const { version, config, capabilities, validation, credential } = current;
   return {
+    note: null,
+    machine: outlineOf(profile.kind, config),
     disabled: false,
     projectId: null,
     credentialsReplaced: false,
@@ -391,11 +426,11 @@ export function createDemoSettings(now: number) {
   });
 
   const save = (
-    { id, kind, name }: ProviderProfileDetail,
+    { id, kind, name, note }: ProviderProfileDetail,
     disabled: boolean,
     versions: ProviderProfileVersionView[],
   ) => {
-    const saved = detail({ id, kind, name, disabled }, versions);
+    const saved = detail({ id, kind, name, note, disabled }, versions);
     profiles = [...profiles.filter((profile) => profile.id !== id), saved].sort((a, b) =>
       a.name.localeCompare(b.name),
     );
@@ -428,10 +463,10 @@ export function createDemoSettings(now: number) {
     [...profiles, ...removing].some((profile) => profile.name === name && profile.id !== except);
   const refuseName = () => refuse(409, 'conflict', 'a provider profile with this name already exists');
 
-  function renameProfile(profile: ProviderProfileDetail, body: unknown) {
-    const { name } = UpdateProviderProfile.parse(body);
+  function updateProfile(profile: ProviderProfileDetail, body: unknown) {
+    const { name = profile.name, note = profile.note } = UpdateProviderProfile.parse(body);
     if (nameTaken(name, profile.id)) return refuseName();
-    return json(save({ ...profile, name }, profile.disabled, profile.versions));
+    return json(save({ ...profile, name, note: emptyToNull(note) }, profile.disabled, profile.versions));
   }
 
   function changeProfile(profile: ProviderProfileDetail, action: string | undefined, body: unknown) {
@@ -541,14 +576,17 @@ export function createDemoSettings(now: number) {
         const profile = profiles.find((item) => item.id === id);
         if (!profile) return refuse(404, 'not_found', 'There is no such provider profile.');
         if (method === 'DELETE') return deleteProfile(profile);
-        if (method === 'PATCH') return renameProfile(profile, body);
+        if (method === 'PATCH') return updateProfile(profile, body);
         return method === 'GET' ? json(profile) : changeProfile(profile, action, body);
       }
       if (method === 'GET') return json(listProfiles(profiles, removing));
-      const { kind, name, ...input } = CreateProviderProfile.parse(body);
+      const { kind, name, note, ...input } = CreateProviderProfile.parse(body);
       if (nameTaken(name)) return refuseName();
       const first = draft(1, input.config, kind === 'local' ? null : newCredential());
-      const created = detail({ id: crypto.randomUUID(), kind, name, disabled: true }, [first]);
+      const created = detail(
+        { id: crypto.randomUUID(), kind, name, note: emptyToNull(note), disabled: true },
+        [first],
+      );
       return json(save(created, true, [first]), 201);
     }
     if (resource === 'harness-sign-ins') return answerSignIn(method, id, body);

@@ -27,6 +27,7 @@ import { useConnectors, useHarnesses, useProjects, useProviderProfiles } from '.
 import { sentence } from '../../lib/format.ts';
 import { choiceOf, ConnectorChoices } from '../connectors/connector-choices.tsx';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
+import { providerAbout } from '../providers/provider-about.tsx';
 import { providerProblem, providerTitle } from '../providers/providers.ts';
 import { RepositoryPicker } from '../git/repository-picker.tsx';
 import { Loaded } from '../shell/loaded.tsx';
@@ -290,14 +291,19 @@ function TargetFields({
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-w-[min(--spacing(96),var(--radix-select-content-available-width))]">
               <SelectItem value={DEFAULT_PROVIDER}>The default one</SelectItem>
               {providers.data?.items
                 .filter(({ id, disabled }) => !disabled || id === providerProfileId)
                 .map((profile) => {
                   const problem = kind === '' ? null : providerProblem(profile, kind);
                   return (
-                    <SelectItem key={profile.id} value={profile.id} disabled={problem !== null}>
+                    <SelectItem
+                      key={profile.id}
+                      value={profile.id}
+                      disabled={problem !== null}
+                      description={providerAbout(profile)}
+                    >
                       {providerTitle(profile)}
                       {problem && ` (${problem})`}
                     </SelectItem>

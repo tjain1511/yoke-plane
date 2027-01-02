@@ -5,7 +5,7 @@ import { Plus, Server } from 'lucide-react';
 import { useState } from 'react';
 import { useProviderProfiles } from '../../api/queries.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
-import { capabilityFacts, PROVIDER_NAMES } from '../providers/providers.ts';
+import { factsBesideOutline, outlineText, PROVIDER_NAMES } from '../providers/providers.ts';
 import { Loaded } from '../shell/loaded.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { RemoveNowDialog } from './provider-change-dialogs.tsx';
@@ -84,7 +84,7 @@ const LISTED = ['Isolation', 'Largest machine'];
 
 function ProviderRow({ profile }: { profile: ProviderProfileView }) {
   const { slug } = useOrg();
-  const { id, name, kind, disabled, validation, credential } = profile;
+  const { id, name, note, machine, kind, disabled, validation, credential } = profile;
   return (
     <ListRow
       linked
@@ -99,9 +99,11 @@ function ProviderRow({ profile }: { profile: ProviderProfileView }) {
           <ValidationBadge state={validation.state} />
         </>
       }
+      description={note}
       meta={[
         PROVIDER_NAMES[kind],
-        ...capabilityFacts(profile)
+        outlineText(machine),
+        ...factsBesideOutline(profile)
           .filter(({ name }) => LISTED.includes(name))
           .map(({ name, value }) => `${name}: ${value}`),
         credential && (

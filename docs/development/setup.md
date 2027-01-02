@@ -265,6 +265,8 @@ An admin adds a provider profile in the web app under **Settings**, **Compute pr
 
 **Rename** on the page of a profile changes its name only. Sessions and reports show the new one at once; the line "Moved from … to …" in an old conversation, and the audit log, keep the name of then. Over the API: `PATCH …/<id>` with `{"name": "…"}`.
 
+**Edit note** (or **Add a note**) on the same page says what the provider is good for, in up to 200 characters: "For heavy builds. Costs more while it runs." A new profile can have one from the start. People read it below the name wherever they choose a provider: for a new session, when a session moves, in a webhook, and in the settings for the default and the allowed profiles. The size of the machine and the region stand below it, as far as the configuration says them, so the note need not. Over the API: `PATCH …/<id>` with `{"note": "…"}`, or `null` to remove it.
+
 **Delete** on the page of a profile removes it, unless a machine, a turn, a webhook or a setting still needs it. If it had machines, keep its credentials valid at the provider until it is gone from the list ([decision 0046](../architecture/decisions/0046-removing-provider-profiles.md)).
 
 Daytona, EC2 and Railway need two things from the installation. The check of a profile fails and says so when one is missing:
@@ -305,7 +307,7 @@ A new size is a new version of the profile. It applies to sessions that are crea
 
 - **Limits.** The check of a profile names what exceeds the limits of the account at Daytona and Railway. AWS says it only when the first machine is made: the plan can exclude a type, and a quota limits the processors of all running instances together. Such a refusal is the error of the message and names the limit.
 - **Most is not always there.** What is above the guaranteed part at Daytona depends on the room on the computer that the machine runs on. Machines of Daytona and Railway show little memory at first (`free`, `/proc/meminfo`) and get more as they use it, up to their limit.
-- **Where it is shown.** The panel of a session, under **Details**.
+- **Where it is shown.** The panel of a session, under **Details**, has the size of its machine. Where people choose a provider they see what the profile sets, such as "2 to 32 vCPU", or "from 2 vCPU" when no maximum is set.
 
 **AWS EC2.** Use an IAM user of its own, limited to EC2. It needs `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances`, `CreateTags`, `DeleteVolume`, `DeleteNetworkInterface`, `CreateSecurityGroup`, `DeleteSecurityGroup`, `AuthorizeSecurityGroupIngress`, `RevokeSecurityGroupIngress`, and `Describe` for instances, instance types, images, volumes, network interfaces, security groups, subnets and VPCs. A `sessionToken` expires and is not renewed, so it is for tests. The check does not notice a type that the account's plan excludes, such as `t3.medium` on the free plan: AWS refuses that when the first machine is made.
 

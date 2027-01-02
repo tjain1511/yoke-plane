@@ -6,6 +6,7 @@ import { menuItemClassName, menuLabelClassName } from './menu-styles.ts';
 export interface PickerOption {
   value: string;
   label: string;
+  /** Of any length: it wraps. Read out after the label. */
   description?: ReactNode;
   /** Why it cannot be chosen. Shown in place of the description. */
   problem?: string | null;
@@ -113,6 +114,9 @@ export function PickerList({ label, options, value, onSelect, searchFrom = 8 }: 
             key={option.value}
             id={idOf(option)}
             role="option"
+            {...((option.problem ?? option.description) && {
+              'aria-describedby': `${idOf(option)}-description`,
+            })}
             aria-selected={option.value === value}
             aria-disabled={Boolean(option.problem)}
             {...(option === current && (focused || hovered) && { 'data-highlighted': '' })}
@@ -128,7 +132,12 @@ export function PickerList({ label, options, value, onSelect, searchFrom = 8 }: 
             <span className="grid min-w-0 gap-0.5">
               <span className="wrap-anywhere">{option.label}</span>
               {(option.problem ?? option.description) && (
-                <span className="text-xs text-muted-foreground first-letter:uppercase">
+                <span
+                  id={`${idOf(option)}-description`}
+                  // Read as the description only, not as a part of the name too.
+                  aria-hidden
+                  className="text-xs text-muted-foreground first-letter:uppercase"
+                >
                   {option.problem ?? option.description}
                 </span>
               )}

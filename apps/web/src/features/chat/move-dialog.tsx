@@ -18,6 +18,7 @@ import { errorMessage } from '../../api/api-error.ts';
 import { useMoveSession, useProviderProfiles } from '../../api/queries.ts';
 import { sentence } from '../../lib/format.ts';
 import { useIdempotencyKey } from '../../lib/use-idempotency-key.ts';
+import { providerAbout } from '../providers/provider-about.tsx';
 import { providerProblem, providerTitle } from '../providers/providers.ts';
 
 interface MoveDialogProps {
@@ -141,7 +142,7 @@ function Choices({
               value={profile.id}
               label={providerTitle(profile)}
               disabled={problem !== null}
-              {...(problem !== null && { description: sentence(`it ${problem}`) })}
+              description={problem === null ? providerAbout(profile) : sentence(`it ${problem}`)}
             />
           );
         })}

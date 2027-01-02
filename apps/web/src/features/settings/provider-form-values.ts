@@ -7,6 +7,7 @@ import {
   LATEST_VERSION,
   LocalProviderConfig,
   type MachineDesktop,
+  PROVIDER_NOTE_LIMIT,
   RailwayProviderConfig,
   RailwayProviderCredentials,
   SUPPORTED_HARNESS_VERSIONS,
@@ -219,9 +220,13 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
 export const credentialWords = (kind: ComputeKind): string =>
   PROVIDER_FORMS[kind].credentialName.replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase());
 
+export const NOTE_HINT = 'For example: For heavy builds. Costs more while it runs.';
+
 /** Every field as the text that is in it. The contract judges the result. */
 export interface ProviderFormValues {
   name: string;
+  /** Only of a new profile. Later it has a dialog of its own. */
+  note: string;
   credentials: Record<string, string>;
   settings: Record<string, string>;
   /** Exact versions. An empty one installs nothing. */
@@ -241,6 +246,10 @@ export const providerFormSchema = (kind: ComputeKind, { isVersion }: { isVersion
   z
     .object({
       name: z.string().trim().min(1, 'Enter a name.').max(120, 'The name can have at most 120 characters.'),
+      note: z
+        .string()
+        .trim()
+        .max(PROVIDER_NOTE_LIMIT, `The note can have at most ${String(PROVIDER_NOTE_LIMIT)} characters.`),
       credentials: Texts,
       settings: Texts,
       harnesses: z.object(eachInstallable(() => z.string())),
@@ -327,6 +336,7 @@ export function toValues(
     typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   return {
     name,
+    note: '',
     credentials: Object.fromEntries(credentials.map((field) => [field.name, ''])),
     settings: Object.fromEntries(settings.map((field) => [field.name, shown(config[field.name])])),
     harnesses: eachInstallable((harness) => {
@@ -347,8 +357,8 @@ export const newProviderValues = (kind: ComputeKind): ProviderFormValues => ({
 export function fieldOf(
   kind: ComputeKind,
   path: string,
-): 'name' | `credentials.${string}` | `settings.${string}` | null {
-  if (path === 'name') return 'name';
+): 'name' | 'note' | `credentials.${string}` | `settings.${string}` | null {
+  if (path === 'name' || path === 'note') return path;
   const { credentials, settings } = PROVIDER_FORMS[kind];
   const secret = credentials.find(({ name }) => path === `credentials.${name}`);
   if (secret) return `credentials.${secret.name}`;

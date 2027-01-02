@@ -111,6 +111,8 @@ const rename = (id: string, name: string, browser = admin, org = ORG) =>
     `${org}/provider-profiles/${id}`,
     { name },
   );
+const annotate = (id: string, body: object, browser = admin, org = ORG) =>
+  browser.call<ProviderProfileDetail>('PATCH', `${org}/provider-profiles/${id}`, body);
 const session = (providerProfileId: string, harness = 'fake') =>
   member.post<Session & { error: { code: string; message: string } }>(`${ORG}/sessions`, {
     projectId: api.acme.projectId,
@@ -282,6 +284,46 @@ describe('provider profiles', () => {
     expect((await rename(other.id, before.name)).status).toBe(200);
   });
 
+  it('have a note, which is no part of a version', async () => {
+    const before = await enabled({ config: codex, note: ' For quick\nquestions ' });
+    const { id } = before;
+    expect(before.note).toBe('For quick questions');
+    const started = (await session(id)).body;
+
+    const note = 'For heavy builds, costs more';
+    const { status, body } = await annotate(id, { note });
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(ProviderProfileDetail.strict().parse(body)).toEqual({ ...before, note });
+    // Again changes nothing and is not audited.
+    expect((await annotate(id, { note: `${note} ` })).body.note).toBe(note);
+    expect((await rename(id, `Noted ${id}`)).body.note).toBe(note);
+    // Members choose with it.
+    const list = (await member.get<ProviderProfileList>(PROFILES)).body;
+    expect(ProviderProfileList.parse(list).items.find((item) => item.id === id)).toMatchObject({ note });
+    expect((await member.get<Session>(`${ORG}/sessions/${started.id}`)).body.provider?.id).toBe(id);
+
+    expect((await annotate(id, { name: before.name, note: '' })).body).toEqual({ ...before, note: null });
+    expect((await annotate(id, { note: null })).body.note).toBeNull();
+    const changes = (await api.audit()).filter(({ action }) => action === 'provider_profile.change_note');
+    expect(changes.map(({ detail }) => detail)).toEqual([
+      { from: 'For quick questions', to: note },
+      { from: note, to: null },
+    ]);
+  });
+
+  it('say how large their machines are, as far as the current version does', async () => {
+    const { id, machine } = await enabled({ config: { region: 'us', cpuMax: 4 } });
+    const first = { region: 'us', vcpus: { min: 2, max: 8 }, memoryMib: { min: 2048 } };
+    expect(machine).toEqual(first);
+    const draft = await act(id, 'versions', { config: { memoryMib: 4096 } });
+    expect(draft.body.machine).toEqual(first);
+    await act(id, 'validate');
+    expect((await act(id, 'enable')).body.machine).toEqual({ vcpus: { min: 2 }, memoryMib: { min: 4096 } });
+    expect((await create({ ...EC2, name: 'Sized' })).machine).toEqual({
+      ...{ region: 'eu-west-1', instanceType: 't3.small', diskMib: { min: 20_480, max: 20_480 } },
+    });
+  });
+
   it('give a name to one of two that ask for it at once', async () => {
     const [one, two] = [await create(), await create()];
     const answers = await Promise.all([one, two].map(({ id }) => rename(id, 'Wanted by both')));
@@ -336,6 +378,7 @@ describe('provider profiles', () => {
     ];
     for (const [path, body] of attempts) expect((await member.post(path, body)).status, path).toBe(403);
     expect((await rename(id, 'Mine', member)).status).toBe(403);
+    expect((await annotate(id, { note: 'Mine' }, member)).status).toBe(403);
     expect((await member.get(`${PROFILES}/${id}`)).status).toBe(200);
     const elsewhere = `/api/v1/orgs/globex/provider-profiles/${id}`;
     expect((await admin.get(elsewhere)).status).toBe(404);
@@ -343,6 +386,8 @@ describe('provider profiles', () => {
       expect((await admin.post(`${elsewhere}/${action}`)).status, action).toBe(404);
     }
     expect((await rename(id, 'Mine', admin, '/api/v1/orgs/globex')).status).toBe(404);
+    expect((await annotate(id, { note: 'Mine' }, admin, '/api/v1/orgs/globex')).status).toBe(404);
+    expect((await admin.get<ProviderProfileDetail>(`${PROFILES}/${id}`)).body.note).toBeNull();
     expect((await rename(crypto.randomUUID(), 'Mine')).status).toBe(404);
     expect((await admin.post(`${elsewhere}/versions`, { config: {} })).status).toBe(404);
   });
@@ -364,6 +409,10 @@ describe('provider profiles', () => {
     }
     expect((await admin.post(PROFILES, { ...base, name })).status).toBe(409);
     expect((await rename(id, '  ')).status).toBe(400);
+    for (const body of [{}, { note: 'x'.repeat(201) }, { note: 1 }, { note: 'x', config: {} }]) {
+      expect((await annotate(id, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await admin.post(PROFILES, { ...base, note: 'x'.repeat(201) })).status).toBe(400);
     expect((await act(id, 'versions', {})).status).toBe(400);
     expect((await act(id, 'versions', { config: { cpu: -1 } })).status).toBe(400);
     const local = await create({ kind: 'local', name: 'Local 2', credentials: undefined });
