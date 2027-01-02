@@ -136,7 +136,11 @@ function HostCard({ host }: { host: GitHostView }) {
   return (
     <Section
       title={name}
-      description="Only your own sessions use your account. Commits are attributed to you. The token itself is never stored in a machine."
+      description={`Only your own sessions use your account. Commits are attributed to you. ${
+        host.host === 'github'
+          ? 'Their machines get its token as GITHUB_TOKEN, unless you turn that off under Connections.'
+          : 'The token itself is never on a machine.'
+      }`}
     >
       <Panel>
         <Loaded query={accounts} failure="Your git accounts could not be loaded" headingAs="h3">

@@ -11,9 +11,13 @@ import { deliveryText, SOURCE_NAMES, variablesOf } from './secrets.ts';
 export function Delivered({ delivery }: Pick<SecretBindingView, 'delivery'>) {
   const variables = variablesOf(delivery);
   if (variables === null) return <span className="font-medium">{deliveryText(delivery)}</span>;
+  return <Variables names={variables} />;
+}
+
+export function Variables({ names }: { names: readonly string[] }) {
   return (
     <span className="flex flex-wrap gap-1.5">
-      {variables.map((name) => (
+      {names.map((name) => (
         <code
           key={name}
           className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs font-normal wrap-anywhere"
@@ -126,7 +130,8 @@ function RemoveDialog({ binding, onClose }: { binding: SecretBindingView; onClos
         });
       }}
     >
-      Sessions no longer get it from their next turn on. The source stays.
+      Sessions that run lose it too. A program that has already read it keeps it until it ends. The source
+      stays.
     </ConfirmDialog>
   );
 }

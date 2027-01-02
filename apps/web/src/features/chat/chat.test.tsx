@@ -797,6 +797,44 @@ describe('the secrets of a session', () => {
     expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [], leftOutBindingIds: [] });
   });
 
+  it('say where they are on the machine, with the token of the GitHub connection', async () => {
+    wide();
+    const list = {
+      ...{ items: [given], leftOut: [], availability: 'machine', outdatedMachine: false, nextCursor: null },
+      githubToken: { state: 'given', account: 'ada', auth: 'app' },
+    };
+    const server = new FakeServer();
+    const { user } = await openChat({ server, secrets: [given] });
+    server.on(PUT, ({ body }) =>
+      Response.json({
+        ...list,
+        outdatedMachine: true,
+        githubToken: {
+          ...list.githubToken,
+          state: (body as { githubToken: boolean }).githubToken ? 'given' : 'off',
+        },
+      }),
+    );
+    const panel = await openRow('Connections');
+    expect(within(panel).queryByRole('checkbox', { name: /GITHUB_TOKEN/ })).toBeNull();
+    // Any change brings the new list.
+    await user.click(await within(panel).findByRole('checkbox', { name: /^PGPASSWORD, PGUSER from/ }));
+    const token = await within(panel).findByRole('checkbox', {
+      name: 'GITHUB_TOKEN, GH_TOKEN from the GitHub connection',
+    });
+    expect(token).not.toBeChecked();
+    expect(token).toHaveAccessibleDescription('From the account ada, left out of this session');
+    expect(panel).toHaveTextContent(/Values are on the whole machine/);
+    expect(panel).toHaveTextContent(/A change is on the machine within seconds/);
+    expect(panel).toHaveTextContent(/This machine gets them only in turns/);
+    await user.click(token);
+    await waitFor(() => {
+      expect(token).toBeChecked();
+    });
+    expect(server.callsTo(PUT).at(-1)?.body).toEqual({ bindingIds: [], githubToken: true });
+    expect(await axeViolations(panel)).toEqual([]);
+  });
+
   it('that every session has can be left out of this one, and given again', async () => {
     wide();
     const needed = { ...given, id: uuid(71), source: { ...given.source, id: uuid(72), required: true } };

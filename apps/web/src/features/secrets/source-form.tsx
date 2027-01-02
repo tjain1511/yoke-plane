@@ -166,12 +166,12 @@ export function SourceForm({
                 <RadioGroupItem
                   value="kv2"
                   label="A stored secret (KV version 2)"
-                  description="Every turn gets its newest version."
+                  description="Sessions get its newest version."
                 />
                 <RadioGroupItem
                   value="dynamic"
                   label="New credentials"
-                  description="Vault makes them for every turn, for example for a database."
+                  description="Vault makes them for each session, for example for a database."
                 />
                 <RadioGroupItem
                   value="none"
@@ -218,7 +218,11 @@ export function SourceForm({
                   label="Trust this installation"
                   description="Vault checks who signed in, so no credential is stored. You get the commands to set it up next."
                 />
-                <RadioGroupItem value="approle" label="AppRole" description="Signs in anew for every turn." />
+                <RadioGroupItem
+                  value="approle"
+                  label="AppRole"
+                  description="Signs in anew for each session."
+                />
                 <RadioGroupItem
                   value="token"
                   label="Token"

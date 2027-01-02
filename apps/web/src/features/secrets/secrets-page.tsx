@@ -1,17 +1,6 @@
 import type { SecretSourceView } from '@yoke/contracts';
 import { Link } from '@tanstack/react-router';
-import {
-  Alert,
-  Badge,
-  Button,
-  EmptyState,
-  List,
-  ListRow,
-  PageHeader,
-  Panel,
-  RelativeTime,
-  Section,
-} from '@yoke/ui';
+import { Badge, Button, EmptyState, List, ListRow, PageHeader, Panel, RelativeTime, Section } from '@yoke/ui';
 import { LockKeyhole, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useProjects } from '../../api/queries.ts';
@@ -25,7 +14,9 @@ import { NoPermission } from '../shell/no-permission.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { BindingDialog } from './binding-dialog.tsx';
 import { BindingList } from './binding-list.tsx';
-import { awaitsSignIn, EXPOSURE, signInEnd, SOURCE_NAMES, sourcePlace } from './secrets.ts';
+import { ExposureNote } from './exposure-note.tsx';
+import { GithubTokenSection } from './github-token.tsx';
+import { awaitsSignIn, signInEnd, SOURCE_NAMES, sourcePlace } from './secrets.ts';
 
 export function SecretsPage() {
   useDocumentTitle('Connections');
@@ -59,17 +50,20 @@ function Connections() {
       <Loaded query={sources} failure="The connections could not be loaded">
         {({ items }) =>
           items.length === 0 && bindings.data?.items.length === 0 ? (
-            <EmptyState
-              headingAs="h2"
-              icon={LockKeyhole}
-              title="No connection yet"
-              description={
-                access.manageSecrets
-                  ? 'Add one, and agents can deploy, query a database or call an API without anybody pasting a key into the chat.'
-                  : 'Add one of your own, and your sessions can use it without a key in the chat. Administrators can add some for everybody.'
-              }
-              action={add}
-            />
+            <div className="grid grid-cols-1 gap-8">
+              <EmptyState
+                headingAs="h2"
+                icon={LockKeyhole}
+                title="No connection yet"
+                description={
+                  access.manageSecrets
+                    ? 'Add one, and agents can deploy, query a database or call an API without anybody pasting a key into the chat.'
+                    : 'Add one of your own, and your sessions can use it without a key in the chat. Administrators can add some for everybody.'
+                }
+                action={add}
+              />
+              <GithubTokenSection />
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-8">
               {items.length === 0 ? (
@@ -88,7 +82,8 @@ function Connections() {
                 </List>
               )}
               <Given sources={items} />
-              <Alert title="Sessions can read what you give them">{EXPOSURE}</Alert>
+              <GithubTokenSection />
+              <ExposureNote />
             </div>
           )
         }

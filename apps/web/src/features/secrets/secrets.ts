@@ -1,6 +1,7 @@
 import {
   type AwsSignInView,
   deliveredVariables,
+  type SecretAvailability,
   type SecretBindingView,
   type SecretDelivery,
   type SecretSourceKind,
@@ -19,15 +20,24 @@ export const SOURCE_NAMES: Record<SecretSourceKind, string> = {
 export const SOURCE_DESCRIPTIONS: Record<SecretSourceKind, string> = {
   static: 'One value that you enter here, such as a token.',
   vault: 'Secrets and new credentials from your Vault, or a short-lived token for it.',
-  aws_role: 'Temporary keys of a role in your AWS account, made for every turn.',
+  aws_role: 'Temporary keys of a role in your AWS account, renewed while a session runs.',
   aws_sso:
     'Somebody signs in to AWS in their browser. Sessions get temporary keys for one of their accounts.',
   vpn_wireguard: 'Machines join your network over WireGuard, and reach only the ranges that you name.',
 };
 
-/** What everybody who gives a value to a session has to know (decision 0017). */
-export const EXPOSURE =
-  'Values are read anew for every turn. Anything that runs in the machine during a turn can read them, the agent included.';
+/** What everybody who gives a value to a session has to know (decisions 0017 and 0057). */
+export const EXPOSURE: Record<SecretAvailability, string> = {
+  machine:
+    'Values are on the whole machine: in turns, the terminal, SSH, editors and what runs in the background. The agent and everybody who may use the machine can read them.',
+  turn: 'Values are read anew for every turn, and are nowhere else on the machine. Anything that runs in the machine during a turn can read them, the agent included.',
+};
+
+/** When a change is felt. */
+export const CHANGE: Record<SecretAvailability, string> = {
+  machine: 'A change is on the machine within seconds. A program that already runs keeps what it read.',
+  turn: 'A change counts from the next turn on.',
+};
 
 export const AWS_KEYS = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'] as const;
 
@@ -66,7 +76,7 @@ export const deliveryText = (delivery: SecretDelivery): string => {
   return Object.keys(deliveredVariables(delivery)).sort().join(', ');
 };
 
-/** Why the next turn of a session with this binding would not get it, as far as is known. */
+/** Why a session with this binding does not get it, as far as is known. */
 export const bindingProblem = ({ source }: Pick<SecretBindingView, 'source'>): string | null =>
   source.problem?.reason ?? null;
 

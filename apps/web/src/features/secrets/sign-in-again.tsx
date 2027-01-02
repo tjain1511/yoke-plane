@@ -91,7 +91,7 @@ function SignInDialog({
     toast({
       variant: 'success',
       title: 'You are signed in to AWS',
-      description: `Sessions have ${name} again from their next turn on.`,
+      description: `Sessions have ${name} again.`,
     });
     onClose();
   });

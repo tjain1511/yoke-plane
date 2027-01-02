@@ -142,7 +142,7 @@ export function useRemoveSecretBinding(org: string) {
   });
 }
 
-/** What the next turn of a session gets. Everyone who can read the session can read this. */
+/** What a session gets. Everyone who can read the session can read this. */
 export function useSessionSecretBindings(org: string, sessionId: string) {
   const { api } = useServices();
   return useQuery({

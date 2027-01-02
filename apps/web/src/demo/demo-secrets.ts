@@ -309,6 +309,7 @@ export function createDemoSecrets(now: number) {
     ];
   }
   const leftOut = new Map<string, string[]>();
+  const withoutToken = new Set<string>();
   const chosen = new Map<string, string[]>([
     [SESSION_IDS.secrets, [BINDING_IDS.database]],
     [SESSION_IDS.approval, [BINDING_IDS.office]],
@@ -478,7 +479,9 @@ export function createDemoSecrets(now: number) {
   };
   function sessionRoute(session: { id: string; projectId: string }, method: string, body: unknown) {
     if (method === 'PUT') {
-      const { bindingIds, leftOutBindingIds } = PutSessionSecretBindings.parse(body);
+      const { bindingIds, leftOutBindingIds, githubToken } = PutSessionSecretBindings.parse(body);
+      if (githubToken === true) withoutToken.delete(session.id);
+      if (githubToken === false) withoutToken.add(session.id);
       choose(session.id, bindingIds, leftOutBindingIds);
     }
     const ids = chosen.get(session.id) ?? [];
@@ -489,6 +492,11 @@ export function createDemoSecrets(now: number) {
         .filter(({ id, mode }) => (mode === 'always' ? !without.includes(id) : ids.includes(id)))
         .map((binding) => ({ ...binding, chosen: ids.includes(binding.id) })),
       leftOut: all.filter(({ id }) => without.includes(id)),
+      availability: 'machine',
+      githubToken: {
+        state: withoutToken.has(session.id) ? 'off' : 'given',
+        ...{ account: 'octo-example', auth: 'app' },
+      },
       nextCursor: null,
     });
   }
