@@ -76,6 +76,10 @@ jobs:
           scripts/ci/changes.sh "$base" "$head" --tier "$TIER" --format text | tee "$GITHUB_STEP_SUMMARY"
           # All that documents need: no conflict markers and no stray white space.
           git diff --check "$base" "$head" -- '*.md'
+      # For every change, because they say whether the plan above can be believed, and whether all tests run.
+      - name: Tests of the checks themselves
+        if: always() && steps.plan.outcome != 'skipped'
+        run: node --test --test-reporter=spec scripts/ci/*.test.mjs
 
   check:
     name: ${{ matrix.title }}

@@ -101,9 +101,10 @@ export function plan({ changes, tier = 'auto', branches = 1, workspaces, map }) 
   return { tier: 'affected', why, jobs: affectedJobs({ changes, product, workspaces, map, folderOf }) };
 }
 
+// The tests of scripts/ci are not here: the Plan job runs them for every change, before anything else.
 const STATIC_PARTS = {
   lint: ['pnpm lint:apps', 'pnpm lint:rest'],
-  types: ['pnpm format:check', 'pnpm test:plan', 'pnpm typecheck'],
+  types: ['pnpm format:check', 'pnpm typecheck'],
 };
 const all = (args = '') => ({ run: true, args, why: 'full set' });
 const fullJobs = () => ({

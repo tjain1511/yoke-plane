@@ -141,13 +141,56 @@ test('the parts of the walk-through are all of its steps', () => {
   assert.deepEqual(WALK_PARTS.join(' ').split(' ').sort(), names.sort());
 });
 
+const scenarios = ['scenarios', 'governance'].flatMap((folder) =>
+  readdirSync(join(ROOT, 'e2e/src', folder)).map((file) => `${folder}/${file}`),
+);
+
+test('every scenario is named in the map, so that a targeted change can reach it', () => {
+  const named = Object.values(map.paths).flatMap(({ e2e }) => (Array.isArray(e2e) ? e2e : []));
+  for (const file of scenarios) {
+    assert.ok(
+      named.some((part) => file.includes(part)),
+      `${file}: add its name to the paths in scripts/ci/map.json that it proves`,
+    );
+  }
+});
+
+test('a change to any workspace runs its tests, and what starts it on the real stack', () => {
+  const REAL = ['e2e', 'browser', 'demo', 'gallery', 'hosted', 'clis'];
+  for (const { folder } of workspaces.filter(({ folder }) => folder !== 'e2e')) {
+    const { tier, jobs } = planFor([`${folder}/src/made-up.ts`]);
+    if (tier === 'full') continue;
+    assert.ok(jobs.static.run && jobs.unit.run, folder);
+    // Only tests use it, and those that do are found by their imports.
+    if (folder === 'packages/testing') continue;
+    assert.ok(
+      REAL.some((name) => jobs[name].run),
+      `${folder}: nothing that starts it runs`,
+    );
+  }
+});
+
+test('whatever the offline stack runs of the adapters reaches scenarios', () => {
+  // Followed through the imports, from the scripted harness and the local provider.
+  const found = new Set();
+  const follow = (path) => {
+    if (found.has(path)) return;
+    found.add(path);
+    const code = readFileSync(join(ROOT, path), 'utf8');
+    for (const [, name] of code.matchAll(/^(?:import|export|\}) (?!type).*?from '(\.[^']+)';$/gm)) {
+      follow(join(path, '..', name));
+    }
+  };
+  follow('packages/harness-adapters/src/fake/adapter.ts');
+  follow('packages/compute-adapters/src/local/adapter.ts');
+  assert.ok(found.size > 20, `followed only ${found.size} files`);
+  for (const path of found) assert.ok(planFor([path]).jobs.e2e.run, `${path} reaches no scenario`);
+});
+
 test('everything that the map names exists', () => {
   const pages = readFileSync(join(ROOT, 'e2e/gallery/app.mjs'), 'utf8').matchAll(/\bname: '([\w-]+)'/g);
   const pageNames = [...pages].map(([, name]) => name);
   const walk = readFileSync(join(ROOT, 'e2e/gallery/walk-through.mjs'), 'utf8');
-  const scenarios = ['scenarios', 'governance'].flatMap((folder) =>
-    readdirSync(join(ROOT, 'e2e/src', folder)).map((file) => `${folder}/${file}`),
-  );
   for (const [path, { demo = [], steps = [], e2e = [] }] of Object.entries(map.paths)) {
     // The rest is not in the image.
     if (/^(apps|packages|deploy|e2e)\//.test(path)) {

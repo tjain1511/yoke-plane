@@ -30,6 +30,8 @@ plan() {
   $engine run --rm -i -v "$PWD:/repo:ro,z" -w /repo docker.io/library/node:22.24.0-alpine3.25 \
     node scripts/ci/plan.mjs --format "$1" <"$work/changes"
 }
+$engine run --rm -v "$PWD:/repo:ro,z" -w /repo docker.io/library/node:22.24.0-alpine3.25 \
+  node --test --test-reporter=dot "scripts/ci/*.test.mjs"
 plan text
 plan github >"$work/plan"
 
