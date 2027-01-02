@@ -218,7 +218,7 @@ describe('provider profiles', () => {
     const refused = await act(id, 'versions', { config: { memoryMib: 4096, memoryMaxMib: 2048 } });
     expect(refused.status).toBe(400);
     expect(refused.body).toMatchObject({
-      error: { code: 'validation_failed', details: { fields: [{ path: 'config.memoryMaxMib' }] } },
+      error: { code: 'validation_failed', details: { fields: [{ path: 'memoryMaxMib' }] } },
     });
   });
 
