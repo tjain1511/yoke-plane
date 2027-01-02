@@ -224,6 +224,26 @@ export async function addMarkerConnector(page, { access, token, picture }) {
   await page.getByRole('heading', { name: 'Marker is ready' }).waitFor();
 }
 
+/** Asks the api as the person who is signed in, for what no page is about here. */
+export const call = (page, method, path, body) =>
+  page.evaluate(
+    async ([method, path, body]) => {
+      const { csrfToken } = await (await fetch('/api/v1/me')).json();
+      const response = await fetch(`/api/v1/orgs/acme${path}`, {
+        method,
+        headers: {
+          'content-type': 'application/json',
+          'x-csrf-token': csrfToken,
+          'idempotency-key': globalThis.crypto.randomUUID(),
+        },
+        ...(body && { body: JSON.stringify(body) }),
+      });
+      if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+      return response.status === 204 ? null : response.json();
+    },
+    [method, path, body],
+  );
+
 /** Everything the conversation shows, without what counts down or animates. */
 export const shown = async (page) => (await log(page).innerText()).replace(/\s+/g, ' ').trim();
 
