@@ -71,7 +71,6 @@ export async function relayCodexHook(
     return hookOutput(event, await hooks.ended(event, input, subjects));
   }
   const answer = await hooks.run(event, input, subjects);
-  if (event === 'PostCompact') await hooks.compacted();
   // No hook can have it ask a person, and to go on without would be against what the plugin wants.
   const block =
     answer.block ??

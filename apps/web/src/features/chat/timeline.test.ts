@@ -230,6 +230,8 @@ const outlinePart = (part: AssistantPart): string => {
       return `command ${part.command}`;
     case 'hook':
       return `hook ${part.run.event}`;
+    case 'compacted':
+      return `compacted ${part.compaction.trigger}`;
     case 'question':
       return `question ${part.questions.map(({ question }) => question).join()}`;
     case 'activity':
@@ -314,6 +316,10 @@ it('has a rule for every event type of the contract', () => {
     {
       ...{ v: 1, type: 'hook.ran', turnId: TURN, plugin: 'demo', event: 'Stop' },
       ...{ ok: false, exitCode: 1, durationMs: 5, output: 'no' },
+    },
+    {
+      ...{ v: 1, type: 'conversation.compacted', turnId: TURN, trigger: 'auto' },
+      ...{ summary: 'The plan so far', tokensBefore: 180_000, tokensAfter: 6_000 },
     },
     modelChanged,
     modeChanged,
@@ -747,6 +753,10 @@ describe('live and after a reload', () => {
     {
       ...{ v: 1, type: 'hook.ran', turnId: TURN, plugin: 'demo', event: 'Stop' },
       ...{ ok: false, exitCode: 1, durationMs: 5, output: 'no' },
+    },
+    {
+      ...{ v: 1, type: 'conversation.compacted', turnId: TURN, trigger: 'auto' },
+      ...{ summary: 'The plan so far', tokensBefore: 180_000, tokensAfter: 6_000 },
     },
     delta('Then '),
     // Someone writes the next message while the answer streams.

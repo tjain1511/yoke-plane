@@ -1,4 +1,4 @@
-import type { ControlFrame, Message, TurnChoice } from '@yoke/contracts';
+import { compactCommand, type ControlFrame, type Message, type TurnChoice } from '@yoke/contracts';
 import {
   getActivity,
   getJoinedChoice,
@@ -35,6 +35,9 @@ export async function textOf(
   return messageAbout(activity, await readActivityTexts(trx, tenant, place), body);
 }
 
+const isCompaction = (message: Pick<Message, 'body'> | undefined) =>
+  message !== undefined && compactCommand(message.body) !== undefined;
+
 export interface DueMessage {
   /** The turn that the message waits for. */
   waitingTurnId: string;
@@ -61,6 +64,8 @@ export async function lateMessages(
   const active = turns.find((turn) => isTurnActive(turn.status) && turn.generation === generation);
   const queued = turns.filter(({ status }) => status === 'queued');
   if (!active || queued.length === 0) return [];
+  // Nothing can be said to an agent while its conversation is made shorter.
+  if (isCompaction(await getTurnInput(trx, binding, active.id))) return [];
   const session = await getSession(trx, binding, sessionId);
   if (!session || !getHarnessAdapter(session.harness).capabilities().background.messages) return [];
   const { status } = active;
@@ -94,6 +99,8 @@ export async function lateMessages(
       held = true;
       continue;
     }
+    // It waits for a turn of its own, and holds up nothing that the agent can read before that.
+    if (isCompaction(input)) continue;
     if (!isGiven && (await isRefused(trx, binding, { config, session, active, turn, now }))) continue;
     const { attachments } = input;
     const uses = choiceForAgent(config, session, turn);

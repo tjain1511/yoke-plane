@@ -2160,8 +2160,9 @@ describe('directives of the scripted harness', () => {
   it('are not suggested for a real harness', async () => {
     const { user, input } = await openChat({ session: { ...session, harness: 'codex' } });
     await user.type(input, '/');
-    // What the page does itself is there with every harness.
-    expect(screen.getAllByRole('option')).toHaveLength(1);
+    // What the page and the harness do themselves is there.
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByRole('option', { name: /^\/compact/ })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /^\/clear/ })).toBeInTheDocument();
   });
 });

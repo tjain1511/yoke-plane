@@ -17,6 +17,8 @@ export type Step =
   | { kind: 'usage'; input: number; output: number; soFar: boolean }
   | { kind: 'limits'; used: number[] }
   | { kind: 'limit' }
+  /** The context is full, and the harness compacts by itself. */
+  | { kind: 'autocompact' }
   | { kind: 'env'; name: string }
   | { kind: 'fingerprint'; name: string }
   | { kind: 'refresh'; name: string }
@@ -93,6 +95,7 @@ const DIRECTIVES: Record<string, (rest: string) => Step | undefined> = {
       : undefined;
   },
   limit: (rest) => (rest === '' ? { kind: 'limit' } : undefined),
+  autocompact: (rest) => (rest === '' ? { kind: 'autocompact' } : undefined),
   env: (rest) => (/^\w+$/.test(rest) ? { kind: 'env', name: rest } : undefined),
   show: (rest) => (/^#[0-9a-f]{6}$/.test(rest) ? { kind: 'show', colour: rest } : undefined),
   images: (rest) => (rest === '' ? { kind: 'images' } : undefined),

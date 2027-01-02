@@ -9,6 +9,7 @@ import {
 import { ListeningPort, MachineBrowser } from './access.ts';
 import { ResourceRef, UnavailableCode } from './availability.ts';
 import { Id, Timestamp } from './common.ts';
+import { Compaction } from './compaction.ts';
 import {
   CloneProgress,
   PullRequestState,
@@ -119,6 +120,8 @@ export const HarnessEvent = z.discriminatedUnion('type', [
   /** The message was a command of a plugin, which the agent got the text of. */
   z.object({ type: z.literal('command.used'), command: UsedName }),
   z.object({ type: z.literal('hook.ran'), ...HookRun.shape }),
+  /** The harness shortened what the main agent has of the conversation. */
+  z.object({ type: z.literal('conversation.compacted'), ...Compaction.shape }),
   z.object({
     type: z.literal('approval.required'),
     approvalId: z.string(),
@@ -198,6 +201,8 @@ export const StoredSessionEvent = z.discriminatedUnion('type', [
   z.object({ ...turn, type: z.literal('command.used'), command: UsedName }),
   /** A hook of a plugin ran on the machine. */
   z.object({ ...turn, type: z.literal('hook.ran'), ...HookRun.shape }),
+  /** The agent goes on with a summary instead of the older part of the conversation. All messages stay. */
+  z.object({ ...turn, type: z.literal('conversation.compacted'), ...Compaction.shape }),
   z.object({ ...turn, type: z.literal('approval.required'), approval: Approval }),
   z.object({ ...turn, type: z.literal('approval.resolved'), approval: Approval }),
   /** The agent asked and did not wait. The next message of a person is the answer. */

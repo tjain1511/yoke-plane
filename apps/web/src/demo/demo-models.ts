@@ -30,6 +30,7 @@ const view = (
   defaultMode: 'auto',
   liveApproval: true,
   background: { messages: true, keepsBackground: true },
+  compaction: { manual: true, instructions: true },
   images: { accepted: true, allowed: true, maxBytes: 5 * 1024 * 1024, maxPerMessage: 6 },
   ...change,
 });
@@ -88,7 +89,10 @@ export const harnessModels = (): HarnessModelsView[] => [
       model('gpt-5.6-luna', 'GPT-5.6-Luna', 'Legacy fast model for simpler tasks.'),
       model('gpt-5.5', 'GPT-5.5', 'Legacy coding model.', { efforts: ['low', 'medium', 'high', 'xhigh'] }),
     ],
-    { default: { model: null, reasoningEffort: 'medium' } },
+    {
+      default: { model: null, reasoningEffort: 'medium' },
+      compaction: { manual: true, instructions: false },
+    },
   ),
   view(
     'antigravity',

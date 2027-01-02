@@ -10,6 +10,7 @@ import {
   type BudgetScope,
   foldEvents,
   type GitCloneProblem,
+  type Compaction,
   type HookRun,
   type InterruptReason,
   type LimitHit,
@@ -135,6 +136,7 @@ export type AssistantPart =
   | SkillPart
   | CommandPart
   | HookPart
+  | CompactedPart
   | ActivityPart;
 
 export interface TextPart {
@@ -215,6 +217,13 @@ export interface HookPart {
   type: 'hook';
   key: string;
   run: HookRun;
+}
+
+/** The harness shortened what the agent has of the conversation. */
+export interface CompactedPart {
+  type: 'compacted';
+  key: string;
+  compaction: Compaction;
 }
 
 export type MachinePhase = 'start' | 'pause' | 'resume' | 'end';
@@ -509,6 +518,11 @@ function applyEffect(timeline: Timeline, event: StoredSessionEvent, seq: number)
     case 'hook.ran': {
       const { v: _v, type: _type, turnId, ...run } = event;
       return appendPart(timeline, turnId, { type: 'hook', key: `hook:${String(seq)}`, run });
+    }
+    case 'conversation.compacted': {
+      const { v: _v, type: _type, turnId, ...compaction } = event;
+      const key = `compacted:${String(seq)}`;
+      return appendPart(timeline, turnId, { type: 'compacted', key, compaction });
     }
     case 'activity.updated':
       return withActivity(timeline, event.activity);

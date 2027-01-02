@@ -65,13 +65,14 @@ const builtinOf = ({
 /** The models and modes of a harness as somebody may use them in a new session. */
 export function viewHarness(settings: ResolvedSettings, harness: HarnessKind): HarnessModelsView {
   const { catalogue, models, modes } = offerOf(settings, harness);
-  const { liveApproval, background } = getHarnessAdapter(harness).capabilities();
+  const { liveApproval, background, compaction } = getHarnessAdapter(harness).capabilities();
   return {
     ...viewModels(catalogue, models),
     ...viewModes(modes),
     liveApproval,
     images: offerImages(settings, harness),
     background,
+    compaction,
   };
 }
 

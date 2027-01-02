@@ -222,7 +222,10 @@ export function modelForTurn(
 export function viewModels(
   catalogue: ModelCatalogue,
   policy: ModelPolicy,
-): Omit<HarnessModelsView, 'modes' | 'defaultMode' | 'liveApproval' | 'images' | 'background'> {
+): Omit<
+  HarnessModelsView,
+  'modes' | 'defaultMode' | 'liveApproval' | 'images' | 'background' | 'compaction'
+> {
   const { models } = catalogue;
   const listed = policy.allowed.value;
   // What an administrator allowed by name is worth offering.

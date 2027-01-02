@@ -46,6 +46,7 @@ export const STATUS: Record<ErrorCode, number> = {
   image_type_not_supported: 415,
   too_many_images: 422,
   images_not_supported: 422,
+  compaction_not_supported: 422,
   workspace_failed: 422,
 };
 

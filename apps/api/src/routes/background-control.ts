@@ -1,6 +1,7 @@
 import {
   type Activity,
   ActivityId,
+  compactCommand,
   Id,
   PostActivityMessage,
   type Session,
@@ -15,6 +16,7 @@ import {
   getCurrentMachine,
   getJoinedChoice,
   getTurn,
+  getTurnInput,
   hurryTurn,
   listPendingApprovals,
   listRunningActivities,
@@ -200,11 +202,14 @@ export function registerBackgroundControlRoutes(app: FastifyInstance, tenant: Te
       );
       if (active) {
         const choice = (await getJoinedChoice(trx, ctx, active.id)) ?? active;
+        const input = await getTurnInput(trx, ctx, turnId);
         const reason = !supportOf(session).messages
           ? 'takes_no_messages'
-          : active.waitingSince === null && !isSameChoice(turn, choice)
-            ? 'other_choice'
-            : undefined;
+          : input && compactCommand(input.body)
+            ? 'own_turn'
+            : active.waitingSince === null && !isSameChoice(turn, choice)
+              ? 'other_choice'
+              : undefined;
         if (reason) {
           throw new ApiError('conflict', 'this message has to wait until the agent is done', {
             details: { reason },

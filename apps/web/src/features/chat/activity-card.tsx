@@ -26,6 +26,7 @@ import { AskedQuestion } from './question-card.tsx';
 import { useChat } from './chat-context.ts';
 import { Markdown, SentMarkdown } from './markdown.tsx';
 import { type ActivityPart, allParts, approvalOf, type AssistantPart } from './timeline.ts';
+import { CompactionNote } from './compaction-note.tsx';
 import { CommandNote, HookNote } from './plugin-notes.tsx';
 import { SkillNote } from './skill-note.tsx';
 import { ApprovalCard, DeniedNote, ToolCard } from './tool-card.tsx';
@@ -260,6 +261,8 @@ function InnerPart({ part }: { part: AssistantPart }) {
       return <CommandNote command={part.command} />;
     case 'hook':
       return <HookNote run={part.run} />;
+    case 'compacted':
+      return <CompactionNote compaction={part.compaction} />;
     case 'activity':
       return <ActivityCard part={part} nested />;
   }

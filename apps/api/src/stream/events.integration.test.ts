@@ -128,6 +128,10 @@ describe('session event stream', () => {
         ...{ ...turn, type: 'hook.ran', plugin: 'delivery', event: 'SessionStart' },
         ...{ ok: true, exitCode: 0, durationMs: 5, output: 'Hello' },
       },
+      {
+        ...{ ...turn, type: 'conversation.compacted', trigger: 'auto' },
+        ...{ summary: 'In short', tokensBefore: 1000, tokensAfter: null },
+      },
       { ...turn, type: 'connector.denied', connector: 'github', tool: null, reason: 'policy' },
       { ...turn, type: 'activity.updated', activity },
       { ...turn, type: 'activity.message', activityId: 'a', text: 'Looking' },

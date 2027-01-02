@@ -6,6 +6,8 @@ import {
   type AgentAnswers,
   type AgentChoice,
   type AgentQuestion,
+  type Compaction,
+  COMPACTION_SUMMARY_CHARS,
   type ConnectorsReported,
   type HarnessEvent,
   type HookRun,
@@ -205,6 +207,14 @@ export class TurnOutput {
 
   commandUsed(command: string): void {
     this.#emit({ type: 'command.used', command });
+  }
+
+  /** The harness has shortened the conversation of the main agent. */
+  compacted({ summary, ...compaction }: Compaction): void {
+    this.#settleMessage(false);
+    this.#streamDelta(this.#secrets.flush());
+    const safe = summary === null ? null : this.#secrets.text(summary).slice(0, COMPACTION_SUMMARY_CHARS);
+    this.#queue.push({ type: 'conversation.compacted', ...compaction, summary: safe });
   }
 
   /** A hook of a plugin ran, or tried to. */

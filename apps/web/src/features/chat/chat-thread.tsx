@@ -1,5 +1,11 @@
 import { AssistantRuntimeProvider, ThreadPrimitive, useThreadViewport } from '@assistant-ui/react';
-import type { Activity, MachineView, Session, TurnChange } from '@yoke/contracts';
+import {
+  type Activity,
+  compactCommand,
+  type MachineView,
+  type Session,
+  type TurnChange,
+} from '@yoke/contracts';
 import { Alert, Button, cn, EmptyState, ScrollEdge, toast, useArrivals } from '@yoke/ui';
 import { ArrowDown, MessageCircleQuestionMark, ShieldQuestion } from 'lucide-react';
 import {
@@ -29,7 +35,7 @@ import { ActivityIndicator } from './activity-list.tsx';
 import { ChatContext, type ChatContextValue, type MessageWait } from './chat-context.ts';
 import { ClearConversationDialog } from './clear-dialog.tsx';
 import { Composer } from './composer.tsx';
-import { CLEAR, commandsOf } from './directives.ts';
+import { CLEAR, commandsOf, compactDirective } from './directives.ts';
 import type { Outgoing } from './drafts.ts';
 import { approvalCardId, focusComposer } from './focus.ts';
 import { keepPlace } from './keep-place.ts';
@@ -196,7 +202,10 @@ export function ChatThread({
   );
   const modes = models && modesOf(models, session);
   const plugins = useSessionPlugins(org, session.id).data?.items;
-  const commands = useMemo(() => [CLEAR, ...commandsOf(plugins ?? [])], [plugins]);
+  const commands = useMemo(() => {
+    const compact = models && compactDirective(models.compaction);
+    return [CLEAR, ...(compact ? [compact] : []), ...commandsOf(plugins ?? [])];
+  }, [plugins, models]);
   const { model = null, reasoningEffort = null, permissionMode = null } = session;
   const shownTurn = useShownTurns(timeline);
   const [choosing, setChoosing] = useState(false);
@@ -301,7 +310,13 @@ export function ChatThread({
       const queued = waitingTurn(timeline, turn, item);
       if (!queued || !turn) return null;
       const canHurry =
-        support.messages && turn.status !== 'queued' && !turn.waiting && !queued.hurried && !turn.outdated;
+        // The harness shortens the conversation between two turns, and not while the agent works.
+        !compactCommand(item.body) &&
+        support.messages &&
+        turn.status !== 'queued' &&
+        !turn.waiting &&
+        !queued.hurried &&
+        !turn.outdated;
       return {
         note: waitNote(turn, queued),
         sendNow:
@@ -345,7 +360,11 @@ export function ChatThread({
     onSend: (body) => {
       send({
         ...{ body, attachments: images.take() },
-        ...(about && { about: { turnId: about.turnId, activityId: about.id, title: about.title } }),
+        // That is about the whole conversation.
+        ...(about &&
+          !compactCommand(body) && {
+            about: { turnId: about.turnId, activityId: about.id, title: about.title },
+          }),
       });
       onAboutChange?.(null);
     },

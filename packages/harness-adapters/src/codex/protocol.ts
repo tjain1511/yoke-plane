@@ -62,6 +62,8 @@ const Item = z.discriminatedUnion('type', [
     status: z.string(),
   }),
   z.object({ type: z.literal('reasoning'), id: z.string() }),
+  /** It replaces the older part of the conversation, by itself or on request. What is left of that is encrypted. */
+  z.object({ type: z.literal('contextCompaction'), id: z.string() }),
   /** What became of another agent, which has a thread of its own. */
   z.object({
     type: z.literal('subAgentActivity'),
@@ -75,7 +77,10 @@ const Item = z.discriminatedUnion('type', [
 ]);
 type Item = z.infer<typeof Item>;
 type Command = Extract<Item, { type: 'commandExecution' }>;
-type ToolItem = Exclude<Item, { type: 'agentMessage' | 'plan' | 'reasoning' | 'subAgentActivity' }>;
+type ToolItem = Exclude<
+  Item,
+  { type: 'agentMessage' | 'plan' | 'reasoning' | 'contextCompaction' | 'subAgentActivity' }
+>;
 
 const inThread = { threadId: z.string() };
 const ItemEvent = z.object({ ...inThread, item: Item });
@@ -125,6 +130,8 @@ const TurnResult = z.object({ turn: z.object({ id: z.string() }) });
 
 export interface CodexTurn {
   text: string;
+  /** The message is `/compact`, which Codex has a method for. As text the model would get it. */
+  compact?: boolean;
   /** The paths of files. */
   images: readonly string[];
   cwd: string;
@@ -141,7 +148,7 @@ export interface CodexTurn {
 
 /** JSON-RPC with `codex app-server`: one connection per turn. */
 export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
-  const { text, images, cwd, threadId, subscribed } = turn;
+  const { text, compact = false, images, cwd, threadId, subscribed } = turn;
   const { output, activities } = io;
   const pending = new Map<
     RequestId,
@@ -164,6 +171,9 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
   });
   let mainThread: string | undefined;
   let mainModel: string | null = null;
+  /** What the model of the main thread had to read last, and had before it began to compact. */
+  let context: number | null = null;
+  let contextBefore: number | null = null;
   const limits = new CodexLimits();
   /** By thread: subagents have their own. */
   const tokens = new Map<string, ThreadTokens>();
@@ -288,6 +298,13 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
     states.opened(mainThread);
     if (thread.model !== undefined) reportModel(thread.model);
     planning = thread.collaborationMode?.mode === 'plan';
+    if (compact) {
+      // `turn/started` names the turn that it makes of it.
+      await request('thread/compact/start', { threadId: mainThread });
+      begun();
+      if (subscribed) readLimits().catch(() => undefined);
+      return;
+    }
     const started = await request('turn/start', {
       threadId: mainThread,
       input: inputOf(text, images),
@@ -446,6 +463,21 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
       agentWentOn(thread);
       return;
     }
+    if (item.type === 'contextCompaction') {
+      if (!main) return;
+      if (!completed) {
+        contextBefore = context;
+        return;
+      }
+      io.compacted({
+        trigger: compact ? 'manual' : 'auto',
+        summary: null,
+        tokensBefore: contextBefore,
+        // It says so in between. The same as before means that it did not.
+        tokensAfter: context === contextBefore ? null : context,
+      });
+      return;
+    }
     if (item.type === 'subAgentActivity') {
       if (item.kind !== 'started' || agents.has(item.agentThreadId)) return;
       const name = item.agentPath?.split('/').at(-1)?.replaceAll('_', ' ');
@@ -517,12 +549,16 @@ export function connectCodex(io: TurnIo, turn: CodexTurn): TurnProtocol {
         const event = TokensUpdated.safeParse(params);
         if (!event.success) return;
         tokensOf(event.data.threadId).update(event.data, threadId !== null);
+        if (event.data.threadId === mainThread) context = event.data.tokenUsage.last.totalTokens ?? context;
         // Which model a subagent has is not said.
         const used = [...tokens].flatMap(([thread, count]) =>
           count.usage(thread === mainThread ? mainModel : null),
         );
-        output.usage(used);
-        output.usageSoFar(used);
+        // Codex does not count what compacting takes. Nothing said is better than nothing used.
+        if (!compact || sumOf(used) > 0) {
+          output.usage(used);
+          output.usageSoFar(used);
+        }
         const agent = event.data.threadId;
         if (agents.has(agent)) activities.progress(agent, { tokens: sumOf(tokensOf(agent).usage(null)) });
         break;

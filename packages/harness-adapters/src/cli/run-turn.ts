@@ -1,6 +1,12 @@
 import { execFile } from 'node:child_process';
 import { isDeepStrictEqual, promisify, stripVTControlCharacters } from 'node:util';
-import type { AgentChoice, HarnessEvent } from '@yoke/contracts';
+import {
+  type AgentChoice,
+  COMPACT_COMMAND,
+  compactCommand,
+  type Compaction,
+  type HarnessEvent,
+} from '@yoke/contracts';
 import type { TurnInput } from '../adapter.ts';
 import { cleanEnv, pathWith } from '../clean-env.ts';
 import { INTERRUPTED, type LateMessage, TurnInterruptedError, type TurnControl } from '../control.ts';
@@ -40,6 +46,8 @@ export interface TurnIo {
   readonly output: TurnOutput;
   /** Subagents and commands in the background. Also ends the turn once the main agent is done. */
   readonly activities: RunningActivities;
+  /** The harness has shortened the conversation of the main agent, by itself or because it was asked to. */
+  compacted(compaction: Compaction): void;
   send(message: JsonObject): void;
   endInput(): void;
   signal(signal: NodeJS.Signals): void;
@@ -96,6 +104,8 @@ export interface CliHome {
   relaysCalls?: boolean;
   /** Called once the CLI has exited. Takes away what the turn needed and nothing after it may have. */
   cleanUp?: () => Promise<void>;
+  /** It can be told what a summary should keep. Without it `/compact` takes nothing after it. */
+  compactsAsTold?: boolean;
   /** The secrets in the access to a connector. */
   secretsOf?: (credential: string) => readonly string[];
 }
@@ -104,6 +114,11 @@ export interface CliHome {
 export interface CliInput {
   /** The message, with all that goes in front of it. */
   text: string;
+  /**
+   * The message is `/compact`: the harness is to shorten the conversation in the way that it documents. `text` is
+   * then the command and what the summary should keep, with nothing in front of it.
+   */
+  compact: boolean;
   hooks: PluginHooks;
 }
 
@@ -133,6 +148,18 @@ export const turnText = (
     .filter((part) => part !== undefined)
     .join('\n\n');
 
+export const NOTHING_TO_COMPACT =
+  'There is nothing to compact: the agent has no conversation on this machine yet.';
+
+/** What a harness gets of `/compact`. Hooks, notes and the restored history wait for the next message. */
+function compactText({ instructions }: { instructions: string }, turn: TurnInput, asTold: boolean): string {
+  if (turn.harnessSessionId === null) throw new Error(NOTHING_TO_COMPACT);
+  if (instructions !== '' && !asTold) {
+    throw new Error('This harness takes no instructions for compacting. Send /compact alone.');
+  }
+  return `${COMPACT_COMMAND} ${instructions}`.trim();
+}
+
 /** A harness may run commands in a login shell, which makes its PATH anew and then reads this. */
 const profileWith = (toolPath: readonly string[]): HomeFile => {
   const quoted = toolPath.map((path) => `'${path.replaceAll("'", `'\\''`)}'`).join(':');
@@ -157,6 +184,7 @@ export async function* runCliTurn(
     relayHook,
     relaysCalls,
     cleanUp,
+    compactsAsTold = false,
     secretsOf = () => [],
   }: CliHome,
   prepareTurn: (input: CliInput) => CliTurn | Promise<CliTurn>,
@@ -195,11 +223,15 @@ export async function* runCliTurn(
   let files: readonly HomeFile[] = [];
   try {
     control.signal.throwIfAborted();
-    const used = usedCommand(turn.input, turn, kind);
-    if (used) output.commandUsed(used.command);
-    const context = await hooks.beforeMessage(turn.input);
-    const text = turnText({ ...turn, input: used?.text ?? turn.input }, context);
-    const cli = await prepareTurn({ text, hooks });
+    const asked = compactCommand(turn.input);
+    const messageText = async () => {
+      const used = usedCommand(turn.input, turn, kind);
+      if (used) output.commandUsed(used.command);
+      const context = await hooks.beforeMessage(turn.input);
+      return turnText({ ...turn, input: used?.text ?? turn.input }, context);
+    };
+    const text = asked ? compactText(asked, turn, compactsAsTold) : await messageText();
+    const cli = await prepareTurn({ text, compact: asked !== undefined, hooks });
     if (relayHook && (relaysCalls || nativeEvents(turn).length > 0)) {
       const authorize = (input: JsonObject): Promise<Verdict> =>
         protocol?.authorize?.(input) ?? Promise.resolve({ allow: true });
@@ -227,6 +259,11 @@ export async function* runCliTurn(
       output,
       activities,
       finish,
+      compacted: (compaction) => {
+        output.compacted(compaction);
+        // The next message tells the agent again what it was told at its start.
+        void hooks.compacted();
+      },
       send: (message) => {
         started.send(message);
       },

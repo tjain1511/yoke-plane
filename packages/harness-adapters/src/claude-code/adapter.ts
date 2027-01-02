@@ -182,6 +182,7 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
       images: true,
       plugins: { agents: true, hookEvents: [...HOOK_EVENTS] },
       background: { messages: true, keepsBackground: true },
+      compaction: { manual: true, instructions: true },
     }),
     models: () => CLAUDE_CODE_MODELS,
     version: () => cliVersion(NAME, options),
@@ -217,8 +218,9 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
             await bringBack(turn, KIND);
           },
           secretsOf,
+          compactsAsTold: true,
         },
-        async ({ text, hooks }) => {
+        async ({ text, compact, hooks }) => {
           if (!LOGIN_VARIABLES.some((name) => turn.secretEnv[name])) missingLogin(NAME, LOGIN_VARIABLES);
           const servers = await planned(turn);
           const { connectors = [] } = turn;
@@ -243,6 +245,7 @@ export function createClaudeCodeHarness(options: CliHarnessOptions = {}): Harnes
             ),
             connect: (io) =>
               connectClaudeCode(io, content, {
+                compact,
                 ...{ hooks, events: nativeEvents(turn), permissionMode: turn.permissionMode },
                 ...{ savesPlan: savesPlan(turn), change: change(turn, given) },
                 servers,

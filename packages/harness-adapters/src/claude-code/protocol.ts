@@ -69,12 +69,24 @@ type Task = z.infer<typeof Task>;
 const BackgroundOutput = z.object({ backgroundTaskId: z.string(), backgroundOutputPath: z.string() });
 const CommandInput = z.object({ command: z.string() });
 
+const TokenCount = z.number().int().nonnegative().nullable().default(null).catch(null);
+const CompactMetadata = z.object({
+  trigger: z.enum(['manual', 'auto']).catch('auto'),
+  pre_tokens: TokenCount,
+  post_tokens: TokenCount,
+});
+
 const Message = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('system'),
     subtype: z.string(),
     session_id: z.string().optional(),
     model: z.string().optional(),
+    /** Of `status`, when it tried to compact. */
+    compact_error: z.string().optional().catch(undefined),
+    /** Of `compact_boundary`. */
+    compact_metadata: CompactMetadata.optional().catch(undefined),
+    ...parent,
   }),
   z.object({
     type: z.literal('stream_event'),
@@ -105,8 +117,11 @@ const Message = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('user'),
-    message: z.object({ content: z.array(z.unknown()) }),
+    message: z.object({ content: z.union([z.string(), z.array(z.unknown())]) }),
+    /** Written by the CLI: after a `compact_boundary` it is the summary. */
+    isSynthetic: z.boolean().optional().catch(undefined),
     tool_use_result: z.unknown().optional(),
+    ...parent,
   }),
   z.object({
     type: z.literal('control_request'),
@@ -228,6 +243,8 @@ export async function contentOf(images: readonly TurnImage[] = [], text: string)
 }
 
 export interface ClaudeCodeTurn {
+  /** The message is `/compact`, which the CLI carries out itself. */
+  compact?: boolean;
   hooks: PluginHooks;
   events: readonly PluginHookEvent[];
   permissionMode: PermissionMode;
@@ -274,7 +291,17 @@ function connectorState({
 export function connectClaudeCode(
   io: TurnIo,
   content: UserContent,
-  { hooks, events, permissionMode, savesPlan, change, servers, connectors, report }: ClaudeCodeTurn,
+  {
+    compact = false,
+    hooks,
+    events,
+    permissionMode,
+    savesPlan,
+    change,
+    servers,
+    connectors,
+    report,
+  }: ClaudeCodeTurn,
 ): TurnProtocol {
   const { output, activities } = io;
   let mode = permissionMode;
@@ -339,6 +366,18 @@ export function connectClaudeCode(
   const hurried = new Set<string>();
   let pausing = false;
   let interrupting = false;
+  /** It has compacted, and its next message has the summary. */
+  let boundary: z.infer<typeof CompactMetadata> | undefined;
+  let compacted = false;
+  let compactError: string | undefined;
+  const reportCompaction = (content?: string | readonly unknown[]) => {
+    if (!boundary) return;
+    const { trigger, pre_tokens: tokensBefore, post_tokens: tokensAfter } = boundary;
+    boundary = undefined;
+    compacted = true;
+    const summary = content === undefined ? null : summaryIn(content);
+    io.compacted({ trigger, summary, tokensBefore, tokensAfter });
+  };
   /** Set when the vendor refuses a request because a limit is reached. */
   let hit: LimitHit = { window: null, minutes: null, resetsAt: null };
 
@@ -373,7 +412,9 @@ export function connectClaudeCode(
     }
     for (const block of message.message.content) {
       const said = Text.safeParse(block);
-      if (said.success && !message.parent_tool_use_id && !message.is_api_error_message) {
+      // Why it did not compact is the error of the turn.
+      const isReason = compact && model === NO_MODEL;
+      if (said.success && !message.parent_tool_use_id && !message.is_api_error_message && !isReason) {
         output.message(said.data.text);
       }
       if (said.success && activityId !== undefined) output.activityMessage(activityId, said.data.text);
@@ -457,6 +498,12 @@ export function connectClaudeCode(
         error: error || `Claude Code failed: ${result.subtype}`,
         ...(limited && { limit: hit }),
       });
+      return;
+    }
+    // It calls that a success, too.
+    if (compact && !compacted && !replied) {
+      const error = compactError ?? (result.result ?? '').replace(/^Error: /, '');
+      activities.failed({ ok: false, error: error || 'Claude Code did not compact the conversation' });
       return;
     }
     // Includes tools the CLI refused by itself, without asking.
@@ -579,6 +626,9 @@ export function connectClaudeCode(
       const parsed = Message.safeParse(raw);
       if (!parsed.success) return;
       const message = parsed.data;
+      if (message.type === 'user' && message.isSynthetic && !message.parent_tool_use_id) {
+        reportCompaction(message.message.content);
+      } else if (['stream_event', 'assistant', 'result'].includes(message.type)) reportCompaction();
       switch (message.type) {
         case 'system':
           if (message.subtype.startsWith('task_')) {
@@ -586,7 +636,10 @@ export function connectClaudeCode(
             if (task.success) onTask(message.subtype, task.data);
             break;
           }
-          if (message.subtype === 'compact_boundary') io.background(() => hooks.compacted());
+          if (message.subtype === 'compact_boundary' && !message.parent_tool_use_id) {
+            boundary = message.compact_metadata ?? CompactMetadata.parse({});
+          }
+          if (message.subtype === 'status') compactError = message.compact_error ?? compactError;
           if (message.subtype !== 'init') break;
           activities.working();
           onStarted();
@@ -600,7 +653,8 @@ export function connectClaudeCode(
           onAssistant(message);
           break;
         case 'user':
-          for (const block of message.message.content) {
+          // The output of a command of the CLI is a text.
+          for (const block of typeof message.message.content === 'string' ? [] : message.message.content) {
             const result = ToolResultBlock.safeParse(block);
             if (!result.success) continue;
             const { tool_use_id: callId, is_error: isError } = result.data;
@@ -679,6 +733,20 @@ export function connectClaudeCode(
       io.send({ type: 'control_request', request_id: 'yoke-pause', request });
     },
   };
+}
+
+/** The CLI puts words for the agent around the summary: where it can read the rest, and how to go on. */
+function summaryIn(content: string | readonly unknown[]): string | null {
+  const text =
+    typeof content === 'string'
+      ? content
+      : content.map((block) => Text.safeParse(block).data?.text ?? '').join('');
+  const plain = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '');
+  const [, inside = plain] = /\bSummary:\n([\s\S]*)$/.exec(plain) ?? [];
+  const [summary = ''] = inside.split(
+    /\n\n(?:If you need specific details from before compaction|The messages after this summary are|Continue the conversation from where it left off)/,
+  );
+  return summary.trim() || null;
 }
 
 /** What the tool gets for its questions. It knows them by their words, and takes several answers in one. */
