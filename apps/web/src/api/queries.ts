@@ -659,7 +659,16 @@ export function useCreateProviderProfile(org: string) {
 export function useRenameProviderProfile(org: string, profileId: string) {
   const { api } = useServices();
   return useMutation({
-    mutationFn: (name: string) => api.renameProviderProfile(org, profileId, { name }),
+    mutationFn: (name: string) => api.updateProviderProfile(org, profileId, { name }),
+    onSuccess: useStoreProfile(org),
+  });
+}
+
+/** Null removes the note. */
+export function useSetProviderProfileNote(org: string, profileId: string) {
+  const { api } = useServices();
+  return useMutation({
+    mutationFn: (note: string | null) => api.updateProviderProfile(org, profileId, { note }),
     onSuccess: useStoreProfile(org),
   });
 }

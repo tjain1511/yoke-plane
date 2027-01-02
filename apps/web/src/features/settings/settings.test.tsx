@@ -579,6 +579,43 @@ describe('compute providers', () => {
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
   });
 
+  it('have a note that is changed in a dialog and can be removed', async () => {
+    const CHANGE = `PATCH ${API}/provider-profiles/${team.id}`;
+    const { server, user } = open(`/providers/${team.id}`);
+    server
+      .on(`${PROFILES}/${team.id}`, () => Response.json(team))
+      .on(CHANGE, () => apiError(500, 'internal', 'Not now.'));
+    await user.click(await screen.findByRole('button', { name: 'Edit note' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Note on team-eu' });
+    expect(dialog).toHaveAccessibleDescription(/4 to 16 vCPU · 4 to 32 GiB · from 10 GiB disk · eu/);
+    const field = within(dialog).getByRole('textbox', { name: 'Note' });
+    expect(field).toHaveValue(team.note);
+    expect(field).toHaveAttribute('maxlength', '200');
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.clear(field);
+    await user.type(field, ' For quick questions ');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Not now.')).toBeInTheDocument();
+
+    server.on(CHANGE, ({ body }) => Response.json({ ...team, ...(body as object) }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('For quick questions')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit note' }));
+    await user.clear(await screen.findByRole('textbox', { name: 'Note' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Add a note' })).toBeInTheDocument();
+    expect(server.callsTo(CHANGE).map(({ body }) => body)).toEqual([
+      ...[{ note: 'For quick questions' }, { note: 'For quick questions' }, { note: null }],
+    ]);
+  });
+
+  it('show their note to members, who cannot change it', async () => {
+    const { server } = open(`/providers/${team.id}`, { role: 'member' });
+    server.on(`${PROFILES}/${team.id}`, () => Response.json(team));
+    expect(await screen.findByText(team.note ?? '')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /note/ })).toBeNull();
+  });
+
   it('are disabled after an explanation, and say when that fails', async () => {
     const { server, user } = open(`/providers/${team.id}`);
     server

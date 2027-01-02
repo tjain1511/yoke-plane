@@ -13,6 +13,7 @@ import {
   harnesses,
   PROFILE_IDS,
   providerDetails,
+  TEAM_NOTE,
   SESSION_DEFAULTS,
 } from '../../demo/demo-settings.ts';
 import { gitHost } from '../../demo/demo-git.ts';
@@ -304,9 +305,25 @@ describe('the choices', () => {
     const railway = await screen.findByRole('option', { name: /^Railway/ });
     expect(railway).toHaveAttribute('aria-disabled', 'true');
     expect(railway).toHaveTextContent('does not have Claude Code');
-    expect(screen.getByRole('option', { name: /^Daytona/ })).toHaveTextContent(
-      /Isolation: MicroVM.*Largest machine: 4 CPU, 8 GiB/,
+    // The largest machine of the account is left out where the size is known.
+    expect(screen.getByRole('option', { name: 'Daytona: team-eu' })).toHaveAccessibleDescription(
+      `${TEAM_NOTE} 4 to 16 vCPU · 4 to 32 GiB · from 10 GiB disk · eu ` +
+        'Isolation: MicroVM. Pause: Keeps the disk',
     );
+    expect(await axeViolations(screen.getByRole('listbox'))).toEqual([]);
+  });
+
+  it('show the whole note of a provider, as text', async () => {
+    const note = `<b>Ask first</b> ${'x'.repeat(180)}`;
+    const noted = providerDetails(0).map((profile) =>
+      profile.id === PROFILE_IDS.local ? { ...profile, note } : profile,
+    );
+    const { user } = open(serverFor('admin', { profiles: noted }));
+    await user.click(await chip('Compute provider'));
+    const option = await screen.findByRole('option', { name: 'Local' });
+    const text = within(option).getByText(note);
+    expect(text.closest('.truncate')).toBeNull();
+    expect(text.parentElement).toHaveClass('wrap-anywhere');
   });
 
   it('offer the pools of a harness, and explain one that has no account to give', async () => {

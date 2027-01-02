@@ -11,6 +11,7 @@ import type {
   SettingTiming,
   SettingView,
 } from '@yoke/contracts';
+import type { ReactNode } from 'react';
 import { formatBytes, formatDuration, sentence, shortId } from '../../lib/format.ts';
 import { EFFECT_NAMES } from '../connectors/connectors.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
@@ -21,6 +22,8 @@ import { formatUsd } from '../usage/amounts.ts';
 /** The names behind the ids that a setting can hold. */
 export interface Names {
   profiles: ReadonlyMap<string, string>;
+  /** What tells somebody which profile to choose. */
+  aboutProfiles: ReadonlyMap<string, ReactNode>;
   /** The models that each harness lists. */
   models: ReadonlyMap<HarnessKind, ReadonlyMap<string, string>>;
 }

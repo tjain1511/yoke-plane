@@ -31,6 +31,7 @@ const find = (settings: SettingView[], key: SettingKey) => {
 };
 const names: Names = {
   profiles: new Map([[PROFILE_IDS.team, 'team-eu']]),
+  aboutProfiles: new Map(),
   models: new Map([['codex', new Map([['gpt-6-luna', 'GPT-6 Luna']])]]),
 };
 

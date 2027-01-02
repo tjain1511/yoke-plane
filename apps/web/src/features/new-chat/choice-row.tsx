@@ -6,7 +6,8 @@ import { focusComposer } from '../chat/focus.ts';
 import { RepositoryPicker } from '../git/repository-picker.tsx';
 import { ChoiceButton } from '../models/choice-button.tsx';
 import { PROVIDER_ICONS } from '../providers/provider-icons.ts';
-import { capabilityFacts, providerName, providerTitle } from '../providers/providers.ts';
+import { providerAbout } from '../providers/provider-about.tsx';
+import { factsBesideOutline, providerName, providerTitle } from '../providers/providers.ts';
 import type { OfferedProvider } from './choices.ts';
 import { ChoicePicker } from './choice-picker.tsx';
 import { ConnectorsChoice } from './connectors-choice.tsx';
@@ -122,7 +123,7 @@ export function ChoiceRow({
             options={offered.map(({ profile, problem }) => ({
               value: profile.id,
               label: providerTitle(profile),
-              description: describe(profile),
+              description: providerAbout(profile, describe(profile)),
               problem,
             }))}
             onSelect={(providerProfileId) => {
@@ -196,7 +197,7 @@ export function ChoiceRow({
 
 /** What differs between providers and matters while a session runs. */
 const describe = (profile: OfferedProvider['profile']): string =>
-  capabilityFacts(profile)
+  factsBesideOutline(profile)
     .filter(({ name }) => name !== 'Harnesses')
     .map(({ name, value }) => `${name}: ${value}`)
     .join('. ');

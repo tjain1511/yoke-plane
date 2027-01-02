@@ -1,9 +1,11 @@
 import {
   type ComputeKind,
   HarnessKind,
+  type MachineOutline,
   type MachineSize,
   type ProviderProfileView,
   type Session,
+  type SizeRange,
 } from '@yoke/contracts';
 import { z } from 'zod';
 import { formatDuration } from '../../lib/format.ts';
@@ -63,6 +65,31 @@ export const describeSize = ({ vcpus, memoryMib, diskMib }: Omit<MachineSize, 'g
     .filter(Boolean)
     .join(', ');
 
+/** "4 to 64 GiB", "from 2 vCPU" for what is guaranteed when nobody knows the most, or "2 vCPU". */
+function rangeText({ min, max }: SizeRange = {}, format: (value: number) => string): string {
+  if (min === undefined) return max === undefined ? '' : `up to ${format(max)}`;
+  const least = format(min);
+  if (max === undefined) return `from ${least}`;
+  const most = format(max);
+  if (least === most) return most;
+  const [value = '', unit = ''] = least.split(' ');
+  return `${most.endsWith(` ${unit}`) ? value : least} to ${most}`;
+}
+
+/** "2 vCPU · 8 GiB · 64 GiB disk · eu-west-1", with what is known. Empty when nothing is. */
+export const outlineText = ({ region, instanceType, vcpus, memoryMib, diskMib }: MachineOutline): string => {
+  const disk = rangeText(diskMib, formatMemory);
+  return [
+    instanceType,
+    rangeText(vcpus, (count) => `${String(count)} vCPU`),
+    rangeText(memoryMib, formatMemory),
+    disk && `${disk} disk`,
+    region,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+};
+
 export interface CapabilityFact {
   name: string;
   value: string;
@@ -90,6 +117,14 @@ export function capabilityFacts(profile: Pick<ProviderProfileView, 'capabilities
     },
   ].filter((fact): fact is CapabilityFact => Boolean(fact));
 }
+
+/** Where the size itself is known, the largest one that the account allows would only confuse. */
+export const factsBesideOutline = (
+  profile: Pick<ProviderProfileView, 'capabilities' | 'machine'>,
+): CapabilityFact[] =>
+  capabilityFacts(profile).filter(
+    ({ name }) => name !== 'Largest machine' || profile.machine.vcpus === undefined,
+  );
 
 /** Why a session with this harness cannot run there, or null. The API decides again. */
 export function providerProblem(
