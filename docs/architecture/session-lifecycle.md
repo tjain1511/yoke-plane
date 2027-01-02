@@ -11,10 +11,14 @@ stateDiagram-v2
         [*] --> open
         open --> archived: user ends or archives it
         archived --> open: user reopens
+        open --> deleting: user deletes it
+        archived --> deleting: user deletes it
+        deleting --> deleted: no machine is left
+        deleted --> [*]
     }
 ```
 
-Nothing deletes a session: there is no retention rule yet.
+`deleting` and `deleted` are never shown: every read answers as if the session did not exist ([Deleting a session](#deleting-a-session)). There is no retention rule yet that deletes by itself.
 
 ```mermaid
 stateDiagram-v2
@@ -184,6 +188,16 @@ A message that is `/compact`, with or without words after it, is a turn like any
 - The API refuses what the harness has no way for with 422 `compaction_not_supported`, so that no model reads the command as words. `compaction` in `GET …/harness-models` says what each can do.
 - It never joins a running turn, and no message joins the turn that compacts. A message that waits behind it can still go to an agent that only has background work left.
 - The turn gets no note about the machine, no restored history and nothing of plugins. They wait for the next message.
+
+## Deleting a session
+
+`DELETE …/sessions/:id` and `POST …/sessions/delete` are for the owner and for admins ([decision 0056](decisions/0056-deleting-sessions.md)). One transaction moves the session to `deleting`, tells subscribers `session.ended` if it was open, closes its streams and its access, and adds the job `session.delete`, whose key is the session. The job then:
+
+1. Moves every machine that is not gone to `destroying`, also one that the session gave up, and ends its turns. `vm.destroy` takes each from there.
+2. Waits while a machine is left, and looks again after 2 to 60 seconds. It never gives up.
+3. Deletes the content and empties the rows that stay, in one transaction, and moves the session to `deleted`.
+
+Whatever arrives late is refused: a runtime is sent away, and no event or message can be added to a session that is `deleted`. The reconciler adds the job again for a session that is `deleting` without one. `GET …/session-deletions` says how many wait, and how many for more than ten minutes.
 
 ## Moving to another provider
 

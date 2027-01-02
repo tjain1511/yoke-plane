@@ -48,7 +48,8 @@ export async function markRuntimeConnected(
  */
 async function beginIdling(trx: Trx, binding: RuntimeBinding, machine: Machine, now: Date): Promise<void> {
   const session = await getSession(trx, binding, binding.sessionId);
-  if (!session) throw new Error('a connected runtime has no session');
+  // It was deleted, and the machine goes with it.
+  if (!session) return;
   const idleDeadlineAt = idleDeadline({
     lastActivityAt: now,
     idleTimeoutSeconds: session.effective.idleTimeoutSeconds,

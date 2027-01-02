@@ -10,6 +10,10 @@ export const PERMISSIONS = [
   'session.create',
   'session.message',
   'session.end',
+  /** For good, with everything in it. The caller's own. */
+  'session.delete',
+  /** The same for everybody's. */
+  'session.delete_all',
   /** A terminal or a port of the session's machine (ADR 0018). */
   'session.access',
   /** The files and the history on the machine of a session of the caller's own, and deleting its artifacts. */
@@ -75,6 +79,7 @@ const MEMBER: readonly Permission[] = [
   'session.create',
   'session.message',
   'session.end',
+  'session.delete',
   'session.access',
   'workspace.read',
   'repository.change',
@@ -98,6 +103,7 @@ const ADMIN: readonly Permission[] = [
   ...MEMBER,
   'project.manage',
   'session.read_all',
+  'session.delete_all',
   'access.manage',
   'audit.read',
   'provider.manage',
@@ -155,3 +161,11 @@ export function canAccessSession(
     return allows(actor, write === false ? 'session.read_own' : write);
   return write === false && allows(actor, 'session.read_all');
 }
+
+/** The only change that admins may make to the sessions of others, because they answer for what machines cost. */
+export const canDeleteSession = (
+  actor: Actor,
+  session: { ownerUserId: string; projectId: string },
+): boolean =>
+  reachesProject(actor, session.projectId) &&
+  allows(actor, session.ownerUserId === actor.userId ? 'session.delete' : 'session.delete_all');

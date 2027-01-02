@@ -44,6 +44,9 @@ import {
   ProviderRegionList,
   type PutConnectorOAuth,
   type PutConnectorToolRule,
+  type DeleteSessions,
+  SessionDeletions,
+  SessionsDeleting,
   Session,
   SessionDefaults,
   SessionConnectorView,
@@ -261,6 +264,19 @@ export function createApiClient({ fetch, onUnauthenticated }: ApiClientOptions) 
       authenticated('PATCH', sessionPath(org, sessionId), { schema: Session, body }),
     endSession: (org: string, sessionId: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/end`, { schema: Session }),
+    /** For good. Each is for itself, and the answer says which were refused. */
+    deleteSessions: (org: string, sessionIds: string[]) =>
+      authenticated('POST', `${orgPath(org)}/sessions/delete`, {
+        schema: SessionsDeleting,
+        body: { sessionIds } satisfies DeleteSessions,
+      }),
+    deleteSession: (org: string, sessionId: string) =>
+      authenticated('DELETE', sessionPath(org, sessionId), { schema: SessionsDeleting }),
+    /** Deletions that still wait for a machine to go. */
+    sessionDeletions: (org: string, owner: 'me' | 'all', signal?: AbortSignal) =>
+      authenticated('GET', withQuery(`${orgPath(org)}/session-deletions`, { owner }), {
+        ...{ schema: SessionDeletions, signal },
+      }),
     moveSession: (org: string, sessionId: string, body: MoveSession, idempotencyKey: string) =>
       authenticated('POST', `${sessionPath(org, sessionId)}/move`, { schema: Session, body, idempotencyKey }),
 

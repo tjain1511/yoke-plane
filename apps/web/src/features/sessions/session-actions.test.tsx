@@ -10,6 +10,7 @@ import { actionsOf, changeObstacle } from './session-actions.ts';
 
 const ORG = '/api/v1/orgs/acme/sessions';
 const LIST = `GET ${ORG}`;
+const DELETE_SEVERAL = `POST ${ORG}/delete`;
 const [example] = sessions(Date.now()).map(listed);
 if (!example) throw new Error('no example session');
 const item = (number: number, change: Partial<SessionListItem> = {}): SessionListItem => ({
@@ -33,11 +34,20 @@ const as = (role: Role): Me => ({
 const pathOf = ({ id }: SessionListItem) => `${ORG}/${id}`;
 const noContent = () => new Response(null, { status: 204 });
 /** With a list that remembers what was changed. */
-function serverWith(items: SessionListItem[], me = as('member')) {
+function serverWith(items: SessionListItem[], me = as('member'), pageSize = 100) {
   const now = new Map(items.map((session) => [session.id, session]));
-  const server = new FakeServer(me).on(LIST, ({ query }) =>
-    page([...now.values()].filter(({ status }) => status === query.get('status'))),
-  );
+  const remove = (ids: string[], refused: object[] = []) => {
+    for (const id of ids) now.delete(id);
+    return Response.json({ deleting: ids, refused }, { status: 202 });
+  };
+  const server = new FakeServer(me)
+    .on(LIST, ({ query }) => {
+      const found = [...now.values()].filter(({ status }) => status === query.get('status'));
+      const from = Number(query.get('cursor') ?? 0);
+      const size = Math.min(pageSize, Number(query.get('limit')));
+      return page(found.slice(from, from + size), from + size < found.length ? String(from + size) : null);
+    })
+    .on(DELETE_SEVERAL, ({ body }) => remove((body as { sessionIds: string[] }).sessionIds));
   for (const { id } of items) {
     const change = (to: Partial<SessionListItem>) => {
       const session = { ...example, ...now.get(id), ...to } as SessionListItem;
@@ -47,6 +57,7 @@ function serverWith(items: SessionListItem[], me = as('member')) {
     server
       .on(`PATCH ${ORG}/${id}`, ({ body }) => Response.json(change(body as Partial<SessionListItem>)))
       .on(`POST ${ORG}/${id}/end`, () => Response.json(change({ status: 'archived' }), { status: 202 }))
+      .on(`DELETE ${ORG}/${id}`, () => remove([id]))
       .on(`PUT ${ORG}/${id}/pin`, () => (change({ pinned: true }), noContent()))
       .on(`DELETE ${ORG}/${id}/pin`, () => (change({ pinned: false }), noContent()));
   }
@@ -73,46 +84,54 @@ describe('what is offered', () => {
   const links = ['open', 'open_tab', 'copy_link'];
 
   it.each([
-    ['idle, without a machine', {}, [...links, 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive']],
+    [
+      'idle, without a machine',
+      {},
+      [...links, 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive', 'delete'],
+    ],
     [
       'working, pinned',
       { state: 'working', pinned: true, machine: running },
-      [...links, 'unpin', 'rename', 'stop', 'pause', 'clear', 'move', 'archive', 'end'],
+      [...links, 'unpin', 'rename', 'stop', 'pause', 'clear', 'move', 'archive', 'end', 'delete'],
     ],
     [
       'on a machine that cannot be paused',
       { machine: running, provider: { ...PROVIDER, canPause: false } },
-      [...links, 'pin', 'rename', 'clear', 'move', 'archive', 'end'],
+      [...links, 'pin', 'rename', 'clear', 'move', 'archive', 'end', 'delete'],
     ],
     [
       'paused',
       { machine: { ...running, status: 'paused' } },
-      [...links, 'pin', 'rename', 'wake', 'clear', 'move', 'archive', 'end'],
+      [...links, 'pin', 'rename', 'wake', 'clear', 'move', 'archive', 'end', 'delete'],
     ],
     [
       'with a new answer',
       { unread: true, machine: { ...running, status: 'booting' } },
-      [...links, 'pin', 'mark_read', 'rename', 'clear', 'move', 'archive', 'end'],
+      [...links, 'pin', 'mark_read', 'rename', 'clear', 'move', 'archive', 'end', 'delete'],
     ],
-    ['archived', { status: 'archived', state: 'archived' }, [...links, 'pin', 'rename', 'move', 'reopen']],
+    [
+      'archived',
+      { status: 'archived', state: 'archived' },
+      [...links, 'pin', 'rename', 'move', 'reopen', 'delete'],
+    ],
     [
       'with a machine that goes away',
       { machine: { ...running, status: 'destroying' } },
-      [...links, 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive'],
+      [...links, 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive', 'delete'],
     ],
   ] as const)('for a session that is %s', (_name, change, expected) => {
     expect(flat(change, 'write')).toEqual(expected);
   });
 
-  it('is only to look at and to pin for who may not write', () => {
-    for (const access of ['viewer', 'not_owner'] as const) {
-      expect(flat({ state: 'working', machine: running }, access)).toEqual([...links, 'pin']);
-    }
+  it('is only to look at and to pin for who may not write, except that admins delete', () => {
+    const offered = (access: 'viewer' | 'not_owner') => flat({ state: 'working', machine: running }, access);
+    expect(offered('viewer')).toEqual([...links, 'pin']);
+    expect(offered('not_owner')).toEqual([...links, 'pin', 'delete']);
   });
 
   it('leaves out what makes no sense on the page of the session', () => {
     expect(flat({ unread: true }, 'write', true)).toEqual([
-      ...['open_tab', 'copy_link', 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive'],
+      ...['open_tab', 'copy_link', 'pin', 'rename', 'start_machine', 'clear', 'move', 'archive', 'delete'],
     ]);
   });
 
@@ -154,7 +173,7 @@ describe('the menu of a row', () => {
     expect(items()).toEqual([
       ...['Open', 'Open in new tab', 'Copy link', 'Pin', 'Rename…'],
       ...['Pause machine', 'Clear conversation…', 'Move to another provider…'],
-      ...['Archive…', 'End session…'],
+      ...['Archive…', 'End session…', 'Delete session…'],
     ]);
     expect(await axeViolations(screen.getByRole('menu'))).toEqual([]);
     await user.keyboard('{Escape}');
@@ -228,6 +247,36 @@ describe('the menu of a row', () => {
     await waitFor(() => {
       expect(button).toHaveFocus();
     });
+  });
+
+  it('deletes for good after a question, and goes to the next row', async () => {
+    const server = serverWith([one, two]);
+    const { user } = open(server);
+    await user.click(await more('Session 1'));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete session…' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Delete this session?' });
+    expect(question).toHaveAccessibleDescription(/the machine is removed with everything on it/);
+    expect(question).toHaveAccessibleDescription(/This cannot be undone/);
+    expect(await axeViolations(question)).toEqual([]);
+    expect(server.callsTo(`DELETE ${pathOf(one)}`)).toEqual([]);
+    await user.click(within(question).getByRole('button', { name: 'Delete session' }));
+    expect(await screen.findByText('Session deleted')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await waitFor(async () => {
+      expect(await titles()).toEqual(['Session 2']);
+    });
+    expect(server.callsTo(`DELETE ${pathOf(one)}`)).toHaveLength(1);
+  });
+
+  it('keeps the question when a session was not deleted', async () => {
+    const { user } = open(serverWith([one]).on(`DELETE ${pathOf(one)}`, () => apiError(500, 'internal')));
+    await user.click(await more('Session 1'));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete session…' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Delete this session?' });
+    await user.click(within(question).getByRole('button', { name: 'Delete session' }));
+    expect(await within(question).findByText('The session was not deleted')).toBeInTheDocument();
+    await user.click(within(question).getByRole('button', { name: 'Keep it' }));
+    expect(await titles()).toEqual(['Session 1']);
   });
 
   it('stops the turn that the events name', async () => {
@@ -357,5 +406,51 @@ describe('several at once', () => {
     expect(asked()).toBe(5);
     for (const answer of answers) answer.resolve(noContent());
     expect(await screen.findByText('6 sessions pinned')).toBeInTheDocument();
+  });
+
+  it('are deleted from every page at once, and what was refused stays chosen', async () => {
+    const many = Array.from({ length: 130 }, (_, index) => item(index + 1, { status: 'archived' }));
+    const server = serverWith(many, as('member'), 25);
+    const { user } = await start(server, '?status=archived');
+    await user.click(bar().getByRole('checkbox', { name: 'Select all shown' }));
+    expect(bar().getByRole('status')).toHaveTextContent('25 selected');
+    await user.click(bar().getByRole('button', { name: 'Select all on every page' }));
+    await waitFor(() => {
+      expect(bar().getByRole('status')).toHaveTextContent('130 selected');
+    });
+    await user.click(bar().getByRole('button', { name: 'Delete' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Delete 130 sessions?' });
+    expect(question).toHaveAccessibleDescription(/This cannot be undone/);
+
+    const last = many[129]?.id ?? '';
+    const sent: string[][] = [];
+    server.on(DELETE_SEVERAL, ({ body }) => {
+      const { sessionIds } = body as { sessionIds: string[] };
+      sent.push(sessionIds);
+      const refused = sessionIds
+        .filter((id) => id === last)
+        .map((id) => ({ sessionId: id, code: 'forbidden' }));
+      return Response.json({ deleting: sessionIds.filter((id) => id !== last), refused }, { status: 202 });
+    });
+    await user.click(within(question).getByRole('button', { name: 'Delete 130 sessions' }));
+    const result = await screen.findByRole('alert');
+    expect(result).toHaveTextContent('129 sessions deleted, 1 not');
+    expect(result).toHaveTextContent('“Session 130”: You may not delete it, or it is gone already.');
+    expect(within(result).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(sent.map(({ length }) => length)).toEqual([50, 50, 30]);
+    expect(new Set(sent.flat()).size).toBe(130);
+    expect(bar().getByRole('status')).toHaveTextContent('1 selected');
+  });
+});
+
+describe('deletions that are not done', () => {
+  const DELETIONS = 'GET /api/v1/orgs/acme/session-deletions';
+  it.each([
+    [{ deleting: 2, delayed: 0 }, 'Removing what is left of 2 deleted sessions.'],
+    [{ deleting: 2, delayed: 1 }, '1 deleted session may still have a machine'],
+  ])('are told: %o', async (answer, text) => {
+    const { container } = open(serverWith([one]).on(DELETIONS, () => Response.json(answer)));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
   });
 });

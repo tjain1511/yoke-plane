@@ -31,6 +31,7 @@ import {
   PinOff,
   Play,
   Power,
+  Trash2,
 } from 'lucide-react';
 import { Fragment, type ReactElement } from 'react';
 import { sessionAccess } from '../../lib/access.ts';
@@ -54,6 +55,7 @@ const LOOKS: Record<SessionAction, readonly [string, LucideIcon]> = {
   archive: ['Archive…', Archive],
   reopen: ['Reopen', ArchiveRestore],
   end: ['End session…', Power],
+  delete: ['Delete session…', Trash2],
 };
 
 const DROPDOWN = { Item: DropdownMenuItem, Separator: DropdownMenuSeparator };
@@ -100,7 +102,7 @@ function SessionMenuItems<T extends ActionSession>({
           <Item
             key={action}
             className={className}
-            destructive={action === 'end'}
+            destructive={action === 'end' || action === 'delete'}
             disabled={obstacle !== null}
             onSelect={() => {
               onAction(action, session);

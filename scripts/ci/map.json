@@ -140,6 +140,8 @@
     "apps/api/src/routes/session-move": { "e2e": ["move"] },
     "apps/api/src/session-machine": { "e2e": ["wake"] },
     "apps/api/src/session-clear": { "e2e": ["clear"] },
+    "apps/api/src/session-deletion": { "e2e": ["delete"] },
+    "apps/api/src/routes/session-deletion": { "e2e": ["delete"] },
     "apps/api/src/routes/session-repository": { "e2e": ["repositories"] },
     "apps/api/src/routes/settings": { "e2e": ["governance/"] },
     "apps/api/src/routes/skills": { "e2e": ["skills"] },

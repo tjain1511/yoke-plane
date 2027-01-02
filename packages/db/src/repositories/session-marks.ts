@@ -1,4 +1,4 @@
-import { type SessionListItem, sessionState } from '@yoke/contracts';
+import { type SessionListItem, type SessionStatus, sessionState } from '@yoke/contracts';
 import { sql } from 'kysely';
 import type { TenantContext, Trx } from '../tenancy.ts';
 
@@ -126,6 +126,8 @@ export async function getSessionMarks(
     ])
     .where('s.organization_id', '=', ctx.organizationId)
     .where('s.id', 'in', sessionIds)
+    .where('s.status', 'in', ['open', 'archived'])
+    .$narrowType<{ status: SessionStatus }>()
     .execute();
   return new Map(
     rows.map((row) => {

@@ -84,7 +84,7 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `sessions` | The durable conversation | `organization_id`, `project_id`, `owner_user_id`, `harness`, `title`, `status`, `model`, `reasoning_effort`, `permission_mode` (null: the default), `cleared_through_seq` (the last message that the agent no longer knows), `config_version`, `last_activity_at`, `next_message_seq` |
+| `sessions` | The durable conversation | `organization_id`, `project_id`, `owner_user_id`, `harness`, `title`, `status`, `model`, `reasoning_effort`, `permission_mode` (null: the default), `cleared_through_seq` (the last message that the agent no longer knows), `config_version`, `last_activity_at`, `next_message_seq`, `deletion_requested_at`, `deleted_at` (`status` is then `deleting` or `deleted`, which nobody sees) |
 | `session_vms` | One row per machine generation | `session_id`, `generation`, `profile_version_id`, `machine_key` unique, `provider_ref jsonb`, `status`, `created_at`, `lifetime_deadline_at`, `idle_deadline_at`, `working`, `last_heartbeat_at`, `harness_session_ref`, `destroyed_at`, `failure`, `superseded_at` (when its session moved to another provider) |
 | `session_pins` | What a person keeps at the top of their list | `user_id`, `session_id`, `pinned_at`; key `(organization_id, user_id, session_id)` |
 | `session_views` | When a person last had a session open | `user_id`, `session_id`, `seen_at`; same key |
@@ -225,7 +225,7 @@ The partial unique index on `session_vms` is what makes "two sessions never shar
 
 ## Growth and retention
 
-`events` and `audit_log` grow without bound. Both are range-partitioned by month from the first migration that creates them, so that a later retention rule can drop a partition. There is none yet: messages and events are kept. Records of received webhooks and sent events are deleted after 30 days. Images are deleted with their message (`on delete cascade`), and `purge_unsent_attachments` removes those that were never sent.
+`events` and `audit_log` grow without bound. Both are range-partitioned by month from the first migration that creates them, so that a later retention rule can drop a partition. There is none yet: messages and events are kept until somebody deletes their session. That deletes its rows in every table of `PURGED_WITH_SESSION` and leaves those of `KEPT_OF_SESSION` (`packages/db/src/repositories/session-deletion.ts`); a new table that refers to a session belongs in one of them, and a test says so. Records of received webhooks and sent events are deleted after 30 days. Images are deleted with their message (`on delete cascade`), and `purge_unsent_attachments` removes those that were never sent.
 
 ## Migrations and seed
 

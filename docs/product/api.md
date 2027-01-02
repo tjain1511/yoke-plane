@@ -23,7 +23,7 @@ A person signed in with a browser makes a token, in the dashboard under **Settin
 Send it as `Authorization: Bearer <token>`. No CSRF token is needed.
 
 - A token works in one organization. Any other answers `404`.
-- `scopes` limit it further: `org.read`, `project.read`, `session.read_own`, `session.read_all`, `session.create`, `session.message`, `session.end`, `approval.answer`, `harness_account.use`, `connector.use`, `skill.use`, `plugin.use`, `git_account.use`, `repository.change`, `settings.read`, `usage.read`, `audit.read`. `projectId` limits it to one project.
+- `scopes` limit it further: `org.read`, `project.read`, `session.read_own`, `session.read_all`, `session.create`, `session.message`, `session.end`, `session.delete`, `session.delete_all`, `approval.answer`, `harness_account.use`, `connector.use`, `skill.use`, `plugin.use`, `git_account.use`, `repository.change`, `settings.read`, `usage.read`, `audit.read`. `projectId` limits it to one project.
 - `session.create` alone uses the default account of the harness. To name an account or a pool it needs `harness_account.use`, to name connectors `connector.use`, to name skills `skill.use`, to name plugins `plugin.use` (and `connector.use` when the plugin has connectors; plugins that are on by default come without theirs otherwise), and to name a repository `git_account.use`.
 - Role, scopes and revocation are read for every request, so changes work at once. Revoking a service token ends its sessions. Revoking a personal one leaves them to their owner.
 
@@ -85,7 +85,14 @@ curl -sS "$API/sessions/$SESSION/approvals/<approval ID>" -H "Authorization: Bea
 
 # End the session. Its machine is destroyed, the conversation stays.
 curl -sS -X POST "$API/sessions/$SESSION/end" -H "Authorization: Bearer $TOKEN"
+
+# Delete it for good, or up to 200 at once. There is no way back.
+curl -sS -X DELETE "$API/sessions/$SESSION" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/sessions/delete" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"sessionIds": ["<session ID>", "<session ID>"]}'
 ```
+
+Deleting needs `session.delete`, and `session.delete_all` for sessions of others, which only admins can give. The answer is `202` with `{"deleting": ["…"], "refused": [{"sessionId": "…", "code": "not_found"}]}`. Those in `deleting` are gone for everybody at once, and their machines and content follow. Each session is for itself, and asking again is harmless. `GET $API/session-deletions` says how many still wait for a machine. To delete everything of a filter, read the IDs from `GET $API/sessions?status=archived&limit=100`, page by page, and then send them.
 
 `GET $API/harness-models` lists the models, efforts and permission modes for each harness. Without a choice a session follows the settings of the organization, and the permission mode is `auto`: the agent runs commands without asking. Send `"permissionMode": "ask"` when somebody should answer for each one. Then something has to watch for approvals, or they expire and count as declined.
 

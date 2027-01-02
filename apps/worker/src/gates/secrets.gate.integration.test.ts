@@ -398,7 +398,7 @@ describe('gate 2: secret handling', { timeout: 60_000 }, () => {
       name: 'Program',
       role: 'member',
       scopes: TokenScope.options.filter(
-        (scope) => !['audit.read', 'usage.read', 'session.read_all'].includes(scope),
+        (scope) => !['audit.read', 'usage.read', 'session.read_all', 'session.delete_all'].includes(scope),
       ),
     });
     issued['api token'] = token.token;

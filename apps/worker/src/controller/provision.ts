@@ -113,7 +113,12 @@ async function recordCreated(
   providerMaxSeconds: number | null,
 ): Promise<void> {
   const session = await lockSession(trx, tenant, machine.sessionId);
-  if (!session) throw new Error(`session ${machine.sessionId} does not exist`);
+  // Somebody deleted it while the provider made the machine.
+  if (!session) {
+    await updateMachine(trx, tenant, machine.id, { providerRef: { ...ref } });
+    await beginDestroy(trx, deps, tenant, machine, 'session_deleted');
+    return;
+  }
   const now = deps.clock.now();
   // Waiting for the provider is not idling.
   const idleDeadlineAt = secondsAfter(now, session.effective.idleTimeoutSeconds);

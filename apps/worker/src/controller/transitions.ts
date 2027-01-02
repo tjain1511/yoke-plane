@@ -206,6 +206,7 @@ export async function redispatchQueued(
 export type DestroyReason =
   | 'user_ended'
   | 'user_removed' // its owner is no longer a member of the organization
+  | 'session_deleted'
   | 'expired'
   | 'idle_no_pause' // idle, and the provider cannot pause
   | 'pause_failed'
@@ -227,6 +228,8 @@ const SHOWN = new Set([
 const TURN_ENDINGS: Record<DestroyReason, TurnEnding & { queued: boolean }> = {
   user_ended: { how: 'interrupt', error: 'user_ended', queued: true },
   user_removed: { how: 'interrupt', error: 'user_removed', queued: true },
+  // Nobody reads it: what was said in the session goes too.
+  session_deleted: { how: 'interrupt', error: 'user_ended', queued: true },
   expired: { how: 'interrupt', error: 'machine_expired', queued: true },
   machine_lost: { how: 'fail', error: 'machine_lost', queued: true },
   runtime_lost: { how: 'fail', error: 'runtime_lost', queued: true },

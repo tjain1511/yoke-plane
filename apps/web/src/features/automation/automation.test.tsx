@@ -230,7 +230,7 @@ describe('API tokens', () => {
     const { user, server, router, container } = opened;
     await heading('Create a personal token');
     expect(await screen.findByRole('checkbox', { name: 'Read the audit log' })).toBeDisabled();
-    expect(screen.getAllByText('(needs the admin role)')).toHaveLength(3);
+    expect(screen.getAllByText('(needs the admin role)')).toHaveLength(4);
     expect(await axeViolations(container)).toEqual([]);
 
     await user.click(button('Create token'));

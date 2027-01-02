@@ -83,7 +83,7 @@ export class ArtifactReceiver {
     const { config, clock } = this.#deps;
     const { sessionId } = this.#binding;
     const session = await getSession(trx, this.#binding, sessionId);
-    if (!session) throw new Error('the session of the machine is gone');
+    if (!session) return refuse('not_allowed', 'the session was deleted');
     const settings = await settingsOf(trx, this.#binding, config, session);
     if (!settings['workspace.artifactsEnabled'].value) {
       return refuse('turned_off', 'artifacts are turned off in the settings');

@@ -28,6 +28,7 @@ export * from './restore.ts';
 export * from './result.ts';
 export * from './samples.ts';
 export * from './secret-bindings.ts';
+export * from './session-deletion.ts';
 export * from './settings.ts';
 export * from './plugins.ts';
 export * from './plugin-files.ts';

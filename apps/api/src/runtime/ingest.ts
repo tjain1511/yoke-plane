@@ -57,7 +57,7 @@ export type IngestResult =
   | { status: 'ok'; throughSeq: number; dispatch: boolean }
   /** Frames are missing before this one. Nothing was stored; they must be sent again in order. */
   | { status: 'gap'; throughSeq: number }
-  /** The turn was never sent to this machine. */
+  /** The turn was never sent to this machine, or its session was deleted. */
   | { status: 'foreign' };
 
 /**
@@ -75,7 +75,8 @@ export async function ingestTurnEvent(
   let ended: { harness: string; outcome: string; seconds: number } | undefined;
   const result = await withTenant(db, binding, async (trx): Promise<IngestResult> => {
     const { sessionId } = binding;
-    await lockSession(trx, binding, sessionId);
+    // Nobody wants to know any more what happens in a session that was deleted.
+    if (!(await lockSession(trx, binding, sessionId))) return { status: 'foreign' };
     const turn = await getTurn(trx, binding, turnId);
     if (turn?.sessionId !== sessionId || turn.generation !== binding.generation) return { status: 'foreign' };
     const { connected } = await markRuntimeConnected(trx, binding, now);
@@ -346,7 +347,7 @@ export function ingestHeartbeat(
   now: Date,
 ): Promise<boolean> {
   return withTenant(db, binding, async (trx) => {
-    await lockSession(trx, binding, binding.sessionId);
+    if (!(await lockSession(trx, binding, binding.sessionId))) return false;
     await updateMachine(trx, binding, binding.machineId, { working, lastHeartbeatAt: now });
     if (countsAsActivity(working ? 'runtime_working' : 'keepalive')) {
       await touchSession(trx, binding, binding.sessionId, now);

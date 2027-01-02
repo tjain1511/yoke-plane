@@ -45,6 +45,7 @@ export async function appendMessage(
     .set((eb) => ({ next_message_seq: eb('next_message_seq', '+', 1) }))
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', input.sessionId)
+    .where('status', '<>', 'deleted')
     .returning(sql<number>`next_message_seq - 1`.as('seq'))
     .executeTakeFirstOrThrow();
   const row = await trx

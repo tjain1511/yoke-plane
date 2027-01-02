@@ -5,7 +5,7 @@ import { localMachines, query, tablesContaining } from '../support/stack.ts';
 it('leaves no session open, no machine alive and nothing on the worker (R4, R24)', async () => {
   const sessions = await query<{ status: string }>('select status from sessions');
   expect(sessions.length).toBeGreaterThan(10);
-  expect(sessions.filter(({ status }) => status !== 'archived')).toEqual([]);
+  expect(sessions.filter(({ status }) => !['archived', 'deleted'].includes(status))).toEqual([]);
 
   const live = () =>
     query("select machine_key, status, failure from session_vms where status not in ('destroyed', 'failed')");

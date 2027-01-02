@@ -4,6 +4,7 @@ import {
   type Approval,
   CreateProject,
   CreateSession,
+  DeleteSessions,
   type ErrorCode,
   foldEvents,
   type Me,
@@ -464,6 +465,11 @@ export function createDemoBackend(
     return json(created.session, 201);
   }
 
+  function deleteSessions(sessionIds: string[]) {
+    for (const id of sessionIds) conversations.delete(id);
+    return json({ deleting: sessionIds, refused: [] }, 202);
+  }
+
   function tearDown(target: Conversation) {
     const { machine } = target.session;
     if (!machine) return;
@@ -743,6 +749,14 @@ export function createDemoBackend(
       git.route(method, path, url, body);
     if (answer) return answer;
     if (resource === 'audit') return page(data.audit(now));
+    // The machines of the demo are gone at once.
+    if (resource === 'session-deletions') return json({ deleting: 0, delayed: 0 });
+    if (resource === 'sessions' && itemId === 'delete' && method === 'POST') {
+      return deleteSessions(DeleteSessions.parse(body).sessionIds);
+    }
+    if (resource === 'sessions' && itemId !== undefined && rest.length === 0 && method === 'DELETE') {
+      return deleteSessions([itemId]);
+    }
     if (resource === 'sessions' && itemId === undefined) {
       return method === 'GET'
         ? listSessions(org, url.searchParams)

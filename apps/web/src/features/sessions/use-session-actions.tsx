@@ -1,5 +1,5 @@
 import type { Session, UpdateSession } from '@yoke/contracts';
-import { useRouter } from '@tanstack/react-router';
+import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import { toast } from '@yoke/ui';
 import { type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
@@ -17,12 +17,13 @@ import { StartMachineDialog } from '../machine/start-machine-dialog.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import {
   ArchiveSessionDialog,
+  DeleteSessionDialog,
   EndSessionDialog,
   RenameSessionDialog,
 } from '../shell/sidebar/session-dialogs.tsx';
 import { type ActionSession, isBusy, moveObstacle, type SessionAction } from './session-actions.ts';
 
-type DialogAction = 'rename' | 'move' | 'archive' | 'end' | 'clear' | 'start_machine';
+type DialogAction = 'rename' | 'move' | 'archive' | 'end' | 'delete' | 'clear' | 'start_machine';
 
 /** A change that shows at once, and can be taken back. */
 interface Change {
@@ -214,6 +215,7 @@ export function useSessionActions({ sessions, container, onChanged }: SessionAct
         case 'move':
         case 'archive':
         case 'end':
+        case 'delete':
         case 'clear':
           setDialog({ action, session });
           break;
@@ -268,6 +270,8 @@ interface SessionDialogProps extends Pick<SessionActionsOptions, 'container'> {
 function SessionDialog(props: SessionDialogProps) {
   const { action, session, container, onClose, onRename, onArchive, onStart, onChanged } = props;
   const { slug } = useOrg();
+  const { sessionId: openId } = useParams({ strict: false });
+  const navigate = useNavigate();
   /** What may get the focus afterwards, the best one first. */
   const places = useRef<Place[]>([]);
   const close = (leaves = false) => {
@@ -312,6 +316,20 @@ function SessionDialog(props: SessionDialogProps) {
             onChanged?.(ended);
             close(session.status === 'open');
             toast({ variant: 'success', title: 'Session ended', description: ended.title });
+          }}
+        />
+      );
+    case 'delete':
+      return (
+        <DeleteSessionDialog
+          {...common}
+          org={slug}
+          onDeleted={() => {
+            close(true);
+            toast({ variant: 'success', title: 'Session deleted', description: session.title });
+            // Nothing is left to show on its page.
+            if (openId === session.id)
+              void navigate({ to: '/o/$orgSlug/sessions', params: { orgSlug: slug } });
           }}
         />
       );

@@ -14,10 +14,10 @@ import {
   IconButton,
   LoadingLine,
 } from '@yoke/ui';
-import { Archive, ArchiveRestore, type LucideIcon, Pin, PinOff, Power, X } from 'lucide-react';
+import { Archive, ArchiveRestore, type LucideIcon, Pin, PinOff, Power, Trash2, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { errorMessage } from '../../api/api-error.ts';
-import { type SessionsChange, useChangeSessions } from '../../api/queries.ts';
+import { SessionNotDeleted, type SessionsChange, useChangeSessions } from '../../api/queries.ts';
 import { sessionAccess } from '../../lib/access.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { changeObstacle } from './session-actions.ts';
@@ -57,7 +57,15 @@ const WORDS: Record<SessionsChange, Words> = {
     meaning:
       'Their machines and disks are destroyed, with everything on them that was not pushed or exported. The conversations are kept and archived. Reopen one to continue on a new machine.',
   },
+  delete: {
+    ...{ icon: Trash2, verb: 'Delete', doing: 'Deleting', done: 'deleted' },
+    meaning:
+      'The conversations and their files are deleted, and the machines are removed with everything on them that was not pushed or exported. This cannot be undone.',
+  },
 };
+
+const reasonOf = (error: unknown) =>
+  error instanceof SessionNotDeleted ? 'You may not delete it, or it is gone already.' : errorMessage(error);
 
 interface Refusal {
   session: SessionListItem;
@@ -75,18 +83,33 @@ export interface SelectionBarProps {
   items: readonly SessionListItem[];
   selected: readonly SessionListItem[];
   onSelect: (sessions: readonly SessionListItem[]) => void;
+  /** Reads every page of the list. Undefined: this is the only one. */
+  readAll: (() => Promise<readonly SessionListItem[]>) | undefined;
   /** Whether the list has the archived ones. */
   archived: boolean;
   onDone: () => void;
 }
 
 /** What can be done with the chosen sessions at once, and how it went. */
-export function SelectionBar({ items, selected, onSelect, archived, onDone }: SelectionBarProps) {
+export function SelectionBar({ items, selected, onSelect, readAll, archived, onDone }: SelectionBarProps) {
   const { slug, me, organization } = useOrg();
   const changeSessions = useChangeSessions(slug);
   const [asked, setAsked] = useState<SessionsChange | null>(null);
   const [running, setRunning] = useState<{ change: SessionsChange; done: number; of: number } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [reading, setReading] = useState<'not' | 'now' | 'failed'>('not');
+  const chosen = new Set(selected.map(({ id }) => id));
+  const isPageChosen = items.length > 0 && items.every(({ id }) => chosen.has(id));
+  const chooseAll = async () => {
+    if (!readAll || reading === 'now') return;
+    setReading('now');
+    try {
+      onSelect(await readAll());
+      setReading('not');
+    } catch {
+      setReading('failed');
+    }
+  };
 
   const obstacle = (change: SessionsChange, session: SessionListItem) =>
     changeObstacle(change, session, sessionAccess(organization.role, me.user.id, session));
@@ -104,7 +127,7 @@ export function SelectionBar({ items, selected, onSelect, archived, onDone }: Se
         setRunning({ change, done, of });
       },
     });
-    const failed = refused.map(({ session, error }) => ({ session, reason: errorMessage(error) }));
+    const failed = refused.map(({ session, error }) => ({ session, reason: reasonOf(error) }));
     const all = [...failed, ...refusals];
     setRunning(null);
     setAsked(null);
@@ -121,7 +144,12 @@ export function SelectionBar({ items, selected, onSelect, archived, onDone }: Se
   };
 
   const isPinned = selected.length > 0 && selected.every(({ pinned }) => pinned);
-  const offered: SessionsChange[] = [isPinned ? 'unpin' : 'pin', archived ? 'reopen' : 'archive', 'end'];
+  const offered: SessionsChange[] = [
+    isPinned ? 'unpin' : 'pin',
+    archived ? 'reopen' : 'archive',
+    'end',
+    'delete',
+  ];
   const progress = running && (
     <LoadingLine
       detail={
@@ -158,10 +186,10 @@ export function SelectionBar({ items, selected, onSelect, archived, onDone }: Se
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
           <Checkbox
-            checked={selected.length === 0 ? false : selected.length === items.length || 'indeterminate'}
+            checked={selected.length === 0 ? false : isPageChosen || 'indeterminate'}
             disabled={items.length === 0}
             onCheckedChange={() => {
-              onSelect(selected.length === items.length ? [] : items);
+              onSelect(isPageChosen ? [] : items);
             }}
           />
           Select all shown
@@ -169,10 +197,24 @@ export function SelectionBar({ items, selected, onSelect, archived, onDone }: Se
         <p role="status" className="text-sm text-muted-foreground tabular-nums">
           {selected.length} selected
         </p>
+        {readAll && (
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto px-0 pointer-coarse:min-h-11"
+            loading={reading === 'now'}
+            aria-disabled={running !== null}
+            onClick={() => {
+              if (running === null) void chooseAll();
+            }}
+          >
+            {reading === 'failed' ? 'Could not read every page. Try again' : 'Select all on every page'}
+          </Button>
+        )}
         <IconButton label="Stop selecting" className="size-8 max-sm:ml-auto sm:order-1" onClick={onDone}>
           <X aria-hidden />
         </IconButton>
-        <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1 sm:ml-auto">
+        <div className="flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:ml-auto">
           {offered.map((change) => {
             const { icon: Icon, verb } = WORDS[change];
             const isPossible = running === null && possible(change).length > 0;
@@ -256,7 +298,7 @@ function Question({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isRunning}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant={change === 'end' ? 'destructive' : 'default'}
+            variant={change === 'end' || change === 'delete' ? 'destructive' : 'default'}
             loading={isRunning}
             onClick={(event) => {
               event.preventDefault();

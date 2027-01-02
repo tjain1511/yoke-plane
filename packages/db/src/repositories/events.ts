@@ -5,6 +5,14 @@ import type { TenantScope, Trx } from '../tenancy.ts';
 import { newId, toJson } from '../values.ts';
 import { raiseStoredEvent } from './event-subscriptions.ts';
 
+/** Something arrived for a session whose content is gone. It must not get new content. */
+export class SessionDeletedError extends Error {
+  constructor(sessionId: string) {
+    super(`session ${sessionId} was deleted`);
+    this.name = 'SessionDeletedError';
+  }
+}
+
 /** Sent when events commit. The payload is `<sessionId>:<seq>`; read the event itself from the table. */
 export const SESSION_EVENTS_CHANNEL = 'session_events';
 
@@ -56,13 +64,14 @@ export async function appendEvent(
   tenant: TenantScope,
   { sessionId, event, source }: NewEvent,
 ): Promise<{ envelope: SessionEventEnvelope; created: boolean }> {
-  const { next_event_seq: seq } = await trx
+  const { next_event_seq: seq, status } = await trx
     .selectFrom('sessions')
-    .select('next_event_seq')
+    .select(['next_event_seq', 'status'])
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', sessionId)
     .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
+  if (status === 'deleted') throw new SessionDeletedError(sessionId);
 
   if (source) {
     // Only reliable after taking the lock.

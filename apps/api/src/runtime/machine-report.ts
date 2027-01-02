@@ -25,7 +25,7 @@ export async function ingestMachineReport(
   { listening, directory, browser }: MachineReport,
 ): Promise<void> {
   await withTenant(db, binding, async (trx) => {
-    await lockSession(trx, binding, binding.sessionId);
+    if (!(await lockSession(trx, binding, binding.sessionId))) return;
     const machine = await getMachine(trx, binding, binding.machineId);
     if (!machine) throw new Error('a connected runtime has no machine');
     if (browser) await noteBrowser(trx, binding, machine.browser, browser);

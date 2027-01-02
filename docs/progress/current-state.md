@@ -6,6 +6,10 @@ _Last updated: 2027-01-02. One section says how the product is now. The evidence
 
 [Demo tooling](../../demo/README.md) is isolated from the product dependencies. Playwright captured two staged checkout conversations in Podman. Remotion rendered a silent 14-second preview on arm64 Linux. The model and compute labels describe fixtures. No live calls were made. Full CI passed on `f0e450a2` (run 53262958668). The full-screen revision captures 3840×2160 browser frames directly and exports at 60 fps. Only the sidebar captions move. Verified the 840-frame MP4 and compared decoded text from both chats against the captures. Full CI passed on `c39dcbf5` (run 53264588891). A separate local Explainroo project used the same stills for a 30.9-second narrated 4K60 cut and passed its verification. Generated media stays outside Git.
 
+## Deleting sessions (2027-01-02)
+
+People delete one session or many for good, from the menu of a session, from **Select** in All sessions, or through the API ([decision 0056](../architecture/decisions/0056-deleting-sessions.md)). The machine goes first, then the content; usage and the audit log stay. Verified with tests of the database, the api and the worker on the fake provider, with one that fails, and with component tests. Not verified: a deletion on a hosted installation, and with Daytona, AWS EC2 or Railway. Next: a retention setting could use the same job.
+
 ## State of the product (2027-01-01)
 
 The product works end to end: a person signs in, starts a session with Claude Code, Codex or Antigravity on a machine at Daytona, AWS EC2 or Railway, works with it in the browser, and the machine is paused and destroyed on the platform's clocks. Offline the same runs with a scripted harness and the local provider.
@@ -146,7 +150,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 - The hosted stack is one machine without a replica. A reboot, a renewed certificate and an upgrade while a turn runs were not tried. Its logs show the address of its own network instead of the caller's.
 - People without a Google account can only be added to it through `YOKE_MEMBER_EMAILS`, with one shared password. No invitation email is sent; an invitation expires after `invitation.lifetimeDays` (14).
-- Nothing deletes old conversations: there is no retention setting. An organization cannot require a sign-in provider of its own.
+- Old conversations stay until somebody deletes them: there is no retention setting. An organization cannot require a sign-in provider of its own.
 - Changes of platform settings are in the platform's settings history, not in `audit_log`, which needs an organization. Refused attempts are only logged.
 - `audit_log.organization_id` is required, so events with no organization (a failed sign-in) cannot be recorded yet.
 - The rollout gates ran with the local provider and the scripted harness only. No Prometheus has read `/metrics`, and the alert thresholds are untested suggestions.
