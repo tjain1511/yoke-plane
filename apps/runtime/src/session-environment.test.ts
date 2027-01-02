@@ -108,6 +108,9 @@ describe('the values of a session on its machine', () => {
     expect(statSync(join(directory(), 'environment.sh')).mode & 0o777).toBe(0o600);
     expect(readdirSync(directory())).toEqual(['environment.sh']);
     expect(environment.variables).toMatchObject({ API_KEY: SECRET });
+    // A turn gets the values of its connections by itself, or goes without.
+    expect(environment.turnVariables).not.toHaveProperty('API_KEY');
+    expect(environment.turnVariables).toHaveProperty('BASH_ENV');
     // Nothing of it is on a disk or in a log.
     for (const path of [at('home'), at('work')]) {
       const { stdout } = await run('grep', ['-rlF', 'synthetic-', path]).catch(() => ({ stdout: '' }));

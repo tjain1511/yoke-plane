@@ -30,6 +30,8 @@ const MARGIN_MS = 2 * 60_000;
 /** How often something is read again that does not say how long it is good for, such as a field of a Vault. */
 const READ_AGAIN_MS = 15 * 60_000;
 /** After something did not work, doubled each time. */
+/** So many failures in a row, about seven minutes, and a source that does not answer gives nothing any more. */
+const KEPT_FAILURES = 4;
 const RETRY_MS = { first: 30_000, last: 10 * 60_000 };
 /** Nothing is read again sooner than this, whatever it says about its end. */
 const SOONEST_MS = 20_000;
@@ -214,7 +216,7 @@ export class MachineEnvironment {
     /** A source that is down for a moment does not take away what still works. */
     const keep = (source: string) => {
       failed = true;
-      if (before?.key !== key) return;
+      if (before?.key !== key || before.failures >= KEPT_FAILURES) return;
       for (const variable of before.content.variables) {
         const isOver = variable.expiresAt !== null && Date.parse(variable.expiresAt) <= now;
         if (before.from.get(variable.name) === source && !isOver) give(variable, source);

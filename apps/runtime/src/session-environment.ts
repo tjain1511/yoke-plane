@@ -72,6 +72,8 @@ export class SessionEnvironment {
   /** Where the file is. Undefined: this machine has no file system in memory. */
   #directory: string | undefined;
   #entries = new Map<string, Entry & { expiresAt: number | null }>();
+  /** The names of those that came from a connection. */
+  #given: ReadonlySet<string> = new Set();
   #notices: { since: number; lines: readonly string[] } = { since: 0, lines: [] };
   /** Larger than every one before, also those of a process that ran before this one. */
   #revision = 0;
@@ -130,6 +132,14 @@ export class SessionEnvironment {
     };
   }
 
+  /**
+   * What a turn has of this: how to find the values, and how AWS programs and git ask for theirs. The values of
+   * its connections come with the turn. One that it starts without must not be there from before.
+   */
+  get turnVariables(): Record<string, string> {
+    return Object.fromEntries(Object.entries(this.variables).filter(([name]) => !this.#given.has(name)));
+  }
+
   /** The control plane says that values are on their way. */
   expect(): void {
     this.#isUsed = true;
@@ -181,6 +191,7 @@ export class SessionEnvironment {
         OWNER,
         set.variables.map(({ value }) => value),
       );
+      this.#given = new Set(set.variables.map(({ name }) => name));
       this.#change(wanted, set.notices);
       this.#coming?.arrive();
       this.#coming = undefined;

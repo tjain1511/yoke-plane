@@ -980,7 +980,8 @@ export class Runtime {
   async #runWithCredentials(asked: RunTurnOptions): Promise<void> {
     const shown = this.#withDisplay(asked);
     // What the control plane sent for this turn goes before what the whole machine has.
-    const start = { ...shown.start, secretEnv: { ...this.#environment.variables, ...shown.start.secretEnv } };
+    const secretEnv = { ...this.#environment.turnVariables, ...shown.start.secretEnv };
+    const start = { ...shown.start, secretEnv };
     const options = { ...shown, start };
     if (!start.credentials) return runTurn(options);
     const { aws, awsRegion } = start.credentials;
