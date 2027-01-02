@@ -208,6 +208,13 @@ describe('create', () => {
     expect(ec2.groups.size).toBe(0);
   });
 
+  it('says how large the machine is', async () => {
+    const config = context({ volumeGib: 100 });
+    expect(await adapter.size(config, await create(config))).toEqual({
+      ...{ vcpus: 2, memoryMib: 2048, diskMib: 102_400 },
+    });
+  });
+
   it('leaves nothing behind when the instance fails to start', async () => {
     ec2.startsAs = { state: 'terminated', reason: 'Client.VolumeLimitExceeded' };
     await expect(create()).rejects.toThrow(/could not start the instance: Client.VolumeLimitExceeded/);

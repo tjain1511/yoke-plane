@@ -124,6 +124,9 @@ describe('the adapter on Daytona', () => {
     const request = { machineKey: `${runId}-most:1`, lifetimeDeadlineAt: new Date(Date.now() + LIFETIME_MS) };
     const ref = await timed('create-most', () => adapter.create(most, request));
     born.set(ref.providerId, Date.now());
+    const size = await adapter.size(most, ref);
+    log('size-most', { ...size });
+    expect(size).toMatchObject({ vcpus: maxCpu * 2, memoryMib: maxMemoryMib, diskMib: diskMaxMib });
 
     const { toolbox_proxy_url: toolbox } = await raw(ref);
     const run = async (shellCommand: string): Promise<string> => {

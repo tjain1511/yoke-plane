@@ -163,11 +163,26 @@ describe('create', () => {
     expect(error.message).toContain('does not allow this machine: at most 100 concurrent sandboxes');
   });
 
-  it('asks for the most that a machine may use', async () => {
+  it('asks for the most that a machine may use, and says how large it is', async () => {
     const config = { cpu: 2, cpuMax: 64, memoryMib: 4096, memoryMaxMib: 32_768, diskMaxMib: MAX_DISK_MIB };
-    await create(context(config));
+    const ref = await create(context(config));
     expect(only().request).toMatchObject({
       ...{ cpu: 2, cores_max: 64, memory_mib: 4096, memory_max_mib: 32_768, disk_max_mib: MAX_DISK_MIB },
+    });
+    expect(await adapter.size(context(config), ref)).toEqual({
+      vcpus: 128,
+      memoryMib: 32_768,
+      diskMib: MAX_DISK_MIB,
+      guaranteed: { vcpus: 4, memoryMib: 4096 },
+    });
+  });
+
+  it('says how large a machine is for which no size was chosen', async () => {
+    expect(await adapter.size(context(), await create())).toEqual({
+      vcpus: 32,
+      memoryMib: MAX_MEMORY_MIB,
+      diskMib: 262_144,
+      guaranteed: { vcpus: 2, memoryMib: 2048 },
     });
   });
 

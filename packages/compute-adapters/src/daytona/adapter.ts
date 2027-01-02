@@ -103,6 +103,8 @@ const Process = z.object({
   logs: z.object({ frames: z.array(z.object({ channel: z.string(), data: z.string() })) }).nullish(),
 });
 
+/** Daytona counts in cores, of which a machine sees two processors each. */
+const VCPUS_PER_CORE = 2;
 /** What Daytona calls the parts of a size when it refuses one. */
 const SIZE = /\b(?:cpu|cores_max|(?:memory|disk)(?:_max)?_mib)\b/;
 /** A create that the plan does not allow. Any other error stays as it is. */
@@ -467,6 +469,19 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
     async get(ctx, ref) {
       const sandbox = await find(open(ctx).client, ref.providerId);
       return sandbox && observe(sandbox, ref.machineKey);
+    },
+
+    async size(ctx, ref) {
+      const sandbox = await find(open(ctx).client, ref.providerId);
+      const { cpu, cores_max: cores, memory_mib: guaranteedMib, memory_max_mib: memoryMib } = sandbox ?? {};
+      if (!cores || !memoryMib) return null;
+      return {
+        vcpus: cores * VCPUS_PER_CORE,
+        memoryMib,
+        diskMib: sandbox?.disk_max_mib ?? null,
+        ...(cpu &&
+          guaranteedMib && { guaranteed: { vcpus: cpu * VCPUS_PER_CORE, memoryMib: guaranteedMib } }),
+      };
     },
 
     async *list(ctx) {

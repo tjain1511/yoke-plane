@@ -234,6 +234,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     work_directory: 'text?',
     browser: 'jsonb?',
     mcp_servers: 'jsonb?',
+    size: 'jsonb?',
   },
   access_grants: {
     id: 'uuid',

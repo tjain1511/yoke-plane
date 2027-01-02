@@ -90,6 +90,7 @@ beforeEach(async () => {
     resume: (ctx, ...rest) => of(ctx.profile.id).resume(ctx, ...rest),
     destroy: (ctx, ref) => of(ctx.profile.id).destroy(ctx, ref),
     get: (ctx, ref) => of(ctx.profile.id).get(ctx, ref),
+    size: (ctx, ref) => of(ctx.profile.id).size(ctx, ref),
     rearmBackstop: (ctx, ...rest) => of(ctx.profile.id).rearmBackstop(ctx, ...rest),
     list: (ctx) => of(ctx.profile.id).list(ctx),
   };

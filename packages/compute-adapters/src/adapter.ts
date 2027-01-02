@@ -1,3 +1,4 @@
+import type { MachineSize } from '@yoke/contracts';
 import type { NetworkReport, PrivateNetwork } from './private-networks.ts';
 
 export interface ComputeCapabilities {
@@ -97,6 +98,8 @@ export interface ComputeAdapter {
   /** Idempotent on `machineKey`. */
   create(ctx: ProviderContext, request: CreateMachine): Promise<MachineRef>;
   get(ctx: ProviderContext, ref: MachineRef): Promise<MachineObservation | null>;
+  /** How large a machine that was just made is, as far as the provider says. For people to read. */
+  size(ctx: ProviderContext, ref: MachineRef): Promise<MachineSize | null>;
   /**
    * Every machine of this platform that these credentials can see, for reconciliation. It may miss a
    * change of the last few seconds, and may include machines of another profile on the same account.

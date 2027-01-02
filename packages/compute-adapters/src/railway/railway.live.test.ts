@@ -134,6 +134,7 @@ describe('the adapter on Railway', () => {
     const request = { machineKey: `${runId}-most:1`, lifetimeDeadlineAt: new Date(Date.now() + LIFETIME_MS) };
     const ref = await timed('create-most', () => adapter.create(most, request));
     born.set(ref.providerId, Date.now());
+    expect(await adapter.size(most, ref)).toEqual({ vcpus: cpu, memoryMib, diskMib: null });
     const command = 'nproc; cat /sys/fs/cgroup/memory.max; grep MemTotal /proc/meminfo';
     const { stdout } = await client.shell(environmentId, ref.providerId).run({ command, env: {} }, 30_000);
     log('machine-most', { stdout });

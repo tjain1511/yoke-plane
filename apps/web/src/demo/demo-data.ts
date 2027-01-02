@@ -134,7 +134,13 @@ export function sessions(now: number): Session[] {
       harness: 'claude-code',
       harnessAccountId: id('011', 1),
       provider: DAYTONA,
-      machine: machine(now, { working: true }),
+      machine: machine(now, {
+        working: true,
+        size: {
+          ...{ vcpus: 16, memoryMib: 16_384, diskMib: 65_536 },
+          guaranteed: { vcpus: 4, memoryMib: 4096 },
+        },
+      }),
     }),
     session('failed', 'Update the database client', -25 * MINUTE),
     session('paused', 'Write the release notes for 2.4', -3 * HOUR, {

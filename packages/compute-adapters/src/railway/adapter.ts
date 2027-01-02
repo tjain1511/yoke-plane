@@ -415,6 +415,15 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
       return sandbox && observe(sandbox, ref.machineKey);
     },
 
+    /** Railway does not say it of a sandbox, so this is what was asked for, or what the plan gives. */
+    async size(ctx) {
+      const session = open(ctx);
+      const { limits } = await projectInfo(session);
+      const vcpus = session.config.cpu ?? limits.defaultCpu;
+      const memoryMib = session.config.memoryMib ?? limits.defaultMemoryMib;
+      return vcpus && memoryMib ? { vcpus, memoryMib, diskMib: null } : null;
+    },
+
     async *list(ctx) {
       for await (const sandbox of search(open(ctx))) {
         const observation = observe(sandbox, sandbox.machineKey);

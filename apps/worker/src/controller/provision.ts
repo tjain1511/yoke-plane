@@ -4,6 +4,7 @@ import {
   type MachineRef,
   UnknownComputeAdapterError,
 } from '@yoke/compute-adapters';
+import type { MachineSize } from '@yoke/contracts';
 import {
   getCurrentMachine,
   getMachine,
@@ -77,9 +78,17 @@ export async function provision(
     return;
   }
 
+  // Only for people to read, so a machine is as good without it.
+  const size = await compute.adapter.size(compute.ctx, ref).catch((error: unknown) => {
+    deps.log.warn(
+      { err: error, machineKey: machine.machineKey },
+      'the provider did not say how large a machine is',
+    );
+    return null;
+  });
   const recorded = await withMachine(deps, tenant, machineId, async (trx, current) => {
     if (current.status === 'provisioning') {
-      await recordCreated(trx, deps, tenant, current, ref, cause, providerMaxSeconds);
+      await recordCreated(trx, deps, tenant, current, { ref, size }, cause, providerMaxSeconds);
     }
     return current.status;
   });
@@ -108,7 +117,7 @@ async function recordCreated(
   deps: ControllerDeps,
   tenant: TenantScope,
   machine: Machine,
-  ref: MachineRef,
+  { ref, size }: { ref: MachineRef; size: MachineSize | null },
   cause: BootCause,
   providerMaxSeconds: number | null,
 ): Promise<void> {
@@ -119,6 +128,7 @@ async function recordCreated(
   const idleDeadlineAt = secondsAfter(now, session.effective.idleTimeoutSeconds);
   await updateMachine(trx, tenant, machine.id, {
     providerRef: { ...ref },
+    ...(size && { size }),
     ...(idleDeadlineAt > machine.idleDeadlineAt && { idleDeadlineAt }),
   });
   const booting = await applyMachineEvent(trx, deps, tenant, machine, 'provider_ready');

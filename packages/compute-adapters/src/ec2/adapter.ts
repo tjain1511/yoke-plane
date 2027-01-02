@@ -729,6 +729,12 @@ export function createEc2Adapter(options: Ec2AdapterOptions): ComputeAdapter {
       return instance && observe(instance, ref.machineKey);
     },
 
+    async size(ctx) {
+      const session = open(ctx);
+      const { cpu, memoryMib } = await typeInfo(session);
+      return { vcpus: cpu, memoryMib, diskMib: session.config.volumeGib * 1024 };
+    },
+
     /** Also what is left of a machine that ended itself, so that it gets removed. */
     async *list(ctx) {
       const session = open(ctx);

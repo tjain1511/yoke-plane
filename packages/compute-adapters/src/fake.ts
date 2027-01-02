@@ -1,4 +1,5 @@
 import { providerBackstopSeconds } from '@yoke/domain';
+import type { MachineSize } from '@yoke/contracts';
 import type {
   Backstop,
   BootstrapReport,
@@ -30,6 +31,8 @@ export type FaultMode = 'timeout-after-effect' | 'timeout-before-effect' | 'reje
 export interface FakeComputeOptions {
   kind?: string;
   capabilities?: Partial<ComputeCapabilities>;
+  /** Of every machine. Without it nobody knows. */
+  size?: MachineSize;
   now?: () => Date;
   /** Runs as part of a successful bootstrap, for example to start an in-process runtime. */
   onBootstrap?: (ref: MachineRef, boot: RuntimeBootstrap) => void | Promise<void>;
@@ -121,6 +124,10 @@ export class FakeComputeAdapter implements ComputeAdapter {
       const machine = this.#machines.get(machineKey);
       return machine ? copy(machine) : null;
     });
+  }
+
+  size(): Promise<MachineSize | null> {
+    return Promise.resolve(this.#options.size ?? null);
   }
 
   async *list(ctx: ProviderContext): AsyncGenerator<MachineObservation> {

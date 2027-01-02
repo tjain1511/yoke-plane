@@ -1130,6 +1130,19 @@ describe('a long conversation', () => {
 });
 
 describe('the machine', () => {
+  it('says how large it is, and what of that is always there', async () => {
+    wide();
+    const { stream } = await openChat();
+    const details = await openRow('Details');
+    expect(details).not.toHaveTextContent('Size');
+    stream.send(machineIs({ size: { vcpus: 2, memoryMib: 1907, diskMib: null } }));
+    expect(details).toHaveTextContent('Size2 vCPU, 1.9 GiB of memory');
+    const guaranteed = { vcpus: 2, memoryMib: 2048 };
+    stream.send(machineIs({ size: { vcpus: 128, memoryMib: 32_768, diskMib: 524_288, guaranteed } }));
+    expect(details).toHaveTextContent('Size, at most128 vCPU, 32 GiB of memory, 512 GiB of disk');
+    expect(details).toHaveTextContent('Size, guaranteed2 vCPU, 2 GiB of memory');
+  });
+
   it('is followed in the panel and in the conversation, across a replacement', async () => {
     wide();
     const { stream, container } = await openChat();

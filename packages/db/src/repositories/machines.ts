@@ -3,6 +3,7 @@ import type {
   ListeningPort,
   MachineBrowser,
   MachineServer,
+  MachineSize,
   MachineStatus,
   MachineView,
 } from '@yoke/contracts';
@@ -47,6 +48,8 @@ export interface Machine {
   browser: MachineBrowser | null;
   /** MCP servers of its harness's own configuration, as the last turn found them. Null: none said so. */
   servers: MachineServer[] | null;
+  /** As its provider gave it. Null: it does not exist yet, or the provider did not say. */
+  size: MachineSize | null;
   createdAt: Date;
   destroyedAt: Date | null;
   /** When its session gave it up for one at another provider. It no longer stands in the way of that. */
@@ -92,6 +95,7 @@ const toMachine = (row: Row): Machine => ({
   directory: row.work_directory,
   browser: row.browser,
   servers: row.mcp_servers,
+  size: row.size,
   createdAt: row.created_at,
   destroyedAt: row.destroyed_at,
   supersededAt: row.superseded_at,
@@ -123,6 +127,7 @@ export const toMachineView = (machine: Machine): MachineView => ({
   willLoseWork: willLoseWork(machine),
   failure: machine.failure,
   ...(machine.browser && { browser: machine.browser }),
+  ...(machine.size && { size: machine.size }),
 });
 
 /**
@@ -277,6 +282,7 @@ export async function updateMachine(
     directory?: string;
     browser?: MachineBrowser;
     servers?: MachineServer[];
+    size?: MachineSize;
     /** Only for a machine in `destroying`. */
     supersededAt?: Date;
   },
@@ -297,6 +303,7 @@ export async function updateMachine(
       work_directory: patch.directory,
       browser: patch.browser && toJson(patch.browser),
       mcp_servers: patch.servers && JSON.stringify(patch.servers),
+      size: patch.size && toJson(patch.size),
       superseded_at: patch.supersededAt,
     })
     .where('organization_id', '=', tenant.organizationId)

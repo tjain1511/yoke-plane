@@ -30,6 +30,7 @@ import type {
   ListeningPort,
   MachineBrowser,
   MachineServer,
+  MachineSize,
   LiveLimitsOutcome,
   MachineNetworkState,
   MachineStatus,
@@ -300,6 +301,7 @@ export interface Database {
     work_directory: string | null;
     browser: Json<MachineBrowser | null>;
     mcp_servers: Json<MachineServer[] | null>;
+    size: Json<MachineSize | null>;
   };
   access_grants: {
     id: string;

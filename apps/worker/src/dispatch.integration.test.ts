@@ -115,6 +115,23 @@ describe('turn.dispatch without a machine (M1-24)', () => {
     expect(await h.turn(turnId)).toMatchObject({ status: 'failed', error: failure });
   });
 
+  it('keeps how large the provider made the machine, and tells the page', async () => {
+    const size = { vcpus: 4, memoryMib: 8192, diskMib: null, guaranteed: { vcpus: 2, memoryMib: 2048 } };
+    const h = harness({ adapter: (clock) => new FakeComputeAdapter({ now: () => clock.now(), size }) });
+    const { sessionId } = await h.session();
+    await h.drain();
+    expect(await h.machine(sessionId)).toMatchObject({ status: 'booting', size });
+    expect((await h.events(sessionId)).at(-1)).toMatchObject({ machine: { status: 'booting', size } });
+  });
+
+  it('makes a machine all the same when the provider does not say how large it is', async () => {
+    const h = harness();
+    h.adapter.size = () => Promise.reject(new Error('no answer'));
+    const { sessionId } = await h.session();
+    await h.drain();
+    expect(await h.machine(sessionId)).toMatchObject({ status: 'booting', size: null });
+  });
+
   it('fails the machine and the turn when the provider refuses, and can try again later', async () => {
     const h = harness();
     h.adapter.failNext('create', 'reject');
