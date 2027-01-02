@@ -2,19 +2,24 @@ import type { PutSessionSecretBindings, SecretBindingView, SessionSecretBindingL
 import {
   type AwsSignIn,
   type BindingSession,
+  getCurrentMachines,
   listAwsSignIns,
   listSecretBindings,
   type SecretBinding,
+  setGithubTokenWanted,
   setSessionSecretBindings,
   splitSessionSecretBindings,
   type TenantContext,
   type Trx,
+  wantsGithubToken,
 } from '@yoke/db';
-import { bindingConflict, mayLeaveOut, type Problem } from '@yoke/domain';
+import { bindingConflict, effectiveSecrets, mayLeaveOut, type Problem } from '@yoke/domain';
 import { appendUserAction } from './audit.ts';
 import { awsSignInState } from './aws-sign-ins.ts';
 import { ApiError, notFound } from './http/errors.ts';
+import { githubTokenView, planGithubToken } from './github-token.ts';
 import { type Action, requirePermission } from './http/tenant.ts';
+import { loadSettings, type SettingsConfig } from './settings.ts';
 
 interface Viewer {
   userId: string;
@@ -88,32 +93,46 @@ export async function bindingViews(
 export async function sessionBindings(
   trx: Trx,
   ctx: TenantContext,
+  config: SettingsConfig,
   session: BindingSession,
   now: Date,
 ): Promise<SessionSecretBindingList> {
+  const whose = { projectId: session.projectId, userId: session.ownerUserId };
+  const settings = await loadSettings(trx, ctx, config, whose);
   const { counting, leftOut } = await splitSessionSecretBindings(trx, ctx, session);
   const views = await bindingViews(trx, ctx, counting, now);
   const chosen = new Set(counting.flatMap((one) => (one.chosen ? one.id : [])));
+  const effective = effectiveSecrets(counting);
+  const github = await planGithubToken(trx, ctx, { session, settings, effective, now });
+  const machine = (await getCurrentMachines(trx, ctx, [session.id])).get(session.id);
   return {
     items: views.map((view) => ({ ...view, chosen: chosen.has(view.id) })),
     leftOut: await bindingViews(trx, ctx, leftOut, now),
+    availability: settings['secrets.availability'].value,
+    outdatedMachine: machine?.status === 'running' && machine.takesEnvironment === false,
+    githubToken: githubTokenView(github),
     nextCursor: null,
   };
 }
 
 /**
  * Gives a session exactly these optional bindings, next to those that count for all of its project, and
- * leaves out the named ones of those.
+ * leaves out the named ones of those. Also says whether it gets the token of the GitHub connection.
  * The caller owns the session, whose row is locked or new.
  */
 export async function chooseSecretBindings(
   call: Action,
   session: BindingSession,
-  { bindingIds, leftOutBindingIds }: PutSessionSecretBindings,
+  { bindingIds, leftOutBindingIds, githubToken }: PutSessionSecretBindings,
 ): Promise<void> {
   const { trx, ctx, now } = call;
   const target = { type: 'session', id: session.id };
   requirePermission(call, 'secret_source.use', target);
+  if (githubToken !== undefined && githubToken !== (await wantsGithubToken(trx, ctx, session.id))) {
+    await setGithubTokenWanted(trx, ctx, session.id, githubToken);
+    const detail = { wanted: githubToken };
+    await appendUserAction(trx, { ...ctx, action: 'session.github_token', target, detail }, now);
+  }
   const { projectId, ownerUserId: userId } = session;
   const bindings = await listSecretBindings(trx, ctx, { projectId, userId });
   const offered = new Map(bindings.map((one) => [one.id, one]));

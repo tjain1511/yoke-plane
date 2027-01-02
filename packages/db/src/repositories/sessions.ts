@@ -15,6 +15,7 @@ import {
 import { idleDeadline } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Database, TurnTrigger } from '../schema.ts';
+import { notifyRightsChange } from './rights-changes.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { newId, storableText, toJson } from '../values.ts';
 import { notifyAccessChanged } from './access-grants.ts';
@@ -369,6 +370,37 @@ export async function updateSession(
     .execute();
   if (patch.status !== undefined) await notifyAccessChanged(trx, sessionId);
   return (await toSessions(trx, tenant, rows))[0];
+}
+
+/** What the web address of everything in the organization begins with. */
+export async function getOrganizationSlug(trx: Trx, { organizationId }: TenantScope): Promise<string> {
+  const query = trx.selectFrom('organizations').select('slug').where('id', '=', organizationId);
+  return (await query.executeTakeFirstOrThrow()).slug;
+}
+
+/** Whether the session gets the token of its owner's GitHub connection, as far as it has a say. */
+export async function wantsGithubToken(trx: Trx, tenant: TenantScope, sessionId: string): Promise<boolean> {
+  const row = await trx
+    .selectFrom('sessions')
+    .select('github_token')
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', sessionId)
+    .executeTakeFirst();
+  return row?.github_token ?? false;
+}
+export async function setGithubTokenWanted(
+  trx: Trx,
+  tenant: TenantScope,
+  sessionId: string,
+  wanted: boolean,
+): Promise<void> {
+  await notifyRightsChange(trx, tenant);
+  await trx
+    .updateTable('sessions')
+    .set({ github_token: wanted })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', sessionId)
+    .execute();
 }
 
 /** Lets the next machines of a session come from another provider profile. */

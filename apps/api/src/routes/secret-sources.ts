@@ -569,18 +569,24 @@ export function registerSecretSourceRoutes(
   app.get(
     '/sessions/:sessionId/secret-bindings',
     tenant(async (call) =>
-      sessionBindings(call.trx, call.ctx, await readableSession(call, sessionIdOf(call.request)), call.now),
+      sessionBindings(
+        call.trx,
+        call.ctx,
+        config,
+        await readableSession(call, sessionIdOf(call.request)),
+        call.now,
+      ),
     ),
   );
 
-  // Counts from the next turn on, on the same machine.
+  // Counts on the same machine: at once where it has the values everywhere, else from the next turn on.
   app.put(
     '/sessions/:sessionId/secret-bindings',
     tenant(async (call) => {
       const session = await writableSession(call, sessionIdOf(call.request), 'secret_source.use');
       await chooseSecretBindings(call, session, parse(PutSessionSecretBindings, call.request.body));
       await updateSessionNetworks(call.trx, call.ctx, session, call.now);
-      return sessionBindings(call.trx, call.ctx, session, call.now);
+      return sessionBindings(call.trx, call.ctx, config, session, call.now);
     }),
   );
 

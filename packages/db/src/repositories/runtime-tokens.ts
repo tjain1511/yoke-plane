@@ -114,6 +114,12 @@ export async function requestRepositoryWork(trx: Trx, tenant: TenantScope, machi
   await sql`select pg_notify(${RUNTIME_CONTROL_CHANNEL}, ${payload})`.execute(trx);
 }
 
+/** What the machine has of its session may have changed, or has to go before it sleeps. */
+export async function requestEnvironment(trx: Trx, tenant: TenantScope, machineId: string): Promise<void> {
+  const payload = `${tenant.organizationId}:${machineId}:environment`;
+  await sql`select pg_notify(${RUNTIME_CONTROL_CHANNEL}, ${payload})`.execute(trx);
+}
+
 /** Tells the api instance that holds this machine's runtime to look for something to send. Sent on commit. */
 export async function notifyRuntimeControl(trx: Trx, tenant: TenantScope, machineId: string): Promise<void> {
   await sql`select pg_notify(${RUNTIME_CONTROL_CHANNEL}, ${`${tenant.organizationId}:${machineId}`})`.execute(

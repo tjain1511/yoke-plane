@@ -177,6 +177,7 @@ describe('turns', () => {
       plugins: true,
       repositories: true,
       connectors: true,
+      environment: true,
     });
 
     plane.startTurn(T1, 'one two three');

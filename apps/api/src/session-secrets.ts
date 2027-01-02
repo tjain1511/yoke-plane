@@ -34,20 +34,26 @@ interface SecretsDeps {
 interface PlannedSource extends SourceRequest {
   /** Known already, so nobody has to ask the source. */
   reading?: SourceReading;
-  /** Without it the turn does not start. */
+  /** Without it the turn does not start. Never for a machine, which does without. */
   required: boolean;
   /** Null when the source needs none. */
   credential?: string | null;
 }
 
-/** Which sources a turn needs, and what it takes to ask them. Holds credentials: keep it briefly. */
+/** What the values are for: a turn, or everything on a machine. */
+export type SecretsHolder = { turnId: string } | { machineId: string };
+const idOf = (holder: SecretsHolder) => ('turnId' in holder ? holder.turnId : holder.machineId);
+
+/** Which sources a turn or a machine needs, and what it takes to ask them. Holds credentials: keep it briefly. */
 export interface SecretsPlan {
-  /** The same for as long as the turn, its bindings and their sources are the same. */
+  /** The same for as long as the holder, its bindings and their sources are the same. */
   key: string;
-  purpose: 'turn' | 'refresh';
+  purpose: 'turn' | 'refresh' | 'machine';
   use: { projectId: string; sessionId: string; userId: string };
-  turnId: string;
+  holder: SecretsHolder;
   effective: EffectiveSecrets;
+  /** Everything that it takes, also what the caller has read already. */
+  used: readonly SecretSourceRecord[];
   sources: PlannedSource[];
 }
 
@@ -61,6 +67,8 @@ export type SecretsRead = { key: string } & (
       awsRegion: string | null;
       /** When the first of them ends. */
       expiresAt: Date | null;
+      /** The same for each source that works. */
+      ends: ReadonlyMap<string, Date | null>;
       /** Connections that do not work, and give nothing. */
       missing: UnavailableResource[];
       working: ResourceRef[];
@@ -69,32 +77,44 @@ export type SecretsRead = { key: string } & (
   | { ok: false; error: string }
 );
 
-/** Null when the session has no bindings. `read` is what the caller has already for this turn. */
+const isAws = ({ config: { kind } }: SecretSourceRecord) => kind === 'aws_role' || kind === 'aws_sso';
+
+/** Null when the session has no bindings. `read` is what the caller has already for this holder. */
 export async function planSecrets(
   trx: Trx,
   tenant: TenantScope,
   { secrets, sources }: Pick<SecretsDeps, 'secrets' | 'sources'>,
   {
     session,
-    turnId,
+    holder,
     purpose,
     settings,
     only,
     read,
   }: {
     session: { id: string; projectId: string; ownerUserId: string };
-    turnId: string;
+    holder: SecretsHolder;
     purpose: SecretsPlan['purpose'];
     /** As they are now for the project and the owner of the session. */
     settings: ResolvedSettings;
     /** Leaves out the sources that are for something else. */
     only?: CredentialsKind;
-    read?: SecretsRead | undefined;
+    read?: Pick<SecretsRead, 'key'> | undefined;
   },
 ): Promise<SecretsPlan | null> {
   const bindings = await listSessionSecretBindings(trx, tenant, session);
   if (bindings.length === 0) return null;
+  const chosen = new Map(bindings.map(({ source }) => [source.id, source]));
   const effective = effectiveSecrets(bindings);
+  if ('machineId' in holder && effective.awsSourceId === null) {
+    // Programs that run for long get keys that stay current, also where only plain variables were asked for.
+    const ids = [...effective.environment.values()].map(({ sourceId }) => sourceId);
+    effective.awsSourceId =
+      ids.find((id) => {
+        const source = chosen.get(id);
+        return source !== undefined && isAws(source);
+      }) ?? null;
+  }
   const needed = new Map<string, Set<string>>();
   const need = (sourceId: string, ...fields: string[]) => {
     const known = needed.get(sourceId) ?? new Set();
@@ -105,15 +125,14 @@ export async function planSecrets(
     for (const { sourceId, field } of effective.environment.values()) need(sourceId, field);
   }
   if (only !== 'environment' && effective.awsSourceId !== null) need(effective.awsSourceId, ...AWS_FIELDS);
-  const chosen = new Map(bindings.map(({ source }) => [source.id, source]));
   const maxSeconds = settings['connections.maxCredentialSeconds'].value;
   const requests = [...needed].flatMap(([id, fields]) => {
     const source = chosen.get(id);
-    return source ? { source, turnId, fields, maxSeconds } : [];
+    return source ? { source, holder: idOf(holder), fields, maxSeconds } : [];
   });
 
   const key = JSON.stringify([
-    turnId,
+    idOf(holder),
     maxSeconds,
     settings['connections.enabledKinds'].value,
     settings['connections.allowPersonal'].value,
@@ -128,10 +147,18 @@ export async function planSecrets(
   ]);
   const { id: sessionId, projectId, ownerUserId: userId } = session;
   const use = { projectId, sessionId, userId };
-  const plan: SecretsPlan = { key, purpose, use, turnId, effective, sources: [] };
+  const plan: SecretsPlan = {
+    key,
+    purpose,
+    use,
+    holder,
+    effective,
+    used: requests.map(({ source }) => source),
+    sources: [],
+  };
   if (read?.key === key) return plan;
   for (const asked of requests) {
-    const request = { ...asked, required: sessionsNeed(asked.source, settings) };
+    const request = { ...asked, required: 'turnId' in holder && sessionsNeed(asked.source, settings) };
     const problem = unavailable(request.source, settings);
     const known: SourceReading | undefined =
       problem === null ? sources.recent(request) : { ok: false, error: problem.reason, code: problem.code };
@@ -158,15 +185,15 @@ async function openCredential(
   trx: Trx,
   tenant: TenantScope,
   secrets: SecretStore,
-  { turnId, purpose, use }: SecretsPlan,
+  { holder, purpose, use }: SecretsPlan,
   request: SourceRequest & { required: boolean },
 ): Promise<PlannedSource> {
   const { source } = request;
   if (source.credentialSecretId === null) return { ...request, credential: null };
   try {
     const credential = await secrets.resolve(trx, tenant, source.credentialSecretId, {
-      purpose: purpose === 'turn' ? 'turn' : 'turn.refresh',
-      context: { sessionId: use.sessionId, turnId, secretSourceId: source.id },
+      purpose: purpose === 'refresh' && 'turnId' in holder ? 'turn.refresh' : purpose,
+      context: { sessionId: use.sessionId, ...holder, secretSourceId: source.id },
     });
     return { ...request, credential };
   } catch (error) {
@@ -186,7 +213,7 @@ async function openCredential(
 export async function readSecrets(
   { db, clock, secrets, sources: reader }: SecretsDeps,
   tenant: TenantScope,
-  { key, purpose, turnId, use, effective, sources }: SecretsPlan,
+  { key, purpose, holder, use, effective, sources }: SecretsPlan,
 ): Promise<SecretsRead> {
   const { organizationId } = tenant;
   const readings = await Promise.all(
@@ -240,7 +267,7 @@ export async function readSecrets(
           outcome: reading.ok ? 'ok' : 'failed',
           detail: {
             sessionId: use.sessionId,
-            turnId,
+            ...holder,
             purpose,
             version: source.version,
             ...(reading.ok
@@ -259,7 +286,7 @@ export async function readSecrets(
         await createSecretLease(trx, tenant, {
           sourceId: source.id,
           sessionId,
-          turnId,
+          holder,
           secretId,
           expiresAt,
           now,
@@ -271,6 +298,7 @@ export async function readSecrets(
   const found = new Map<string, Extract<SourceReading, { ok: true }>>();
   const missing: UnavailableResource[] = [];
   const working: ResourceRef[] = [];
+  const ends = new Map<string, Date | null>();
   let expiresAt: Date | null = null;
   for (const { source, reading, required } of readings) {
     const problem = problems.get(source.id);
@@ -280,6 +308,7 @@ export async function readSecrets(
     if (problem || !reading.ok) continue;
     working.push(resource);
     found.set(source.id, reading);
+    ends.set(source.id, reading.expiresAt);
     if (reading.expiresAt && (!expiresAt || reading.expiresAt < expiresAt)) expiresAt = reading.expiresAt;
   }
   const environment: Record<string, string> = {};
@@ -294,7 +323,7 @@ export async function readSecrets(
   const awsConfig =
     aws === null ? undefined : sources.find(({ source }) => source.id === awsSourceId)?.source.config;
   const awsRegion = awsConfig?.kind === 'aws_role' || awsConfig?.kind === 'aws_sso' ? awsConfig.region : null;
-  return { key, ok: true, environment, aws, awsRegion, expiresAt, missing, working };
+  return { key, ok: true, environment, aws, awsRegion, expiresAt, ends, missing, working };
 }
 
 /** The web app finds the name in it, to lead there. */

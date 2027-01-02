@@ -437,7 +437,7 @@ export async function populateTenant(db: Db, tenant: TestTenant, now: Date): Pro
     await createSecretLease(trx, tenant, {
       sourceId: source.value,
       sessionId,
-      turnId,
+      holder: { turnId },
       secretId,
       expiresAt: null,
       now,

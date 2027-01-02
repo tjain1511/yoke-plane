@@ -62,6 +62,14 @@ import { pluginsForTurn } from '../plugins.ts';
 import { skillsForTurn } from '../skills.ts';
 import { loadSettings, type SettingsConfig, withLoginSettings } from '../settings.ts';
 import { networksForTurn } from '../private-networks.ts';
+import {
+  githubVariables,
+  type GithubTokenPlan,
+  type GithubTokenRead,
+  planGithubToken,
+  readGithubToken,
+} from '../github-token.ts';
+import type { GitAccounts } from '../git-accounts.ts';
 import { planSecrets, readSecrets, type SecretsPlan, type SecretsRead } from '../session-secrets.ts';
 import type { SourceReader } from '../source-reader.ts';
 import { choiceForAgent, GATEWAY_TOOL_RULE, modeOf } from '../turn-choice.ts';
@@ -86,6 +94,7 @@ export interface DispatchContext {
     >;
   secrets: SecretStore;
   sources: SourceReader;
+  git: GitAccounts;
   clock: Clock;
   binding: RuntimeBinding;
   /** The runtime at the other end can fetch the images of a message. */
@@ -124,11 +133,15 @@ const MAX_ATTEMPTS = 10;
 interface Read {
   secrets?: SecretsRead;
   access?: HarnessAccessRead;
+  /** The token of the owner's GitHub connection. */
+  github?: { key: string; token: GithubTokenRead };
 }
 /** What has to be read first. */
-type ToRead = { plan: SecretsPlan } | { access: HarnessAccessPlan };
+type ToRead = { plan: SecretsPlan } | { access: HarnessAccessPlan } | { github: GithubTokenPlan };
 const isToRead = (result: unknown): result is ToRead =>
-  typeof result === 'object' && result !== null && ('plan' in result || 'access' in result);
+  typeof result === 'object' &&
+  result !== null &&
+  ('plan' in result || 'access' in result || 'github' in result);
 
 /**
  * Runs `work` in a transaction. When it needs values from secret sources or renewed sign-ins it returns what
@@ -144,7 +157,12 @@ async function withSecrets<T>(
     const result = await withTenant(context.db, binding, (trx) => work(trx, read));
     if (!isToRead(result)) return result;
     if ('plan' in result) read = { ...read, secrets: await readSecrets(context, binding, result.plan) };
-    else {
+    else if ('github' in result) {
+      const { account, key } = result.github;
+      if (!account) throw new Error('there is no account to read a token of');
+      const token = await readGithubToken(context.git, binding, account, binding.sessionId);
+      read = { ...read, github: { key, token } };
+    } else {
       const more = await readHarnessAccess(context, binding, result.access, { sessionId: binding.sessionId });
       read = { ...read, access: new Map([...(read.access ?? []), ...more]) };
     }
@@ -306,7 +324,7 @@ async function buildTurnStart(
   machine: Machine,
   turn: Turn,
   unfinished: readonly Turn[],
-  { secrets: secretsRead, access }: Read,
+  { secrets: secretsRead, access, github: githubRead }: Read,
 ): Promise<BuiltTurn> {
   const { binding, config, secrets, now } = context;
   const { sessionId } = binding;
@@ -329,11 +347,19 @@ async function buildTurnStart(
     if (!('ok' in networks) || !networks.ok) return networks;
     joined = networks.found;
   }
-  const wanted = { session, turnId: turn.id, purpose: 'turn', settings, read: secretsRead } as const;
+  const holder = { turnId: turn.id };
+  const wanted = { session, holder, purpose: 'turn', settings, read: secretsRead } as const;
   const plan = await planSecrets(trx, binding, context, wanted);
   if (plan && plan.key !== secretsRead?.key) return { plan };
   const bound = plan ? secretsRead : undefined;
   if (bound && !bound.ok) return bound;
+  // For the machine too, unless it is old or the settings keep everything to turns: then only here.
+  const about = { session, settings, effective: plan?.effective ?? null, now: now() };
+  const github = await planGithubToken(trx, binding, about);
+  const isGiven = github.state === 'given';
+  // Renewing the token changes the key, so one that was read for this turn is enough.
+  if (isGiven && !githubRead) return { github };
+  const token = isGiven && githubRead?.token.ok ? githubVariables(githubRead.token.token) : {};
 
   const allowed = withLoginSettings(config, settings);
   const login = await loginForTurn(trx, binding, { config: allowed, secrets }, session, turn.id);
@@ -401,7 +427,7 @@ async function buildTurnStart(
     ],
     gatewayUrl,
     // Bindings cannot name what signs a harness in; if one ever did, the login would still win.
-    secretEnv: { ...bound?.environment, ...login.secretEnv },
+    secretEnv: { ...token, ...bound?.environment, ...login.secretEnv },
     ...(bound && {
       credentials: {
         aws: bound.aws !== null,

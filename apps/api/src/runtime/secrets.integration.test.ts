@@ -144,7 +144,10 @@ const resolutions = async (sourceId: string) =>
       .where('target_id', '=', sourceId)
       .orderBy('id')
       .execute()
-  ).map(({ outcome, detail }) => `${outcome} ${String(detail['purpose'])}`);
+  )
+    // The rest of the machine gets them too, in its own time.
+    .filter(({ detail }) => detail['purpose'] !== 'machine')
+    .map(({ outcome, detail }) => `${outcome} ${String(detail['purpose'])}`);
 
 /** What the conversation says about connections, in order: why one is missing, or that it is back. */
 const news = async (sessionId: string): Promise<string[]> =>

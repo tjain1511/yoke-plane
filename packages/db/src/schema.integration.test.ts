@@ -187,6 +187,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     cleared_through_seq: 'int8?',
     deletion_requested_at: 'timestamptz?',
     deleted_at: 'timestamptz?',
+    github_token: 'bool',
   },
   session_activities: {
     organization_id: 'uuid',
@@ -238,6 +239,8 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     browser: 'jsonb?',
     mcp_servers: 'jsonb?',
     size: 'jsonb?',
+    environment_at: 'timestamptz?',
+    runtime_environment: 'bool?',
   },
   access_grants: {
     id: 'uuid',
@@ -746,7 +749,8 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     organization_id: 'uuid',
     source_id: 'uuid',
     session_id: 'uuid',
-    turn_id: 'uuid',
+    turn_id: 'uuid?',
+    machine_id: 'uuid?',
     secret_id: 'uuid',
     created_at: 'timestamptz',
     expires_at: 'timestamptz?',
@@ -754,6 +758,7 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     next_attempt_at: 'timestamptz',
     ended_at: 'timestamptz?',
     outcome: 'text?',
+    released_at: 'timestamptz?',
   },
   network_peers: {
     id: 'uuid',

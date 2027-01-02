@@ -3,6 +3,7 @@ import {
   claimSecretLeases,
   endSecretLease,
   getOpenSecretLease,
+  type SecretLease,
   type SecretLeaseRef,
   withTenant,
 } from '@yoke/db';
@@ -18,11 +19,17 @@ const RETRY_MS = 60_000;
 /** After that it is left to end by itself. */
 const MAX_ATTEMPTS = 10;
 
+const holderOf = ({ sessionId, turnId, machineId }: SecretLease): Record<string, string> => ({
+  sessionId,
+  ...(turnId !== null && { turnId }),
+  ...(machineId !== null && { machineId }),
+});
+
 type Deps = Pick<ApiDependencies, 'db' | 'clock' | 'secrets' | 'timings'> & { sources: SourceReader };
 
 /**
- * Ends the credentials that sources made for a turn, once the turn is over or an admin turned the source
- * off. It looks for them in the database, so it does not matter which process ran the turn or if one died.
+ * Ends the credentials that sources made for a turn or a machine, once that is over or an admin turned the
+ * source off. It looks for them in the database, so it does not matter which process ran the turn or if one died.
  */
 export class SecretLeases {
   readonly #deps: Deps;
@@ -87,8 +94,7 @@ export class SecretLeases {
       const lease = await getOpenSecretLease(trx, tenant, id);
       if (!lease) return undefined;
       if (lease.expiresAt && lease.expiresAt <= clock.now()) return { lease, value: null };
-      const { sourceId, sessionId, turnId } = lease;
-      const context = { secretSourceId: sourceId, sessionId, turnId };
+      const context = { secretSourceId: lease.sourceId, ...holderOf(lease) };
       try {
         const use = { purpose: 'secret_source.end', context, repeated: lease.attempts > 1 };
         return { lease, value: await secrets.resolve(trx, tenant, lease.secretId, use) };
@@ -113,7 +119,7 @@ export class SecretLeases {
       const now = clock.now();
       if (!(await endSecretLease(trx, tenant, { id, outcome, now }))) return;
       await secrets.revoke(trx, tenant, lease.secretId);
-      const { sourceId, sessionId, turnId } = lease;
+      const { sourceId } = lease;
       await appendAudit(trx, tenant, {
         at: now,
         actorUserId: null,
@@ -122,7 +128,7 @@ export class SecretLeases {
         targetType: 'secret_source',
         targetId: sourceId,
         outcome: outcome === 'failed' ? 'failed' : 'ok',
-        detail: { sessionId, turnId, how: outcome },
+        detail: { ...holderOf(lease), how: outcome },
       });
     });
   }

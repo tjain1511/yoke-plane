@@ -89,6 +89,7 @@ export class Connection {
         plugins: true,
         repositories: true,
         connectors: true,
+        environment: true,
       };
       socket.send(JSON.stringify(hello));
     });

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { type Activity, RUNTIME_CONTROL_CHANNEL } from '@yoke/contracts';
 import {
   createApproval,
@@ -89,6 +90,39 @@ describe('idle clock (M1-25)', () => {
     expect((await h.machine(sessionId)).status).toBe('running');
     expect(h.calls('pause')).toBe(0);
   });
+
+  it('waits until the values of the session are off the machine, but not for ever', async () => {
+    const h = harness();
+    const { sessionId, machine } = await h.runningSession();
+    const hasValues = (environmentAt: Date | null) =>
+      db.owner
+        .updateTable('session_vms')
+        .set({ environment_at: environmentAt })
+        .where('id', '=', machine.id)
+        .execute();
+    await hasValues(h.clock.now());
+    h.clock.advance(IDLE_SECONDS);
+    const ticked = h.tick();
+    await vi.waitFor(async () => {
+      expect((await h.machine(sessionId)).status).toBe('pausing');
+    });
+    // The runtime has not answered yet.
+    await sleep(300);
+    expect(h.calls('pause')).toBe(0);
+    await hasValues(null);
+    await ticked;
+    expect((await h.machine(sessionId)).status).toBe('paused');
+
+    const other = await h.runningSession();
+    await db.owner
+      .updateTable('session_vms')
+      .set({ environment_at: h.clock.now() })
+      .where('id', '=', other.machine.id)
+      .execute();
+    h.clock.advance(IDLE_SECONDS);
+    await h.tick();
+    expect((await h.machine(other.sessionId)).status).toBe('paused');
+  }, 30_000);
 
   it('retries a pause that timed out', async () => {
     const h = harness();

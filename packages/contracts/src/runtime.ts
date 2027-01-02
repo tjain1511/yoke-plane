@@ -173,7 +173,7 @@ export type CredentialsKind = z.infer<typeof CredentialsKind>;
 /** Answers one `credentials.request`. Never logged, never written to disk by the runtime. */
 export const CredentialsResult = z.object({
   type: z.literal('credentials.result'),
-  turnId: Id,
+  turnId: Id.nullable(),
   requestId: Id,
   result: z.discriminatedUnion('ok', [
     z.object({
@@ -188,6 +188,35 @@ export const CredentialsResult = z.object({
   ]),
 });
 export type CredentialsResult = z.infer<typeof CredentialsResult>;
+
+/**
+ * Everything that the whole machine has of its session now, and not only its turns: the terminal, SSH, editors
+ * and what runs in the background. Replaces what was sent before. Only sent to a runtime with `environment` in
+ * its hello. Never logged, never in an event, and never on a disk: only in memory and in a file on a file
+ * system in memory that the user of the session alone can read.
+ */
+export const EnvironmentSet = z.object({
+  type: z.literal('environment.set'),
+  /** Counts within one connection. The runtime names it when it is done. */
+  revision: z.number().int().positive(),
+  variables: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+        value: z.string(),
+        /** The runtime removes it then, unless it got another one. Null when nobody knows. */
+        expiresAt: Timestamp.nullable(),
+      }),
+    )
+    .max(1_000),
+  /** AWS programs get keys through `credentials.request`, and so ones that are always current. */
+  aws: z.object({ region: z.string().nullable() }).nullable(),
+  /** Git signs in to this host with `GITHUB_TOKEN` where nothing narrower does. */
+  git: z.object({ url: z.url({ protocol: /^https?$/ }), username: z.string() }).nullable(),
+  /** One line each for a person at a shell, such as where to sign in again. Without any value in it. */
+  notices: z.array(z.string().max(1_000)).max(50),
+});
+export type EnvironmentSet = z.infer<typeof EnvironmentSet>;
 
 /** Answers one `git.credentials.request`. Never logged, never written to disk by the runtime. */
 export const GitCredentialsResult = z.object({
@@ -324,6 +353,8 @@ export const ControlFrame = z.discriminatedUnion('type', [
     resumeToken: z.string().min(20),
     /** As in `turn.start`, for a browser that a person opens before the first turn. */
     agentBrowser: z.boolean().optional(),
+    /** An `environment.set` follows at once. Shells wait a moment for it. */
+    environment: z.boolean().optional(),
   }),
   /** Sent instead of `welcome`, then the socket closes. The runtime must not retry. */
   z.object({
@@ -377,6 +408,7 @@ export const ControlFrame = z.discriminatedUnion('type', [
   /** Stops this one, and nothing else. Only sent to a runtime with `activities` in its hello. */
   z.object({ type: z.literal('activity.stop'), turnId: Id, activityId: ActivityId }),
   CredentialsResult,
+  EnvironmentSet,
   GitCredentialsResult,
   ConnectorCredentialResult,
   PullRequestResult,
@@ -420,7 +452,11 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     workspace: z.number().int().positive().optional(),
     /** It takes `connectors` with a turn. Missing: a runtime from before there were any. */
     connectors: z.boolean().optional(),
+    /** It takes `environment.set`. Missing: only its turns have the values of the session. */
+    environment: z.boolean().optional(),
   }),
+  /** The values of an `environment.set` are in place, and those that it no longer had are gone. */
+  z.object({ type: z.literal('environment.applied'), revision: z.number().int().positive() }),
   /** `seq` starts at 1 per turn and has no gaps; resent after reconnect from the last ack. */
   z.object({
     type: z.literal('turn.event'),
@@ -433,10 +469,11 @@ export const RuntimeFrame = z.discriminatedUnion('type', [
     ]),
   }),
   ConnectorCredentialRequest,
-  /** A process of the running turn wants values that are current. Sent at most once a second or so. */
+  /** A process wants values that are current. Sent at most once a second or so. */
   z.object({
     type: z.literal('credentials.request'),
-    turnId: Id,
+    /** Null: a process outside of turns. Only to a control plane that sent an `environment.set`. */
+    turnId: Id.nullable(),
     requestId: Id,
     kind: CredentialsKind,
   }),

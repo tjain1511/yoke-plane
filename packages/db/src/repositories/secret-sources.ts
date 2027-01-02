@@ -2,6 +2,7 @@ import type { SecretBindingMode, SecretDelivery, SecretSourceConfig } from '@yok
 import { type BindingRule, err, mayLeaveOut, ok, type Problem, type Result } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Database } from '../schema.ts';
+import { notifyRightsChange } from './rights-changes.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { newId, storableText, toJson } from '../values.ts';
 
@@ -131,6 +132,7 @@ export async function updateSecretSource(
     required?: boolean | undefined;
   },
 ): Promise<Result<undefined, 'name_taken'>> {
+  await notifyRightsChange(trx, tenant);
   if (name !== undefined) {
     const taken = await trx
       .selectFrom('secret_sources')
@@ -165,6 +167,7 @@ export async function replaceSecretSourceConfig(
   tenant: TenantScope,
   input: { id: string; config: SecretSourceConfig; credentialSecretId: string | null },
 ): Promise<void> {
+  await notifyRightsChange(trx, tenant);
   await trx
     .updateTable('secret_sources')
     .set((eb) => ({
@@ -257,6 +260,7 @@ export async function removePersonalSecretSources(
   tenant: TenantScope,
   { userId, now }: { userId: string; now: Date },
 ): Promise<string[]> {
+  await notifyRightsChange(trx, tenant);
   const sources = await listSecretSources(trx, tenant, { userId });
   const own = sources.filter(({ ownerUserId }) => ownerUserId === userId);
   for (const { id } of own) await removeSecretSource(trx, tenant, { id, now });
@@ -269,6 +273,7 @@ export async function removeSecretSource(
   tenant: TenantScope,
   { id, now }: { id: string; now: Date },
 ): Promise<void> {
+  await notifyRightsChange(trx, tenant);
   for (const [table, column] of [
     ['secret_bindings', 'source_id'],
     ['secret_sources', 'id'],
@@ -304,6 +309,7 @@ export async function createSecretBinding(
     now: Date;
   },
 ): Promise<string> {
+  await notifyRightsChange(trx, ctx);
   const id = newId();
   await trx
     .insertInto('secret_bindings')
@@ -366,6 +372,7 @@ export async function removeSecretBinding(
   tenant: TenantScope,
   { id, now }: { id: string; now: Date },
 ): Promise<boolean> {
+  await notifyRightsChange(trx, tenant);
   const row = await trx
     .updateTable('secret_bindings')
     .set({ removed_at: now })
@@ -431,6 +438,7 @@ export async function setSessionSecretBindings(
     now: Date;
   },
 ): Promise<void> {
+  await notifyRightsChange(trx, ctx);
   await trx
     .deleteFrom('session_secret_bindings')
     .where('organization_id', '=', ctx.organizationId)

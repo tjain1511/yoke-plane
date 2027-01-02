@@ -41,7 +41,20 @@ export class RuntimeHub {
     if (about === 'access') connection?.openAccess();
     else if (about === 'repository') connection?.workOnRepository();
     else if (about === 'workspace') connection?.askWorkspace();
-    else connection?.dispatch({ awake: true });
+    else if (about === 'environment') connection?.syncEnvironment();
+    else {
+      connection?.syncEnvironment();
+      connection?.dispatch({ awake: true });
+    }
+  }
+
+  /** Takes the payload of a notification on `RIGHTS_CHANGES_CHANNEL`: an organization, or nothing for all. */
+  rightsChanged(organizationId: string): void {
+    for (const connection of this.#byMachine.values()) {
+      if (organizationId === '' || connection.binding?.organizationId === organizationId) {
+        connection.syncEnvironment();
+      }
+    }
   }
 
   /** Takes the payload of a notification on `RUNTIME_CONNECTIONS_CHANNEL`: `<machine>:<order>`. */
@@ -54,6 +67,7 @@ export class RuntimeHub {
   /** Looks for work on every connection, in case a notification was missed. */
   dispatchAll(): void {
     for (const connection of this.#byMachine.values()) {
+      connection.syncEnvironment();
       connection.openAccess();
       connection.workOnRepository();
       connection.askWorkspace();

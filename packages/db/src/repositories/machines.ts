@@ -50,6 +50,10 @@ export interface Machine {
   servers: MachineServer[] | null;
   /** As its provider gave it. Null: it does not exist yet, or the provider did not say. */
   size: MachineSize | null;
+  /** Since when its runtime holds values of the session outside of turns. Null: it has none. */
+  environmentAt: Date | null;
+  /** Whether its runtime can hold them. Null: it never said so. */
+  takesEnvironment: boolean | null;
   createdAt: Date;
   destroyedAt: Date | null;
   /** When its session gave it up for one at another provider. It no longer stands in the way of that. */
@@ -96,6 +100,8 @@ const toMachine = (row: Row): Machine => ({
   browser: row.browser,
   servers: row.mcp_servers,
   size: row.size,
+  environmentAt: row.environment_at,
+  takesEnvironment: row.runtime_environment,
   createdAt: row.created_at,
   destroyedAt: row.destroyed_at,
   supersededAt: row.superseded_at,
@@ -283,6 +289,8 @@ export async function updateMachine(
     browser?: MachineBrowser;
     servers?: MachineServer[];
     size?: MachineSize;
+    environmentAt?: Date | null;
+    takesEnvironment?: boolean;
     /** Only for a machine in `destroying`. */
     supersededAt?: Date;
   },
@@ -304,6 +312,8 @@ export async function updateMachine(
       browser: patch.browser && toJson(patch.browser),
       mcp_servers: patch.servers && JSON.stringify(patch.servers),
       size: patch.size && toJson(patch.size),
+      environment_at: patch.environmentAt,
+      runtime_environment: patch.takesEnvironment,
       superseded_at: patch.supersededAt,
     })
     .where('organization_id', '=', tenant.organizationId)

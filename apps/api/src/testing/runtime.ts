@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { ControlFrame, type RuntimeFrame } from '@yoke/contracts';
 import {
   createMachineGeneration,
@@ -19,6 +21,8 @@ import { createLogger } from '../../../runtime/src/logger.ts';
 import { Redactor } from '../../../runtime/src/redactor.ts';
 import { Runtime } from '../../../runtime/src/runtime.ts';
 import { type TestApi, until } from './api.ts';
+
+const execute = promisify(execFile);
 
 /** Moves a machine through the domain's events, as the worker would. */
 export async function moveMachine(api: TestApi, machine: Machine, events: MachineEvent[]): Promise<Machine> {
@@ -95,6 +99,17 @@ export async function startRuntime(api: TestApi, token: string) {
     runtime,
     logs,
     workdir,
+    /** What a program outside of any turn finds, which knows nothing of the session but this file. */
+    outside: async (): Promise<Record<string, string>> => {
+      const script = `. ${join(workdir, '.yoke', 'environment', 'load.sh')}; env`;
+      const env = { PATH: process.env['PATH'] ?? '' };
+      const { stdout } = await execute('sh', ['-c', script], { env });
+      const lines = stdout.split('\n').map((line): [string, string] => {
+        const end = line.indexOf('=');
+        return [line.slice(0, end), line.slice(end + 1)];
+      });
+      return Object.fromEntries(lines);
+    },
     stop: async () => {
       await runtime.stop('test over');
       await rm(workdir, { recursive: true, force: true });

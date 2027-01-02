@@ -1,6 +1,7 @@
 import type { AwsSignInStatus } from '@yoke/contracts';
 import { type Selectable, sql } from 'kysely';
 import type { Database } from '../schema.ts';
+import { notifyRightsChange } from './rights-changes.ts';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { newId } from '../values.ts';
 
@@ -120,6 +121,7 @@ export async function updateAwsSignIn(
     nextAskAt: Date;
   },
 ): Promise<boolean> {
+  await notifyRightsChange(trx, tenant);
   const row = await trx
     .updateTable('aws_sign_ins')
     .set({
@@ -146,6 +148,7 @@ export async function removeAwsSignIns(
   tenant: TenantScope,
   of: { sourceId: string } | { userId: string },
 ): Promise<string[]> {
+  await notifyRightsChange(trx, tenant);
   const [column, value] = 'sourceId' in of ? ['source_id', of.sourceId] : ['user_id', of.userId];
   const { rows } = await sql<{ secret_id: string }>`delete from aws_sign_ins
     where organization_id = ${tenant.organizationId} and ${sql.ref(column)} = ${value}

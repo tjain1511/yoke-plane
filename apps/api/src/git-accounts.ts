@@ -38,6 +38,8 @@ const KEEP_LIST_MS = 60_000;
 const KEEP_CREDENTIAL_MS = 10 * 60_000;
 /** A credential is not given to a machine shortly before its end. */
 const MARGIN_MS = 5 * 60_000;
+/** A token that stays on a machine is renewed this long before its end. The one before ends with that. */
+const EARLY_MS = 2 * 60_000;
 const MAX_KEPT = 500;
 
 /** Values that are kept in this process for a while, and nowhere else. */
@@ -66,7 +68,10 @@ class Kept<T> {
 
 /** The credential of an account, ready to be used. */
 type Opened =
-  { auth: 'token'; token: string; expiresAt: Date | null } | { auth: 'app'; token: string; app: GitHostApp };
+  | { auth: 'token'; token: string; expiresAt: Date | null }
+  | { auth: 'app'; token: string; app: GitHostApp; expiresAt: Date | null };
+
+const endOf = ({ expiresAt }: OAuthGrant): Date | null => (expiresAt === null ? null : new Date(expiresAt));
 
 /** What a person authorized an App for, which is deleted here and still has to end at the host. */
 export interface EndingGitGrant {
@@ -320,6 +325,19 @@ export class GitAccounts {
     return { credential, minted: true };
   }
 
+  /**
+   * The token of the account itself, for `GITHUB_TOKEN`: what the person may do through this connection, and
+   * never what renews it. The host is asked only when it has to be renewed.
+   */
+  async token(
+    tenant: TenantScope,
+    account: GitAccount,
+    { sessionId }: { sessionId: string },
+  ): Promise<{ token: string; expiresAt: Date | null }> {
+    const { token, expiresAt } = await this.#open(tenant, account, { sessionId }, { earlyMs: EARLY_MS });
+    return { token, expiresAt };
+  }
+
   // ---------------------------------------------------------------- Tokens
 
   /**
@@ -359,7 +377,11 @@ export class GitAccounts {
     tenant: TenantScope,
     { id: accountId, host: kind }: GitAccount,
     context: Record<string, string>,
-    { refused, again = false }: { refused?: string; again?: boolean } = {},
+    {
+      refused,
+      again = false,
+      earlyMs = 0,
+    }: { refused?: string; again?: boolean; /** Renews one that ends this soon. */ earlyMs?: number } = {},
   ): Promise<Opened> {
     const { db, clock, secrets } = this.#deps;
     const host = this.host(kind);
@@ -382,10 +404,11 @@ export class GitAccounts {
       const app = await this.app(trx, tenant, kind, use);
       if (!app) throw new GitHostError('app_required', `there is no App for ${host.name} any more`);
       if (grant?.clientId !== app.clientId) throw reconnect(host);
-      if (isExpired(grant, clock.now()) || grant.accessToken === refused) {
+      const soon = new Date(clock.now().getTime() + earlyMs);
+      if (isExpired(grant, soon) || grant.accessToken === refused) {
         return { opened: undefined, app, grant };
       }
-      return { opened: { auth: 'app', token: grant.accessToken, app } };
+      return { opened: { auth: 'app', token: grant.accessToken, app, expiresAt: endOf(grant) } };
     };
 
     const first = await withTenant(db, tenant, async (trx) => {
@@ -408,7 +431,7 @@ export class GitAccounts {
         await secrets.rotate(trx, tenant, locked.account.secretId, JSON.stringify(next));
         const expiresAt = next.refreshExpiresAt === undefined ? null : new Date(next.refreshExpiresAt);
         await updateGitAccount(trx, tenant, accountId, { expiresAt, reconnectRequiredAt: null });
-        return { auth: 'app', token: next.accessToken, app };
+        return { auth: 'app', token: next.accessToken, app, expiresAt: endOf(next) };
       } catch (error) {
         if (!(error instanceof GitHostError) || error.problem !== 'token_refused') throw error;
         await updateGitAccount(trx, tenant, accountId, { reconnectRequiredAt: clock.now() });
