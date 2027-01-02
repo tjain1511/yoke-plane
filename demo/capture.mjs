@@ -7,8 +7,8 @@ await mkdir('public', { recursive: true });
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({
-    viewport: { width: 1152, height: 720 },
-    deviceScaleFactor: 2,
+    viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 3,
     colorScheme: 'dark',
     reducedMotion: 'reduce',
     locale: 'en-US',
@@ -27,7 +27,8 @@ try {
     await page.getByRole('button', { name: 'Model: ' + model }).waitFor();
     await page.evaluate(() => document.fonts.ready);
     assert.doesNotMatch(await page.locator('body').innerText(), /Scripted|development|Fake Deep|\bLocal\b/i);
-    await page.screenshot({ path: 'public/' + name + '.png', animations: 'disabled' });
+    const png = await page.screenshot({ path: 'public/' + name + '.png', animations: 'disabled' });
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [3840, 2160]);
   }
 } finally {
   await browser.close();

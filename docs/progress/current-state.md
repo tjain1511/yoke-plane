@@ -4,7 +4,7 @@ _Last updated: 2027-01-02. One section says how the product is now. The evidence
 
 ## Demo tooling checkpoint (2027-01-02)
 
-[Demo tooling](../../demo/README.md) is isolated from the product dependencies. Playwright captured two staged checkout conversations in Podman. Remotion rendered a silent 14-second preview on arm64 Linux. The model and compute labels describe fixtures. No live calls were made. Full CI passed on `f0e450a2` (run 53262958668). Next, use the recording mode for future scenes.
+[Demo tooling](../../demo/README.md) is isolated from the product dependencies. Playwright captured two staged checkout conversations in Podman. Remotion rendered a silent 14-second preview on arm64 Linux. The model and compute labels describe fixtures. No live calls were made. Full CI passed on `f0e450a2` (run 53262958668). The full-screen revision captures 3840×2160 browser frames directly and targets 60 fps. Only the sidebar captions move. Export verification and branch CI are pending.
 
 ## State of the product (2027-01-01)
 
