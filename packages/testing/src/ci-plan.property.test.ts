@@ -61,6 +61,13 @@ it('a change that has more in it is never checked less', () => {
   fc.assert(
     fc.property(grown, ({ all, some }) => {
       const [less, more] = [plan(some, 'affected'), plan(all, 'affected')];
+      if (plan(some, 'auto').tier === 'full') expect(plan(all, 'auto').tier).toBe('full');
+      // Some changes get the full set whatever was asked for.
+      if (less.tier === 'full') expect(more.tier).toBe('full');
+      if (more.tier === 'full') {
+        expect(Object.entries(more.jobs).filter(([, { run }]) => !run)).toEqual([]);
+        return;
+      }
       for (const [name, job] of Object.entries(less.jobs)) {
         if (!job.run) continue;
         const wider = more.jobs[name];
@@ -68,7 +75,6 @@ it('a change that has more in it is never checked less', () => {
         // Without arguments a job does all that it can.
         if (wider && wider.args !== '') expect(words(wider)).toEqual(expect.arrayContaining(words(job)));
       }
-      if (plan(some, 'auto').tier === 'full') expect(plan(all, 'auto').tier).toBe('full');
     }),
   );
 });
@@ -83,7 +89,8 @@ it('everything that uses a changed workspace has its types checked', () => {
       const changed = workspaces.filter(({ folder }) =>
         product.some(({ path }) => path.startsWith(`${folder}/`)),
       );
-      const { jobs } = plan(product, 'affected');
+      const { tier, jobs } = plan(product, 'affected');
+      fc.pre(tier === 'affected');
       const expected = workspaces.filter((one) => changed.some(({ name }) => uses(one, name)));
       for (const { name } of expected) expect(jobs['static']?.args).toContain(`--filter ${name} `);
     }),
