@@ -65,6 +65,8 @@ describe('the OpenAPI document', () => {
     expect(TokenScope.options.filter((scope) => !used.has(scope))).toEqual([
       // Changes what the listing of sessions and a session's routes show.
       'session.read_all',
+      // Changes which sessions the routes for deleting take.
+      'session.delete_all',
     ]);
   });
 });

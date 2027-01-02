@@ -54,7 +54,6 @@ import type {
   SecretSourceKind,
   SessionRepository,
   SessionRepositoryInput,
-  SessionStatus,
   SettingEntry,
   SettingScope,
   SignatureScheme,
@@ -70,6 +69,7 @@ import type {
   WorkspaceOverview,
   WorkspaceTask,
 } from '@yoke/contracts';
+import type { StoredSessionStatus } from '@yoke/domain';
 import type { ColumnType, Generated, JSONColumnType } from 'kysely';
 
 export type JsonObject = Record<string, unknown>;
@@ -246,7 +246,7 @@ export interface Database {
     harness_account_id: string | null;
     harness: HarnessKind;
     title: string;
-    status: SessionStatus;
+    status: StoredSessionStatus;
     config_version: Generated<number>;
     idle_timeout_seconds: number;
     max_lifetime_seconds: number;
@@ -261,6 +261,8 @@ export interface Database {
     reasoning_effort: ReasoningEffort | null;
     permission_mode: PermissionMode | null;
     cleared_through_seq: number | null;
+    deletion_requested_at: Date | null;
+    deleted_at: Date | null;
   };
   session_pins: {
     organization_id: string;

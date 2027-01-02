@@ -139,6 +139,16 @@ const CASES: Record<string, (world: World) => Promise<void>> = {
     expect(rows.map(({ id }) => id)).toEqual(bothOf(world));
     expect(columns(rows)).toEqual(['id']);
   },
+  'sessions_deleting(p_after uuid, p_limit integer)': async (world) => {
+    const list = (after: string | null) =>
+      world.app(sql`select * from sessions_deleting(${after}::uuid, 10)`);
+    expect(await list(null)).toEqual([]);
+    await world.owner(sql`update sessions set status = 'deleting', deletion_requested_at = ${world.now}`);
+    const rows = await list(null);
+    expect(organizations(rows)).toEqual(bothOf(world));
+    expect(columns(rows)).toEqual(['id', 'organization_id']);
+    expect(await list(String(rows.at(-1)?.['id']))).toEqual([]);
+  },
   'accept_invitations(p_user_id uuid, p_email citext, p_now timestamp with time zone)': async (world) => {
     const id = newId();
     await world.owner(

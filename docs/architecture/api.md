@@ -22,6 +22,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Organizations | `GET /api/v1/orgs`, `POST /api/v1/me/active-org` | M1 |
 | Projects | `GET|POST /orgs/:org/projects`, `GET|PATCH /orgs/:org/projects/:id` | M1 |
 | Sessions | `GET|POST /orgs/:org/sessions`, `GET|PATCH /orgs/:org/sessions/:id`, `POST …/:id/end` | M1 |
+| Deleting sessions | `DELETE /orgs/:org/sessions/:id`, `POST /orgs/:org/sessions/delete` with `{ sessionIds }` (1 to 200) → 202 `{ deleting, refused }`; repeating it is harmless. `GET /orgs/:org/session-deletions?owner=me|all` → `{ deleting, delayed }`. See [session-lifecycle.md](session-lifecycle.md#deleting-a-session) | M23 |
 | Personal marks | `PUT|DELETE /orgs/:org/sessions/:id/pin`, `PUT …/:id/seen` → 204. Browser only; see [below](#pins-and-what-is-unread) | M12 |
 | Move | `POST /orgs/:org/sessions/:id/move` `{ providerProfileId }` → 202 with the session; see [session-lifecycle.md](session-lifecycle.md#moving-to-another-provider) | M9 |
 | Machine | `POST /orgs/:org/sessions/:id/machine/wake` `{ startNew }`, `POST …/machine/pause` → 202 with the session; see [session-lifecycle.md](session-lifecycle.md#waking-a-machine-without-a-message) | M7 |

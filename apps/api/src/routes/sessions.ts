@@ -1,12 +1,23 @@
-import { CreateSession, MoveSession, SessionListQuery, UpdateSession, WakeMachine } from '@yoke/contracts';
+import {
+  CreateSession,
+  DeleteSessions,
+  MoveSession,
+  type SessionDeletions,
+  SessionDeletionsQuery,
+  SessionListQuery,
+  UpdateSession,
+  WakeMachine,
+} from '@yoke/contracts';
 import {
   appendEvent,
+  countSessionDeletions,
   listSessions,
   markSessionSeen,
   pinSession,
   unpinSession,
   updateSession,
 } from '@yoke/db';
+import { DELETION_DELAYED_SECONDS } from '@yoke/domain';
 import type { FastifyInstance } from 'fastify';
 import { appendUserAction } from '../audit.ts';
 import { signedIn } from '../auth/authenticate.ts';
@@ -26,6 +37,7 @@ import {
 import { parse } from '../http/validation.ts';
 import { applyChoice, chooseForTurns } from '../turn-choice.ts';
 import { clearSession } from '../session-clear.ts';
+import { deleteSession, deleteSessions } from '../session-deletion.ts';
 import { endSession, raiseSessionEnded } from '../session-end.ts';
 import { pauseMachine, wakeMachine } from '../session-machine.ts';
 import { moveSession } from '../session-move.ts';
@@ -152,6 +164,36 @@ export function registerSessionRoutes(
       );
       call.reply.code(202);
       return session;
+    }),
+  );
+
+  // For good. The session is gone at once; its machine and its content follow.
+  app.delete(
+    '/sessions/:sessionId',
+    tenant((call) => {
+      call.reply.code(202);
+      return deleteSession(call, sessionIdOf(call.request));
+    }),
+  );
+
+  app.post(
+    '/sessions/delete',
+    tenant((call) => {
+      const { sessionIds } = parse(DeleteSessions, call.request.body);
+      call.reply.code(202);
+      return deleteSessions(call, sessionIds);
+    }),
+  );
+
+  // Nobody sees a deleted session any more, so this is how people learn that one keeps a machine.
+  app.get(
+    '/session-deletions',
+    tenant((call): Promise<SessionDeletions> => {
+      const { owner } = parse(SessionDeletionsQuery, call.request.query);
+      requirePermission(call, owner === 'all' ? 'session.read_all' : 'session.read_own');
+      const delayedBefore = new Date(call.now.getTime() - DELETION_DELAYED_SECONDS * 1000);
+      const { onlyProjectId } = call.ctx;
+      return countSessionDeletions(call.trx, call.ctx, { owner, onlyProjectId, delayedBefore });
     }),
   );
 

@@ -38,6 +38,7 @@ export * from './runtime-tokens.ts';
 export * from './secret-leases.ts';
 export * from './secret-sources.ts';
 export * from './secrets.ts';
+export * from './session-deletion.ts';
 export * from './session-marks.ts';
 export * from './session-connectors.ts';
 export * from './sessions.ts';

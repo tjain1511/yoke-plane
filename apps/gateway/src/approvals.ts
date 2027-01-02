@@ -34,7 +34,7 @@ async function moveTurn(trx: Trx, caller: Caller, turn: Turn, event: TurnEvent, 
  * before the harness's first event reaches the api. Undefined when the turn has ended.
  */
 export async function lockStartedTurn(trx: Trx, caller: Caller, now: Date): Promise<Turn | undefined> {
-  await lockSession(trx, caller, caller.sessionId);
+  if (!(await lockSession(trx, caller, caller.sessionId))) return undefined;
   const turn = await runningTurn(trx, caller);
   if (turn?.status !== 'dispatched') return turn;
   const started = await moveTurn(trx, caller, turn, 'first_event', now);
@@ -128,7 +128,7 @@ async function closeApproval(
   now: Date,
 ): Promise<boolean> {
   const { sessionId, turnId } = caller;
-  await lockSession(trx, caller, sessionId);
+  if (!(await lockSession(trx, caller, sessionId))) return false;
   const record = await expireApproval(trx, caller, approvalId);
   if (!record) return false;
   const { approval } = record;

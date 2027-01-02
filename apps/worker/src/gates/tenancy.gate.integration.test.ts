@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createSecretSource, setMachineNetwork } from '@yoke/db';
+import { createSecretSource, hideSession, setMachineNetwork } from '@yoke/db';
 import {
   createMigratedDatabase,
   dumpOrganization,
@@ -39,6 +39,12 @@ const WORK: Record<JobKind, (h: Harness) => Promise<Record<string, string | null
       await applyMachineEvent(trx, h.deps, acme, pausing, 'paused');
     });
     return { sessionId, startAfter: null };
+  },
+  'session.delete': async (h) => {
+    const { sessionId } = await h.runningSession();
+    const change = { sessionId, status: 'deleting', now: h.clock.now() } as const;
+    await h.in((trx) => hideSession(trx, acme, change));
+    return { sessionId };
   },
   'vm.continue_provision': async (h) => {
     const { sessionId } = await h.session();

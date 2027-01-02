@@ -26,6 +26,7 @@ import type { ApiDependencies } from '../dependencies.ts';
 import { ApiError } from '../http/errors.ts';
 import { type ByteRange, describeRange, rangeOf } from '../http/ranges.ts';
 import type { Action } from '../http/tenant.ts';
+import { loadSettings } from '../settings.ts';
 import { askInTenant, readMachineFile, settingsOf, waitForAnswer, type WorkspaceDeps } from '../workspace.ts';
 import { openPreview, type PreviewClaims, sealPreview } from './token.ts';
 
@@ -221,8 +222,10 @@ export class PreviewFront {
     const tenant = { organizationId };
     return withTenant(db, tenant, async (trx) => {
       const session = await getSession(trx, tenant, sessionId);
-      if (!session) throw new Error('the session of a preview is gone');
-      const settings = await settingsOf(trx, tenant, config, session);
+      // Deleted a moment ago. What it shows is asked for after this, and is not found.
+      const settings = session
+        ? await settingsOf(trx, tenant, config, session)
+        : await loadSettings(trx, tenant, config);
       return {
         network: settings['workspace.previewNetwork'].value,
         limit: settings['workspace.maxDownloadBytes'].value,

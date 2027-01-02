@@ -9,6 +9,7 @@ import {
   type StoredSessionEvent,
   type UpdateEventSubscription,
 } from '@yoke/contracts';
+import { isSessionVisible } from '@yoke/domain';
 import { type Selectable, sql } from 'kysely';
 import type { Db } from '../client.ts';
 import type { Database } from '../schema.ts';
@@ -157,7 +158,7 @@ export async function raiseEvent(trx: Trx, tenant: TenantScope, event: Raised): 
       id: event.sessionId,
       projectId: row.project_id,
       harness: row.harness,
-      status: row.status,
+      status: isSessionVisible(row.status) ? row.status : 'archived',
     };
     const body: PublicEvent = {
       id: event.eventId,

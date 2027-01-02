@@ -7,6 +7,7 @@ import {
   getProviderProfile,
   getRemovalFacts,
   getRemovingProfile,
+  listDeletingSessions,
   listLiveMachines,
   listMachinesByKey,
   listProviderProfileRefs,
@@ -63,6 +64,18 @@ export class Reconciler {
     for await (const profile of pages((after) => listProviderProfileRefs(db, { after, limit: PAGE }))) {
       await this.#guard({ organizationId: profile.organizationId, profileId: profile.id }, () =>
         this.#checkProfile(profile, profile.id),
+      );
+    }
+    // Normally these jobs exist already. This covers one that was lost.
+    for await (const session of pages((after) => listDeletingSessions(db, { after, limit: PAGE }))) {
+      const tenant = { organizationId: session.organizationId };
+      await this.#guard({ ...tenant, sessionId: session.id }, () =>
+        withTenant(db, tenant, (trx) =>
+          enqueue(trx, tenant, {
+            ...{ kind: 'session.delete', key: session.id, payload: { sessionId: session.id } },
+            runAt: this.#deps.clock.now(),
+          }),
+        ),
       );
     }
     await this.#guard({ subject: 'usage' }, async () => {
@@ -138,7 +151,7 @@ export class Reconciler {
     }
   }
 
-  async #enqueue(ref: MachineRef, kind: Exclude<JobKind, 'turn.dispatch'>): Promise<void> {
+  async #enqueue(ref: MachineRef, kind: Exclude<JobKind, 'turn.dispatch' | 'session.delete'>): Promise<void> {
     const { db, clock } = this.#deps;
     const tenant = { organizationId: ref.organizationId };
     const job = { key: ref.id, runAt: clock.now() };

@@ -261,6 +261,10 @@ const CASES: Record<string, Case> = {
   'GET /sessions/:sessionId': plain,
   'PATCH /sessions/:sessionId': () => [{ body: { title: 'Probe' } }, { body: { status: 'archived' } }],
   'POST /sessions/:sessionId/end': plain,
+  'DELETE /sessions/:sessionId': plain,
+  // Answers for each whether it was found. Its own test shows that nothing of others is.
+  'POST /sessions/delete': (them) => [{ body: { sessionIds: [them.sessionId] }, allowed: true }],
+  'GET /session-deletions': open,
   'POST /sessions/:sessionId/move': (them, us) => [
     { body: { providerProfileId: us.profileId } },
     { params: { sessionId: us.sessionId }, body: { providerProfileId: them.profileId } },

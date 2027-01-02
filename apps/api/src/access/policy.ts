@@ -96,7 +96,8 @@ export async function standingOf(
   return withTenant(db, tenant, async (trx) => {
     const grant = await getAccessGrant(trx, tenant, held.id);
     const session = await getSession(trx, tenant, held.sessionId);
-    if (!grant || !session) throw new Error(`access grant ${held.id} is missing`);
+    // The session was deleted, and its grants go with it.
+    if (!grant || !session) return { end: 'session_ended', inputIsActivity: false };
     const actor = role && { userId: held.userId, role };
     const wanted = connection ?? grant;
     const request =

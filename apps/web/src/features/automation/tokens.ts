@@ -30,6 +30,17 @@ export const SCOPES: Record<TokenScope, ScopeText> = {
     description: 'End its own sessions, which destroys their machines.',
     role: 'member',
   },
+  'session.delete': {
+    label: 'Delete sessions',
+    description: 'Delete its own sessions for good, with their machines and conversations.',
+    role: 'member',
+  },
+  'session.delete_all': {
+    label: 'Delete everybody’s sessions',
+    description:
+      'Delete every session in the organization, or in the one project, for good. This cannot be undone.',
+    role: 'admin',
+  },
   'approval.answer': {
     label: 'Answer approvals',
     description: 'Allow or deny what an agent asks to do. No person looks at it then.',
@@ -102,8 +113,10 @@ export const SCOPE_GROUPS: { title: string; scopes: TokenScope[] }[] = [
       'session.message',
       'session.read_own',
       'session.end',
+      'session.delete',
       'approval.answer',
       'session.read_all',
+      'session.delete_all',
     ],
   },
   {

@@ -242,6 +242,31 @@ export const UpdateSession = z.object({
 });
 export type UpdateSession = z.infer<typeof UpdateSession>;
 
+/** Deletes sessions for good, with their machines and everything that was said and made in them. */
+export const DeleteSessions = z.object({ sessionIds: z.array(Id).min(1).max(200) });
+export type DeleteSessions = z.infer<typeof DeleteSessions>;
+
+/**
+ * What came of it. Each session is for itself. Those in `deleting` are gone for everybody now, and their
+ * machines and content follow. Asking again for one that is deleted changes nothing and says the same.
+ */
+export const SessionsDeleting = z.object({
+  deleting: z.array(Id),
+  refused: z.array(z.object({ sessionId: Id, code: z.enum(['not_found', 'forbidden']) })),
+});
+export type SessionsDeleting = z.infer<typeof SessionsDeleting>;
+
+/** `owner=all` needs the `session.read_all` permission. */
+export const SessionDeletionsQuery = z.object({ owner: z.enum(['me', 'all']).default('me') });
+
+/** Deletions that are not done: a machine is there until its provider shows nothing of it any more. */
+export const SessionDeletions = z.object({
+  deleting: z.number().int().nonnegative(),
+  /** Of those, how many wait for unusually long. They are tried until it works. */
+  delayed: z.number().int().nonnegative(),
+});
+export type SessionDeletions = z.infer<typeof SessionDeletions>;
+
 /**
  * Continues a session at another provider profile. Only the conversation goes along: its machine is
  * destroyed with all files on it, and the next message starts one at the new provider.

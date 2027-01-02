@@ -228,7 +228,7 @@ export async function sendDue(
   }
 
   const next = await withSecrets(context, async (trx, read) => {
-    await lockSession(trx, binding, binding.sessionId);
+    if (!(await lockSession(trx, binding, binding.sessionId))) return 'gone';
     if (awake) await markRuntimeConnected(trx, binding, now());
     const machine = await getMachine(trx, binding, binding.machineId);
     if (!machine || !isLiveMachine(machine.status) || machine.status === 'destroying') return 'gone';
@@ -277,7 +277,7 @@ async function undeliveredTurn(
   read: Read,
 ): Promise<TurnStart | TurnInterrupt | ToRead | undefined> {
   const { binding, now } = context;
-  await lockSession(trx, binding, binding.sessionId);
+  if (!(await lockSession(trx, binding, binding.sessionId))) return undefined;
   const turns = await listUnfinishedTurns(trx, binding, binding.sessionId);
   const turn = turns.find((t) => t.status === 'dispatched' && t.generation === binding.generation);
   if (!turn) return undefined;

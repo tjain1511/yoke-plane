@@ -26,7 +26,9 @@ import { postMessage } from './messages.ts';
 import { getProviderProfileVersion, getProviderRefs, type ProviderProfile } from './provider-profiles.ts';
 import { getSessionMarks } from './session-marks.ts';
 
-type Row = Selectable<Database['sessions']>;
+type Row = Omit<Selectable<Database['sessions']>, 'status'> & { status: SessionStatus };
+/** The others are being deleted, or are: nobody sees them any more. */
+const VISIBLE: readonly SessionStatus[] = ['open', 'archived'];
 
 const toSession = (
   row: Row,
@@ -145,6 +147,7 @@ export async function createSession(
       last_activity_at: input.now,
     })
     .returningAll()
+    .$narrowType<{ status: 'open' }>()
     .executeTakeFirstOrThrow();
   const { repositories = [], now } = input;
   for (const [position, repository] of repositories.entries()) {
@@ -166,7 +169,7 @@ export async function createSession(
   return { session, first: { messageId: message.id, turnId } };
 }
 
-/** Any session of the organization. Check `canAccessSession` before showing it to a user. */
+/** Any session of the organization, except one that is deleted. Check `canAccessSession` before showing it to a user. */
 export async function getSession(
   trx: Trx,
   tenant: TenantScope,
@@ -177,6 +180,8 @@ export async function getSession(
     .selectAll()
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', sessionId)
+    .where('status', 'in', VISIBLE)
+    .$narrowType<{ status: SessionStatus }>()
     .execute();
   return (await toSessions(trx, tenant, rows))[0];
 }
@@ -242,11 +247,15 @@ export async function listSessions(
   ctx: TenantContext,
   query: SessionQuery,
 ): Promise<Page<SessionListItem>> {
-  let select = trx.selectFrom('sessions').selectAll().where('organization_id', '=', ctx.organizationId);
+  let select = trx
+    .selectFrom('sessions')
+    .selectAll()
+    .where('organization_id', '=', ctx.organizationId)
+    .where('status', 'in', query.status === undefined ? VISIBLE : [query.status])
+    .$narrowType<{ status: SessionStatus }>();
   if (query.owner === 'me') select = select.where('owner_user_id', '=', ctx.userId);
   if (query.projectId !== undefined) select = select.where('project_id', '=', query.projectId);
   if (query.onlyProjectId !== undefined) select = select.where('project_id', '=', query.onlyProjectId);
-  if (query.status !== undefined) select = select.where('status', '=', query.status);
   if (query.search !== undefined) {
     const pattern = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
     select = select.where('title', 'ilike', pattern);
@@ -354,7 +363,9 @@ export async function updateSession(
     })
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', sessionId)
+    .where('status', 'in', VISIBLE)
     .returningAll()
+    .$narrowType<{ status: SessionStatus }>()
     .execute();
   if (patch.status !== undefined) await notifyAccessChanged(trx, sessionId);
   return (await toSessions(trx, tenant, rows))[0];
@@ -372,7 +383,9 @@ export async function setSessionProfile(
     .set({ provider_profile_id: profile.id, provider_profile_version_id: profile.versionId })
     .where('organization_id', '=', tenant.organizationId)
     .where('id', '=', sessionId)
+    .where('status', 'in', VISIBLE)
     .returningAll()
+    .$narrowType<{ status: SessionStatus }>()
     .execute();
   return (await toSessions(trx, tenant, rows))[0];
 }

@@ -9,6 +9,7 @@ import { z } from 'zod';
  * - `event.deliver`, key: delivery ID. Enqueued by `raiseEvent`, and run apart from the others.
  * - `vm.start_runtime`, key: ID of the token that the runtime connects with.
  * - `session.wake`, key: session ID with what is asked of which machine. Only enqueued by the api.
+ * - `session.delete`, key: session ID. Enqueued by the api, and by the reconciler for one that was lost.
  * - The others, key: machine ID.
  */
 export const JOB_PAYLOADS = {
@@ -30,6 +31,7 @@ export const JOB_PAYLOADS = {
     startAfter: z.number().int().nonnegative().nullable(),
     requestId: z.uuid().optional(),
   }),
+  'session.delete': z.object({ sessionId: z.uuid() }),
   'vm.continue_provision': z.object({ machineId: z.uuid() }),
   /** Written together with the token, so that a start survives the worker that began it. */
   'vm.start_runtime': z.object({

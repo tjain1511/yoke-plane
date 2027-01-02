@@ -409,7 +409,7 @@ export async function noteProgress(
 ): Promise<void> {
   const { sessionId } = binding;
   await withTenant(db, binding, async (trx) => {
-    await lockSession(trx, binding, sessionId);
+    if (!(await lockSession(trx, binding, sessionId))) return;
     const said = { type: 'repository.clone_progress', repositoryId, phase, percent } as const;
     const event = await recordRepository(trx, binding, null, said, clock.now());
     if (event) await appendEvent(trx, binding, { sessionId, event });
@@ -428,7 +428,7 @@ export async function finishOperation(
   const { sessionId } = binding;
   return withTenant(db, binding, async (trx) => {
     const now = clock.now();
-    await lockSession(trx, binding, sessionId);
+    if (!(await lockSession(trx, binding, sessionId))) return undefined;
     const operation = await finishRepositoryOperation(trx, binding, { operationId: requestId, outcome, now });
     if (!operation) return undefined;
     const add = (event: StoredSessionEvent) => appendEvent(trx, binding, { sessionId, event });
@@ -647,7 +647,7 @@ export async function refreshPullRequest(
   const { account, fullName, number, repositoryId } = planned;
   const pullRequest = await answered(git.getPullRequest(tenant, account, fullName, number));
   await withTenant(db, tenant, async (trx) => {
-    await lockSession(trx, tenant, sessionId);
+    if (!(await lockSession(trx, tenant, sessionId))) return;
     const place = { sessionId, repositoryId };
     const held = await repositoryOf(trx, tenant, place);
     // Another one was opened meanwhile.

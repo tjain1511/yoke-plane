@@ -24,7 +24,6 @@ import {
   ResourceKind,
   SecretBindingMode,
   SecretSourceKind,
-  SessionStatus,
   SettingScope,
   SignatureScheme,
   TokenKind,
@@ -34,6 +33,7 @@ import {
   WebhookDeliveryStatus,
   WebhookMode,
 } from '@yoke/contracts';
+import { STORED_SESSION_STATUSES } from '@yoke/domain';
 import { type SelectType, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from './schema.ts';
@@ -184,6 +184,8 @@ const COLUMNS: { [T in keyof Database]: { [C in keyof Database[T]]: Spec<SelectT
     reasoning_effort: 'text?',
     permission_mode: 'text?',
     cleared_through_seq: 'int8?',
+    deletion_requested_at: 'timestamptz?',
+    deleted_at: 'timestamptz?',
   },
   session_activities: {
     organization_id: 'uuid',
@@ -1149,7 +1151,7 @@ describe('schema', () => {
     ['memberships', 'role', Role.options],
     ['provider_profiles', 'kind', ComputeKind.options],
     ['sessions', 'harness', HarnessKind.options],
-    ['sessions', 'status', SessionStatus.options],
+    ['sessions', 'status', STORED_SESSION_STATUSES],
     ['session_vms', 'status', MachineStatus.options],
     ['machine_networks', 'state', MachineNetworkState.options],
     ['turns', 'status', TurnStatus.options],
