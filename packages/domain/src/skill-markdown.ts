@@ -51,7 +51,7 @@ function parseFields(source: string): Map<string, string> {
   const fields = new Map<string, string>();
   const lines = source.split('\n');
   for (let at = 0; at < lines.length;) {
-    const match = /^([A-Za-z][\w-]*)[ \t]*:(?:[ \t]+(.*))?$/.exec(lines[at++] ?? '');
+    const match = /^([A-Za-z][\w-]*)[ \t]*:(?:[ \t]+([^\n]*))?$/.exec(lines[at++] ?? '');
     if (!match) continue;
     const more: string[] = [];
     // Everything indented, the items of a list, and empty lines in between belong to the key.
@@ -64,13 +64,16 @@ function parseFields(source: string): Map<string, string> {
   return fields;
 }
 
+/** What stands for white space ends up as a space anyway. */
+const ESCAPES: Readonly<Record<string, string>> = { n: ' ', t: ' ', r: ' ', f: ' ', b: '\b' };
+
 function scalar(text: string): string {
   const double = /^"((?:[^"\\]|\\[\s\S])*)"/.exec(text);
   if (double) {
     return (double[1] ?? '').replace(
       /\\(?:u([0-9a-fA-F]{4})|([\s\S]))/g,
       (_all, code?: string, char?: string) =>
-        code ? String.fromCharCode(parseInt(code, 16)) : char === 'n' || char === 't' ? ' ' : (char ?? ''),
+        code ? String.fromCharCode(parseInt(code, 16)) : (ESCAPES[char ?? ''] ?? char ?? ''),
     );
   }
   const single = /^'((?:[^']|'')*)'/.exec(text);

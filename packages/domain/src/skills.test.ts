@@ -79,6 +79,11 @@ describe('parseSkillMarkdown', () => {
     });
   });
 
+  it('reads every escape of quoted text, and characters that end a line elsewhere', () => {
+    const quoted = JSON.stringify('a\r\nb\fc\td "e" \\f \u2028g');
+    expect(parseSkillMarkdown(`---\ndescription: ${quoted}\n---\n`).description).toBe('a b c d "e" \\f g');
+  });
+
   it('continues plain text on indented lines', () => {
     expect(parseSkillMarkdown('---\ndescription: One\n  two\n---\nx').description).toBe('One two');
   });
@@ -191,6 +196,7 @@ describe('findSkills and readSkill', () => {
       content: { instructions: 'Do it.' },
     });
   });
+
 });
 
 describe('who may do what', () => {
