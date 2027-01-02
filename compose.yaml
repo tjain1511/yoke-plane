@@ -360,6 +360,8 @@ services:
     environment:
       CI: "true"
       NO_COLOR: "1"
+      # Everything that a test may ask for is here, so a test that skips itself fails (scripts/ci/no-skips.mjs).
+      YOKE_NO_SKIPS: "1"
       TEST_DATABASE_URL: *owner-database-url
       TEST_DEX_URL: http://idp:5556/dex
       TEST_DEX_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:-yoke-dev-only-client-secret}
@@ -389,6 +391,7 @@ services:
     environment:
       CI: "true"
       NO_COLOR: "1"
+      YOKE_NO_SKIPS: "1"
       # To look at rows only. The tests open every connection read-only.
       E2E_DATABASE_URL: *owner-database-url
     networks: [product]
