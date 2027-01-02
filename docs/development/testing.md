@@ -6,7 +6,7 @@ Tests run in containers, the same way locally and in automation. Nothing require
 
 | Level | What it proves | Where | Runs |
 | --- | --- | --- | --- |
-| **Unit** | Pure rules: state transitions, clock arithmetic, permissions, settings resolution, restore budgeting, schema round-trips | `packages/*/src/**/*.test.ts` | every change |
+| **Unit** | Pure rules: state transitions, clock arithmetic, permissions, settings resolution, restore budgeting, schema round-trips; [property tests](#property-tests) among them | `packages/*/src/**/*.test.ts` | every change |
 | **Integration** | Repositories and row-level security, job queue claims and leases, API routes against a real PostgreSQL, runtime protocol over a real socket | `*.integration.test.ts`, beside the code | every change |
 | **Component** | UI components: rendering, keyboard paths, focus, states, both themes | `packages/ui`, `apps/web` (Vitest + Testing Library) | every change |
 | **End to end** | The walk-through over HTTP and SSE against the real services, with the fake harness and local provider | `e2e/` (Vitest, `e2e/run.sh`) | affected, or the full set |
@@ -29,6 +29,15 @@ Tests run in containers, the same way locally and in automation. Nothing require
 - A component test file that opens pages imports them at its top. Pages load their code on demand, and on a busy machine that alone takes longer than a test may wait.
 - Test servers close through `teardownStep` (`packages/testing/src/teardown.ts`). A close that takes longer than 10 seconds prints the sockets and timers that are still open.
 - Test output uses a fixed, non-interactive reporter; some Compose providers attach a terminal.
+
+## Property tests
+
+`*.property.test.ts` are unit tests that say what is true of any input, and let `fast-check` look for one of which it is not. Write one where the rule is easier to say than the cases: a round trip, an order that does not matter, a state that is never left, something that never leads out of its folder. An example stays better where the exact result matters.
+
+- Import `fc`, `runs` and `arbitraryOf` from `@yoke/contracts/testing`. `arbitraryOf(schema)` makes input that a contract accepts. A new contract is covered by `contracts.property.test.ts` by itself.
+- The seed is fixed, so that a commit always gets the same verdict. A failure prints the seed, the path to the case and the smallest input that fails.
+- To look for more, run a file with `YOKE_PROPERTY_SEED=random YOKE_PROPERTY_RUNS=5000`, and with the printed number as the seed to see a case again.
+- What it finds becomes an example with a name next to the fix. Keep a file below a second or two: `runs(0.25)` does a quarter of the cases, `runs(5)` five times as many.
 
 ## End-to-end tests
 
