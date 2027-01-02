@@ -74,7 +74,9 @@ function placedSkills(turn: TurnContext, format: SkillFormat): PlacedSkill[] {
 
 const describe = ({ description, whenToUse }: SkillPackage): string => {
   const text = whenToUse === '' ? description : `${description} ${whenToUse}`;
-  return text.length <= MAX_DESCRIPTION ? text : `${text.slice(0, MAX_DESCRIPTION - 1)}…`;
+  if (text.length <= MAX_DESCRIPTION) return text;
+  // Half a character would be no text in YAML.
+  return `${text.slice(0, MAX_DESCRIPTION - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 };
 
 /**
