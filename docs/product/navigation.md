@@ -96,7 +96,7 @@ Finds the person's own sessions by a part of their title, also archived ones, an
 
 ## On a phone
 
-Every page works from 360 pixels on, without scrolling sideways.
+Every page works from 360 pixels on, without scrolling sideways. A chat and the page for a new one fill the window and never scroll as a whole: only the list of sessions, the conversation and the panel do.
 
 - There is one bar at the top. On most pages it has the button for the drawer, the organization and New chat. In a session it is the header of the session: the drawer, the name with the state of the machine below it, the terminal, the desktop, the panel, and the menu, which also renames there.
 - Dialogs come from the bottom edge and are as wide as the screen. A finger can pull them down to close them, and the drawer to the left. Questions that need an answer stay. Their buttons stay in sight while a long form scrolls. Search fills the screen. The panel of a session is a sheet as high as the screen.
