@@ -115,6 +115,22 @@ Logins come from the turn's `secretEnv`. `src/credentials.ts` maps a stored acco
 - **`web_search` in Codex** cannot ask. It is on only with the rule `allow`.
 - **Antigravity's `search_web`, `schedule` and subagents** have no permission of their own and cannot be denied. What subagents do is still checked. Denying `read_file` also blocks writing.
 
+### Compacting
+
+Each CLI shortens the conversation by itself when the context of its model is full, also in a resumed one and without a screen. `/compact` asks for it. `runCliTurn` knows the command and leaves out all that would go in front of it, and the adapter calls `io.compacted`, which reports `conversation.compacted`. Tried on 2027-01-02 with Claude Code 2.1.358, Codex 0.179.0 and Antigravity 1.6.6 and 1.6.7 with stand-ins for the models (`compaction.live.test.ts`), and on request also with real models (`harnesses.live.test.ts`).
+
+| | `claude-code` | `codex` | `antigravity` |
+| --- | --- | --- | --- |
+| On request | the message `/compact …`, which has to come first in it | `thread/compact/start`. As a message it would go to the model | the message `/compact …`, which the CLI lists in `available_commands_update`. All other messages that begin with `/` stay words |
+| Instructions | yes | no | yes |
+| How it is told | `system/compact_boundary`, with the sizes | the item `contextCompaction`; the sizes are in `last.totalTokens` before and after | not in the protocol: the step `CHECKPOINT` of the CLI's own record |
+| Summary | the message after the boundary | encrypted, so there is none | in the step |
+| Afterwards | nothing more is said | nothing more is said | the agent answers the message, too |
+| Its tokens | in the result | not in the totals of the thread, so the turn names none | in `turnUsage` |
+| Without success | calls it a success: the reason is in `compact_error` or in the words of the result | the turn fails | an error of the model |
+
+Without a conversation of the harness the turn fails at once, and the CLI is not started.
+
 ### Skills
 
 `prepare` writes the skills of the turn into the HOME of the harness and removes those of the turn before (`src/cli/skills.ts`, decision 0041). An adapter only gives a `SkillFormat`:
@@ -181,6 +197,8 @@ Write one directive per line. They run in order. Any other text, including an un
 | `/limits <percent> [<percent>]` | `limits.reported` for the plan `fake-plus`: 5 hours, and a week |
 | `/agent <json>` | A subagent: `{"title", "do"?, "foreground"?, "fail"?}`. `do` is a list of what it does: a text it says, `{"wait": seconds}`, `{"server", "tool", "args"?, "seconds"?}`, `{"agent": …}` or `{"background": …}`. The harness answers again when it is done, unless it was in the `foreground` |
 | `/background <json>` | A command: `{"command", "title"?, "seconds"?, "exit"?}`. Prints a line every 250 ms |
+| `/compact [what to keep]` | As the whole message: `conversation.compacted` with `manual`, and no reply. It forgets nothing |
+| `/autocompact` | `conversation.compacted` with `auto`. Reply `The context was full` |
 | `/limit` | The 5-hour limit is reached: `limits.reported` with 100%, then `turn.failed` with `limit` |
 | `/show <#rrggbb>` | Opens a window in that colour on the desktop of the machine, if one is on (ADR 0040) |
 | `/skills` | Reply `Skills: <names>`, or `Skills: none` |

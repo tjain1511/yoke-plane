@@ -54,6 +54,16 @@ Sent messages show the same Markdown as answers, with the line breaks that were 
 
 **Clear conversation**, in the menu of a session or as `/clear` in the message box, makes the agent forget what was said. The machine, its files and everything chosen for the session stay. The conversation gets the line "Conversation cleared", and what is above it is folded behind **Show earlier messages**. It asks first, because the agent cannot be made to remember again. While the agent works, the question offers to stop it and then clear. No message is deleted, and there is no way to delete single ones ([why](../architecture/decisions/0050-machines-without-messages.md#deleting-messages-not-built)).
 
+## Compacting the conversation
+
+A model can only have so much of a conversation in mind. When that is full, the agent goes on with a summary of the older part, by itself. `/compact` in the message box asks for it before that, for example between two tasks. Messages, files and the machine stay as they are.
+
+- **What to keep:** `/compact keep the API notes` tells the agent what the summary must have. Codex decides that itself, so there only `/compact` alone works, and anything after it is refused with the reason.
+- **What you see:** the line "Conversation compacted" where it happened, with "on request" or "automatic, the context was full". Claude Code and Codex say how many tokens it was before and after. Claude Code and Antigravity give the summary, which opens with a click. That of Codex is encrypted for its vendor.
+- **When:** it takes a turn of its own and counts like one. While the agent works it waits, and cannot be sent into the running turn. Before the first message on a machine there is nothing to compact, and the answer says so.
+
+To let the agent forget everything instead, [clear the conversation](#clearing-the-conversation).
+
 ## The panel of a session
 
 Everything about a session apart from its conversation is in one panel on its right, with the tabs **Overview**, **Files**, **Changes** and **Access**. A button in the header opens and closes it, and has a dot when something in it needs somebody. While it is closed nothing of it is on the page. [What is where, and why](session-panel.md).

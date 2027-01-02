@@ -18,7 +18,7 @@ The product works end to end: a person signs in, starts a session with Claude Co
 
 | Area | What | More |
 | --- | --- | --- |
-| Conversation | Streaming, approvals, stopping, images, Markdown, models, effort and modes, commands, clearing the conversation, subagents and background commands while messages go on | [Decision 0051](../architecture/decisions/0051-background-work.md) |
+| Conversation | Streaming, approvals, stopping, images, Markdown, models, effort and modes, commands, clearing and compacting the conversation, subagents and background commands while messages go on | [Decision 0051](../architecture/decisions/0051-background-work.md) |
 | Session panel | Overview, Files, Changes and Access; previews; artifacts that stay after the machine | [session-panel.md](../product/session-panel.md), [previews.md](../product/previews.md) |
 | Machines | Pause, wake, expiry, moving to another provider, going on with the retained messages | [session-lifecycle.md](../architecture/session-lifecycle.md) |
 | Ways to a machine | Terminals, pages of ports, SSH, SFTP, VS Code, a desktop with a browser shared with the agent | [setup.md](../development/setup.md#terminals-and-ports) |
@@ -66,6 +66,10 @@ What each task still lacks is in [tasks.md](tasks.md).
 
 ### Sessions and harnesses
 
+- Codex takes no instructions for compacting, gives no summary and does not say what it cost: such a turn has no tokens, and an automatic one inside of another turn is missing in its count.
+- The marker of a compaction of Antigravity comes from the CLI's own record, which is no documented interface. Without it the conversation is compacted and nothing says so.
+- While only background work runs, `/compact` waits until that is over. Other messages do not.
+- Nothing shows how full the context is. The marker of a compaction has the sizes that the harness says.
 - A session keeps its harness account. Once that is removed, its turns fail and the conversation needs a new session.
 - The pinned summary keeps the start of requests only. A fact in a later line, or only in an answer, is lost once its message no longer fits.
 - A session gets no files back when its machine expires or is replaced: only what was pushed or kept as an artifact stays.
@@ -152,6 +156,18 @@ What each task still lacks is in [tasks.md](tasks.md).
 ## Evidence log
 
 Newest first. Commits and runs are those of the time. Everything ran at Daytona unless it says otherwise, and every session was ended with its machine destroyed.
+
+### 2027-01-02 · Compacting a conversation
+
+Before this, all three CLIs compacted by themselves and nobody saw it. `/compact` worked in Claude Code only, without a trace; the models of Codex and Antigravity got it as words. In containers, not on the hosted installation, and not in CI:
+
+| | Claude Code 2.1.358 | Codex 0.179.0 | Antigravity |
+| --- | --- | --- | --- |
+| On request, stand-in model (`compaction.live.test.ts`) | passes, with instructions and summary | passes | passes with 1.6.6 and 1.6.7, with instructions and summary |
+| By itself at a full context, stand-in model that says so | passes | passes | passes with 1.6.6 and 1.6.7 |
+| On request, real model and stored login (`harnesses.live.test.ts`): a word is still known | passes, 14,778 to 3,092 tokens | passes, 9,478 to 12,015 tokens: short conversations get longer. No usage said | passes with 1.6.7 |
+
+A full context with a real model was not tried: it costs up to a million tokens.
 
 ### 2027-01-02 · Lists, waking and the time limit, hosted
 
