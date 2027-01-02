@@ -13,6 +13,15 @@
 - One logical change per commit, including its tests and docs. No drive-by formatting.
 - The body says why when the subject cannot. Cite the task ID and requirement numbers where useful (`M1-14`, `R2`).
 - Agent commits use `--author="Claude <noreply@anthropic.com>"`. Do not change git configuration.
+- A merge into `develop` ends with a trailer that says how it was verified: the tier that ran on the commit that is merged, the number of the GitHub Actions run, and what was done by hand, if anything. Without a run, it says that. No hosts, people or resource IDs.
+
+  ```
+  Verified: full, run 1234567890
+  Verified: affected, run 1234567890; by hand: scripts/live.sh daytona
+  Verified: none, documents only
+  ```
+
+  `git log --first-parent --format='%h %s%n  %(trailers:key=Verified)' develop` lists them.
 - Never commit `.env*` (except `*.example`), credentials, tokens, login files or raw logs. Check `git status` before each commit.
 
 ## TypeScript
@@ -96,3 +105,4 @@
 5. State changes through domain transition functions?
 6. Contracts, docs and tracker updated?
 7. Check gate green in a container?
+8. Does the diff have a trigger of the [reliability checklist](testing.md#reliability-checklist)?
