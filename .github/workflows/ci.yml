@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       runners: ${{ steps.plan.outputs.runners }}
+      base: ${{ steps.plan.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,6 +117,7 @@ jobs:
         with:
           name: ${{ matrix.name }}
           work: ${{ toJSON(matrix.work) }}
+          base: ${{ needs.plan.outputs.base }}
 
   # One result for whoever waits for a branch.
   all:

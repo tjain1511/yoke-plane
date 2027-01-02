@@ -7,6 +7,9 @@ inputs:
   work:
     description: The checks as the plan lists them, as JSON
     required: true
+  base:
+    description: The commit that the change is compared with. The upgrade test starts from its migrations
+    required: true
 runs:
   using: composite
   steps:
@@ -21,6 +24,7 @@ runs:
       shell: bash
       env:
         WORK: ${{ inputs.work }}
+        YOKE_BASE_COMMIT: ${{ inputs.base }}
         YOKE_CLIS_CACHE: ${{ runner.temp }}/clis
       # One that fails does not keep the next from running. `bash -e` would end the script there.
       run: |
