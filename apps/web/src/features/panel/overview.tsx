@@ -11,7 +11,7 @@ import { repositoriesOf } from '../git/repositories.ts';
 import { AddRepository, RepositoryList, useGitReach } from '../git/repository-list.tsx';
 import { useHasGitHost } from '../git/repository-picker.tsx';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
-import { providerTitle } from '../providers/providers.ts';
+import { describeSize, providerTitle } from '../providers/providers.ts';
 import { effectiveSettings } from '../sessions/effective-settings.ts';
 import { SessionUsageRow } from '../usage/session-usage.tsx';
 import { Artifacts, PullRequests } from '../workspace/outputs-sections.tsx';
@@ -146,6 +146,9 @@ function Details({
   if (project) add('Project', project.name);
   if (provider) add('Provider', providerTitle(provider));
   if (machine) add('Machine', `Number ${String(machine.generation)}`);
+  const size = machine?.size;
+  if (size) add(size.guaranteed ? 'Size, at most' : 'Size', describeSize(size));
+  if (size?.guaranteed) add('Size, guaranteed', describeSize({ ...size.guaranteed, diskMib: null }));
   for (const { name, value, source } of effectiveSettings(session.effective)) {
     add(name, source ? `${value} (${source})` : value);
   }

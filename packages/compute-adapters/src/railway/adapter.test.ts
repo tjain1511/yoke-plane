@@ -97,6 +97,16 @@ describe('create', () => {
     });
   });
 
+  it('says how large the sandbox is: as asked, or as the plan gives', async () => {
+    const ref = await create();
+    expect(await adapter.size(context({ cpu: 1, memoryMib: 1024 }), ref)).toEqual({
+      ...{ vcpus: 1, memoryMib: 1024, diskMib: null },
+    });
+    expect(await adapter.size(context(), ref)).toEqual({ vcpus: 2, memoryMib: 1907, diskMib: null });
+    railway.limits = null;
+    expect(await open().size(context(), ref)).toBeNull();
+  });
+
   it('limits the backstop to what the plan allows', async () => {
     await adapter.create(context(), { machineKey: KEY, lifetimeDeadlineAt: new Date(time + 1000 * HOUR) });
     expect(only().input['destroyAfterIdleMinutes']).toBe(43_200);
@@ -145,7 +155,12 @@ describe('create', () => {
   it("reports what Railway refuses, in Railway's words", async () => {
     const error = await failure(create(context({ memoryMib: 4096 })));
     expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect(error.message).toContain('The account at Railway does not allow this machine: memoryGB must be');
     expect(error.message).toContain('at most 2 GB');
+    const cpu = await failure(create(context({ cpu: 8 })));
+    expect(cpu.message).toContain(
+      'does not allow this machine: cpu must be greater than 0 and at most 2 vCPU',
+    );
     expect(railway.sandboxes.size).toBe(0);
   });
 

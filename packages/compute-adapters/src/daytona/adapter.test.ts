@@ -13,7 +13,7 @@ import {
 } from '../errors.ts';
 import { getComputeAdapter } from '../registry.ts';
 import { createDaytonaAdapter, type DaytonaTiming } from './adapter.ts';
-import { API_KEY, FakeDaytona, MAX_MEMORY_MIB } from './fake-server.ts';
+import { API_KEY, FakeDaytona, MAX_DISK_MIB, MAX_MEMORY_MIB } from './fake-server.ts';
 
 const KEY = '0193f3a0-0000-7000-8000-00000000aaaa:1';
 const TOKEN = 'synthetic-runtime-token-0001';
@@ -136,10 +136,54 @@ describe('create', () => {
   });
 
   it("reports what Daytona refuses, in Daytona's words", async () => {
-    const error = await failure(create(context({ memoryMib: MAX_MEMORY_MIB + 1 })));
+    daytona.failNext('POST', /^\/sandboxes$/, 403);
+    const error = await failure(create());
     expect(error).toBeInstanceOf(ComputeRejectedError);
-    expect(error.message).toContain(`memory_mib exceeds the cap ${String(MAX_MEMORY_MIB)}`);
+    expect(error.message).toBe('Daytona POST /sandboxes answered 403 (INJECTED: an injected fault)');
     expect(daytona.sandboxes.size).toBe(0);
+  });
+
+  it.each([
+    [{ memoryMib: MAX_MEMORY_MIB + 1 }, `memory_max_mib cap ${String(MAX_MEMORY_MIB)}`],
+    [{ cpuMax: 65 }, 'cores_max 65 out of range [0.5, 64]'],
+    [{ diskMaxMib: 1_048_576 }, `plan limit of ${String(MAX_DISK_MIB)} MiB of disk`],
+  ])('says which limit of the account %o exceeds, and leaves nothing behind', async (config, limit) => {
+    const error = await failure(create(context(config)));
+    expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect(error.message).toContain('The account at Daytona does not allow this machine: ');
+    expect(error.message).toContain(limit);
+    expect(daytona.sandboxes.size).toBe(0);
+  });
+
+  it('does not take a limit of the plan for a busy moment', async () => {
+    const limit = { status: 429, code: 'LIMIT_EXCEEDED', message: 'at most 100 concurrent sandboxes' };
+    for (let attempt = 0; attempt < 4; attempt++) daytona.failNext('POST', /^\/sandboxes$/, limit);
+    const error = await failure(create());
+    expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect(error.message).toContain('does not allow this machine: at most 100 concurrent sandboxes');
+  });
+
+  it('asks for the most that a machine may use, and says how large it is', async () => {
+    const config = { cpu: 2, cpuMax: 64, memoryMib: 4096, memoryMaxMib: 32_768, diskMaxMib: MAX_DISK_MIB };
+    const ref = await create(context(config));
+    expect(only().request).toMatchObject({
+      ...{ cpu: 2, cores_max: 64, memory_mib: 4096, memory_max_mib: 32_768, disk_max_mib: MAX_DISK_MIB },
+    });
+    expect(await adapter.size(context(config), ref)).toEqual({
+      vcpus: 128,
+      memoryMib: 32_768,
+      diskMib: MAX_DISK_MIB,
+      guaranteed: { vcpus: 4, memoryMib: 4096 },
+    });
+  });
+
+  it('says how large a machine is for which no size was chosen', async () => {
+    expect(await adapter.size(context(), await create())).toEqual({
+      vcpus: 32,
+      memoryMib: MAX_MEMORY_MIB,
+      diskMib: 262_144,
+      guaranteed: { vcpus: 2, memoryMib: 2048 },
+    });
   });
 
   it('does not take another conflict for a repeated request', async () => {

@@ -69,6 +69,18 @@ export type EndReason = z.infer<typeof EndReason>;
 export const InterruptReason = z.enum(['user', ...EndReason.options]);
 export type InterruptReason = z.infer<typeof InterruptReason>;
 
+/** How large a machine is, as its provider gave it. */
+export const MachineSize = z.object({
+  /** Processors that the machine sees. */
+  vcpus: z.number().positive(),
+  memoryMib: z.number().int().positive(),
+  /** Null when the provider does not say. */
+  diskMib: z.number().int().positive().nullable(),
+  /** The part that is always there, where the rest is only there when the provider has room. */
+  guaranteed: z.object({ vcpus: z.number().positive(), memoryMib: z.number().int().positive() }).optional(),
+});
+export type MachineSize = z.infer<typeof MachineSize>;
+
 /** The machine currently (or most recently) attached to a session. */
 export const MachineView = z.object({
   generation: z.number().int().positive(),
@@ -83,6 +95,8 @@ export const MachineView = z.object({
   failure: z.string().nullable(),
   /** Missing: none that a person and the agent share, as far as is known. */
   browser: MachineBrowser.optional(),
+  /** Missing until the machine exists, and when its provider does not say. */
+  size: MachineSize.optional(),
 });
 export type MachineView = z.infer<typeof MachineView>;
 

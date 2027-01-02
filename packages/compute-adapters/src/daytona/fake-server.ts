@@ -31,13 +31,16 @@ export interface RecordedCall {
  * - `lose-answer`: the call takes effect, then the connection breaks.
  * - `drop`: the connection breaks before anything happens.
  * - `hang`: nothing happens and no answer comes.
- * - a number: that HTTP status, without effect.
+ * - a number: that HTTP status, without effect. An object: with that error.
  */
-export type HttpFault = 'lose-answer' | 'drop' | 'hang' | number;
+export type HttpFault =
+  'lose-answer' | 'drop' | 'hang' | number | { status: number; code: string; message: string };
 
 export const API_KEY = 'synthetic-daytona-key-0001';
 export const MAX_TIMEOUT_SECONDS = 86_400;
 export const MAX_MEMORY_MIB = 32_768;
+export const MAX_CORES = 64;
+export const MAX_DISK_MIB = 524_288;
 
 /** The parts of the Daytona API that the adapter uses, as they were seen to behave (2026-12-29). */
 export class FakeDaytona {
@@ -156,6 +159,8 @@ export class FakeDaytona {
     };
     if (typeof fault === 'number') {
       refuse(fault, 'INJECTED', 'an injected fault');
+    } else if (typeof fault === 'object') {
+      refuse(fault.status, fault.code, fault.message);
     } else if (headers.authorization !== `Bearer ${API_KEY}`) {
       refuse(401, 'UNAUTHORIZED', `invalid key ${headers.authorization ?? ''}`);
     } else {
@@ -190,7 +195,11 @@ export class FakeDaytona {
       if (this.limitsStatus !== 200) refuse(this.limitsStatus, 'FORBIDDEN', 'no permission');
       else {
         answer(200, {
-          sandbox_resources: { max_cores: 64, max_memory_mib: MAX_MEMORY_MIB, max_disk_mib: 524_288 },
+          sandbox_resources: {
+            max_cores: MAX_CORES,
+            max_memory_mib: MAX_MEMORY_MIB,
+            max_disk_mib: MAX_DISK_MIB,
+          },
           sandbox_timeout: { max_seconds: MAX_TIMEOUT_SECONDS, ceiling_seconds: MAX_TIMEOUT_SECONDS },
         });
       }
@@ -268,8 +277,9 @@ export class FakeDaytona {
       else refuse(409, 'CONFLICT', 'this idempotency key is bound to a different create request');
       return;
     }
-    if (Number(request['memory_mib']) > MAX_MEMORY_MIB) {
-      refuse(400, 'BAD_REQUEST', `memory_mib exceeds the cap ${String(MAX_MEMORY_MIB)}`);
+    const problem = sizeProblem(request);
+    if (problem !== null) {
+      refuse(400, 'BAD_REQUEST', `bad request: ${problem}`);
       return;
     }
     const policy = request['lifecycle_policy'] as { timeout_seconds: number };
@@ -313,6 +323,7 @@ export class FakeDaytona {
       labels: sandbox.labels,
       created_at: sandbox.createdAt.toISOString(),
       toolbox_proxy_url: this.toolboxUrl,
+      ...sizeOf(sandbox.request),
       lifecycle_policy: {
         timeout_seconds: sandbox.timeoutSeconds,
         timeout_at: sandbox.timeoutAt.toISOString(),
@@ -320,4 +331,32 @@ export class FakeDaytona {
       },
     };
   }
+}
+
+/** What a sandbox gets, with the defaults seen on 2027-01-02. */
+const sizeOf = (request: Record<string, unknown>) => {
+  const cpu = Number(request['cpu'] ?? 1);
+  const diskMib = Number(request['disk_mib'] ?? 10_240);
+  return {
+    cpu,
+    cores_max: Number(request['cores_max'] ?? Math.max(16, cpu)),
+    memory_mib: Number(request['memory_mib'] ?? 2_048),
+    memory_max_mib: Number(request['memory_max_mib'] ?? MAX_MEMORY_MIB),
+    disk_mib: diskMib,
+    disk_max_mib: Number(request['disk_max_mib'] ?? Math.max(262_144, diskMib)),
+  };
+};
+
+/** In the words of Daytona, as seen on 2027-01-02. */
+function sizeProblem(request: Record<string, unknown>): string | null {
+  const size = sizeOf(request);
+  const guaranteedMib = String(size.memory_mib);
+  if (size.memory_mib > MAX_MEMORY_MIB) {
+    return `guaranteed memory_mib ${guaranteedMib} exceeds the system memory_max_mib cap ${String(MAX_MEMORY_MIB)}`;
+  }
+  if (size.cores_max > MAX_CORES) return `cores_max ${String(size.cores_max)} out of range [0.5, 64]`;
+  if (size.disk_max_mib > MAX_DISK_MIB) {
+    return `disk_max_mib ${String(size.disk_max_mib)} exceeds your organization's plan limit of ${String(MAX_DISK_MIB)} MiB of disk per sandbox`;
+  }
+  return null;
 }

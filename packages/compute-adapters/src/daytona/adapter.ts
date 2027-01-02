@@ -11,6 +11,7 @@ import type {
   ProviderContext,
 } from '../adapter.ts';
 import {
+  beyondLimit,
   ComputeRejectedError,
   ComputeTimeoutError,
   MachineNotFoundError,
@@ -77,6 +78,11 @@ const Sandbox = z.object({
   created_at: z.string().nullish(),
   toolbox_proxy_url: z.string().nullish(),
   lifecycle_policy: z.object({ timeout_at: z.string().nullish() }).nullish(),
+  cpu: z.number().nullish(),
+  cores_max: z.number().nullish(),
+  memory_mib: z.number().nullish(),
+  memory_max_mib: z.number().nullish(),
+  disk_max_mib: z.number().nullish(),
 });
 type Sandbox = z.infer<typeof Sandbox>;
 
@@ -96,6 +102,20 @@ const Process = z.object({
   reason: z.string().nullish(),
   logs: z.object({ frames: z.array(z.object({ channel: z.string(), data: z.string() })) }).nullish(),
 });
+
+/** Daytona counts in cores, of which a machine sees two processors each. */
+const VCPUS_PER_CORE = 2;
+/** What Daytona calls the parts of a size when it refuses one. */
+const SIZE = /\b(?:cpu|cores_max|(?:memory|disk)(?:_max)?_mib)\b/;
+/** A create that the plan does not allow. Any other error stays as it is. */
+function limitOf(error: unknown): unknown {
+  if (!(error instanceof ComputeRejectedError || error instanceof ComputeTimeoutError)) return error;
+  const [, code, said] = /\((\w+): (?:bad request: )?(.*)\)$/s.exec(error.message) ?? [];
+  if (said === undefined) return error;
+  // The client takes a 429 for a busy moment, but this one stays.
+  const isLimit = code === 'LIMIT_EXCEEDED' || (code === 'BAD_REQUEST' && SIZE.test(said));
+  return isLimit ? beyondLimit('Daytona', said) : error;
+}
 
 /** Documented for Daytona's smallest plan. Used when the account's own limits cannot be read. */
 const DEFAULT_LIMITS = { cores: 64, memoryMib: 131_072, timeoutSeconds: 86_400 };
@@ -373,17 +393,27 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
         else if (!region.available) problems.push(`region: "${config.region}" takes no new sandboxes`);
       }
       const { maxCpu, maxMemoryMib } = await capabilities(ctx);
-      if (config.cpu > maxCpu) problems.push(`cpu: at most ${String(maxCpu)} cores on this account`);
-      if (config.memoryMib > maxMemoryMib) {
-        problems.push(`memoryMib: at most ${String(maxMemoryMib)} MiB on this account`);
-      }
+      const limits = await limitsOf(parsed.session, ctx.credentials['apiKey'] ?? '').catch(
+        (): Limits => ({}),
+      );
+      const maxDiskMib = limits.sandbox_resources?.max_disk_mib ?? Infinity;
+      const atMost = (names: readonly (keyof DaytonaConfig)[], most: number, unit: string) => {
+        for (const name of names) {
+          if (Number(config[name] ?? 0) <= most) continue;
+          problems.push(`${name}: at most ${String(most)} ${unit} on this account`);
+        }
+      };
+      atMost(['cpu', 'cpuMax'], maxCpu, 'cores');
+      atMost(['memoryMib', 'memoryMaxMib'], maxMemoryMib, 'MiB');
+      atMost(['diskMib', 'diskMaxMib'], maxDiskMib, 'MiB');
       return problems.length === 0 ? { ok: true } : { ok: false, problems };
     },
 
     async create(ctx, { machineKey, lifetimeDeadlineAt }) {
       const { client, config } = open(ctx);
-      const { region, image, cpu, memoryMib, diskMib, networkPolicy } = config;
-      const { status, json } = await client.call('POST', '/sandboxes', {
+      const { region, image, networkPolicy, cpu, cpuMax, memoryMib, memoryMaxMib, diskMib, diskMaxMib } =
+        config;
+      const request = client.call('POST', '/sandboxes', {
         headers: { 'idempotency-key': machineKey },
         idempotent: true,
         // The key was used with other arguments: the backstop is shorter each time.
@@ -394,7 +424,10 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
           persistent: true,
           cpu,
           memory_mib: memoryMib,
+          ...(cpuMax !== undefined && { cores_max: cpuMax }),
+          ...(memoryMaxMib !== undefined && { memory_max_mib: memoryMaxMib }),
           ...(diskMib !== undefined && { disk_mib: diskMib }),
+          ...(diskMaxMib !== undefined && { disk_max_mib: diskMaxMib }),
           ...(region !== undefined && { region_id: region }),
           ...(image !== undefined && { image }),
           ...(networkPolicy && {
@@ -413,6 +446,9 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
           },
           wait_seconds: 0,
         },
+      });
+      const { status, json } = await request.catch((error: unknown) => {
+        throw limitOf(error);
       });
       const id = status === 409 ? await findByKey(client, machineKey) : Created.parse(json).id;
       if (id === null) {
@@ -433,6 +469,19 @@ export function createDaytonaAdapter(options: DaytonaAdapterOptions): ComputeAda
     async get(ctx, ref) {
       const sandbox = await find(open(ctx).client, ref.providerId);
       return sandbox && observe(sandbox, ref.machineKey);
+    },
+
+    async size(ctx, ref) {
+      const sandbox = await find(open(ctx).client, ref.providerId);
+      const { cpu, cores_max: cores, memory_mib: guaranteedMib, memory_max_mib: memoryMib } = sandbox ?? {};
+      if (!cores || !memoryMib) return null;
+      return {
+        vcpus: cores * VCPUS_PER_CORE,
+        memoryMib,
+        diskMib: sandbox?.disk_max_mib ?? null,
+        ...(cpu &&
+          guaranteedMib && { guaranteed: { vcpus: cpu * VCPUS_PER_CORE, memoryMib: guaranteedMib } }),
+      };
     },
 
     async *list(ctx) {

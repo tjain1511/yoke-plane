@@ -12,6 +12,7 @@ import type {
 import { installRuntime, runtimeBundleLoader, sha256 } from '../bootstrap.ts';
 import { type Look, whenReady, withWait } from '../ready.ts';
 import {
+  beyondLimit,
   ComputeRejectedError,
   ComputeTimeoutError,
   ComputeUnsupportedError,
@@ -93,7 +94,13 @@ const Project = z.object({
 });
 /** The part of the plan's limits that concerns sandboxes. Railway does not document its shape. */
 const PlanLimits = z.object({
-  vms: z.object({ cpu: z.number(), memoryBytes: z.number() }),
+  vms: z.object({
+    cpu: z.number(),
+    memoryBytes: z.number(),
+    /** What a sandbox gets that asks for nothing. */
+    sandboxDefaultCpu: z.number().optional(),
+    sandboxDefaultMemoryBytes: z.number().optional(),
+  }),
   sandboxes: z.object({ maxIdleTimeoutMinutes: z.number().int().positive() }),
 });
 
@@ -101,6 +108,8 @@ interface Limits {
   cpu: number;
   memoryMib: number;
   idleMinutes: number;
+  defaultCpu?: number | undefined;
+  defaultMemoryMib?: number | undefined;
 }
 /** Of the trial plan, as Railway reported them on 2026-12-29. Used when it does not say. */
 const DEFAULT_LIMITS: Limits = { cpu: 2, memoryMib: 1907, idleMinutes: 43_200 };
@@ -188,6 +197,9 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
             cpu: data.vms.cpu,
             memoryMib: Math.floor(data.vms.memoryBytes / MIB),
             idleMinutes: data.sandboxes.maxIdleTimeoutMinutes,
+            defaultCpu: data.vms.sandboxDefaultCpu,
+            defaultMemoryMib:
+              data.vms.sandboxDefaultMemoryBytes && Math.floor(data.vms.sandboxDefaultMemoryBytes / MIB),
           }
         : DEFAULT_LIMITS,
     };
@@ -365,7 +377,10 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
           );
         } catch (error) {
           // Another attempt was faster, or an answer got lost. The list tells which sandbox it is.
-          if (!(error instanceof ComputeRejectedError) || !/already exists/i.test(error.message)) throw error;
+          if (!(error instanceof ComputeRejectedError)) throw error;
+          const [, tooLarge] = /: ((?:cpu|memoryGB) must be .*)$/s.exec(error.message) ?? [];
+          if (tooLarge !== undefined) throw beyondLimit('Railway', tooLarge);
+          if (!/already exists/i.test(error.message)) throw error;
         }
         // Railway refuses a second sandbox with this name. Should there be two all the same, every
         // attempt keeps the same one.
@@ -398,6 +413,15 @@ export function createRailwayAdapter(options: RailwayAdapterOptions): ComputeAda
     async get(ctx, ref) {
       const sandbox = await find(open(ctx), ref.providerId);
       return sandbox && observe(sandbox, ref.machineKey);
+    },
+
+    /** Railway does not say it of a sandbox, so this is what was asked for, or what the plan gives. */
+    async size(ctx) {
+      const session = open(ctx);
+      const { limits } = await projectInfo(session);
+      const vcpus = session.config.cpu ?? limits.defaultCpu;
+      const memoryMib = session.config.memoryMib ?? limits.defaultMemoryMib;
+      return vcpus && memoryMib ? { vcpus, memoryMib, diskMib: null } : null;
     },
 
     async *list(ctx) {

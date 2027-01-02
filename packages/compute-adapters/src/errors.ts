@@ -44,6 +44,13 @@ export class ComputeRejectedError extends Error {
   override readonly name = 'ComputeRejectedError';
 }
 
+/** The account or its plan does not allow this machine. `said`: the provider's words, which name the limit. */
+export const beyondLimit = (provider: string, said: string): ComputeRejectedError =>
+  new ComputeRejectedError(
+    `The account at ${provider} does not allow this machine: ${said.replace(/\.$/, '')}. ` +
+      'An administrator can choose a smaller size on the page of the provider, or raise the limit of the account.',
+  );
+
 /** The provider has no such operation. `capabilities` says so beforehand. */
 export class ComputeUnsupportedError extends Error {
   override readonly name = 'ComputeUnsupportedError';

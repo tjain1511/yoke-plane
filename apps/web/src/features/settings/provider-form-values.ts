@@ -95,9 +95,36 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
         hint: 'A container image to start machines from. Leave it empty for the default.',
         problem: 'This image name is too long.',
       },
-      cpu: { label: 'CPU cores', hint: 'Leave it empty for the default.', problem: ABOVE_ZERO },
-      memoryMib: { label: 'Memory (MiB)', hint: 'For example 2048.', problem: WHOLE },
-      diskMib: { label: 'Disk (MiB)', hint: 'For example 10240.', problem: WHOLE },
+      cpu: {
+        label: 'Guaranteed CPU cores',
+        hint: 'Always there, and paid for while a machine runs. A core is 2 vCPU. Leave it empty for 1.',
+        problem: ABOVE_ZERO,
+      },
+      cpuMax: {
+        label: 'Most CPU cores',
+        hint: 'What a machine may use when Daytona has room. Only what it uses is paid for. Leave it empty for 16.',
+        problem: 'Enter a multiple of 0.5 that is not less than the guaranteed cores.',
+      },
+      memoryMib: {
+        label: 'Guaranteed memory (MiB)',
+        hint: 'Always there, and paid for while a machine runs. Leave it empty for 2048.',
+        problem: WHOLE,
+      },
+      memoryMaxMib: {
+        label: 'Most memory (MiB)',
+        hint: 'What a machine may use when Daytona has room. Leave it empty for the most that the plan allows.',
+        problem: 'Enter a whole number that is not less than the guaranteed memory.',
+      },
+      diskMib: {
+        label: 'Guaranteed disk (MiB)',
+        hint: 'Leave it empty for the default of Daytona, 10240.',
+        problem: WHOLE,
+      },
+      diskMaxMib: {
+        label: 'Most disk (MiB)',
+        hint: 'How far the disk can grow. Leave it empty for 262144.',
+        problem: 'Enter a whole number that is not less than the guaranteed disk.',
+      },
       desktop: DESKTOP,
     },
     DaytonaProviderCredentials,
@@ -114,7 +141,7 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
       },
       instanceType: {
         label: 'Instance type',
-        hint: 'Leave it empty for t3.small.',
+        hint: 'It decides CPU and memory. Leave it empty for t3.small, which has 2 vCPU and 2 GiB.',
         problem: 'Enter an instance type, for example t3.small.',
       },
       imageId: {
@@ -174,7 +201,7 @@ export const PROVIDER_FORMS: Record<ComputeKind, ProviderKindForm> = {
         hint: 'A container image to start machines from. Leave it empty for the default.',
         problem: 'This image name is too long.',
       },
-      cpu: { label: 'CPU cores', hint: 'Leave it empty for the default of the plan.', problem: ABOVE_ZERO },
+      cpu: { label: 'vCPU', hint: 'Leave it empty for the default of the plan.', problem: ABOVE_ZERO },
       memoryMib: {
         label: 'Memory (MiB)',
         hint: 'Leave it empty for the default of the plan.',

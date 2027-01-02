@@ -110,11 +110,53 @@ describe('the adapter on Daytona', () => {
     log('capabilities', { ...(await adapter.capabilities(ctx)) });
   });
 
+  // Costs what one core and the memory in use cost, for about a minute.
+  it('gives a machine the most that the account allows, and the machine has it', async () => {
+    const { maxCpu, maxMemoryMib } = await adapter.capabilities(ctx);
+    const { json } = await client.call('GET', '/api-keys/current', { idempotent: true });
+    const { org_id: org } = (json as { context: { org_id: string } }).context;
+    const { json: limits } = await client.call('GET', `/orgs/${org}/limits`, { idempotent: true });
+    const diskMaxMib = (limits as { sandbox_resources: { max_disk_mib: number } }).sandbox_resources
+      .max_disk_mib;
+    const most = context({ cpuMax: maxCpu, memoryMaxMib: maxMemoryMib, diskMaxMib });
+    expect(await adapter.validateProfile(most)).toEqual({ ok: true });
+
+    const request = { machineKey: `${runId}-most:1`, lifetimeDeadlineAt: new Date(Date.now() + LIFETIME_MS) };
+    const ref = await timed('create-most', () => adapter.create(most, request));
+    born.set(ref.providerId, Date.now());
+    const size = await adapter.size(most, ref);
+    log('size-most', { ...size });
+    expect(size).toMatchObject({ vcpus: maxCpu * 2, memoryMib: maxMemoryMib, diskMib: diskMaxMib });
+
+    const { toolbox_proxy_url: toolbox } = await raw(ref);
+    const run = async (shellCommand: string): Promise<string> => {
+      const path = `${toolbox.replace(/\/$/, '')}/${ref.providerId}/processes?waitMs=90000&logs=text`;
+      const body = { kind: 'exec', shellCommand, user: 'root', cwd: '/', timeoutMs: 90_000 };
+      const answer = (await client.call('POST', path, { body, timeoutMs: 100_000 })).json;
+      return (answer as { logs: { frames: { data: string }[] } }).logs.frames
+        .map(({ data }) => data)
+        .join('');
+    };
+    const [vcpus, disk] = (await run('nproc; df -m / | tail -1 | tr -s " " | cut -d" " -f2')).split(/\s+/);
+    // A machine starts with little memory and gets more as it uses it, so it has to use it.
+    const gib = Math.floor((maxMemoryMib / 1024) * 0.75);
+    const used = await run(
+      `head -c ${String(gib)}G /dev/zero | tail -c ${String(gib)}G | wc -c; grep MemTotal /proc/meminfo`,
+    );
+    log('machine-most', { vcpus, diskMib: disk, used });
+    expect(Number(vcpus)).toBe(maxCpu * 2);
+    expect(Number(disk)).toBeGreaterThan(diskMaxMib * 0.9);
+    expect(used).toContain(String(gib * 1024 ** 3));
+    await destroy(ref);
+    expect(await adapter.get(ctx, ref)).toBeNull();
+  }, 300_000);
+
   it('refuses resources above the limits', async () => {
     const request = { machineKey: `${runId}-big:1`, lifetimeDeadlineAt: new Date(Date.now() + LIFETIME_MS) };
     const attempt = adapter.create(context({ memoryMib: 10_000_000 }), request);
     const error: unknown = await attempt.catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(ComputeRejectedError);
+    expect((error as Error).message).toContain('The account at Daytona does not allow this machine: ');
     log('refused', { message: (error as Error).message });
   });
 

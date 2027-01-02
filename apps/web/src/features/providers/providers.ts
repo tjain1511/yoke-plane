@@ -1,4 +1,10 @@
-import { type ComputeKind, HarnessKind, type ProviderProfileView, type Session } from '@yoke/contracts';
+import {
+  type ComputeKind,
+  HarnessKind,
+  type MachineSize,
+  type ProviderProfileView,
+  type Session,
+} from '@yoke/contracts';
 import { z } from 'zod';
 import { formatDuration } from '../../lib/format.ts';
 import { HARNESS_NAMES } from '../harnesses/harnesses.ts';
@@ -46,6 +52,16 @@ const PAUSE: Record<NonNullable<Capabilities['pause']>, string> = {
 
 export const formatMemory = (mib: number): string =>
   mib >= 1024 ? `${String(Number((mib / 1024).toFixed(1)))} GiB` : `${String(mib)} MiB`;
+
+/** "128 vCPU, 32 GiB of memory, 512 GiB of disk" */
+export const describeSize = ({ vcpus, memoryMib, diskMib }: Omit<MachineSize, 'guaranteed'>): string =>
+  [
+    `${String(vcpus)} vCPU`,
+    `${formatMemory(memoryMib)} of memory`,
+    diskMib !== null && `${formatMemory(diskMib)} of disk`,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
 export interface CapabilityFact {
   name: string;

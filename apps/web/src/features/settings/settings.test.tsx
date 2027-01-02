@@ -208,7 +208,7 @@ describe('compute providers', () => {
     await user.clear(place);
     expect(screen.getByText(/^The provider chooses where machines run/)).toBeInTheDocument();
     await user.type(place, 'us-west-9');
-    await user.type(screen.getByRole('textbox', { name: 'Memory (MiB)' }), 'lots');
+    await user.type(screen.getByRole('textbox', { name: 'Guaranteed memory (MiB)' }), 'lots');
     await user.clear(screen.getByRole('textbox', { name: 'Codex version' }));
     await user.type(screen.getByRole('textbox', { name: 'Codex version' }), 'newest');
     await user.click(screen.getByRole('button', { name: 'Create' }));
@@ -217,10 +217,15 @@ describe('compute providers', () => {
     expect(await axeViolations(container)).toEqual([]);
     expect(server.callsTo(`POST ${API}/provider-profiles`)).toEqual([]);
 
-    await user.clear(screen.getByRole('textbox', { name: 'Memory (MiB)' }));
-    await user.type(screen.getByRole('textbox', { name: 'Memory (MiB)' }), '4096');
+    const most = screen.getByRole('textbox', { name: 'Most CPU cores' });
+    await user.type(most, '0.7');
+    await user.clear(screen.getByRole('textbox', { name: 'Guaranteed memory (MiB)' }));
+    await user.type(screen.getByRole('textbox', { name: 'Guaranteed memory (MiB)' }), '4096');
     await user.clear(screen.getByRole('textbox', { name: 'Codex version' }));
     await user.type(screen.getByRole('textbox', { name: 'Codex version' }), '1.2.3');
+    expect(screen.getByText(/^Enter a multiple of 0.5 that is not less/)).toBeInTheDocument();
+    await user.clear(most);
+    await user.type(most, '64');
     server.on(`POST ${API}/provider-profiles`, () => {
       saved = { ...refused, validation: draft.validation, versions: [draft] };
       return Response.json(saved, { status: 201 });
@@ -234,6 +239,7 @@ describe('compute providers', () => {
       name: 'sandbox-us',
       config: {
         region: 'us-west-9',
+        cpuMax: 64,
         memoryMib: 4096,
         harnesses: SUPPORTED.map((item) => (item.kind === 'codex' ? { ...item, version: '1.2.3' } : item)),
       },

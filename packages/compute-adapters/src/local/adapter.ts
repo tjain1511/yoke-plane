@@ -159,6 +159,9 @@ export function createLocalAdapter(options: LocalAdapterOptions = {}): ComputeAd
       return Promise.resolve(record && observe(record));
     },
 
+    /** A process has all of the computer that it runs on. */
+    size: () => Promise.resolve(null),
+
     async *list({ profile }) {
       for await (const record of store.list()) {
         // A machine without a record has no known profile; show it to everyone so it gets cleaned up.

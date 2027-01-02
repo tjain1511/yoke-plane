@@ -53,7 +53,12 @@ export class FakeRailway {
   /** What Railway does not do: accept a name twice. */
   allowDuplicates = false;
   limits: unknown = {
-    vms: { cpu: 2, memoryBytes: 2_000_000_000 },
+    vms: {
+      cpu: 2,
+      memoryBytes: 2_000_000_000,
+      sandboxDefaultCpu: 2,
+      sandboxDefaultMemoryBytes: 2_000_000_000,
+    },
     sandboxes: { maxIdleTimeoutMinutes: 43_200 },
   };
   /** Commands for which this is true outlive the first answer, by two further ones. */
@@ -165,9 +170,10 @@ export class FakeRailway {
       refuse('Not Authorized', 'INTERNAL_SERVER_ERROR');
     } else if (operation === 'sandboxCreate' && input) {
       const name = String(input['name']);
-      const memory = (input['resources'] as { memoryGB?: number }).memoryGB ?? 2;
+      const { memoryGB: memory = 2, cpu = 2 } = input['resources'] as { memoryGB?: number; cpu?: number };
       const live = [...this.sandboxes.values()].filter(({ status }) => status !== 'DESTROYED');
       if (!NAME.test(name)) refuse('A sandbox name is 1 to 63 letters, digits, dots, dashes or underscores');
+      else if (cpu > 2) refuse('cpu must be greater than 0 and at most 2 vCPU');
       else if (memory > 2) refuse('memoryGB must be at least 0.000000001 GB (1 byte) and at most 2 GB');
       else if (!this.allowDuplicates && live.some((other) => other.name === name)) {
         refuse(`A sandbox named "${name}" already exists in this environment`);
