@@ -16,6 +16,8 @@ export interface Stand {
   /** Everything that the model was sent, one text for each request. */
   sent: string[];
   plan: (...calls: Call[]) => void;
+  /** What it was asked to sum up, and how full the context is. */
+  model: Pick<ModelStub, 'compactions' | 'tokens'>;
   stop: () => void;
 }
 export type Call =
@@ -64,7 +66,7 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
     const model = new ModelStub('anthropic', next);
     const url = await model.start();
     return {
-      ...{ adapter: createClaudeCodeHarness(), directory: '.claude/skills', sent: model.sent, plan },
+      ...{ adapter: createClaudeCodeHarness(), directory: '.claude/skills', sent: model.sent, plan, model },
       secretEnv: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: url },
       stop: () => {
         model.stop();
@@ -97,7 +99,7 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
     const url = await model.start();
     return {
       adapter: createCodexHarness({ command: ['codex', '-c', `openai_base_url="${url}/v1"`] }),
-      ...{ directory: '.agents/skills', sent: model.sent, plan },
+      ...{ directory: '.agents/skills', sent: model.sent, plan, model },
       secretEnv: { OPENAI_API_KEY: KEY },
       stop: () => {
         model.stop();
@@ -127,7 +129,12 @@ export const STANDS: Record<string, () => Promise<Stand>> = {
                     : { ServerName: 'yoke', ToolName: 'echo_marker', Arguments: { marker: planned.marker } }),
                 });
     return {
-      ...{ adapter: createAntigravityHarness(), directory: '.gemini/config/skills', sent: model.requests },
+      ...{
+        adapter: createAntigravityHarness(),
+        directory: '.gemini/config/skills',
+        sent: model.requests,
+        model,
+      },
       secretEnv: { GEMINI_API_KEY: KEY, GOOGLE_GEMINI_BASE_URL: await model.start() },
       plan: (...calls) => {
         model.replies = [...calls.map((planned) => [toPart(planned)]), [{ text: 'end' }]];
