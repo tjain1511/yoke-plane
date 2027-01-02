@@ -543,10 +543,11 @@ describe('a connection that breaks', () => {
     const viewer = watchFlow(quick.url, body);
     await viewer.ready();
     const shell = await chatter(viewer);
+    const leftAt = performance.now();
     viewer.socket.terminate();
-    await sleep(100);
-    expect(alive(shell)).not.toEqual([]);
     await until(() => alive(shell).length === 0, 'the shell to be gone');
+    // Not before they had the time to come back.
+    expect(performance.now() - leftAt).toBeGreaterThan(290);
     expect(await ending(body.grant.id)).toMatchObject({ reason: 'closed' });
     await quick.close();
   });
@@ -1115,9 +1116,12 @@ describe('the clocks of a machine', () => {
     const quick = await startTestApi({ replicaOf: api, timings: { accessCheckMs: 50 } });
     const { sessionId, machine } = await runningSession(member, quick);
     const { viewer } = await open(member, sessionId, undefined, quick.url);
+    const opened = await idleDeadline(sessionId);
+    api.clock.advance(60);
     viewer.type('while :; do echo tick; sleep 0.02; done\r');
     await until(() => viewer.text.includes('tick\r\n'), 'output');
-    await sleep(200);
+    // Typing is written down a little later, and must not be taken for what comes now.
+    await until(async () => (await idleDeadline(sessionId)) > opened, 'the typing to count');
     const before = await idleDeadline(sessionId);
     const port = await open(member, sessionId, { kind: 'port', port: echoPort }, quick.url);
     api.clock.advance(60);

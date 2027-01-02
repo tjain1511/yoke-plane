@@ -7,7 +7,6 @@ import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_BROWSER_COMMAND, DESKTOP_INSTALLER, desktopEnv, PREPARE_DESKTOP } from './desktop-install.ts';
@@ -122,13 +121,13 @@ const stateIs = (wanted: string) =>
 
 describe('agent-browser on the machine', () => {
   /** Against a runtime that answers the same each time. */
-  async function command(answer: string | (() => Promise<string>), ...args: string[]) {
+  async function command(answer: string | ((said: Promise<unknown>) => Promise<string>), ...args: string[]) {
     const heard: unknown[] = [];
     const runtime = createSocketServer((client) => {
       client.on('data', (line) => {
         heard.push(JSON.parse(String(line)));
         if (typeof answer === 'string') client.end(answer);
-        else void answer().then((text) => client.end(text));
+        else void answer(said).then((text) => client.end(text));
       });
     });
     await mkdir(join(root, 'run/user'), { recursive: true });
@@ -143,7 +142,10 @@ describe('agent-browser on the machine', () => {
       join(root, 'desktop'),
     );
     const env = { PATH: process.env['PATH'], HOME: root, TOKEN: 'leak' };
-    const result = await run('/bin/sh', ['-c', script, 'agent-browser', ...args], { env }).then(
+    const running = run('/bin/sh', ['-c', script, 'agent-browser', ...args], { env });
+    /** The first words on its error output. */
+    const said = once(running.child.stderr ?? process.stderr, 'data');
+    const result = await running.then(
       ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
       (error: unknown) => {
         const { code, stdout, stderr } = error as { code: number; stdout: string; stderr: string };
@@ -167,8 +169,9 @@ describe('agent-browser on the machine', () => {
   });
 
   it('says what it waits for, and nothing when it does not wait', async () => {
-    const late = async () => {
-      await sleep(2_500);
+    // With the browser only after it said that it waits.
+    const late = async (said: Promise<unknown>) => {
+      await said;
       return '4455';
     };
     expect(await command(late, 'snapshot')).toMatchObject({

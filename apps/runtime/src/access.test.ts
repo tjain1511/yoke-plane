@@ -164,8 +164,9 @@ describe('a terminal', () => {
     }, 'the new size');
 
     // Ctrl-C reaches the program, not the runtime.
+    const session = await shellId(side);
     side.type('sleep 60\r');
-    await sleep(100);
+    await until(() => alive(session).length === 2, 'the program');
     side.type('\x03');
     side.type('echo "still $((1 + 1))"\r');
     await until(() => side.text.includes('still 2'), 'the shell after an interrupt');

@@ -107,10 +107,14 @@ describe('local compute adapter', { timeout: 30_000 }, () => {
     await adapter.pause(ctx, ref);
     await adapter.pause(ctx, ref);
     expect((await adapter.get(ctx, ref))?.state).toBe('paused');
-    await sleep(100); // frames already on their way
-    const frozenAt = plane.received.length;
-    await sleep(500);
-    expect(plane.received).toHaveLength(frozenAt);
+    // Frames that were on their way still come. After them nothing does, although the turn goes on for seconds.
+    let [received, since] = [0, 0];
+    const isStill = () => {
+      if (plane.received.length !== received) [received, since] = [plane.received.length, performance.now()];
+      return performance.now() - since > 500;
+    };
+    await plane.waitFor(isStill, 'the process to be still');
+    expect(plane.events(T1).some(({ event }) => event.type === 'turn.completed')).toBe(false);
     // The control plane gives up on the silent connection while the machine is paused.
     plane.drop();
 

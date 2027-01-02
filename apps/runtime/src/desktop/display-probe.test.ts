@@ -42,9 +42,11 @@ it('measures how long the display takes, again and again on one connection', asy
   await display(30);
   probe = new DisplayProbe(DISPLAY);
   for (let round = 0; round < 3; round++) {
+    const askedAt = performance.now();
     const ms = await probe.ask();
     expect(ms).toBeGreaterThanOrEqual(28);
-    expect(ms).toBeLessThan(500);
+    // Of this question, not since the connection began.
+    expect(ms).toBeLessThanOrEqual(performance.now() - askedAt);
   }
   // Two questions at once would measure each other.
   const both = await Promise.all([probe.ask(), probe.ask()]);

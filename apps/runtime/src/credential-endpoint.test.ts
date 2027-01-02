@@ -118,14 +118,27 @@ describe('the credential endpoint', () => {
 
   it('asks once for requests at the same time, and limits how many there are', async () => {
     let asked = 0;
+    let answerAll = (): void => undefined;
+    const source = new Promise<void>((resolve) => (answerAll = resolve));
     const ask = async () => {
       asked++;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await source;
       return { ok: false, error: 'the source is away' } as const;
     };
     const opened = await open({ ask, limits: { burst: 3, perSecond: 0.001 } });
     const url = variable(opened, 'YOKE_CREDENTIALS_URL');
-    const answers = await Promise.all(Array.from({ length: 5 }, () => get(url, opened.token)));
+    const requests = Array.from({ length: 5 }, () => get(url, opened.token));
+    // The two beyond the limit are refused at once, so the three others have arrived when they are.
+    let refused = 0;
+    await new Promise<void>((resolve) => {
+      for (const request of requests) {
+        void request.then(() => {
+          if (++refused === 2) resolve();
+        });
+      }
+    });
+    answerAll();
+    const answers = await Promise.all(requests);
     expect(answers.map(({ status }) => status).sort()).toEqual([429, 429, 503, 503, 503]);
     expect(answers).toContainEqual({ status: 503, body: { error: 'the source is away' } });
     expect(asked).toBe(1);

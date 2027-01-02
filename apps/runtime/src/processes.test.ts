@@ -1,7 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { afterEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { AgentProcesses, shownCommand, WORKDIR_VARIABLE } from './processes.ts';
 
 const children: ChildProcess[] = [];
@@ -86,10 +88,14 @@ describe.runIf(process.platform === 'linux')('what a harness left running', () =
 
   it('is ended also when it does not want to', async () => {
     const workdir = place();
-    const child = start(`trap '' TERM; while true; do sleep 1; done`, workdir);
+    const directory = mkdtempSync(join(tmpdir(), 'yoke-processes-'));
+    onTestFinished(() => {
+      rmSync(directory, { recursive: true });
+    });
+    const child = start(`trap '' TERM; : >${directory}/deaf; while true; do sleep 1; done`, workdir);
     const processes = new AgentProcesses(workdir, 0);
-    await expect.poll(() => processes.list()).toHaveLength(1);
-    await sleep(300);
+    // Before that it would end at the first word.
+    await expect.poll(() => existsSync(join(directory, 'deaf')), { timeout: 10_000 }).toBe(true);
     const [found] = await processes.list();
     const exit = once(child, 'exit');
     expect(await processes.end(found?.id ?? '')).toBe(true);

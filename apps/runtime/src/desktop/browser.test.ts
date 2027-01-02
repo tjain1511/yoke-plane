@@ -138,9 +138,11 @@ it('lets go of it a while after the last command when no turn runs', async () =>
   }, 2_000);
   expect(browser.shared.state.driving).toBe(false);
   // The browser stays as it is, and the next command attaches again.
+  busy = true;
   expect(await ask({ kind: 'use' })).toBe(port);
   // A turn that begins meanwhile keeps it, however long its agent thinks.
   browser.turnStarted();
+  busy = false;
   await later();
   await ask({ kind: 'use' });
   await later();
