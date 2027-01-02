@@ -96,12 +96,13 @@ it('has a value on the whole machine, without a turn, until it is taken away', a
   // None of this was a turn.
   expect(conversation.stream.all('turn.started')).toHaveLength(1);
 
-  const entries = await query<{ action: string; detail: { variables: string[] } }>(
+  const entries = await query<{ action: string; detail: { variables: string[]; removed: string[] } }>(
     "select action, detail from audit_log where action like 'machine_environment.%' and detail::text like '%WHOLE_MACHINE%' order by id",
   );
   expect(entries.at(0)).toMatchObject({
     action: 'machine_environment.deliver',
     detail: { variables: expect.arrayContaining(['WHOLE_MACHINE']) as string[] },
   });
-  expect(entries.at(-1)?.action).toBe('machine_environment.remove');
+  // Others of this session stay, so the entry is of what it has now.
+  expect(entries.at(-1)?.detail.removed).toEqual(['WHOLE_MACHINE']);
 });
