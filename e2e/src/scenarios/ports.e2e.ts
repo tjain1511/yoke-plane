@@ -10,6 +10,13 @@ import { PROMPT, until, waitUntil } from '../support/settings.ts';
 /** How long a page waits for its server: `SERVER_GRACE_SECONDS` of the domain. */
 const SERVER_GRACE_SECONDS = 30;
 
+/**
+ * The machines of the local provider share their ports, so each server here has another one. They are below
+ * those that the system gives to connections, and no other scenario has a server of its own.
+ */
+let lastPort = 18_500;
+const nextPort = () => ++lastPort;
+
 /** A browser finds every name below `localhost` on its own machine. Here the api is another one. */
 async function visit(
   address: string,
@@ -28,8 +35,7 @@ it('a server on the machine is seen through a page, until the port is closed', a
   const conversation = await Conversation.start(member, 'hello');
   await conversation.answer(await conversation.firstTurn());
   const access = `${conversation.path}/access`;
-  // The machines of the local provider share their ports.
-  const port = 20_000 + Math.floor(Math.random() * 10_000);
+  const port = nextPort();
 
   const page = await member.post(`${conversation.path}/pages`, AccessGrant, { port, label: 'Preview' });
   expect(page).toMatchObject({ kind: 'page', port, label: 'Preview', openedHere: true, public: false });
@@ -93,7 +99,7 @@ async function serverInTerminal() {
   const conversation = await Conversation.start(member, 'hello');
   await conversation.answer(await conversation.firstTurn());
   const access = `${conversation.path}/access`;
-  const port = 20_000 + Math.floor(Math.random() * 10_000);
+  const port = nextPort();
 
   const opened = await member.post(access, AccessOpened, { kind: 'terminal' });
   const terminal = member.openSocket(`${opened.streamPath}?ticket=${opened.ticket}`);
