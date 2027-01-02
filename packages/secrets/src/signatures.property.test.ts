@@ -19,7 +19,7 @@ it('a signature counts for its body, one of the secrets and the time around it, 
         const header = signBody(secret, body, now);
         const then = new Date(now.getTime() + late * 1000);
         const check = (change: { body?: Uint8Array; secrets?: string[] }) =>
-          verifySignature('yoke', { header, body, secrets: [...others, secret], now: then, ...change });
+          verifySignature('yoke_v1', { header, body, secrets: [...others, secret], now: then, ...change });
         expect(check({})).toMatchObject(
           Math.abs(late) <= SIGNATURE_WINDOW_SECONDS ? { ok: true } : { ok: false, reason: 'stale' },
         );
@@ -40,7 +40,7 @@ it('no header makes the check fail with an error', () => {
   );
   fc.assert(
     fc.property(header, body, fc.array(secret), now, (header, body, secrets, now) => {
-      for (const scheme of ['yoke', 'github'] as const) {
+      for (const scheme of ['yoke_v1', 'github'] as const) {
         const right = scheme === 'github' && secrets.some((one) => signGithubBody(one, body) === header);
         expect(verifySignature(scheme, { header, body, secrets, now }).ok).toBe(right);
       }
