@@ -35,7 +35,7 @@ export const accessOf = (role: Role) => ({
   manageGitApp: atLeast(role, 'admin'), // git_app.manage
 });
 
-/** Writing to a session (messages, approvals, ending it) is for its owner; admins only read others'. */
+/** Writing to a session (messages, approvals, ending it) is for its owner; admins only read and delete others'. */
 export type SessionAccess = 'write' | 'viewer' | 'not_owner';
 
 export function sessionAccess(

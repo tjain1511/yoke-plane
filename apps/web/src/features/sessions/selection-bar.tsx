@@ -214,7 +214,7 @@ export function SelectionBar({ items, selected, onSelect, readAll, archived, onD
         <IconButton label="Stop selecting" className="size-8 max-sm:ml-auto sm:order-1" onClick={onDone}>
           <X aria-hidden />
         </IconButton>
-        <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1 sm:ml-auto">
+        <div className="flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:ml-auto">
           {offered.map((change) => {
             const { icon: Icon, verb } = WORDS[change];
             const isPossible = running === null && possible(change).length > 0;

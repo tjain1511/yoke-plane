@@ -48,6 +48,7 @@ A session VM is untrusted. It runs code chosen by a language model acting on use
 
 - Sign-in is OIDC authorisation code with PKCE. An installation has one identity provider for all its organizations; an organization cannot yet require a provider of its own. Development uses a local Dex instance with static users.
 - Roles per organization: `owner`, `admin`, `member`, `viewer`. Permissions are a fixed table in `packages/domain` (for example `session.create`, `session.access`, `approval.answer`, `provider.manage`, `settings.write`). Viewers cannot open a shell or answer an approval.
+- A session belongs to its owner. Admins read all of them, and can delete them for good (`session.delete_all`), which is the only change that they make to somebody else's. The audit log says who did it.
 - Role and membership are read on every request, not stored in the session token, so removal takes effect on the next request.
 - Connections that stay open (event streams, agent streams of the management MCP endpoint, terminals) are checked again when `NOTIFY rights_changes` arrives, and every 5 seconds without it. Measured in the revocation gate: the slowest effect was 124 ms against a bound of 2 s. Revoking a harness account or a provider profile does not stop a turn that already runs; it stops the next one.
 - The five rollout gates (tenant isolation, secret handling, access revocation, budget enforcement, orphan cleanup) are tests: `pnpm test:gates`, described with their claims and measurements in `docs/development/rollout-gates.md`.
