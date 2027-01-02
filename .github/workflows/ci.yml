@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       runners: ${{ steps.plan.outputs.runners }}
+      base: ${{ steps.plan.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,21 +62,41 @@ jobs:
         run: |
           set -eu
           # All that a branch changed since it left develop, not only what this push brought.
-          base=$(git merge-base origin/develop HEAD)
+          tip=origin/develop
+          base=$(git merge-base "$tip" HEAD)
           head=HEAD
           if [ "$EVENT" = pull_request ]; then
             # HEAD is the merge of the pull request into its base.
+            tip=HEAD^1
             base=$(git merge-base HEAD^1 HEAD^2)
             head=HEAD^2
           elif [ "$GITHUB_REF_NAME" = develop ]; then
             base=HEAD^1
             # What was there before this push, unless it is gone or this was started by hand.
             if git cat-file -e "${BEFORE:-none}^{commit}" 2>/dev/null; then base=$BEFORE; fi
+            tip=$base
           fi
-          scripts/ci/changes.sh "$base" "$head" --tier "$TIER" --format github >>"$GITHUB_OUTPUT"
-          scripts/ci/changes.sh "$base" "$head" --tier "$TIER" --format text | tee "$GITHUB_STEP_SUMMARY"
+          echo "base=$(git rev-parse "$base")" >>"$GITHUB_OUTPUT"
+          echo "tip=$(git rev-parse "$tip")" >>"$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse "$head")" >>"$GITHUB_OUTPUT"
+          # The copy of the plan on the base branch decides too, and the larger tier wins.
+          tier=$(scripts/ci/judge.sh "$base" "$head" "$tip" "$TIER")
+          because='it was asked for'
+          if [ "$tier" != "$TIER" ]; then because='the plan of the base branch says so'; fi
+          changes() { scripts/ci/changes.sh "$base" "$head" --tier "$tier" --because "$because" "$@"; }
+          changes --format github >>"$GITHUB_OUTPUT"
+          changes --format text | tee "$GITHUB_STEP_SUMMARY"
           # All that documents need: no conflict markers and no stray white space.
           git diff --check "$base" "$head" -- '*.md'
+      - name: Migrations can be installed
+        env:
+          TIP: ${{ steps.plan.outputs.tip }}
+          HEAD: ${{ steps.plan.outputs.head }}
+        run: node scripts/ci/migrations.mjs "$TIP" "$HEAD"
+      # For every change, because they say whether the plan above can be believed, and whether all tests run.
+      - name: Tests of the checks themselves
+        if: always() && steps.plan.outcome != 'skipped'
+        run: node --test --test-reporter=spec scripts/ci/*.test.mjs
 
   check:
     name: ${{ matrix.title }}
@@ -96,6 +117,7 @@ jobs:
         with:
           name: ${{ matrix.name }}
           work: ${{ toJSON(matrix.work) }}
+          base: ${{ needs.plan.outputs.base }}
 
   # One result for whoever waits for a branch.
   all:

@@ -7,13 +7,25 @@ inputs:
   work:
     description: The checks as the plan lists them, as JSON
     required: true
+  base:
+    description: The commit that the change is compared with. The upgrade test starts from its migrations
+    required: true
 runs:
   using: composite
   steps:
+    # A run on develop keeps them for all branches. The key is the file with the versions and checksums.
+    - name: Programs of the vendors
+      if: contains(inputs.work, '"clis"')
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/clis
+        key: clis-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/containers/Containerfile.harness-live') }}
     - name: Run
       shell: bash
       env:
         WORK: ${{ inputs.work }}
+        YOKE_BASE_COMMIT: ${{ inputs.base }}
+        YOKE_CLIS_CACHE: ${{ runner.temp }}/clis
       # One that fails does not keep the next from running. `bash -e` would end the script there.
       run: |
         set +e -uo pipefail
@@ -44,7 +56,7 @@ runs:
           cat "$RUNNER_TEMP/result/$check.memory"; free -m; df -h /
           {
             sed 's/\x1b\[[0-9;]*m//g' "$log" |
-              grep -E '^ *(Tests|Test Files) |problems? found|^== passed|^(tests|secret): |^ *(×|FAIL) |^ *[0-9]+:[0-9]+ +error|error TS|^\[warn\]' |
+              grep -E '^ *(Tests|Test Files) |^skipped tests: |problems? found|^== passed|^(tests|secret): |^ *(×|FAIL) |^ *[0-9]+:[0-9]+ +error|error TS|^\[warn\]' |
               tail -n 40
             grep -E '^(peak|processes)' "$RUNNER_TEMP/result/$check.memory"
             # Tests are not retried, so a slow one is the only sign before it fails.

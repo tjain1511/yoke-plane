@@ -360,6 +360,8 @@ services:
     environment:
       CI: "true"
       NO_COLOR: "1"
+      # Everything that a test may ask for is here, so a test that skips itself fails (scripts/ci/no-skips.mjs).
+      YOKE_NO_SKIPS: "1"
       TEST_DATABASE_URL: *owner-database-url
       TEST_DEX_URL: http://idp:5556/dex
       TEST_DEX_CLIENT_SECRET: ${YOKE_OIDC_CLIENT_SECRET:-yoke-dev-only-client-secret}
@@ -389,6 +391,7 @@ services:
     environment:
       CI: "true"
       NO_COLOR: "1"
+      YOKE_NO_SKIPS: "1"
       # To look at rows only. The tests open every connection read-only.
       E2E_DATABASE_URL: *owner-database-url
     networks: [product]
@@ -398,6 +401,27 @@ services:
       web: { condition: service_healthy }
       worker: { condition: service_healthy }
       gateway: { condition: service_healthy }
+
+  # The real programs of the vendors with a stand-in for the model. They need no account, and get no network, so
+  # that nothing a vendor changes or switches off can change the result.
+  clis:
+    build:
+      context: .
+      dockerfile: deploy/containers/Containerfile.harness-live
+      args:
+        CLIS: ${YOKE_CLIS_IMAGE:-clis}
+    image: localhost/yoke-plane-harness-live:${YOKE_IMAGE_TAG:-dev}
+    profiles: [clis]
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: ["vitest", "run", "--config", "vitest.clis.config.ts"]
+    environment:
+      CI: "true"
+      NO_COLOR: "1"
+      YOKE_NO_SKIPS: "1"
+    network_mode: none
 
   # Billable tests of the product against real providers; see docs/development/testing.md. Start it
   # with scripts/live.sh. The tests refuse to run without YOKE_LIVE_BUDGET_USD.

@@ -5,7 +5,7 @@ const exclude = [...configDefaults.exclude, '**/*.integration.test.ts', '**/*.li
 // The reporter is fixed so output does not depend on whether a terminal is attached.
 export default defineConfig({
   test: {
-    reporters: ['verbose'],
+    reporters: ['verbose', './scripts/ci/no-skips.mjs'],
     projects: [
       { test: { name: 'unit', include: ['{apps,packages}/*/src/**/*.test.ts'], exclude } },
       {
