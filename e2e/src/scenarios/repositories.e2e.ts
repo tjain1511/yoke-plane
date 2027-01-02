@@ -8,12 +8,14 @@ import {
   RepositoryRemoval,
   SessionRepository,
   SessionRepositoryView,
+  SshOpened,
 } from '@yoke/contracts';
 import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { accepted, Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
-import { until } from '../support/settings.ts';
+import { PROMPT, until } from '../support/settings.ts';
+import { onMachine } from '../support/ssh.ts';
 
 const CONTROL = 'http://git-host:8722';
 const PullRequests = z.array(
@@ -84,7 +86,14 @@ it('clones a private repository of a connected GitHub account into the machine, 
   expect(after.counts.refreshes).toBe(before.counts.refreshes + 1);
   expect(after.gitRequests).toContain('ada git-upload-pack acme/web');
 
+  // The whole machine has the token of the connection, until there is none.
+  const { username } = await member.post(`${later.path}/ssh`, SshOpened);
+  const hasToken = 'test -n "$GITHUB_TOKEN" && test "$GH_TOKEN" = "$GITHUB_TOKEN" && echo yes || echo no';
+  const tokenToBe = (answer: string) =>
+    until(`the answer ${answer}`, PROMPT, async () => (await onMachine(username, hasToken)) === answer);
+  await tokenToBe('yes');
   await disconnect(member, account);
+  await tokenToBe('no');
   expect((await member.get(`${ORG}/git/accounts`, page(GitAccountView))).items).toEqual([]);
 });
 

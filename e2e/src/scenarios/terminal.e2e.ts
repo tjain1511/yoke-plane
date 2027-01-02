@@ -1,10 +1,9 @@
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { AccessGrant, AccessOpened, AccessState, AuditEntry, page, SshOpened } from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 import { PROMPT, until } from '../support/settings.ts';
+import { openssh } from '../support/ssh.ts';
 import { watchTerminal } from '../support/terminal.ts';
 
 let admin: Browser;
@@ -48,20 +47,6 @@ describe.each([
     expect(JSON.stringify(items)).not.toContain('said-');
   });
 });
-
-/** The client of OpenSSH, straight to the port of the api, as from the computer of a person. */
-function openssh(username: string, command: string) {
-  const options = ['StrictHostKeyChecking=no', 'UserKnownHostsFile=/dev/null', 'LogLevel=ERROR'];
-  const program = spawn('ssh', [
-    ...['-F', 'none', '-T', '-p', '2222', ...options.flatMap((option) => ['-o', option])],
-    `${username}@api`,
-    command,
-  ]);
-  const seen = { out: '', err: '' };
-  program.stdout.on('data', (data: Buffer) => (seen.out += data.toString()));
-  program.stderr.on('data', (data: Buffer) => (seen.err += data.toString()));
-  return { seen, ended: once(program, 'close').then(([code]) => code as number | null) };
-}
 
 describe('SSH with a one-time name', () => {
   it('shows in the session while somebody is connected, and is over once an admin ends it', async () => {
