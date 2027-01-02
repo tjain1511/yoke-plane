@@ -5,8 +5,9 @@
 #
 #   static, unit, integration, build   the arguments are a command that runs in the development image
 #   e2e, browser, demo                 the arguments choose scenarios, steps or pages; none means all
-#   gallery, hosted                    no arguments
+#   gallery, clis, hosted              no arguments
 #
+# YOKE_CLIS_CACHE, for clis: a directory that keeps the image with the programs of the vendors.
 # Pictures go to $YOKE_CI_PICTURES if that is set. YOKE_CONTAINER_ENGINE is podman (default) or docker.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -31,6 +32,19 @@ case $check in
   # These need no database and no other service.
   static | unit | build) $engine compose run --rm -T --build --no-deps gate sh -c "$arguments" ;;
   integration) $engine compose run --rm -T --build gate sh -c "$arguments" ;;
+  clis)
+    if [ -n "${YOKE_CLIS_CACHE:-}" ]; then
+      export YOKE_CLIS_IMAGE=localhost/yoke-plane-clis:ci
+      if [ -e "$YOKE_CLIS_CACHE/clis.tar" ]; then
+        $engine load -q -i "$YOKE_CLIS_CACHE/clis.tar"
+      else
+        $engine build -q --target clis -t "$YOKE_CLIS_IMAGE" -f deploy/containers/Containerfile.harness-live .
+        mkdir -p "$YOKE_CLIS_CACHE"
+        $engine save -o "$YOKE_CLIS_CACHE/clis.tar" "$YOKE_CLIS_IMAGE"
+      fi
+    fi
+    $engine compose run --rm -T --build clis
+    ;;
   # Word splitting is wanted below: names have no spaces.
   e2e) e2e/run.sh $arguments ;;
   browser) e2e/run.sh --browser "$pictures" $arguments ;;

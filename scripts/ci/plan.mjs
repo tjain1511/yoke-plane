@@ -30,6 +30,8 @@ const FULL = [
 const DOCUMENTS = /^docs\/|(^|\/)[^/]+\.md$|^(LICENSE|\.gitignore|\.env[^/]*\.example)$/;
 const CODE = /\.(ts|tsx|js|mjs)$/;
 const TEST = /\.test\.tsx?$/;
+/** What the tests with the real programs of the vendors go through (vitest.clis.config.ts). */
+const WITH_CLIS = /^(apps\/(runtime|sign-in)|packages\/(harness-adapters|testing\/fixtures))\//;
 const IN_WORKSPACE = /^(apps|packages)\//;
 const IN_SOURCES = /^(apps|packages)\/[^/]+\/src\//;
 
@@ -108,6 +110,7 @@ const fullJobs = () => ({
   static: all([...STATIC_PARTS.lint, ...STATIC_PARTS.types].join(' && ')),
   unit: all('pnpm test'),
   integration: all('pnpm test:integration'),
+  clis: all(),
   build: all('pnpm build'),
   e2e: all(),
   browser: all(),
@@ -180,6 +183,15 @@ function affectedJobs({ changes, product, workspaces, map, folderOf }) {
         )
       : undefined,
     needsDatabase ? `reaches ${services.join(', ')}` : 'reaches no service',
+  );
+
+  const withClis = product.filter(
+    (path) => WITH_CLIS.test(path) && (!TEST.test(path) || path.endsWith('.live.test.ts')),
+  );
+  job(
+    'clis',
+    withClis.length > 0 ? '' : undefined,
+    withClis.length > 0 ? `because of ${withClis[0]}` : 'nothing that runs a harness changed',
   );
 
   const built = tested.some((path) => !TEST.test(path)) ? inOrder.filter(({ builds }) => builds) : [];
@@ -283,6 +295,7 @@ export function runners({ tier, jobs }) {
       ? numbered(INTEGRATION_PARTS).map((part) => ({ args: `${jobs.integration.args} --shard=${part}` }))
       : [whole('integration')],
   );
+  runner('clis', 'Real CLIs, stand-in model', whole('clis'));
   runner('e2e', 'End to end', whole('e2e'));
   inParts(
     'browser',

@@ -38,7 +38,7 @@ test('what everything depends on needs the full set', () => {
   ]) {
     const result = planFor([path]);
     assert.equal(result.tier, 'full', path);
-    assert.equal(running(result).length, 9);
+    assert.equal(running(result).length, 10);
   }
 });
 
@@ -128,7 +128,7 @@ test('every check that runs has a runner, and no other', () => {
 test('the full set runs in parts, a selection in one piece', () => {
   const names = (paths) => runners(planFor(paths)).map(({ name }) => name);
   const full = names(['pnpm-lock.yaml']);
-  assert.ok(full.length <= 12, 'other branches need runners too');
+  assert.ok(full.length <= 13, 'other branches need runners too');
   assert.equal(new Set(full).size, full.length);
   assert.deepEqual(full.filter((name) => name.startsWith('demo')).length, 3);
   assert.ok(names(['apps/web/src/features/connectors/index.ts']).includes('browser'));

@@ -10,10 +10,18 @@ inputs:
 runs:
   using: composite
   steps:
+    # A run on develop keeps them for all branches. The key is the file with the versions and checksums.
+    - name: Programs of the vendors
+      if: contains(inputs.work, '"clis"')
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/clis
+        key: clis-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/containers/Containerfile.harness-live') }}
     - name: Run
       shell: bash
       env:
         WORK: ${{ inputs.work }}
+        YOKE_CLIS_CACHE: ${{ runner.temp }}/clis
       # One that fails does not keep the next from running. `bash -e` would end the script there.
       run: |
         set +e -uo pipefail
