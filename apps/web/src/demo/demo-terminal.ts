@@ -185,7 +185,7 @@ export function accessRoute(
       port,
       label,
       followsServer,
-      listens: port === 5173,
+      listens: true,
       address: `https://${String(port)}-demo234567demo23.ports.example.test/`,
     };
     DEMO_PAGES.set(session.id, [...pages, page]);
