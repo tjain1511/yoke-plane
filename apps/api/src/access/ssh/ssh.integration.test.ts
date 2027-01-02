@@ -22,20 +22,20 @@ let sshPort: number;
 let echo: Server;
 const clients: Client[] = [];
 
-const freePort = async (): Promise<number> => {
-  const probe = createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-};
+/** What people are told. They come through something else, which passes them on to the port of the api. */
+const ADVERTISED_PORT = 2222;
+const SSH_ENV = { YOKE_SSH_URL: `ssh://ssh.example.test:${String(ADVERTISED_PORT)}`, YOKE_SSH_PORT: '0' };
+/** The one that the system gave it, as its log says. It opens it after the one for HTTP. */
+const sshPortOf = ({ logs }: TestApi): Promise<number> =>
+  until(() => {
+    const port = /"port":(\d+)[^\n]*"listening for SSH"/.exec(logs.join(''))?.[1];
+    return port !== undefined && Number(port);
+  }, 'the api to listen for SSH');
 
 beforeAll(async () => {
   machines = await LocalMachines.create();
-  sshPort = await freePort();
-  api = await startTestApi({
-    env: { YOKE_SSH_URL: `ssh://ssh.example.test:${String(sshPort)}`, YOKE_SSH_PORT: String(sshPort) },
-  });
+  api = await startTestApi({ env: SSH_ENV });
+  sshPort = await sshPortOf(api);
   [admin, member] = await Promise.all([
     api.browser('admin@example.test'),
     api.browser('member@example.test'),
@@ -146,7 +146,7 @@ describe('SSH with a name from the product', () => {
     const { client, directory, opened, sessionId } = await loggedIn();
     expect(opened.directory).toBe(directory);
     expect(`SHA256:${client.hostKey ?? ''}`).toBe(opened.server.hostKey.fingerprint);
-    expect(opened.server).toMatchObject({ host: 'ssh.example.test', port: sshPort });
+    expect(opened.server).toMatchObject({ host: 'ssh.example.test', port: ADVERTISED_PORT });
     const state = await member.get<AccessState>(`${ORG}/sessions/${sessionId}/access`);
     expect(state.body).toMatchObject({ ssh: { available: true }, sshServer: opened.server });
 
@@ -291,7 +291,11 @@ describe('SSH with a name from the product', () => {
     const channel = await forward('localhost', port);
     channel.write('hello');
     expect(String(((await once(channel, 'data')) as [Buffer])[0])).toBe('hello');
-    await expect(forward('localhost', await freePort())).rejects.toThrow();
+    // Nobody else can get the port of an open connection, and nothing listens on it.
+    const taken = connectTo(port, '127.0.0.1');
+    await once(taken, 'connect');
+    await expect(forward('localhost', taken.localPort ?? 0)).rejects.toThrow();
+    taken.destroy();
     await expect(forward('169.254.169.254', 80)).rejects.toThrow();
     await expect(
       new Promise((resolve, reject) => {
@@ -512,16 +516,6 @@ describe('the client of OpenSSH', () => {
     const at = await machines.start(api, member);
     return { ...(await openSsh(member, at.sessionId)), ...at };
   }
-  /** As a program does with `ssh -D`. */
-  async function throughSocks(proxyPort: number, port: number): Promise<Socket> {
-    const socket = connectTo(proxyPort, '127.0.0.1');
-    socket.write(Buffer.of(5, 1, 0));
-    expect([...((await once(socket, 'data')) as [Buffer])[0]]).toEqual([5, 0]);
-    socket.write(Buffer.of(5, 1, 0, 1, 127, 0, 0, 1, port >> 8, port & 255));
-    expect(((await once(socket, 'data')) as [Buffer])[0][1]).toBe(0);
-    return socket;
-  }
-
   it('runs a script from its input, and a command without any', async () => {
     const { username, directory } = await machineWithName();
     const script = openssh(username);
@@ -584,12 +578,13 @@ describe('the client of OpenSSH', () => {
   it('gets output while the script goes on, and reaches ports beside it, as an editor does', async () => {
     const { username } = await machineWithName();
     const { port } = echo.address() as AddressInfo;
-    const proxyPort = await freePort();
-    const editor = openssh(username, ['-D', `127.0.0.1:${String(proxyPort)}`]);
+    // Each connection to this file is one to the port on the machine.
+    const tunnel = join(machines.baseDir, 'tunnel');
+    const editor = openssh(username, ['-L', `${tunnel}:127.0.0.1:${String(port)}`]);
     editor.program.stdin.write('cat <<END\nstarted\nEND\nwhile sleep 0.1; do echo tick; done\n');
     await until(() => /started\n(tick\n){2}/.test(editor.seen.out), 'the output', 10_000);
 
-    const sockets = await Promise.all(Array.from({ length: 40 }, () => throughSocks(proxyPort, port)));
+    const sockets = Array.from({ length: 40 }, () => connectTo(tunnel));
     const answers = await Promise.all(
       sockets.map(async (socket, index) => {
         socket.write(`hello ${String(index)}`);
@@ -611,11 +606,8 @@ describe('strangers at the SSH port', () => {
   let guarded: TestApi;
   const sockets: Socket[] = [];
   beforeAll(async () => {
-    port = await freePort();
-    guarded = await startTestApi({
-      env: { YOKE_SSH_URL: `ssh://ssh.example.test:${String(port)}`, YOKE_SSH_PORT: String(port) },
-      timings: { sshLoginMs: 1_000 },
-    });
+    guarded = await startTestApi({ env: SSH_ENV, timings: { sshLoginMs: 1_000 } });
+    port = await sshPortOf(guarded);
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.destroy();

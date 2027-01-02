@@ -239,13 +239,13 @@ if (invoked) {
     process.stdin.on('end', () => process.exit(0));
   } else {
     const port = Number(process.env.PORT ?? 8717);
-    await startHttp({
+    const server = await startHttp({
       core,
       port,
       adminToken: process.env.MARKER_ADMIN_TOKEN || null,
       allowedOrigins: (process.env.MARKER_ALLOWED_ORIGINS ?? '').split(',').filter(Boolean),
     });
-    console.error(`marker-mcp ${core.serverId} listening on ${port}`);
+    console.error(`marker-mcp ${core.serverId} listening on ${server.address().port}`);
   }
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
 }

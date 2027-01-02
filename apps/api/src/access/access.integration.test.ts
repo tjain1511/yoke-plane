@@ -7,7 +7,7 @@ import {
   request as httpRequest,
   type RequestListener,
 } from 'node:http';
-import { type AddressInfo, createServer, type Server } from 'node:net';
+import { type AddressInfo, connect, createServer, type Server } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type {
@@ -1141,13 +1141,17 @@ describe('the clocks of a machine', () => {
 
 describe('several instances of the api', () => {
   it('work when each says where it is', async () => {
-    const probe = createServer().listen(0, '127.0.0.1');
-    await once(probe, 'listening');
-    const { port } = probe.address() as AddressInfo;
-    await new Promise((resolve) => probe.close(resolve));
+    // It has to know its address before it listens, so the address is that of a door in front of it.
+    const door = createServer((near) => {
+      const far = connect(Number(new URL(second.url).port), '127.0.0.1');
+      near.on('error', () => undefined).on('close', () => far.destroy());
+      far.on('error', () => undefined).on('close', () => near.destroy());
+      near.pipe(far).pipe(near);
+    }).listen(0, '127.0.0.1');
+    await once(door, 'listening');
+    const { port } = door.address() as AddressInfo;
     const second = await startTestApi({
       replicaOf: api,
-      port,
       env: { YOKE_API_INSTANCE_URL: `http://127.0.0.1:${String(port)}` },
     });
     // The machine is connected to the first one, the browser to the second.
@@ -1159,6 +1163,7 @@ describe('several instances of the api', () => {
     expect(['session_ended', 'disabled']).toContain(await viewer.ended());
     await until(() => alive(shell).length === 0, 'the shell to be gone');
     await second.close();
+    door.close();
   });
 
   it('fail in words when the machine dials another one than the browser', async () => {

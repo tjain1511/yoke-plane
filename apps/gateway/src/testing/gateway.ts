@@ -14,7 +14,6 @@ import { type GatewayConfig, loadConfig } from '../config.ts';
 import type { Timings } from '../dependencies.ts';
 import { loggerOptions } from '../logging.ts';
 import { buildServer } from '../server.ts';
-import { freePort } from './marker.ts';
 
 export const ORG = '/api/v1/orgs/acme';
 
@@ -62,32 +61,21 @@ export async function startTestGateway(
     kek?: string;
   } = {},
 ): Promise<TestGateway> {
-  const port = await freePort();
-  const url = `http://127.0.0.1:${String(port)}`;
   const key = options.kek ?? testKey('test');
-  const api = await startTestApi({
-    env: {
-      YOKE_GATEWAY_URL: url,
-      YOKE_SECRETS_KEK: key,
-      YOKE_PORTS_URL: 'http://ports.localhost:8080',
-      ...options.apiEnv,
-    },
-    ...(options.computeAdapterFor && { computeAdapterFor: options.computeAdapterFor }),
-  });
   const logs: string[] = [];
-  const config = loadConfig({
-    DATABASE_URL: api.db.appUrl,
-    YOKE_ENV: 'development',
-    YOKE_SECRETS_KEK: key,
-    YOKE_CONNECTOR_CONNECT_TIMEOUT_SECONDS: '5',
-    ...options.env,
-  });
-  const start = async (listenOn: number): Promise<FastifyInstance> => {
+  const start = async ({ db, clock }: Pick<TestApi, 'db' | 'clock'>) => {
+    const config = loadConfig({
+      DATABASE_URL: db.appUrl,
+      YOKE_ENV: 'development',
+      YOKE_SECRETS_KEK: key,
+      YOKE_CONNECTOR_CONNECT_TIMEOUT_SECONDS: '5',
+      ...options.env,
+    });
     const server = buildServer({
       config,
-      db: api.db.app,
-      clock: api.clock,
-      secrets: createSecretStore({ keyring: keyringFrom(config), clock: api.clock }),
+      db: db.app,
+      clock,
+      secrets: createSecretStore({ keyring: keyringFrom(config), clock }),
       newId,
       logger: { ...loggerOptions('trace'), stream: { write: (line: string) => logs.push(line) } },
       // Polling is off, so tests show that notifications work.
@@ -99,10 +87,24 @@ export async function startTestGateway(
         ...options.timings,
       },
     });
-    await server.listen({ host: '127.0.0.1', port: listenOn });
-    return server;
+    return { server, url: await server.listen({ host: '127.0.0.1', port: 0 }) };
   };
-  const app = await start(port);
+  // The api tells every turn where the gateway is, so the gateway is there first.
+  let first: Awaited<ReturnType<typeof start>> | undefined;
+  const api = await startTestApi({
+    env: {
+      YOKE_SECRETS_KEK: key,
+      YOKE_PORTS_URL: 'http://ports.localhost:8080',
+      ...options.apiEnv,
+    },
+    prepare: async (shared) => {
+      first = await start(shared);
+      return { YOKE_GATEWAY_URL: first.url };
+    },
+    ...(options.computeAdapterFor && { computeAdapterFor: options.computeAdapterFor }),
+  });
+  if (!first) throw new Error('the gateway was not started');
+  const { server: app, url } = first;
   const replicas: FastifyInstance[] = [];
 
   const accepted = async <T>(browser: TestBrowser, method: string, path: string, body?: object) => {
@@ -139,9 +141,9 @@ export async function startTestGateway(
       return rows.map(({ payload }) => payload);
     },
     startReplica: async () => {
-      const replicaPort = await freePort();
-      replicas.push(await start(replicaPort));
-      return `http://127.0.0.1:${String(replicaPort)}`;
+      const replica = await start(api);
+      replicas.push(replica.server);
+      return replica.url;
     },
     close: async () => {
       const servers = Promise.all([app, ...replicas].map((server) => server.close()));

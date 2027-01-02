@@ -179,18 +179,14 @@ beforeAll(async () => {
     daytona: { platformId: 'gate' },
     machineAddresses: { YOKE_CONTROL_PLANE_URL: 'https://yoke.example.com' },
   });
-  const probe = createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port: sshPort } = probe.address() as AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
   gateway = await startTestGateway({
     kek: kek.old,
     apiEnv: {
       YOKE_GITHUB_URL: gitHost.url,
       YOKE_STS_ENDPOINT: sts.url,
       YOKE_AWS_SSO_ENDPOINT: sso.url,
-      YOKE_SSH_URL: `ssh://ssh.example.test:${String(sshPort)}`,
-      YOKE_SSH_PORT: String(sshPort),
+      YOKE_SSH_URL: 'ssh://ssh.example.test:2222',
+      YOKE_SSH_PORT: '0',
       YOKE_SIGN_IN_URL: signInUrl,
       YOKE_SIGN_IN_TOKEN: serviceToken,
     },

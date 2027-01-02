@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer, type AddressInfo } from 'node:net';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 /** An MCP server that knows nothing of this product. */
@@ -9,16 +8,6 @@ export const MARKER_SERVER = fileURLToPath(
   new URL('../../../../packages/testing/fixtures/marker-mcp.mjs', import.meta.url),
 );
 const ADMIN_TOKEN = 'synthetic-admin-token';
-
-/** Free a moment ago, which is good enough for a test in a container of its own. */
-export async function freePort(): Promise<number> {
-  const server = createServer().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, 'close');
-  return port;
-}
 
 export interface MarkerServer {
   /** Its MCP endpoint. */
@@ -39,27 +28,30 @@ export async function startMarker({
   serverId: string;
   auth: boolean;
 }): Promise<MarkerServer> {
-  const port = await freePort();
   const child = spawn(process.execPath, [MARKER_SERVER], {
     env: {
-      PORT: String(port),
+      // The system gives it one that nobody else can take, and it says which.
+      PORT: '0',
       MARKER_SERVER_ID: serverId,
       MARKER_ADMIN_TOKEN: ADMIN_TOKEN,
       ...(auth && { MARKER_AUTH: '1' }),
     },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let port: string | undefined;
+  // What it says after that is read too, so that it never waits for a reader.
+  const lines = createInterface({ input: child.stderr });
+  await new Promise<void>((resolve, reject) => {
+    lines.on('line', (line) => {
+      port ??= / listening on (\d+)$/.exec(line)?.[1];
+      if (port !== undefined) resolve();
+    });
+    lines.once('close', () => {
+      reject(new Error('the marker server ended before it listened'));
+    });
   });
   const base = `http://127.0.0.1:${String(port)}`;
   const health = async () => (await (await fetch(`${base}/healthz`)).json()) as { calls: number };
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await health();
-      break;
-    } catch (error) {
-      if (attempt === 200) throw error;
-      await sleep(25);
-    }
-  }
   const administer = async (path: string, body: object) => {
     const headers = { 'content-type': 'application/json', 'x-admin-token': ADMIN_TOKEN };
     const response = await fetch(`${base}/admin/${path}`, {

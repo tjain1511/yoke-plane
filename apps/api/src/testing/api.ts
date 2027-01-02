@@ -141,8 +141,11 @@ export async function startTestApi(
     vendorFetch?: VendorFetch;
     /** Another process of the same installation: shares its database, clock and key. */
     replicaOf?: TestApi;
-    /** Any free one by default. */
-    port?: number;
+    /**
+     * Starts what the api has to know the address of, and what needs this database itself. Returns more of
+     * the environment.
+     */
+    prepare?: (shared: Pick<TestApi, 'db' | 'clock'>) => Promise<Partial<Record<keyof ApiConfig, string>>>;
   } = {},
 ): Promise<TestApi> {
   const { replicaOf } = options;
@@ -151,6 +154,7 @@ export async function startTestApi(
   const clock = replicaOf?.clock ?? new TestClock();
   const secretsKey = options.env?.YOKE_SECRETS_KEK ?? replicaOf?.secretsKey ?? testKey('test');
   const logs: string[] = [];
+  const prepared = await options.prepare?.({ db, clock });
   const config = loadConfig({
     DATABASE_URL: db.appUrl,
     YOKE_ENV: 'development',
@@ -162,6 +166,7 @@ export async function startTestApi(
     OIDC_CLIENT_ID: TEST_CLIENT.id,
     OIDC_CLIENT_SECRET: TEST_CLIENT.secret,
     ...options.env,
+    ...prepared,
     YOKE_SECRETS_KEK: secretsKey,
   });
   const routes: TestApi['routes'] = [];
@@ -184,7 +189,7 @@ export async function startTestApi(
     timings: { ...DEFAULT_TIMINGS, pollMs: 600_000, shutdownGraceMs: 200, ...options.timings },
   };
   const app = buildServer(deps, { onRoute: (route) => routes.push(route) });
-  await app.listen({ host: '127.0.0.1', port: options.port ?? 0 });
+  await app.listen({ host: '127.0.0.1', port: 0 });
   const url = `http://127.0.0.1:${String((app.server.address() as AddressInfo).port)}`;
 
   const post = async (browser: TestBrowser, sessionId: string, body: string) => {

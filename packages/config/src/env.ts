@@ -20,6 +20,8 @@ export function loadEnv<Schema extends z.ZodType>(
 }
 
 export const port = z.coerce.number().int().min(1).max(65535);
+/** Where a process listens. With 0 the system gives it a free one, which the log names. */
+export const listenPort = z.coerce.number().int().min(0).max(65535);
 
 /** Variables every service reads. */
 export const serviceEnv = z.object({

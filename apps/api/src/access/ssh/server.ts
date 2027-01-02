@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { createServer, type Server, type Socket } from 'node:net';
+import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
 import { Id, ProcessStart } from '@yoke/contracts';
 import {
   addSshConnection,
@@ -102,7 +102,8 @@ export class SshFront {
     const { HOST, YOKE_SSH_PORT } = this.#deps.config;
     this.#server.listen(YOKE_SSH_PORT, HOST);
     await once(this.#server, 'listening');
-    this.#log.info({ port: YOKE_SSH_PORT }, 'listening for SSH');
+    const { port } = this.#server.address() as AddressInfo;
+    this.#log.info({ port }, 'listening for SSH');
   }
 
   async close(): Promise<void> {

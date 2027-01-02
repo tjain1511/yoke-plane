@@ -2,6 +2,7 @@ import {
   connectorDefaults,
   connectorEnv,
   databaseEnv,
+  listenPort,
   loadEnv,
   machineEnv,
   port,
@@ -75,7 +76,7 @@ const ApiEnv = serviceEnv
       .refine((url) => /^ssh:\/\/[^/@]+$/.test(url), 'must be only a host and a port')
       .optional(),
     /** Where this process listens for SSH, when there is a `YOKE_SSH_URL`. */
-    YOKE_SSH_PORT: port.default(2222),
+    YOKE_SSH_PORT: listenPort.default(2222),
     /** Ends a terminal or port connection that carried nothing in either direction for this long. */
     YOKE_ACCESS_IDLE_TIMEOUT_SECONDS: seconds.default(1_800),
 
