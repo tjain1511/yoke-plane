@@ -35,6 +35,8 @@ test('what everything depends on needs the full set', () => {
     'e2e/gallery/Containerfile',
     '.github/workflows/ci.yml',
     'scripts/ci/map.json',
+    'vitest.config.ts',
+    'e2e/run.sh',
   ]) {
     const result = planFor([path]);
     assert.equal(result.tier, 'full', path);
@@ -69,6 +71,35 @@ test('either tier can be asked for', () => {
   assert.match(result.why.join(), /would be full/);
   const uses = workspaces.filter(({ name }) => name !== '@yoke/config');
   for (const { name } of uses) assert.ok(result.jobs.static.args.includes(name), name);
+  const because = planFor(['README.md'], { tier: 'full', because: 'the base branch says so' });
+  assert.deepEqual(because.why, ['the base branch says so']);
+});
+
+test('what decides about a change gets the full set, also when less was asked for', () => {
+  for (const path of [
+    'scripts/ci/plan.mjs',
+    'scripts/ci/no-skips.mjs',
+    '.github/actions/check/action.yml',
+    'vitest.integration.config.ts',
+    'e2e/vitest.config.ts',
+    'e2e/hosted.sh',
+  ]) {
+    assert.equal(planFor([path], { tier: 'affected' }).tier, 'full', path);
+  }
+});
+
+test('the programs of the vendors run for what they go through', () => {
+  const runs = (path) => planFor([path]).jobs.clis.run;
+  for (const path of [
+    'packages/harness-adapters/src/codex/adapter.ts',
+    'packages/harness-adapters/src/skills.live.test.ts',
+    'apps/runtime/src/turn-runner.ts',
+    'apps/sign-in/src/server.ts',
+  ]) {
+    assert.equal(runs(path), true, path);
+  }
+  assert.equal(runs('packages/harness-adapters/src/messages.test.ts'), false);
+  assert.equal(runs('apps/worker/src/loop.ts'), false);
 });
 
 test('a component reaches the web app and its pages, and no service', () => {
