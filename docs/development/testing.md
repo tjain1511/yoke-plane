@@ -26,6 +26,10 @@ Tests run in containers, the same way locally and in automation. Nothing require
 - **Cleanup test:** after any test that creates machines, the compute adapter's inventory for that test is empty.
 - Flaky tests are fixed or deleted, not retried.
 - A test waits for what it needs, never for a time. When the code under test measures time, the test controls that clock (`vi.useFakeTimers({ toFake: ['performance'] })`).
+- A fixed wait is right only where a test shows that **nothing** happens, or where the time itself is the subject, such as frames or the rhythm of keys. A busy computer cannot make such a test fail. Before it, the test waits for the state from which nothing may happen. In the browser scripts `settled(page)` (`e2e/gallery/settled.mjs`) waits until a page has come to rest.
+- A test server listens on port 0 and says where it is. Never look for a free port to use it later: another process can get it in between. What has to know an address in advance starts after the server, as the api does after the gateway in `startTestGateway`, or gets the address of a forwarder.
+- A credential that has to end is ended by the test (`vault.revoke`). One that lives for a second can end before its first use.
+- `resetSessions` may run while an api or a worker still finishes the work of the test before. It takes all its locks at once or none, so nobody waits for the other. Do not `truncate` in a test.
 - A component test file that opens pages imports them at its top. Pages load their code on demand, and on a busy machine that alone takes longer than a test may wait.
 - Test servers close through `teardownStep` (`packages/testing/src/teardown.ts`). A close that takes longer than 10 seconds prints the sockets and timers that are still open.
 - Test output uses a fixed, non-interactive reporter; some Compose providers attach a terminal.
@@ -33,11 +37,13 @@ Tests run in containers, the same way locally and in automation. Nothing require
 ## End-to-end tests
 
 - `e2e/src/scenarios/` holds the scenarios. Each creates its own sessions and ends them, and the files run in parallel. `e2e/src/governance/` runs alone after them, because it changes settings and members of the organization; it undoes what it changed. `e2e/src/afterwards/` checks what must hold when all are done: no open session, no live machine, nothing left on the worker.
+- `member` and `member2` are shared by files that run at the same time. A file that changes what **all** sessions of a person have, such as a git account or a skill that is on by default, uses a person of its own: `Browser.signInOwn`, with a name in `deploy/dex/config.yaml`. What belongs to the organization, such as the audit log, is read whole (`auditLog`), not only its newest page.
+- A scenario is for what only the real stack shows. A rule of the api that its integration tests prove needs none.
 - Actions go through the web address only, after signing in through the identity provider's form. Tests may read the database, over a connection that is read-only.
 - Limits are computed in `e2e/src/support/settings.ts` from the timers in `deploy/compose/e2e.yaml`. Do not write a duration into a test when it depends on a timer.
 - `receiver` stands for a system that subscribed to events (`e2e/src/fixtures/receiver.ts`). It keeps what it was sent. `e2e/src/support/programs.ts` signs and checks signatures by the documented rules instead of the product's own code.
 - `marker-http` is an MCP server the product was not made for (`packages/testing/fixtures/marker-mcp.mjs`). It knows two accounts, one for each member, and its tool `whoami_marker` answers with the account that called.
-- `git-host` is a git host with an App, one person and a private repository (`e2e/src/fixtures/git-host.ts`). The browser walk-through signs in there too. All its codes, tokens and secrets contain the text that the logs and the database are searched for.
+- `git-host` is a git host with an App, private repositories and two people, one for each scenario file that connects an account (`e2e/src/fixtures/git-host.ts`). The browser walk-through signs in there too. All its codes, tokens and secrets contain the text that the logs and the database are searched for.
 - `web-nginx` is the web server of the production image with its real configuration (`deploy/containers/web.conf.template`), without the app. `web-address.e2e.ts` checks that it and the development server forward `/hooks/` and `/mcp/` to the api.
 - To see which machines really exist, the worker answers `GET /debug/machines` on its health port. It is off when `NODE_ENV` is `production`.
 - The browser walk-through checks what only a page can show. Rules of the API belong into a scenario, which is faster and says more when it fails.

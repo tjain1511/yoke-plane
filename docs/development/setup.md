@@ -20,7 +20,7 @@ podman compose down             # stop; keeps the database
 | Identity provider (Dex) | http://127.0.0.1:5556/dex |
 | PostgreSQL | 127.0.0.1:5433 |
 
-Development-only accounts: `admin@example.test`, `member@example.test`, `member2@example.test` and `viewer@example.test`, all with the password `password`.
+Development-only accounts: `admin@example.test`, `member@example.test`, `member2@example.test` and `viewer@example.test`, all with the password `password`. The others in `deploy/dex/config.yaml` belong to end-to-end tests and to no organization.
 
 No configuration is required. To override a default, copy [.env.example](../../.env.example) to `.env`.
 
