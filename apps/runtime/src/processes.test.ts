@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
@@ -43,17 +44,23 @@ it('shows the command and not the shell around it', () => {
 describe.runIf(process.platform === 'linux')('what a harness left running', () => {
   it('is a group of processes, with its ports, its directory and when it began', async () => {
     const workdir = place();
-    const serve = `require('node:net').createServer().listen(18474, '127.0.0.1')`;
+    const serve = `require('node:net').createServer().listen(0, '127.0.0.1')`;
     start(`node -e "${serve}"; true`, workdir);
     start('sleep 60; true', place());
     const processes = new AgentProcesses(workdir, 0);
-    await expect.poll(async () => (await processes.list())[0]?.ports, { timeout: 15_000 }).toEqual([18474]);
+    await expect
+      .poll(async () => (await processes.list())[0]?.ports, { timeout: 15_000 })
+      .toEqual([expect.any(Number)]);
     const [found, ...others] = await processes.list();
     expect(others).toEqual([]);
+    // It is the one of that server: somebody answers there.
+    const client = connect(found?.ports[0] ?? 0, '127.0.0.1');
+    await once(client, 'connect');
+    client.destroy();
     expect(found).toMatchObject({ cwd: process.cwd(), command: `node -e "${serve}"; true` });
     expect(found?.memoryBytes).toBeGreaterThan(1_000_000);
     expect(Math.abs(Date.parse(found?.startedAt ?? '') - Date.now())).toBeLessThan(20_000);
-  });
+  }, 20_000);
 
   it('says whether it hangs on a harness that runs', async () => {
     const workdir = place();

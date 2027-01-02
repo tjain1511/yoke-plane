@@ -33,6 +33,10 @@ it('reads what a loopback connection can reach', () => {
   ]);
 });
 
+/**
+ * This one and the next belong to this file alone. They cannot be left to the system: those that it gives out are
+ * not reported.
+ */
 const PORT = 18_473;
 const SERVE = `require('node:net').createServer().listen(${String(PORT)}, '127.0.0.1', () => console.log('up'))`;
 
