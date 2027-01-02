@@ -82,14 +82,16 @@ export const SelectItem = forwardRef<ComponentRef<typeof RadixSelect.Item>, Sele
     return (
       <RadixSelect.Item
         ref={ref}
-        {...(description && { 'aria-describedby': id })}
+        // Without a label of its own, the name is what is in the item and not hidden: the text.
+        {...(description && { 'aria-describedby': id, 'aria-labelledby': undefined })}
         className={cn(menuItemClassName, 'pr-8', className)}
         {...props}
       >
         {description ? (
           <span className="grid min-w-0 gap-0.5">
             <RadixSelect.ItemText>{children}</RadixSelect.ItemText>
-            <span id={id} className="text-xs text-muted-foreground first-letter:uppercase">
+            {/* Read as the description only, not as a part of the name too. */}
+            <span id={id} aria-hidden className="text-xs text-muted-foreground first-letter:uppercase">
               {description}
             </span>
           </span>

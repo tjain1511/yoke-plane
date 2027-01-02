@@ -114,7 +114,6 @@ export function PickerList({ label, options, value, onSelect, searchFrom = 8 }: 
             key={option.value}
             id={idOf(option)}
             role="option"
-            aria-labelledby={`${idOf(option)}-label`}
             {...((option.problem ?? option.description) && {
               'aria-describedby': `${idOf(option)}-description`,
             })}
@@ -131,12 +130,12 @@ export function PickerList({ label, options, value, onSelect, searchFrom = 8 }: 
             }}
           >
             <span className="grid min-w-0 gap-0.5">
-              <span id={`${idOf(option)}-label`} className="wrap-anywhere">
-                {option.label}
-              </span>
+              <span className="wrap-anywhere">{option.label}</span>
               {(option.problem ?? option.description) && (
                 <span
                   id={`${idOf(option)}-description`}
+                  // Read as the description only, not as a part of the name too.
+                  aria-hidden
                   className="text-xs text-muted-foreground first-letter:uppercase"
                 >
                   {option.problem ?? option.description}
