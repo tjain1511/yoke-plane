@@ -197,6 +197,12 @@ describe('findSkills and readSkill', () => {
     });
   });
 
+  it('takes none with a wrong name when its files are wrong too', () => {
+    const files = { 'a/SKILL.md': markdown('Not A Name'), 'a/run': 'x\0' };
+    expect(read(files)[0]).toMatchObject({
+      ...{ addable: false, content: null, problem: expect.stringMatching(/^run is neither text/) as unknown },
+    });
+  });
 });
 
 describe('who may do what', () => {
