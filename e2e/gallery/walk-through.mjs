@@ -1360,7 +1360,9 @@ async function navigation(page) {
     .getByRole('link', { name: 'Walk-through' })
     .waitFor();
   await page.reload();
-  await pinned.getByRole('link', { name: 'Straight to the point' }).waitFor();
+  const opened = (await pinned.getByRole('link', { name: 'Straight to the point' }).getAttribute('href'))
+    .split('/')
+    .at(-1);
 
   await page.keyboard.press('Control+K');
   const search = page.getByRole('combobox', { name: 'Search' });
@@ -1368,9 +1370,6 @@ async function navigation(page) {
   await page.getByRole('option', { name: /^Straight to the point/ }).waitFor();
   await look(page, 'm12-real-search');
   // Once it was open for a second, the server knows that they have seen it.
-  const opened = (await pinned.getByRole('link', { name: 'Straight to the point' }).getAttribute('href'))
-    .split('/')
-    .at(-1);
   const seen = page.waitForResponse((response) => response.url().endsWith(`/${opened}/seen`));
   await search.press('Enter');
   await page.getByRole('heading', { level: 1, name: 'Straight to the point' }).waitFor();
