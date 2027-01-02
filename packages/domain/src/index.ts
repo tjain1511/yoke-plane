@@ -11,6 +11,7 @@ export * from './desktop.ts';
 export * from './event-delivery.ts';
 export * from './files.ts';
 export * from './git.ts';
+export * from './github-token.ts';
 export * from './harness-connectors.ts';
 export * from './id.ts';
 export * from './images.ts';

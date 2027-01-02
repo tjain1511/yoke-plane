@@ -11,6 +11,7 @@ import {
   RepositoryAccess,
   RepositoryServers,
   type ResolvedSetting,
+  SecretAvailability,
   SETTING_VALUES,
   type SettingCap,
   type SettingChange,
@@ -703,6 +704,15 @@ export const SETTINGS: SettingRegistry = {
     narrows: false,
     timing: 'next_action',
   },
+  'git.machineToken': {
+    ...git,
+    title: 'GITHUB_TOKEN on machines',
+    description:
+      'Whether sessions get GITHUB_TOKEN and GH_TOKEN from the GitHub connection of their owner, for gh, private packages and scripts. The token can do what the connection may do for that person, which can be more than the repositories of the session. It is left out where Repositories that a session reaches was set to selected, or where the owners of repositories are limited.',
+    type: 'boolean',
+    default: true,
+    scopes: DOWN_TO_USER,
+  },
   'git.branchPerSession': {
     ...gitWork,
     title: 'A branch for each session',
@@ -771,6 +781,21 @@ export const SETTINGS: SettingRegistry = {
     options: WhenUnavailable.options,
     default: 'as_set',
     scopes: DOWN_TO_PROJECT,
+  },
+  'secrets.availability': {
+    title: 'Where connections are available',
+    description:
+      'Whether the values of connections are on the whole machine of a session, with its terminal, SSH, editors and what runs in the background (machine), or only in what the agent runs during a turn (turn). Everybody who may use the machine can read what is there.',
+    schemaVersion: 1,
+    type: 'choice',
+    options: SecretAvailability.options,
+    cappedToLast: true,
+    default: 'machine',
+    scopes: DOWN_TO_USER,
+    lockable: true,
+    capKind: 'choices',
+    narrows: false,
+    timing: 'next_action',
   },
   'connections.maxCredentialSeconds': {
     ...limit,

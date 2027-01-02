@@ -5,6 +5,7 @@ import {
   type EditableSettingScope,
   GitHostKind,
   RepositoryAccess,
+  SecretAvailability,
   type Invitation,
   type HarnessKind,
   type Me,
@@ -336,6 +337,14 @@ const REGISTRY: Record<SettingKey, Described> = {
       ...{ scopes: TO_PROJECT, timing: 'next_action' },
     },
   ),
+  'secrets.availability': described(
+    'Where connections are available',
+    'Whether the values of connections are on the whole machine of a session, with its terminal, SSH, editors and what runs in the background (machine), or only in what the agent runs during a turn (turn). Everybody who may use the machine can read what is there.',
+    {
+      ...{ type: 'choice', options: SecretAvailability.options, default: 'machine', lockable: true },
+      ...{ scopes: TO_USER, capKind: 'choices', timing: 'next_action' },
+    },
+  ),
   'connections.maxCredentialSeconds': described(
     'Longest life of temporary credentials',
     'Keys of AWS and tokens of Vault that sessions get end after this at the latest. Keys that AWS gave out cannot be called back, so this is how long one works that was taken from a machine.',
@@ -377,6 +386,11 @@ const REGISTRY: Record<SettingKey, Described> = {
       default: 'selected',
       capKind: 'choices',
     },
+  ),
+  'git.machineToken': described(
+    'GITHUB_TOKEN on machines',
+    'Whether sessions get GITHUB_TOKEN and GH_TOKEN from the GitHub connection of their owner, for gh, private packages and scripts. The token can do what the connection may do for that person, which can be more than the repositories of the session. It is left out where Repositories that a session reaches was set to selected, or where the owners of repositories are limited.',
+    { ...access, scopes: TO_USER },
   ),
   'git.branchPerSession': described(
     'A branch for each session',

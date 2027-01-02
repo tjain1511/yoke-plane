@@ -373,6 +373,10 @@ export const deliveredVariables = (delivery: SecretDelivery): Record<string, str
       ? VAULT_VARIABLES
       : {};
 
+/** Where the values of a session are on its machine: only in its turns, or everywhere on it. */
+export const SecretAvailability = z.enum(['turn', 'machine']);
+export type SecretAvailability = z.infer<typeof SecretAvailability>;
+
 /** `always` counts for every session of the scope. `optional` only where a session chooses it. */
 export const SecretBindingMode = z.enum(['always', 'optional']);
 export type SecretBindingMode = z.infer<typeof SecretBindingMode>;

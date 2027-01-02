@@ -8,7 +8,7 @@ import { ModelId, ReasoningEffort } from './models.ts';
 import { PermissionMode } from './modes.ts';
 import { MAX_PLUGIN_BYTES, PluginSourceKind } from './plugins.ts';
 import { MAX_SKILL_BYTES, SkillSourceKind } from './skills.ts';
-import { ConnectionKind } from './secret-sources.ts';
+import { ConnectionKind, SecretAvailability } from './secret-sources.ts';
 import { PreviewNetwork } from './preview-network.ts';
 import { MAX_ARTIFACT_BYTES, MAX_DOWNLOAD_BYTES, MAX_VIEW_BYTES } from './workspace.ts';
 
@@ -157,6 +157,7 @@ export const SETTING_VALUES = {
   'git.allowPublicUrls': z.boolean(),
   'git.allowedOwners': z.array(GitOwner).max(100).refine(unique, TWICE),
   'git.repositoryAccess': RepositoryAccess,
+  'git.machineToken': z.boolean(),
   'git.branchPerSession': z.boolean(),
   'git.branchPattern': BranchPattern,
   'git.commitName': CommitName.nullable(),
@@ -168,6 +169,7 @@ export const SETTING_VALUES = {
     .max(ConnectionKind.options.length)
     .refine(unique, TWICE),
   'connections.whenUnavailable': WhenUnavailable,
+  'secrets.availability': SecretAvailability,
   'connections.maxCredentialSeconds': z.number().int().min(900).max(43_200),
   'chat.images.enabled': z.boolean(),
   'chat.images.maxBytes': z.number().int().min(1024).max(MAX_IMAGE_BYTES),
