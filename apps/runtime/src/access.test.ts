@@ -352,15 +352,17 @@ describe('a port', () => {
       const script = `require('node:net').createServer((s) => s.end('reached')).listen(${String(port)}, '127.0.0.1', () => console.log('up'))`;
       const child = spawn(process.execPath, ['-e', script], { argv0, stdio: ['ignore', 'pipe', 'inherit'] });
       cleanups.push(async () => {
+        if (child.signalCode !== null) return;
         const exited = once(child, 'exit');
         child.kill();
         await exited;
       });
       await once(child.stdout, 'data');
+      return child;
     };
     await serve(firefox, 'firefox');
     await serve(controller, '/opt/yoke/desktop/agent-browser');
-    await serve(app, 'app');
+    const program = await serve(app, 'app');
     const desktop: Partial<Desktop> = {
       browserState: undefined,
       onBrowserChange: () => undefined,
@@ -387,6 +389,13 @@ describe('a port', () => {
     await until(() => reported().includes(app), 'the report');
     expect(reported()).not.toContain(firefox);
     expect(reported()).not.toContain(controller);
+
+    program.kill();
+    const last = () =>
+      plane.received
+        .flatMap(({ frame }) => (frame.type === 'machine.report' ? [frame.listening] : []))
+        .at(-1);
+    await until(() => last()?.length === 0, 'the report that it is gone', 15_000);
   });
 
   it('says so when nothing listens', async () => {
