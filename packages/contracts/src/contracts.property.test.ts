@@ -6,7 +6,9 @@ import { arbitraryOf, fc, runs } from './testing/index.ts';
 /** Read from an address, where everything is text. What they become is never sent on. */
 const ADDRESSES = ['AccessStreamQuery', 'GitRepositoryQuery', 'OpenPreviewQuery'];
 
-const schemas = Object.entries(contracts).flatMap(([name, value]): [string, z.ZodType][] =>
+// Not by their types: together they would take as much memory to check as the rest of the package.
+const exported: object = contracts;
+const schemas = Object.entries(exported).flatMap(([name, value]: [string, unknown]): [string, z.ZodType][] =>
   value instanceof z.ZodType && !ADDRESSES.includes(name) ? [[name, value]] : [],
 );
 
