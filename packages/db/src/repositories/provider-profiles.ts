@@ -18,6 +18,7 @@ export interface ProviderProfile {
   id: string;
   kind: ComputeKind;
   name: string;
+  note: string | null;
   projectId: string | null;
   disabled: boolean;
   /** Deleted, also while its provider is still being cleaned up. */
@@ -46,6 +47,7 @@ const select = (trx: Trx, tenant: TenantScope) =>
       'p.id',
       'p.kind',
       'p.name',
+      'p.note',
       'p.project_id as projectId',
       'p.current_version as currentVersion',
       'v.id as versionId',
@@ -148,7 +150,7 @@ export async function lockProviderProfile(trx: Trx, tenant: TenantScope, profile
 export async function createProviderProfile(
   trx: Trx,
   tenant: TenantScope,
-  input: { kind: ComputeKind; name: string; now: Date },
+  input: { kind: ComputeKind; name: string; note?: string | null; now: Date },
 ): Promise<Result<{ id: string }, 'name_taken'>> {
   const row = await trx
     .insertInto('provider_profiles')
@@ -157,6 +159,7 @@ export async function createProviderProfile(
       organization_id: tenant.organizationId,
       kind: input.kind,
       name: input.name,
+      note: input.note ?? null,
       created_at: input.now,
       disabled_at: input.now,
     })
@@ -193,6 +196,22 @@ export async function renameProviderProfile(
       return err('name_taken');
     throw error;
   }
+}
+
+/** Null removes the note. Lock the profile first. */
+export async function setProviderProfileNote(
+  trx: Trx,
+  tenant: TenantScope,
+  { profileId, note }: { profileId: string; note: string | null },
+): Promise<void> {
+  await trx
+    .updateTable('provider_profiles')
+    .set({ note })
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', profileId)
+    .where('removing_at', 'is', null)
+    .where('removed_at', 'is', null)
+    .execute();
 }
 
 const UNIQUE_VIOLATION = '23505';

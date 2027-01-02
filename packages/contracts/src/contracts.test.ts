@@ -7,6 +7,7 @@ import {
   ModelId,
   CreateProviderProfile,
   PostMessage,
+  PROVIDER_NOTE_LIMIT,
   RuntimeFrame,
   SessionEvent,
   sessionState,
@@ -26,6 +27,25 @@ describe('contracts', () => {
     }
     for (const input of [{}, { name: 'a', kind: 'local' }, { name: 'a', config: {} }]) {
       expect(UpdateProviderProfile.safeParse(input).success).toBe(false);
+    }
+  });
+
+  it('takes a note on a provider profile as one short line of text', () => {
+    const noteOf = (note: unknown) => [
+      UpdateProviderProfile.safeParse({ note }),
+      CreateProviderProfile.safeParse({ kind: 'local', name: 'a', note }),
+    ];
+    for (const [note, kept] of [
+      [' For heavy\r\n\tbuilds \u0000', 'For heavy builds'],
+      ['<b>not markup</b>', '<b>not markup</b>'],
+      [`${'x'.repeat(PROVIDER_NOTE_LIMIT)}  `, 'x'.repeat(PROVIDER_NOTE_LIMIT)],
+      ['  ', ''],
+      [null, null],
+    ]) {
+      for (const { data } of noteOf(note)) expect(data?.note).toBe(kept);
+    }
+    for (const note of ['x'.repeat(PROVIDER_NOTE_LIMIT + 1), 1]) {
+      for (const { success } of noteOf(note)) expect(success).toBe(false);
     }
   });
 

@@ -25,7 +25,7 @@ interface ChangeProps {
   onClose: () => void;
 }
 
-const NAME_LIMIT = UpdateProviderProfile.shape.name.maxLength ?? undefined;
+const NAME_LIMIT = UpdateProviderProfile.shape.name.unwrap().maxLength ?? undefined;
 
 export function RenameProviderDialog({ profile, onClose }: ChangeProps) {
   const { slug } = useOrg();

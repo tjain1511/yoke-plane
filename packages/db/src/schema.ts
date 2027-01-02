@@ -181,6 +181,7 @@ export interface Database {
     project_id: string | null;
     kind: ComputeKind;
     name: string;
+    note: string | null;
     current_version: Generated<number>;
     created_at: Generated<Date>;
     disabled_at: Date | null;

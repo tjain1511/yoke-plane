@@ -38,7 +38,7 @@ All payloads are defined once as zod schemas in `packages/contracts` and used by
 | Turns | `POST /orgs/:org/sessions/:id/turns/:turnId/interrupt` `{ keepBackground? }`, `POST …/turns/:turnId/send-now`, `POST …/turns/:turnId/activities/stop`, `POST …/activities/:activityId/stop`, `POST …/activities/:activityId/messages` | M1, M11 |
 | Approvals | `GET /orgs/:org/sessions/:id/approvals`, `POST …/approvals/:id` `{ decision, remember?, answers? }`: `remember` is `session` or `always`, with `allow` and for an approval with `rememberable`; `answers` by the ID of the question, with `allow` and for an approval with `questions` | M1 |
 | Remote access | `GET|POST /orgs/:org/sessions/:id/access`, `GET|DELETE …/access/:grantId`, `GET …/access/:grantId/stream?ticket=…` (WebSocket). Browser only. `POST …/sessions/:id/pages`, `PATCH …/pages/:grantId`, `POST|DELETE …/sessions/:id/ssh`, `GET|POST /api/v1/me/ssh-keys`, `DELETE …/ssh-keys/:id`; see [below](#open-a-terminal-or-a-port) | M7, M15, M16 |
-| Providers | `GET|POST /orgs/:org/provider-profiles`, `PATCH …/:id` `{ name }` (a new name; 409 `conflict` when another profile has it, 404 for one that is removing), `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile). `GET /orgs/:org/provider-regions`: regions for a new profile with their measured distance from the platform, the nearest first | M2, M4 |
+| Providers | `GET|POST /orgs/:org/provider-profiles`, `PATCH …/:id` `{ name?, note? }` (409 `conflict` when another profile has the name, 404 for one that is removing; see [below](#describe-a-provider-profile)), `POST …/:id/validate`, `POST …/:id/versions`, `POST …/:id/enable`, `POST …/:id/disable`, `DELETE …/:id`, `POST …/:id/remove-now`; see [below](#delete-a-provider-profile). `GET /orgs/:org/provider-regions`: regions for a new profile with their measured distance from the platform, the nearest first | M2, M4 |
 | Harness accounts | `GET|POST /orgs/:org/harness-accounts`, `DELETE …/:id`, `…/:id/rotate` (a new credential); `…/harness-sign-ins` signs in with the vendor's own program | M2 |
 | Connectors | `GET|POST /orgs/:org/connectors`, `GET|PATCH|DELETE …/:id`, `…/:id/credential`, `POST …/:id/refresh`, `PUT …/:id/tool-rules`; `GET|PUT /orgs/:org/sessions/:id/connectors`. `PATCH` takes `displayName`, `status`, `credentialMode` and `policy`; the short `name` never changes | M3 |
 | Connector sign-in | `PUT …/connectors/:id/oauth` `{ client, scopes }` (admin), `POST …/connectors/:id/oauth/start` → `{ authorizationUrl, expiresAt }` (browser only), `GET /oauth/connectors/callback` (public; the state is the authority), `DELETE …/connectors/:id/credential` to sign out | M3 |
@@ -101,6 +101,12 @@ See [0027](decisions/0027-cost-budgets.md).
 ### Sign in to a connector
 
 The web app calls `POST …/oauth/start` and opens `authorizationUrl` in the same tab. When a sign-in cannot start, the answer is 422 `connector_sign_in_failed` with `details.reason`. The browser comes back to `/o/<org>/settings/connectors/<id>?signIn=success`, or with `signIn=denied` or `signIn=failed` and a `reason` (`ConnectorSignInProblem`). If it is not known who came back, it goes to `/` with the same query. `ConnectorView.oauth` has the state of the caller's sign-in: `signed_out`, `signed_in` or `sign_in_again`.
+
+### Describe a provider profile
+
+A profile has a `note`, or null: one line of plain text, at most 200 characters, that says what the provider is good for. `POST …/provider-profiles` takes it, and `PATCH …/provider-profiles/:id` with `{ "note": "…" }` changes it; null or an empty text removes it. Line breaks become spaces. It needs `provider.manage`, makes no version, leaves sessions alone and is in the audit log as `provider_profile.change_note` with the old and the new text.
+
+`machine` is read from the configuration of the current version: `region`, `instanceType`, and `vcpus`, `memoryMib` and `diskMib`, each with `min` (always there) and `max` (the most it can become). What the provider or the plan decides is missing, so a profile without sizes can have an empty `machine`. An EC2 profile names its type and its disk, not the processors and the memory of the type.
 
 ### Delete a provider profile
 

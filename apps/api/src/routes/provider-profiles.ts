@@ -1,4 +1,9 @@
-import { ComputeNotAllowedError, ComputeRejectedError, ComputeTimeoutError } from '@yoke/compute-adapters';
+import {
+  ComputeNotAllowedError,
+  ComputeRejectedError,
+  ComputeTimeoutError,
+  machineOutline,
+} from '@yoke/compute-adapters';
 import {
   AwsEc2ProviderConfig,
   AwsEc2ProviderCredentials,
@@ -42,6 +47,7 @@ import {
   type ProviderProfile,
   recordProfileCheck,
   renameProviderProfile,
+  setProviderProfileNote,
   shareCredentialWithEarlierVersions,
 } from '@yoke/db';
 import { decideRemoval, profileState, type RemovalBlocker, type RemovalFacts } from '@yoke/domain';
@@ -87,6 +93,8 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
     id: profile.id,
     kind: profile.kind,
     name: profile.name,
+    note: profile.note,
+    machine: machineOutline(profile.kind, profile.config),
     version: profile.version,
     projectId: profile.projectId,
     disabled: profile.disabled,
@@ -200,8 +208,9 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       requirePermission(call, 'provider.manage');
       const input = parse(CreateProviderProfile, call.request.body);
       const { kind, name } = input;
+      const note = noteOf(input.note);
       requireKind(kind);
-      const profile = await createProviderProfile(trx, ctx, { kind, name, now });
+      const profile = await createProviderProfile(trx, ctx, { kind, name, note, now });
       if (!profile.ok) throw nameTaken();
       const { id: profileId } = profile.value;
       const credentials = input.kind === 'local' ? undefined : input.credentials;
@@ -209,7 +218,10 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
         ? await putProviderCredentials(secrets, trx, ctx, { name, values: present(credentials) })
         : null;
       await addProviderProfileVersion(trx, ctx, { profileId, config: input.config, credentialSecretId, now });
-      await audit(call, 'create', profileId, { kind, name, credentials: credentials !== undefined });
+      await audit(call, 'create', profileId, {
+        ...{ kind, name, credentials: credentials !== undefined },
+        ...(note !== null && { note }),
+      });
       call.reply.code(201);
       return detailOf(call, profileId);
     }),
@@ -221,14 +233,18 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
       const { trx, ctx } = call;
       requirePermission(call, 'provider.manage');
       const profileId = profileIdOf(call);
-      const { name } = parse(UpdateProviderProfile, call.request.body);
+      const { name, note } = parse(UpdateProviderProfile, call.request.body);
       await lockProviderProfile(trx, ctx, profileId);
       const [profile] = await versionsOf(call, profileId);
       if (!profile) throw notFound('provider profile');
-      if (name !== profile.name) {
+      if (name !== undefined && name !== profile.name) {
         const renamed = await renameProviderProfile(trx, ctx, { profileId, name });
         if (!renamed.ok) throw nameTaken();
         await audit(call, 'rename', profileId, { from: profile.name, to: name });
+      }
+      if (note !== undefined && noteOf(note) !== profile.note) {
+        await setProviderProfileNote(trx, ctx, { profileId, note: noteOf(note) });
+        await audit(call, 'change_note', profileId, { from: profile.note, to: noteOf(note) });
       }
       return detailOf(call, profileId);
     }),
@@ -375,6 +391,9 @@ export function registerProviderProfileRoutes(app: FastifyInstance, tenant: Tena
     }),
   );
 }
+
+/** An empty one is none. */
+const noteOf = (note: string | null | undefined): string | null => (note === '' ? null : (note ?? null));
 
 const nameTaken = () => new ApiError('conflict', 'a provider profile with this name already exists');
 

@@ -1,3 +1,4 @@
+import type { MachineOutline } from '@yoke/contracts';
 import { z } from 'zod';
 import { MACHINE_SETTINGS } from '../machine-settings.ts';
 
@@ -15,3 +16,10 @@ export const RailwayConfig = z.strictObject({
   ...MACHINE_SETTINGS,
 });
 export type RailwayConfig = z.output<typeof RailwayConfig>;
+
+/** What is not set comes from the plan. The disk cannot be chosen. */
+export const railwayOutline = ({ region, cpu, memoryMib }: RailwayConfig): MachineOutline => ({
+  region,
+  vcpus: { min: cpu, max: cpu },
+  memoryMib: { min: memoryMib, max: memoryMib },
+});
