@@ -1,4 +1,4 @@
-/* global document, performance, MutationObserver, setTimeout */
+/* global CSSStyleSheet, document, performance, MutationObserver, setTimeout */
 
 /** Without a change for this long, a page has come to rest. Longer than any pause between two steps of ours. */
 const QUIET_MS = 300;
@@ -38,4 +38,23 @@ export async function settled(page, limitMs = 5_000) {
     },
     { quietMs: QUIET_MS, limitMs },
   );
+}
+
+/**
+ * Checks a page while nothing can fade. A message that goes by itself may begin to leave at any moment, also after
+ * the page came to rest, and is hard to read for as long as that takes. Here it is gone at once.
+ */
+export async function withoutMotion(page, check) {
+  await page.evaluate(() => {
+    const still = new CSSStyleSheet();
+    still.replaceSync(
+      '*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important }',
+    );
+    document.adoptedStyleSheets.push(still);
+  });
+  try {
+    return await check();
+  } finally {
+    await page.evaluate(() => void document.adoptedStyleSheets.pop());
+  }
 }

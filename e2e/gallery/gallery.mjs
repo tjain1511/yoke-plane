@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
-import { settled } from './settled.mjs';
+import { settled, withoutMotion } from './settled.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/gallery';
@@ -23,7 +23,9 @@ const problems = [];
 
 /** `scope` limits the check to an overlay: the page behind it is hidden and inert on purpose. */
 async function checkAxe(page, where, scope = 'html') {
-  const violations = await page.evaluate(async (scope) => (await axe.run(scope)).violations, scope);
+  const violations = await withoutMotion(page, () =>
+    page.evaluate(async (scope) => (await axe.run(scope)).violations, scope),
+  );
   for (const { id, nodes } of violations) {
     for (const node of nodes) problems.push(`${where}: ${id}: ${node.html}\n    ${node.failureSummary}`);
   }

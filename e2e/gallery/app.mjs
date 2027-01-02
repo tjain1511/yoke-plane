@@ -13,7 +13,7 @@ import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
 import { measureFrames } from './frames.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
-import { settled } from './settled.mjs';
+import { settled, withoutMotion } from './settled.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/app';
@@ -3149,10 +3149,12 @@ async function check(
       for (const control of small) problems.push(`${where}: ${control}`);
     }
     await page.addScriptTag({ path: AXE_PATH });
-    const violations = await page.evaluate(
-      // Its messages to frames without an origin are errors for the browser. Frames are looked at below.
-      async (scope) => (await axe.run(scope, { iframes: false })).violations,
-      scope ?? 'html',
+    const violations = await withoutMotion(page, () =>
+      page.evaluate(
+        // Its messages to frames without an origin are errors for the browser. Frames are looked at below.
+        async (scope) => (await axe.run(scope, { iframes: false })).violations,
+        scope ?? 'html',
+      ),
     );
     for (const { id, nodes } of violations) {
       for (const node of nodes) problems.push(`${where}: ${id}: ${node.html}\n    ${node.failureSummary}`);

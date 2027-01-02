@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
-import { settled } from './settled.mjs';
+import { settled, withoutMotion } from './settled.mjs';
 
 export const WEB_URL = process.env.WEB_URL ?? 'http://127.0.0.1:5173';
 const OUT = '/tmp/walk-through';
@@ -94,11 +94,13 @@ export async function look(page, name, scope = 'html', ignored = []) {
   await settled(page);
   // Not as a script tag, which the policy of a page may forbid.
   await page.evaluate(AXE);
-  const violations = await page.evaluate(
-    async ({ scope, rules }) =>
-      // Without what is in frames: those are pages of an agent, which nothing of ours gets into.
-      (await axe.run(scope, { rules, iframes: false })).violations,
-    { scope, rules: Object.fromEntries(ignored.map((rule) => [rule, { enabled: false }])) },
+  const violations = await withoutMotion(page, () =>
+    page.evaluate(
+      async ({ scope, rules }) =>
+        // Without what is in frames: those are pages of an agent, which nothing of ours gets into.
+        (await axe.run(scope, { rules, iframes: false })).violations,
+      { scope, rules: Object.fromEntries(ignored.map((rule) => [rule, { enabled: false }])) },
+    ),
   );
   for (const { id, nodes } of violations) {
     for (const node of nodes) problems.push(`${name}: ${id}: ${node.html}\n    ${node.failureSummary}`);
