@@ -150,6 +150,12 @@ describe('resolution', () => {
     expect(resolved(connectors, platform, allows)).toMatchObject({ value: 'deny', capped: true });
   });
 
+  it('has a value also when a later cap above leaves nothing of the one below', () => {
+    const platform = layer('platform', { [EFFECT]: { cap: ['ask', 'allow'] } });
+    const organization = layer('organization', { [EFFECT]: { cap: ['deny'] } });
+    expect(resolved(EFFECT, platform, organization)).toMatchObject({ value: 'ask', cap: ['ask'] });
+  });
+
   it('falls back to the nearest one where the default allows the most', () => {
     const organization = layer('organization', { [EFFECT]: { cap: ['ask', 'deny'] } });
     const allow = layer('project', { [EFFECT]: { value: 'allow' } });

@@ -1055,10 +1055,17 @@ function boundOf(definition: SettingDefinition, value: unknown): SettingCap | un
   return value;
 }
 
-function tighter(cap: SettingCap | undefined, next: SettingCap): SettingCap {
+/** Never empty: a setting always has a value. */
+function tighter(
+  { options = [] }: SettingDefinition,
+  cap: SettingCap | undefined,
+  next: SettingCap,
+): SettingCap {
   if (typeof cap === 'number' && typeof next === 'number') return Math.min(cap, next);
-  if (isWords(cap) && isWords(next)) return cap.filter((option) => next.includes(option));
-  return next;
+  if (!isWords(cap) || !isWords(next)) return next;
+  const both = cap.filter((option) => next.includes(option));
+  // The broader one came later and leaves nothing of the other. It counts, and its strictest choice comes nearest.
+  return both.length > 0 ? both : options.filter((option) => cap.includes(option)).slice(0, 1);
 }
 
 /** Walks from the platform down. A lock or a cap binds every scope below it, never its own. */
@@ -1085,7 +1092,7 @@ function resolveOne(
       }
     }
     if (entry.cap !== undefined && definition.capKind && !lockedBy) {
-      const next = tighter(cap, entry.cap);
+      const next = tighter(definition, cap, entry.cap);
       if (JSON.stringify(next) !== JSON.stringify(cap)) cappedBy = scope;
       cap = next;
     }
