@@ -24,6 +24,8 @@ describe.skipIf(!TEST_VPN_SERVER)('a greeting to a WireGuard server', () => {
 
   beforeAll(async () => {
     await server(`
+      # From a run before, when the server was kept.
+      ip link delete wg-greet 2>/dev/null
       set -e
       ip link add wg-greet type wireguard
       echo '${own.privateKey}' > /tmp/greet-key && echo '${shared}' > /tmp/greet-shared
