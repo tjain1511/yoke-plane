@@ -188,7 +188,7 @@ it('starts the machine all the same when it cannot join, and says why', async ()
   ]);
 
   const unable = new Machines().harness(acme, { able: false });
-  await resetSessions(db.owner).catch(() => undefined);
+  await resetSessions(db.owner);
   const other = await unable.runningSession();
   expect(await networksOf(unable, other.sessionId)).toMatchObject([
     { state: 'failed', problem: expect.stringContaining('compute provider') as string },

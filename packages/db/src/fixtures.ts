@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { type RawBuilder, sql } from 'kysely';
 import type { Db } from './client.ts';
 import {
@@ -530,7 +531,34 @@ export async function dumpDatabase(owner: Db): Promise<Record<string, string[]>>
   return dumpTables(owner, rows);
 }
 
-/** Removes every session, job and audit entry, so that tests sharing a database do not see each other's. */
+/**
+ * Removes every session, job and audit entry, so that tests sharing a database do not see each other's.
+ *
+ * An api or a worker may still finish what the test before asked for. `truncate` locks one table after the
+ * other, as their transactions do in another order, and that is a deadlock. So this takes all the locks or
+ * none: while somebody uses one of the tables it holds nothing, and tries again when they had time to go on.
+ */
 export async function resetSessions(owner: Db): Promise<void> {
-  await sql`truncate sessions, jobs, audit_log cascade`.execute(owner);
+  const { rows } = await sql<{ name: string }>`
+    with recursive emptied (id) as (
+      select unnest(array['sessions', 'jobs', 'audit_log']::regclass[])::oid
+      union
+      select conrelid from pg_constraint join emptied on confrelid = emptied.id where contype = 'f'
+    )
+    select id::regclass::text as name from emptied`.execute(owner);
+  const tables = sql.join(rows.map(({ name }) => sql.table(name)));
+  const deadline = performance.now() + 10_000;
+  for (;;) {
+    try {
+      await owner.transaction().execute(async (trx) => {
+        await sql`lock table ${tables} in access exclusive mode nowait`.execute(trx);
+        await sql`truncate sessions, jobs, audit_log cascade`.execute(trx);
+      });
+      return;
+    } catch (error) {
+      const isInUse = (error as { code?: string }).code === '55P03';
+      if (!isInUse || performance.now() > deadline) throw error;
+    }
+    await sleep(5);
+  }
 }
