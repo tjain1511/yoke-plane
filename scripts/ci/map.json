@@ -142,6 +142,7 @@
     "apps/api/src/routes/session-move": { "e2e": ["move"] },
     "apps/api/src/session-machine": { "e2e": ["wake"] },
     "apps/api/src/session-clear": { "e2e": ["clear"] },
+    "apps/api/src/compaction": { "e2e": ["compaction"], "steps": ["chat"] },
     "apps/api/src/session-deletion": { "e2e": ["delete"] },
     "apps/api/src/routes/session-deletion": { "e2e": ["delete"] },
     "apps/api/src/routes/session-repository": { "e2e": ["repositories"] },

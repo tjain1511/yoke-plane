@@ -95,7 +95,8 @@ Read the diff for the trigger, then do the check. Every row comes from something
 - `git-host` is a git host with an App, private repositories and two people, one for each scenario file that connects an account (`e2e/src/fixtures/git-host.ts`). The browser walk-through signs in there too. All its codes, tokens and secrets contain the text that the logs and the database are searched for.
 - `web-nginx` is the web server of the production image with its real configuration (`deploy/containers/web.conf.template`), without the app. `web-address.e2e.ts` checks that it and the development server forward `/hooks/` and `/mcp/` to the api.
 - To see which machines really exist, the worker answers `GET /debug/machines` on its health port. It is off when `NODE_ENV` is `production`.
-- The browser walk-through checks what only a page can show. Rules of the API belong into a scenario, which is faster and says more when it fails.
+- A scenario that does something to all sessions of a person, or counts them, has somebody of its own: `join` in `e2e/src/support/people.ts` invites one of those in `deploy/dex/config.yaml`. Two files that share a person can disturb each other, because files run in parallel.
+- The browser walk-through checks what only a page can show. In `recent-features.mjs`, four people do their steps at the same time after the step `chat`; when one of them breaks, the others go on, the report names the step, and the picture is `failed-<person>.png`. Rules of the API belong into a scenario, which is faster and says more when it fails.
 
 ## The chat after a reload
 

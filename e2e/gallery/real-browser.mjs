@@ -59,9 +59,10 @@ export async function open(browser, user, options = {}) {
     if (expecting.get(page)?.(message)) return;
     // Being signed out, and a session that someone may not see, are answers of the api.
     // Pictures of what is drawn with WebGL are slow, which it says too.
+    // The terminal says when it drew slowly, which a busy computer makes it do.
     // The client of the desktop reads its canvas when the size changes, about which there is advice.
     const expected =
-      /status of (401|404)|GPU stall due to ReadPixels|^Canvas2D: Multiple readback operations using getImageData are faster/.test(
+      /status of (401|404)|GPU stall due to ReadPixels|^task queue exceeded allotted deadline|^Canvas2D: Multiple readback operations using getImageData are faster/.test(
         message.text(),
       );
     if (['error', 'warning'].includes(message.type()) && !expected) {
@@ -212,6 +213,26 @@ export async function addMarkerConnector(page, { access, token, picture }) {
   await button(page, 'Refresh tools').click();
   await page.getByRole('heading', { name: 'Marker is ready' }).waitFor();
 }
+
+/** Asks the api as the person who is signed in, for what no page is about here. */
+export const call = (page, method, path, body) =>
+  page.evaluate(
+    async ([method, path, body]) => {
+      const { csrfToken } = await (await fetch('/api/v1/me')).json();
+      const response = await fetch(`/api/v1/orgs/acme${path}`, {
+        method,
+        headers: {
+          'content-type': 'application/json',
+          'x-csrf-token': csrfToken,
+          'idempotency-key': globalThis.crypto.randomUUID(),
+        },
+        ...(body && { body: JSON.stringify(body) }),
+      });
+      if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+      return response.status === 204 ? null : response.json();
+    },
+    [method, path, body],
+  );
 
 /** Everything the conversation shows, without what counts down or animates. */
 export const shown = async (page) => (await log(page).innerText()).replace(/\s+/g, ' ').trim();

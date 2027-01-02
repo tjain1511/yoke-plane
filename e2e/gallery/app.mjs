@@ -12,6 +12,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
 import { measureFrames } from './frames.mjs';
+import { recentPages } from './recent-pages.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
 import { settled, withoutMotion } from './settled.mjs';
 
@@ -265,6 +266,7 @@ const openRows = {
 
 const PAGES = [
   openRows,
+  ...recentPages({ chat, demoId }),
   {
     name: 'signed-out',
     mobile: true,

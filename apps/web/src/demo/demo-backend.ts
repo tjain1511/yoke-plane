@@ -129,7 +129,7 @@ export function createDemoBackend(
   const conversations = new Map<string, Conversation>();
   const pinned = new Set<string>([data.SESSION_IDS.expiring]);
   const unread = new Set<string>([data.SESSION_IDS.failed]);
-  const unlisted = new Set<string>([data.SESSION_IDS.cleared]);
+  const unlisted = new Set<string>([data.SESSION_IDS.cleared, data.SESSION_IDS.compacted]);
   if (video) {
     for (const { session, events } of videoScenes(now)) {
       conversations.set(session.id, conversation(session, events));
@@ -749,8 +749,11 @@ export function createDemoBackend(
       git.route(method, path, url, body);
     if (answer) return answer;
     if (resource === 'audit') return page(data.audit(now));
-    // The machines of the demo are gone at once.
-    if (resource === 'session-deletions') return json({ deleting: 0, delayed: 0 });
+    // The machines of the demo are gone at once, except for a picture of the wait.
+    if (resource === 'session-deletions') {
+      const wait = sessionStorage.getItem('yoke-demo-deleting');
+      return json({ deleting: wait === null ? 0 : 2, delayed: wait === 'delayed' ? 1 : 0 });
+    }
     if (resource === 'sessions' && itemId === 'delete' && method === 'POST') {
       return deleteSessions(DeleteSessions.parse(body).sessionIds);
     }

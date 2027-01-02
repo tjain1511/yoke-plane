@@ -30,7 +30,7 @@ staticClients:
 
 enablePasswordDB: true
 
-# The password of everybody here is `password`.
+# The password of all users is `password`.
 staticPasswords:
   - email: admin@example.test
     hash: &password "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
@@ -48,7 +48,8 @@ staticPasswords:
     hash: *password
     username: member2
     userID: 00000000-0000-4000-8000-000000000004
-  # People of the end-to-end tests. They belong to no organization until a test invites them.
+  # For the end-to-end tests: each scenario has somebody of its own, so that what one of them does to all
+  # sessions of a person disturbs no other. They are in no organization until an admin invites them.
   - email: repositories@example.test
     hash: *password
     username: repositories
@@ -61,3 +62,27 @@ staticPasswords:
     hash: *password
     username: skills
     userID: 00000000-0000-4000-8000-000000000007
+  - email: compaction@example.test
+    hash: *password
+    username: compaction
+    userID: 00000000-0000-4000-8000-000000000011
+  - email: deletion@example.test
+    hash: *password
+    username: deletion
+    userID: 00000000-0000-4000-8000-000000000012
+  - email: deletion2@example.test
+    hash: *password
+    username: deletion2
+    userID: 00000000-0000-4000-8000-000000000013
+  - email: ports@example.test
+    hash: *password
+    username: ports
+    userID: 00000000-0000-4000-8000-000000000014
+  - email: plugins@example.test
+    hash: *password
+    username: plugins
+    userID: 00000000-0000-4000-8000-000000000015
+  - email: connectors@example.test
+    hash: *password
+    username: connectors
+    userID: 00000000-0000-4000-8000-000000000016
