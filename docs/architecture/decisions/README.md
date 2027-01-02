@@ -15,7 +15,7 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0009](0009-own-ui-system.md) | A custom component system on CSS variables | **superseded** by [0014](0014-ui-on-radix-tailwind.md) |
 | [0010](0010-sse-for-browser-streams.md) | Server-sent events for browser streams | |
 | [0011](0011-envelope-encrypted-secret-store.md) | Envelope-encrypted secret store behind an interface | [0017](0017-dynamic-secret-sources.md) adds sources |
-| [0012](0012-connector-gateway.md) | One session-scoped MCP gateway for all connectors | [0015](0015-gateway-token-and-stdio-placement.md) and [0016](0016-oauth-for-connectors.md) refine it |
+| [0012](0012-connector-gateway.md) | One session-scoped MCP gateway for all connectors | [0015](0015-gateway-token-and-stdio-placement.md) and [0016](0016-oauth-for-connectors.md) refine it; amended 2027-01-02: what a new name changes |
 | [0013](0013-chat-ui-on-assistant-ui.md) | Chat surface built on assistant-ui primitives, styled with our tokens | [0014](0014-ui-on-radix-tailwind.md) allows UI libraries |
 | [0014](0014-ui-on-radix-tailwind.md) | UI built on Radix primitives, Tailwind and our theme tokens | |
 | [0015](0015-gateway-token-and-stdio-placement.md) | Gateway address, per-turn tokens, and stdio connectors run on the gateway | |

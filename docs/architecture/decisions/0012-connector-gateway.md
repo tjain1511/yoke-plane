@@ -9,3 +9,24 @@
 **Alternatives.** Configure each upstream server directly in each harness: needs per-harness secret placement, leaks upstream credentials into VMs and cannot revoke mid-session. A gateway per connector: more endpoints to configure and no single place for policy.
 
 **Consequences.** No per-connector and no per-harness code for a new connector. The gateway is on the path of every remote tool call and must be highly available. Tool lists change between turns as grants change; refresh inside a long-running harness process is a known gap to test per harness.
+
+## Amendment of 2027-01-02: two names, and only one of them changes
+
+A connector has a **short name** (`name`) and a **name** (`display_name`). People asked to rename connectors. What each name is used for decided which one can change.
+
+| | Used for |
+| --- | --- |
+| Short name | The names of tools (`<short name>__<tool>` at the gateway, and the server that a harness connects to itself), the rules that an adapter was given for a turn, open questions, events and audit entries of calls, the refusal of two with one name in a session, and the rule that the platform's server wins over one of the machine ([0053](0053-mcp-servers-of-the-harness.md)) |
+| Name | What people read: lists, pages, choices, the panel, the labels of calls in a chat, and the note about what a turn started without |
+| ID | Rules for tools, answers for a session, credentials, OAuth clients, sign-ins of a harness, sessions, webhooks, targets in the audit log |
+
+**Decision.** Renaming changes the name. The short name is fixed when the connector is added, and the API refuses another one.
+
+1. **Nothing has to move.** Everything that a person set up hangs on the ID. What hangs on the short name keeps its meaning, so a turn that runs, an open question and the calls that a harness remembers go on.
+2. **The rules are those of adding one:** 1 to 120 characters, and two may have the same name, because lists show the short name beside it. The short name stays unique for its owner.
+3. **Whoever may change the connector may rename it:** administrators one of the organization, and its owner a personal one. The audit log has `connector.rename` with both names.
+4. **Labels of earlier calls show the new name,** because a chat looks it up by the short name. Texts that were written down keep the one before: lines about what a turn started without, and entries of the audit log.
+
+**Not chosen: a short name that changes.** Each running turn would need the names it began with, at the gateway, in the adapters and for questions, and a list of earlier names would have to keep the labels of old calls. A conversation that goes on would contain calls of tools that are not there any more, and models repeat them. What it would give is a nicer name in front of a tool, which people rarely see.
+
+**What this leaves.** An agent does not know the new name: who asks for it by a name that has nothing to do with the short one may have to say which tools are meant. Another short name needs another connector, with its rules and sign-ins set up again.

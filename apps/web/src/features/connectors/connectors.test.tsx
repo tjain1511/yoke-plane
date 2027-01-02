@@ -3,12 +3,18 @@ import { ConnectorDetail as Detail } from '@yoke/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { axeViolations } from '@yoke/ui/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONNECTOR_IDS, connectorDetails, createDemoConnectors } from '../../demo/demo-connectors.ts';
+import {
+  CONNECTOR_IDS,
+  connectorDetails,
+  createDemoConnectors,
+  listConnectors,
+} from '../../demo/demo-connectors.ts';
 import { ME } from '../../demo/demo-data.ts';
 import { apiError, deferred, FakeServer, type RecordedCall } from '../../testing/fake-server.ts';
 import { kept } from '../../testing/kept.ts';
 import { renderApp } from '../../testing/render-app.tsx';
 import { answerSettings, CONNECTORS } from '../../testing/settings-answers.ts';
+import { connectorNames, toolLabel } from './connectors.ts';
 // Loaded before the first test, see `renderApp`.
 import './connector-page.tsx';
 import './connectors-page.tsx';
@@ -80,6 +86,41 @@ describe('the catalogue', () => {
       `${PAGES}/${CONNECTOR_IDS.github}`,
     );
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('renames from the menu of a row, for those who may change it', async () => {
+    const { server, user } = open('', 'member', ([first, second, ...others]) =>
+      first && second ? [{ ...first, manageable: false }, second, ...others] : [],
+    );
+    const label = `More options for ${tracker.displayName}`;
+    const menu = await screen.findByRole('button', { name: label });
+    expect(screen.queryByRole('button', { name: 'More options for GitHub' })).toBeNull();
+    await user.click(menu);
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await screen.findByRole('dialog', { name: `Rename ${tracker.displayName}` });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(menu).toHaveFocus();
+    });
+
+    await user.click(menu);
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    const renamed = { ...tracker, displayName: 'Tickets' };
+    server
+      .on(`PATCH ${API}/${tracker.id}`, () => Response.json(renamed))
+      .on(CONNECTORS, () => Response.json(listConnectors([renamed])));
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Tickets{Enter}');
+    expect(await screen.findByRole('link', { name: 'Tickets' })).toBeInTheDocument();
+    expect(server.callsTo(`PATCH ${API}/${tracker.id}`)[0]?.body).toEqual({ displayName: 'Tickets' });
+  });
+
+  it('shows past calls under the new name', () => {
+    const names = connectorNames([{ name: 'tracker', displayName: 'Tickets' }]);
+    const called = { connector: 'Tickets', tool: 'find' };
+    expect(toolLabel({ connector: 'yoke', tool: 'tracker__find' }, names)).toEqual(called);
+    expect(toolLabel({ connector: 'tracker', tool: 'find' }, names)).toEqual(called);
   });
 
   it('invites to add one when there are none', async () => {
@@ -439,7 +480,8 @@ describe('a connector', () => {
     const { server, user, container } = open(`/${github.id}`, 'member', asMember);
     server.on(rulesOf(github.id), () => apiError(403, 'forbidden', 'You are not allowed to do that.'));
     await heading(/^GitHub/);
-    for (const name of ['Disable', 'Delete']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Rename', 'Disable', 'Delete'])
+      expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByRole('combobox', { name: /^Rule for/ })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     const own = (await row('merge_pull_request')).getByRole('combobox', {
@@ -521,6 +563,33 @@ describe('a connector', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Asking My notes for its tools');
     answer.resolve(apiError(409, 'conflict', 'add a credential for the connector first'));
     expect(await screen.findByText('add a credential for the connector first')).toBeInTheDocument();
+  });
+
+  it('is renamed in a dialog that says what stays', async () => {
+    const RENAME = `PATCH ${API}/${github.id}`;
+    const { server, user } = open(`/${github.id}`);
+    server.on(RENAME, () => apiError(403, 'forbidden', 'you may not change this connector'));
+    await user.click(await screen.findByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rename GitHub' });
+    expect(dialog).toHaveTextContent(/Agents still call its tools github__…/);
+    const name = within(dialog).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveValue('GitHub');
+    await user.clear(name);
+    await user.keyboard('{Enter}');
+    expect(await within(dialog).findByText('Enter a name.')).toBeInTheDocument();
+    expect(server.callsTo(RENAME)).toEqual([]);
+
+    await user.type(name, ' Code host {Enter}');
+    expect(await within(dialog).findByText('You may not change this connector.')).toBeInTheDocument();
+    expect(await axeViolations(dialog)).toEqual([]);
+    server.on(RENAME, demoAnswer('PATCH', github.id));
+    await user.keyboard('{Enter}');
+    expect(await heading(/^Code host/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(server.callsTo(RENAME).at(-1)?.body).toEqual({ displayName: 'Code host' });
+    expect(screen.getByText('GitHub is now called Code host')).toBeInTheDocument();
+    // What agents use is still there to be read.
+    expect(screen.getByText('github__…')).toBeInTheDocument();
   });
 
   it('says what happens to running sessions before it is disabled or deleted', async () => {

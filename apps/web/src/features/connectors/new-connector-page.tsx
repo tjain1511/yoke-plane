@@ -674,7 +674,12 @@ function NameFields({ values, problems, onChange }: FieldsProps) {
   const { displayName, name } = values;
   return (
     <>
-      <Field label="Name" required hint="What people see." error={problems.displayName}>
+      <Field
+        label="Name"
+        required
+        hint="What people see. It can be changed later."
+        error={problems.displayName}
+      >
         <Input
           autoComplete="off"
           value={displayName}

@@ -96,6 +96,7 @@ What each task still lacks is in [tasks.md](tasks.md).
 - The gateway does not offer a tool that the policy denies, so a real agent says that the tool is not available, not that somebody denied it.
 - The gateway speaks MCP up to 2025-11-25. Claude Code asks for 2026-07-28 first and is refused with 400, as the protocol prescribes, once in each turn. Reproduced offline with both real CLIs and a stand-in model. Speaking 2026-07-28 needs a newer SDK and `subscriptions/listen` in place of the GET stream; nothing needs it yet.
 - Connectors from cloud machines: tried with public servers without sign-in, with all three harnesses on Daytona and with Claude Code on EC2. Not on Railway, and not with a credential.
+- Renaming a connector changes what people see. The short name in front of its tools stays, so an agent does not know the new name ([decision 0012](../architecture/decisions/0012-connector-gateway.md#amendment-of-2027-01-02-two-names-and-only-one-of-them-changes)).
 - Turning `connector.allowPersonal` off leaves personal connectors in the sessions that already have them.
 - The approval timeout of a session is fixed when the session is created; sessions from before settings were stored use the default (3600 s) for connector approvals.
 

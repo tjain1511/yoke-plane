@@ -139,7 +139,7 @@ erDiagram
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `connectors` | A registered MCP server definition | `organization_id`, `owner_user_id` nullable (personal), `plugin_id`, `plugin_name`, `plugin_server` for a server of a plugin, `name`, transport (`http|stdio`), definition, `harnesses` (who connects instead of the gateway), cached tool list, `disabled_at` |
+| `connectors` | A registered MCP server definition | `organization_id`, `owner_user_id` nullable (personal), `plugin_id`, `plugin_name`, `plugin_server` for a server of a plugin, `name` (in the names of its tools, never changes), `display_name` (what people see and rename), transport (`http|stdio`), definition, `harnesses` (who connects instead of the gateway), cached tool list, `disabled_at` |
 | `connector_credentials` | The credential of one holder (the organization or one user) for a connector. With OAuth the secret holds the tokens | `connector_id`, holder, `secret_id`, `sign_in_required_at` |
 | `connector_oauth` | The authorization server of a connector and the platform's client there | `connector_id`, `server jsonb`, `resource`, `scopes`, `client_source` (`entered|registered`), `client_id`, `client_secret_id` |
 | `connector_oauth_states` | A sign-in whose browser has not come back. Read once | `state_hash`, `connector_id`, `user_id`, `shared`, `issuer`, `client_id`, `expires_at` |

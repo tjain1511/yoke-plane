@@ -18,6 +18,13 @@ const http = {
 const stdio = { name: 'x', displayName: 'X', scope: 'organization', transport: 'stdio', command: 'node' };
 const accepts = (input: object) => CreateConnector.safeParse(input).success;
 
+it('takes a new name for people, and never another one for agents', () => {
+  expect(UpdateConnector.parse({ displayName: ' Issue tracker ' })).toEqual({ displayName: 'Issue tracker' });
+  expect(UpdateConnector.safeParse({ displayName: '  ' }).success).toBe(false);
+  expect(UpdateConnector.safeParse({ displayName: 'x'.repeat(121) }).success).toBe(false);
+  expect(UpdateConnector.safeParse({ name: 'tracker' }).success).toBe(false);
+});
+
 describe('creating a connector', () => {
   it('uses credentials per user, and leaves the policy to the settings', () => {
     const input = CreateConnector.parse({ ...http, auth: 'none' });
