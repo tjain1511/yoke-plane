@@ -6,6 +6,7 @@
 import { URL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
+import { settled } from './settled.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
@@ -97,10 +98,10 @@ const SCENES = [
     act: async (page, touch) => {
       const sheet = page.getByRole('dialog');
       await page.getByRole('button', { name: /^Repository/ }).click();
-      await page.waitForTimeout(500);
+      await settled(page);
       const top = (await sheet.getByRole('heading').first().boundingBox()).y + 8;
       await pull(page, touch, { from: top, to: top + 60 });
-      await page.waitForTimeout(400);
+      await settled(page);
       if ((await sheet.count()) !== 1) throw new Error('a short pull closed the sheet');
       const back = (await sheet.getByRole('heading').first().boundingBox()).y + 8;
       if (Math.abs(back - top) > 1) throw new Error('the sheet did not go back to its place');
@@ -133,7 +134,7 @@ export async function measureFrames() {
     try {
       await page.goto(WEB_URL + path);
       await ready(page);
-      await page.waitForTimeout(1000);
+      await settled(page);
       const session = await context.newCDPSession(page);
       await session.send('Emulation.setCPUThrottlingRate', { rate: SLOWER });
       await watch(page);
@@ -163,7 +164,7 @@ export async function measureFrames() {
   });
   await page.goto(WEB_URL + chat(1));
   await page.waitForFunction(() => document.querySelector('[role=log]'));
-  await page.waitForTimeout(1000);
+  await page.waitForLoadState('networkidle');
   await Promise.all(bodies);
   console.error(
     `first page of a session: ${sizes.js} bytes of scripts and ${sizes.css} of styles, compressed`,

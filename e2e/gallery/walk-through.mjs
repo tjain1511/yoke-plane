@@ -28,6 +28,7 @@ import {
 } from './real-browser.mjs';
 import { caretDrift, typeMarkdown } from './caret.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
+import { settled } from './settled.mjs';
 
 const TOOL = '/tool github create_issue {"title":"x"}';
 const START = 60_000;
@@ -91,8 +92,8 @@ async function farTerminal(page) {
   await page.keyboard.press('Enter');
   await printed.getByText('smooth-42', { exact: true }).waitFor();
   await printed.getByText(command).waitFor();
-  await page.waitForTimeout(3 * ONE_WAY_MS);
-  assert.equal(await predicted.textContent(), '');
+  // They go when the machine has echoed them.
+  await predicted.filter({ hasNotText: /./ }).waitFor({ state: 'attached' });
   done(
     `at ${2 * ONE_WAY_MS} ms to the machine and back, keys were drawn after ${median.toFixed(0)} ms, at most ${most.toFixed(0)} ms`,
   );
@@ -380,7 +381,7 @@ async function chat(browser, admin, member) {
   await button(member, 'Retry').waitFor();
   done('a failed turn offers another try');
 
-  await member.waitForTimeout(500);
+  await settled(member);
   const before = await shown(member);
   await member.reload();
   await failure.waitFor();
@@ -1365,13 +1366,16 @@ async function navigation(page) {
   const search = page.getByRole('combobox', { name: 'Search' });
   await search.fill('STRAIGHT');
   await page.getByRole('option', { name: /^Straight to the point/ }).waitFor();
-  await page.waitForTimeout(500);
   await look(page, 'm12-real-search');
+  // Once it was open for a second, the server knows that they have seen it.
+  const opened = (await pinned.getByRole('link', { name: 'Straight to the point' }).getAttribute('href'))
+    .split('/')
+    .at(-1);
+  const seen = page.waitForResponse((response) => response.url().endsWith(`/${opened}/seen`));
   await search.press('Enter');
   await page.getByRole('heading', { level: 1, name: 'Straight to the point' }).waitFor();
   await log(page).getByText('Echo: And on').waitFor();
-  // From now on the server knows that they have seen it.
-  await page.waitForTimeout(2000);
+  assert.ok((await seen).ok());
 
   await send(page, '/slow 6');
   await log(page).getByText('tick-1').waitFor();
@@ -1554,7 +1558,7 @@ async function loadEarlier(page) {
   const top = async () => (await card(last - 50).boundingBox()).y;
   while ((await load.count()) > 0) {
     await load.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(200);
+    await settled(page);
     const before = await top();
     const shownBefore = await log(page).getByRole('button', { name: /page_/ }).count();
     await load.click();
@@ -1562,7 +1566,7 @@ async function loadEarlier(page) {
       (count) => globalThis.document.querySelectorAll('[role=log] button').length > count + 1,
       shownBefore,
     );
-    await page.waitForTimeout(500);
+    await settled(page);
     const moved = Math.abs((await top()) - before);
     assert.ok(moved <= 2, `the page moved by ${moved}px`);
   }

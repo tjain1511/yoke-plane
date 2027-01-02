@@ -147,6 +147,7 @@ if [ "${HOSTED_CHECK:-}" = experience ]; then
     -v "$PWD/e2e/gallery/hosted-previews.mjs:/visual/hosted-previews.mjs:ro" \
     -v "$PWD/e2e/gallery/real-browser.mjs:/visual/real-browser.mjs:ro" \
     -v "$PWD/e2e/gallery/session-panel.mjs:/visual/session-panel.mjs:ro" \
+    -v "$PWD/e2e/gallery/settled.mjs:/visual/settled.mjs:ro" \
     "localhost/yoke-plane-visual:${YOKE_IMAGE_TAG:-dev}" \
     sh -c 'sleep 10; node hosted-live.mjs; code=$?; tar -cC /tmp/walk-through .; exit $code' \
     <"$YOKE_HOSTED_PASSWORD_FILE" >"$HOSTED_PICTURES/pictures.tar" && code=0 || code=$?

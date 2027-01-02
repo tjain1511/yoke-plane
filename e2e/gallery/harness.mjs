@@ -75,7 +75,6 @@ async function walk(browser) {
   // The newest message is in view again after this, with the result of the command above it.
   await page.mouse.move(720, 400);
   await page.mouse.wheel(0, 5000);
-  await page.waitForTimeout(500);
   await look(page, 'm2-real-claude-tool');
   done('allowed a command, and it ran');
 

@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { caretDrift, typeMarkdown } from './caret.mjs';
 import { measureFrames } from './frames.mjs';
 import { closePanel, openRow, openTab, sessionPanel } from './session-panel.mjs';
+import { settled } from './settled.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/app';
@@ -131,7 +132,7 @@ async function openManyModels(page) {
 async function belowTheModels(page) {
   const effort = page.getByRole('menuitem', { name: /^Effort/ });
   await effort.waitFor();
-  await page.waitForTimeout(300);
+  await settled(page);
   const inSight = await effort.evaluate((row) => {
     const { top, bottom, left } = row.getBoundingClientRect();
     const at = document.elementFromPoint(left + 20, (top + bottom) / 2);
@@ -426,7 +427,7 @@ const PAGES = [
       await page.getByRole('heading', { level: 1 }).waitFor();
       await page.keyboard.press('Control+K');
       await page.keyboard.type('re');
-      await page.waitForTimeout(500);
+      await settled(page);
       return page.getByRole('option', { name: /^Rename the billing/ });
     },
   },
@@ -3126,7 +3127,7 @@ async function check(
     // Stands in for the system font of a real desktop.
     await page.addStyleTag({ content: ':root { --font-family-sans: Inter; }' });
     await (await ready(page, { isTouch: Boolean(device.hasTouch) })).waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(500);
+    await settled(page);
     await checkWidth(page, where);
     await checkHeight(page, where);
     if ((await page.locator('[data-token=fence]').count()) > 0) {

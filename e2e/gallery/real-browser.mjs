@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
+import { settled } from './settled.mjs';
 
 export const WEB_URL = process.env.WEB_URL ?? 'http://127.0.0.1:5173';
 const OUT = '/tmp/walk-through';
@@ -89,21 +90,8 @@ export async function signIn(browser, user) {
  * which is not ours.
  */
 export async function look(page, name, scope = 'html', ignored = []) {
-  await page.evaluate(() => globalThis.document.fonts.ready);
-  await page.waitForTimeout(400);
-  // What is half faded in or out has too little contrast. What moves for ever is not waited for.
-  await page
-    .waitForFunction(
-      () =>
-        globalThis.document
-          .getAnimations()
-          .every(
-            (one) => one.playState !== 'running' || one.effect?.getComputedTiming().endTime === Infinity,
-          ),
-      undefined,
-      { timeout: 5_000 },
-    )
-    .catch(() => undefined);
+  // What is half faded in or out has too little contrast.
+  await settled(page);
   // Not as a script tag, which the policy of a page may forbid.
   await page.evaluate(AXE);
   const violations = await page.evaluate(

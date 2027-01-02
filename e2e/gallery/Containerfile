@@ -6,7 +6,7 @@ WORKDIR /visual
 RUN npm install --no-fund --no-audit --no-package-lock --save-exact playwright@1.66.1 axe-core@4.14.1 sharp@0.35.6 ssh2@1.17.0 @expo-google-fonts/inter@0.4.3 \
  && mkdir /usr/share/fonts/inter && find node_modules/@expo-google-fonts/inter -name '*.ttf' ! -name '*Italic*' -exec mv {} /usr/share/fonts/inter/ \; \
  && rm -r node_modules/@expo-google-fonts && fc-cache /usr/share/fonts/inter
-COPY gallery.mjs app.mjs caret.mjs frames.mjs walk-through.mjs harness.mjs hosted.mjs real-browser.mjs session-panel.mjs ./
+COPY gallery.mjs app.mjs caret.mjs frames.mjs walk-through.mjs harness.mjs hosted.mjs real-browser.mjs session-panel.mjs settled.mjs ./
 USER pwuser
 # Messages go to stderr. Pictures are sent even when a check fails, because they help to find out why.
 CMD ["sh", "-c", "node gallery.mjs; code=$?; tar -cC /tmp/gallery .; exit $code"]

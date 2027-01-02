@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
+import { settled } from './settled.mjs';
 
 const WEB_URL = 'http://127.0.0.1:5173';
 const OUT = '/tmp/gallery';
@@ -40,7 +41,7 @@ async function checkOverlays(page, where, file) {
   ]) {
     await page.getByRole('button', { name: button, exact: true }).click();
     await page.getByRole(role).waitFor();
-    await page.waitForTimeout(400);
+    await settled(page);
     await checkAxe(page, `${where}, ${button}`, `[role=${role}]`);
     await page.screenshot({
       path: `/tmp/overlays/${file}-${button.replaceAll(' ', '-')}.png`,
@@ -50,14 +51,15 @@ async function checkOverlays(page, where, file) {
   }
 
   await page.getByRole('combobox', { name: 'Harness', exact: true }).click();
-  await page.waitForTimeout(400);
+  await page.getByRole('listbox').waitFor();
+  await settled(page);
   await checkAxe(page, `${where}, select`, '[role=listbox]');
   await page.screenshot({ path: `/tmp/overlays/${file}-select.png` });
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Success toast' }).click();
   await page.getByRole('button', { name: 'Error toast' }).click();
-  await page.waitForTimeout(500);
+  await settled(page);
   await checkAxe(page, `${where}, toasts`);
   await page.screenshot({ path: `/tmp/overlays/${file}-toasts.png` });
 }
