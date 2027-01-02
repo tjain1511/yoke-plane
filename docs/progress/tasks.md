@@ -14,6 +14,8 @@ Format: `ID · status · title — acceptance (depends on)`.
 
 - DEMO-01 · done · Capture staged checkout chats with model and compute labels with Playwright and render a 1080p Remotion preview in Podman. Local capture and render verified, full CI passed (run 53262958668).
 
+- DEMO-02 · done · Render both chats edge to edge at native 4K and 60 fps, preserving text clarity (DEMO-01).
+
 ## M0 · Foundations
 
 - M0-01 · done · Workspace scaffold and Compose stack — one command to a healthy stack; check gate passes; data survives restart
