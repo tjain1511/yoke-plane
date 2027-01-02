@@ -485,7 +485,7 @@ flowchart LR
     rt -. "machine.report: what listens" .-> hub
 ```
 
-- **What listens:** `PortWatch` (`apps/runtime/src/listening-ports.ts`) reads `/proc/net/tcp` and `tcp6` and sends `machine.report` when something changed. `apps/api/src/runtime/machine-report.ts` stores it in `session_vms` and writes the event `ports.changed` for ports that are new to this machine.
+- **What listens:** `PortWatch` (`apps/runtime/src/listening-ports.ts`) reads `/proc/net/tcp` and `tcp6` and sends `machine.report` when something changed. `apps/api/src/runtime/machine-report.ts` stores it in `session_vms` and writes the event `ports.changed`. It also notes in `access_grants.server_gone_at` which pages lost their server; `AccessHub` ends those that follow it after 30 seconds, and makes the others private ([ADR 0038](decisions/0038-ports-in-one-click.md), points 7 to 11).
 - **SSH:** `apps/api/src/access/ssh/server.ts` logs people in and opens a connection in the hub for each channel. `apps/runtime/src/process.ts` runs the process, `sftp.ts` serves files. The grants `exec` and `port` belong to the grant `ssh`, as those of a page belong to the page.
 - A port in a browser tab goes through `page-front` ([ADR 0024](decisions/0024-pages-of-ports.md)): it takes HTTP requests for hosts below `YOKE_PORTS_URL` before the routes of the api see them, checks the cookie of the page, and opens connections in the hub, each a `port` grant that belongs to the `page` grant.
 - `hello.access` lists what the machine can offer: `terminal` needs `script` and `stty`, `port` nothing.

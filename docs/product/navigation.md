@@ -77,7 +77,7 @@ Everything about a session apart from its conversation is in one panel on its ri
 - **Pause now**, behind the status as well, pauses the machine before its time. It is not there while the agent works, nor with a provider that cannot pause.
 - **Terminal** in the header opens a shell in the directory of the session, below the conversation. Several are tabs. They are there again after a reload.
 - **Open in editor** in the header starts VS Code on the person's computer, connected to that directory. The plain `ssh` command is under **Access** in the panel.
-- **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry under **Access** with its address, a QR code, and whether it is private or public.
+- **Ports:** a server that starts on the machine is a line in the conversation with **Open**, and an entry under **Access** with its address, a QR code, and whether it is private or public. When the server stops, the entry says "Not listening" and leaves after half a minute, unless the server is back. One that was opened with **Add a port** stays until somebody closes it.
 - **SSH access**, also under **Access**, lists who can get in with SSH now: with a one-time name or a key, since when, until when, and how many connections are open. **End access** cuts them. A key can log in again until its owner removes it.
 - **Settings → SSH keys** has the keys of the person, for programs that are set up once. Where an admin turned off one-time names (**Rules and limits**, "One-time SSH names"), a key is needed for **Open in editor** too, which then stays one click.
 

@@ -1,6 +1,6 @@
 # 0038 · Ports are found, opened in one click, and shared by a name
 
-**Status:** accepted · 2026-12-30 · changes points 1 to 4 of [0024](0024-pages-of-ports.md) · builds on [0018](0018-remote-access-relay.md)
+**Status:** accepted · 2026-12-30 · points 7 to 11 added 2027-01-02 · changes points 1 to 4 of [0024](0024-pages-of-ports.md) · builds on [0018](0018-remote-access-relay.md)
 
 **Context.** With 0024 somebody had to know the number of a port, enter it, and look at it in the browser that opened it. On the hosted installation there were no pages at all, because nobody had set up a wildcard name and certificate. People expect that a server which an agent starts simply shows up, that its address works on their phone, and that they can show it to somebody.
 
@@ -13,6 +13,14 @@
 5. **Certificates are made at the first visit.** The proxy asks the api (`/internal/ports/certificate?domain=…`) whether a name belongs to an open page. Without that, anybody could use up the limits of the certificate authority with made-up names. The path is refused from outside.
 6. **The hosted stack has pages without a setting:** `configure.sh` derives `ports-<public host>`. With a wildcard DNS service such as `sslip.io` every name below it leads to the same address, so there is nothing to set up. With a name of one's own it takes one wildcard DNS record.
 
+**Amended 2027-01-02: pages follow their servers.** The list of what listens lost a server within seconds after it stopped. A page that somebody had opened for it did not: nothing connected the two, so its entry stayed with a link that led nowhere, for up to the whole time of the grant.
+
+7. **A page knows how it was opened.** With **Open** beside a server that was found, it follows that server (`followsServer`) and ends with it. With **Add a port** it belongs to the person and stays until they close it. Pages that were open before this was known follow a server if they have no name and the machine had reported their port.
+8. **A missing server has 30 seconds to come back.** They count from the report, which comes two to four seconds after the fact. Development servers restart in a few seconds; somebody who stops one, changes something and starts it again rarely needs more. Meanwhile the entry keeps its place, address and visibility, says "Not listening" and is no link. Then the page ends with the reason `server_stopped`, which the audit log has too, and leaves the list without a message. The api counts, from `server_gone_at` in the database, so it works with the runtimes of machines that are running already.
+9. **A server that returns later is listed again by itself, and opened with a click.** The page then has the same address, and is private. A page that was opened by its number stays, but is made private after the same 30 seconds, also in the audit log with `server_stopped`: what listens there next can be something else, and nobody decided to show that to everybody. For the same reason nothing can be made public while its server is known to be gone. A port on which nothing was ever seen can be, because a machine does not report all ports.
+10. **Nothing of a machine that does not run is shown,** neither pages nor what listened. Pages end with a pause as before. After waking only what the runtime reports then is listed.
+11. **Closing does not stop the server,** and the page does not come back by itself. As long as the server listens, its entry remains as one that is not open, with **Open**, so that a wrong click can be undone.
+
 **Alternatives.** _One wildcard certificate:_ needs access to the DNS of the domain, which a wildcard DNS service does not give, and one more credential in the installation. _Asking the machine for its ports only when somebody looks:_ no announcement, and a round trip for each look. _A link with a secret for sharing:_ it stays in histories and chats and cannot be taken back for one person; a public page says plainly what it is.
 
 **Consequences and limits.**
@@ -20,5 +28,7 @@
 - A certificate takes 6 to 11 seconds at the first visit (measured on a hosted installation on 2026-12-31), and nothing after that. The browser shows nothing of its own meanwhile, so the product says in the new tab what it waits for; somebody who follows a copied link sees a browser that loads. Names of pages that ended and names that nobody has are refused in the handshake. Let's Encrypt gives 50 new ones a week for each registered domain, and with a wildcard DNS service that is shared with its other users. Names are used again to save them. When the limit is reached, new ports show a certificate error until it passes; old ones and the product are not affected. A domain of one's own avoids that.
 - The names of pages are in public certificate logs. They cannot be guessed, but they are not secret after the first visit. Private pages do not depend on it. It is a reason for public ones to be off by default.
 - The default name is next to the product's, not below it, and both can share a parent. A page could then set a cookie for the parent name, which the product's address receives too. Requests that change something need a token besides the cookie, so nothing can be done with it, but a page can sign somebody out by hiding their cookie. Give pages a domain of their own (`YOKE_PORTS_HOST`) where agents run code that nobody trusts.
-- A server that listens only on an address other than loopback is not reported.
+- A server that listens only on an address other than loopback is not reported. Nor are services of the machine's own system, ports below 1024 except 80 and 443, and those that the system gives to outgoing connections. For such port numbers a page that was opened by its number does not say whether something listens. For a service of the system on any other port it says "Not listening", and its link works.
+- A different server that starts on the same port within the 30 seconds gets the page of the one before, also when that is public.
+- An entry that nobody opened has nothing to keep, so it leaves at once and comes back with the server.
 - Half-closed connections are closed: a server that answers only after the end of the request's connection does not work.
