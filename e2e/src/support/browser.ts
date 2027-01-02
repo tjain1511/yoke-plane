@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorEnvelope, Me } from '@yoke/contracts';
+import { ErrorEnvelope, Invitation, Me } from '@yoke/contracts';
 import { WebSocket } from 'ws';
 import type { z } from 'zod';
 
@@ -9,6 +9,8 @@ export const ORGANIZATION = process.env['E2E_ORGANIZATION'] ?? 'acme';
 const API = 'http://api:8080';
 
 export type User = 'admin' | 'member' | 'member2' | 'viewer';
+/** People in deploy/dex/config.yaml who belong to one scenario file each. */
+export type OwnPerson = 'repositories' | 'workspace' | 'skills';
 
 export interface Request {
   method?: string;
@@ -38,6 +40,16 @@ export class Browser {
   /** Signs in through the login form of the identity provider. */
   static signIn(user: User): Promise<Browser> {
     return Browser.signInAs(`${user}@example.test`, 'password');
+  }
+  /**
+   * A member whom no other scenario file uses. Needed by every file that changes what all sessions of a person
+   * have, such as a git account or a skill that is on by default: the files run side by side, and the sessions
+   * of `member` and `member2` in the others would get it too. Once for each file, in `beforeAll`.
+   */
+  static async signInOwn(person: OwnPerson): Promise<Browser> {
+    const admin = await Browser.signIn('admin');
+    await admin.post(`/orgs/${ORGANIZATION}/invitations`, Invitation, { email: `${person}@example.test` });
+    return Browser.signInAs(`${person}@example.test`, 'password');
   }
   static async signInAs(login: string, password: string): Promise<Browser> {
     const browser = new Browser();

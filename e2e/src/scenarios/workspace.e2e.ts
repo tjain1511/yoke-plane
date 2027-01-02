@@ -17,15 +17,14 @@ const COMMIT = '/git -c user.name=Fake -c user.email=fake@example.test commit -m
 
 async function connect(member: Browser): Promise<GitAccountView> {
   const start = await member.post(`${ORG}/git/accounts/oauth/start`, GitConnectStart, { host: 'github' });
-  await member.leaveAndComeBack(`${start.authorizationUrl}&login=ada`);
+  await member.leaveAndComeBack(`${start.authorizationUrl}&login=grace`);
   const [account] = (await member.get(`${ORG}/git/accounts`, page(GitAccountView))).items;
   if (!account) throw new Error('no account');
   return account;
 }
 
 it('shows the files, the history and the outputs of a session, and keeps the outputs after its end', async () => {
-  // Not the one of the scenarios about repositories, who disconnects the account while this one works.
-  const member = await Browser.signIn('member2');
+  const member = await Browser.signInOwn('workspace');
   const account = await connect(member);
   const conversation = await Conversation.start(
     member,

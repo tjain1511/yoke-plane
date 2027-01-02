@@ -10,7 +10,7 @@ import {
   SessionRepositoryView,
   SshOpened,
 } from '@yoke/contracts';
-import { expect, it, onTestFinished } from 'vitest';
+import { beforeAll, expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { accepted, Browser, post } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
@@ -29,8 +29,13 @@ const Control = z.object({
 });
 const control = async (path = '') => Control.parse(await (await fetch(`${CONTROL}/${path}`)).json());
 
+let member: Browser;
+beforeAll(async () => {
+  member = await Browser.signInOwn('repositories');
+});
+
 /** Connects the account of ada at the git host. */
-async function connect(member: Browser): Promise<GitAccountView> {
+async function connect(): Promise<GitAccountView> {
   const { authorizationUrl } = await member.post(`${ORG}/git/accounts/oauth/start`, GitConnectStart, {
     host: 'github',
   });
@@ -41,14 +46,13 @@ async function connect(member: Browser): Promise<GitAccountView> {
   if (!account) throw new Error('no account');
   return account;
 }
-const disconnect = async (member: Browser, { id }: GitAccountView) => {
+const disconnect = async ({ id }: GitAccountView) => {
   const { status } = await member.call(`${ORG}/git/accounts/${id}`, { method: 'DELETE' });
   expect(status).toBeLessThan(300);
 };
 
 it('clones a private repository of a connected GitHub account into the machine, and the agent works in it', async () => {
-  const member = await Browser.signIn('member');
-  const account = await connect(member);
+  const account = await connect();
   expect(account).toMatchObject({ login: 'ada', auth: 'app', status: 'connected' });
   const found = await member.get(
     `${ORG}/git/accounts/${account.id}/repositories?query=web`,
@@ -77,7 +81,7 @@ it('clones a private repository of a connected GitHub account into the machine, 
   expect(await conversation.ask('/read BRANCH')).toContain('feature/checkout');
 
   // Tokens end while the account is connected: another session gets a new one without anybody noticing.
-  const before = await control('expire');
+  const before = await control('expire/ada');
   const later = await Conversation.start(member, '/read README.md', {
     repository: { host: 'github', fullName: 'acme/web' },
   });
@@ -92,14 +96,13 @@ it('clones a private repository of a connected GitHub account into the machine, 
   const tokenToBe = (answer: string) =>
     until(`the answer ${answer}`, PROMPT, async () => (await onMachine(username, hasToken)) === answer);
   await tokenToBe('yes');
-  await disconnect(member, account);
+  await disconnect(account);
   await tokenToBe('no');
   expect((await member.get(`${ORG}/git/accounts`, page(GitAccountView))).items).toEqual([]);
 });
 
 it('goes from a change of the agent to a merged pull request', async () => {
-  const member = await Browser.signIn('member');
-  const account = await connect(member);
+  const account = await connect();
   const conversation = await Conversation.start(member, '/write notes/today.md Written by the agent', {
     title: 'Take notes',
     repository: { host: 'github', fullName: 'acme/web' },
@@ -154,12 +157,11 @@ it('goes from a change of the agent to a merged pull request', async () => {
   // Only its owner writes to the repository.
   const admin = await Browser.signIn('admin');
   expect(await admin.refusal(`${path}/operations`, post({ kind: 'push' }))).toMatch(/^40[034] /);
-  await disconnect(member, account);
+  await disconnect(account);
 });
 
 it('lets the agent push and open the pull request, on a machine without the program of the host', async () => {
-  const member = await Browser.signIn('member');
-  const account = await connect(member);
+  const account = await connect();
   const conversation = await Conversation.start(member, '/shell pwd', {
     title: 'By the agent',
     repository: { host: 'github', fullName: 'acme/web' },
@@ -179,12 +181,11 @@ it('lets the agent push and open the pull request, on a machine without the prog
     author: 'ada',
     draft: true,
   });
-  await disconnect(member, account);
+  await disconnect(account);
 });
 
 it('works in two repositories, and signs in for those only unless the settings give the whole account', async () => {
-  const member = await Browser.signIn('member');
-  const account = await connect(member);
+  const account = await connect();
   const conversation = await Conversation.start(member, '/shell pwd && cat README.md ../api/README.md', {
     title: 'In both',
     repositories: [
@@ -237,12 +238,11 @@ it('works in two repositories, and signs in for those only unless the settings g
   expect(allowed).toContain('refs/heads/main');
   expect(allowed).not.toContain('refused');
   expect((await view(repository?.id)).access).toBe('account');
-  await disconnect(member, account);
+  await disconnect(account);
 });
 
 it('gets another repository while it is open, and gives one back', async () => {
-  const member = await Browser.signIn('member');
-  const account = await connect(member);
+  const account = await connect();
   const conversation = await Conversation.start(member, '/read README.md', {
     title: 'One more',
     repository: { host: 'github', fullName: 'acme/web' },
@@ -277,5 +277,5 @@ it('gets another repository while it is open, and gives one back', async () => {
   expect((await held()).map(({ fullName }) => fullName)).toEqual(['acme/web']);
   expect(await conversation.ask('/shell ls ..')).not.toMatch(/^api$/m);
   expect(await conversation.ask(read)).toContain('refused');
-  await disconnect(member, account);
+  await disconnect(account);
 });

@@ -132,8 +132,8 @@ export interface GitHostFixture {
   pullRequests: (fullName: string) => HostedPullRequest[];
   /** What somebody does with one at the host. */
   changePullRequest: (fullName: string, number: number, change: Partial<HostedPullRequest>) => void;
-  /** Makes the host refuse all tokens that it has given out. New ones can be had by refreshing. */
-  expireTokens: () => void;
+  /** Makes the host refuse all tokens that it gave out, or those of one person. New ones can be had by refreshing. */
+  expireTokens: (login?: string) => void;
   /** Ends what everybody authorized the Apps for, as they can in their settings there. */
   endGrants: () => void;
   /** Runs git on the repository as the host has it, and returns what it printed. */
@@ -1025,8 +1025,9 @@ export async function startGitHostFixture({
       });
       return value;
     },
-    expireTokens: () => {
-      for (const token of tokens.values()) token.revoked = true;
+    expireTokens: (login) => {
+      for (const token of tokens.values())
+        if (login === undefined || token.login === login) token.revoked = true;
     },
     endGrants: () => {
       for (const { login, clientId } of refreshTokens.values()) endGrant(login, clientId);

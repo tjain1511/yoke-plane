@@ -10,7 +10,10 @@ const fixture = await startGitHostFixture({
   publicUrl: PUBLIC_URL,
   mark: MARK,
 });
+// One for each scenario file that connects an account, so that none ends the tokens of another.
+const PEOPLE = ['ada', 'grace'];
 fixture.addPerson('ada', 'Ada Example');
+fixture.addPerson('grace', 'Grace Example');
 const NAMES = ['acme/web', 'acme/api', 'acme/plans'];
 for (const fullName of NAMES) {
   await fixture.addRepository({
@@ -18,8 +21,8 @@ for (const fullName of NAMES) {
     private: true,
     files: { 'README.md': `the readme of ${fullName}\n` },
     branches: ['feature/checkout'],
-    readers: ['ada'],
-    writers: ['ada'],
+    readers: PEOPLE,
+    writers: PEOPLE,
   });
 }
 fixture.addApp({
@@ -32,7 +35,8 @@ fixture.addApp({
 });
 
 const control = createServer((request, response) => {
-  if (request.url === '/expire') fixture.expireTokens();
+  const expired = /^\/expire\/(\w+)$/.exec(request.url ?? '')?.[1];
+  if (expired !== undefined) fixture.expireTokens(expired);
   const merged = /^\/merge\/(\d+)$/.exec(request.url ?? '')?.[1];
   if (merged !== undefined) {
     fixture.changePullRequest('acme/web', Number(merged), { state: 'merged', checks: 'passing' });

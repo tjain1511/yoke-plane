@@ -30,7 +30,7 @@ staticClients:
 
 enablePasswordDB: true
 
-# The password of all four users is `password`.
+# The password of everybody here is `password`.
 staticPasswords:
   - email: admin@example.test
     hash: &password "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
@@ -48,3 +48,16 @@ staticPasswords:
     hash: *password
     username: member2
     userID: 00000000-0000-4000-8000-000000000004
+  # People of the end-to-end tests. They belong to no organization until a test invites them.
+  - email: repositories@example.test
+    hash: *password
+    username: repositories
+    userID: 00000000-0000-4000-8000-000000000005
+  - email: workspace@example.test
+    hash: *password
+    username: workspace
+    userID: 00000000-0000-4000-8000-000000000006
+  - email: skills@example.test
+    hash: *password
+    username: skills
+    userID: 00000000-0000-4000-8000-000000000007

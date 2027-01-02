@@ -4,9 +4,9 @@ import { Browser } from '../support/browser.ts';
 import { Conversation, ORG } from '../support/conversation.ts';
 
 let member: Browser;
-let member2: Browser;
+let other: Browser;
 beforeAll(async () => {
-  [member, member2] = await Promise.all([Browser.signIn('member'), Browser.signIn('member2')]);
+  [member, other] = await Promise.all([Browser.signInOwn('skills'), Browser.signIn('member2')]);
 });
 
 const create = (browser: Browser, name: string, instructions: string) =>
@@ -49,8 +49,7 @@ describe('skills (M17)', () => {
     const { items } = await member.get(`${conversation.path}/skills`, page(SessionSkillView));
     expect(items.map(({ name }) => name)).toContain('e2e-default');
 
-    expect((await member2.call(`${ORG}/skills/${id}`)).status).toBe(404);
-    // Other scenarios count on sessions without it.
+    expect((await other.call(`${ORG}/skills/${id}`)).status).toBe(404);
     expect((await change({ status: 'disabled' })).status).toBe(200);
     expect(await conversation.ask('/skills')).not.toContain('e2e-default');
   });
