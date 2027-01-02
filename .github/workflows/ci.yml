@@ -87,6 +87,11 @@ jobs:
           changes --format text | tee "$GITHUB_STEP_SUMMARY"
           # All that documents need: no conflict markers and no stray white space.
           git diff --check "$base" "$head" -- '*.md'
+      - name: Migrations can be installed
+        env:
+          TIP: ${{ steps.plan.outputs.tip }}
+          HEAD: ${{ steps.plan.outputs.head }}
+        run: node scripts/ci/migrations.mjs "$TIP" "$HEAD"
       # For every change, because they say whether the plan above can be believed, and whether all tests run.
       - name: Tests of the checks themselves
         if: always() && steps.plan.outcome != 'skipped'
