@@ -5,7 +5,10 @@ import { expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation } from '../support/conversation.ts';
 import { API } from '../support/programs.ts';
-import { PROMPT, until } from '../support/settings.ts';
+import { PROMPT, until, waitUntil } from '../support/settings.ts';
+
+/** How long a page waits for its server: `SERVER_GRACE_SECONDS` of the domain. */
+const SERVER_GRACE_SECONDS = 30;
 
 /** A browser finds every name below `localhost` on its own machine. Here the api is another one. */
 async function visit(
@@ -81,5 +84,59 @@ it('a server on the machine is seen through a page, until the port is closed', a
   await member.call(`${access}/${page.id}`, { method: 'DELETE' });
   expect((await visit(`${origin}/`, cookie)).status).toBe(401);
   expect((await enter(member)).status).toBe(404);
+  terminal.close();
+});
+
+it('a page of a server goes with it, and stays when the server is back at once', async () => {
+  const member = await Browser.signIn('member');
+  const conversation = await Conversation.start(member, 'hello');
+  await conversation.answer(await conversation.firstTurn());
+  const access = `${conversation.path}/access`;
+  const port = 20_000 + Math.floor(Math.random() * 10_000);
+
+  const opened = await member.post(access, AccessOpened, { kind: 'terminal' });
+  const terminal = member.openSocket(`${opened.streamPath}?ticket=${opened.ticket}`);
+  let output = '';
+  let ready = false;
+  terminal.on('message', (data: Buffer, isBinary) => {
+    if (isBinary) output += data.toString();
+    else ready ||= data.toString().includes('"ready"');
+  });
+  await until('the shell', PROMPT, () => ready);
+  const type = (text: string) => {
+    terminal.send(Buffer.from(text), { binary: true });
+  };
+  const server = `require("http").createServer((q,s)=>s.end("here")).listen(${String(port)},"127.0.0.1",()=>console.log("up-"+6*7))`;
+  const start = async () => {
+    output = '';
+    type(`node -e '${server}'\r`);
+    await until('the server', PROMPT, () => output.includes('up-42'));
+  };
+  const listens = async () =>
+    (await member.get(access, AccessState)).listening.some((found) => found.port === port);
+  const pages = async () =>
+    (await member.get(access, AccessState)).grants.filter(({ kind }) => kind === 'page');
+
+  await start();
+  await until('the port to appear', PROMPT, listens);
+  const page = await member.post(`${conversation.path}/pages`, AccessGrant, { port, followsServer: true });
+  expect(page).toMatchObject({ followsServer: true, listens: true });
+
+  // Ctrl+C, and the same again, as somebody does who changed a setting of the server.
+  type('\x03');
+  await until('the page to say that its server is gone', PROMPT, async () =>
+    (await pages()).some((one) => one.listens === false),
+  );
+  await start();
+  await until('the page to have it back', PROMPT, async () => (await pages()).some((one) => one.listens));
+  await waitUntil(new Date(Date.now() + (SERVER_GRACE_SECONDS + 2) * 1_000));
+  expect(await pages()).toMatchObject([{ id: page.id, address: page.address, listens: true }]);
+
+  type('\x03');
+  await until('the page to go', SERVER_GRACE_SECONDS + PROMPT, async () => (await pages()).length === 0);
+  expect(await listens()).toBe(false);
+  expect(await member.get(`${access}/${page.id}`, AccessGrant)).toMatchObject({
+    endReason: 'server_stopped',
+  });
   terminal.close();
 });
