@@ -113,11 +113,12 @@ exec sleep 600
     expect(await ask({ kind: 'ask', text: 'Sign in' })).toBe('off');
     expect(await ask({ kind: 'open', text: '' })).toBe('opened');
     expect(made.browserPort).toBeUndefined();
-    expect(await readFile(join(root, 'launches'), 'utf8')).toBe(
-      ':7 --remote-debugging-port 0 about:blank\n:7 about:blank\n',
-    );
+    // The answer comes when the program was started, which is before it wrote anything.
+    const launches = () => readFile(join(root, 'launches'), 'utf8');
+    const first = ':7 --remote-debugging-port 0 about:blank\n:7 about:blank\n';
+    await until(async () => (await launches()) === first);
     expect(await ask({ kind: 'open', text: url })).toBe('opened');
-    expect(await readFile(join(root, 'launches'), 'utf8')).toMatch(/\n:7 https:\S+\n$/);
+    await until(async () => /\n:7 https:\S+\n$/.test(await launches()));
   });
 
   it('opens the browser for people when the controller of the agent is missing', async () => {
