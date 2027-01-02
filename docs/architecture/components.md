@@ -667,7 +667,7 @@ sequenceDiagram
 
 - `cli/plugins.ts` writes the files and expands commands, `cli/hooks.ts` runs hooks and judges answers, `cli/hook-relay.ts` is the way from a CLI that only starts commands. What differs is in `claude-code/plugins.ts`, `codex/plugins.ts` and `antigravity/plugins.ts`.
 - MCP servers are started through `serve.mjs`, which takes the login out of the environment and fills in variables. Their name for the rules is `plugin_<plugin>_<server>`.
-- Servers with an address do not get to the machine. `listSessionConnectors` adds the connectors of the session's plugins to those that were chosen, so the api, the gateway and the tool list follow one rule.
+- Servers with an address do not get to the machine. `listSessionConnectors` adds the connectors that the session's plugins need to those that were chosen, so the api, the gateway and the tool list follow one rule. Which connector serves which server is decided by `connectorsForPlugins` in `packages/domain`, each time anew ([0058](decisions/0058-servers-of-plugins.md)). `apps/api/src/plugin-servers.ts` adds those that are missing and says what is not ready.
 - Settings that switch off hooks or servers are flags of the turn. The runtime takes those parts out before an adapter sees the plugin.
 - A runtime says `plugins: true` in its `hello`. An older one gets turns without them.
 

@@ -7,6 +7,7 @@ import type {
 } from '@yoke/contracts';
 import { Alert, Checkbox, CollapsibleCard, Label } from '@yoke/ui';
 import { type ReactNode, useId } from 'react';
+import { SERVERS_COST } from './plugin-servers.tsx';
 import { supportOf } from './plugins.ts';
 
 interface PluginContentsViewProps {
@@ -14,8 +15,8 @@ interface PluginContentsViewProps {
   harnesses: PluginSupportByHarness | undefined;
   /** How a file of it is shown, where it can be read. */
   script?: (path: string) => ReactNode;
-  /** What can be done about a server with an address, once the plugin is there. */
-  remote?: (server: PluginRemoteServer) => ReactNode;
+  /** How a server with an address is doing, or what it will need. */
+  remote: (server: PluginRemoteServer) => ReactNode;
 }
 
 /** Everything that a plugin brings, with what it runs first: that is what somebody has to decide about. */
@@ -44,6 +45,15 @@ export function PluginContentsView({ contents, harnesses, script, remote }: Plug
           ))}
         </Group>
       )}
+      {servers.length + remoteServers.length > 0 && (
+        <p className="text-xs">
+          It brings{' '}
+          {servers.length + remoteServers.length === 1
+            ? 'an MCP server'
+            : `${String(servers.length + remoteServers.length)} MCP servers`}
+          . {SERVERS_COST}
+        </p>
+      )}
       {scripts.length > 0 && (
         <Folded title="Files that can be run" count={scripts.length}>
           {scripts.map(({ path }) => (
@@ -65,7 +75,7 @@ export function PluginContentsView({ contents, harnesses, script, remote }: Plug
       {remoteServers.length > 0 && (
         <Group
           title="MCP servers with an address"
-          hint="Sessions with the plugin reach each of them through a connector, with its rules and its sign-in, once somebody has added one."
+          hint="Sessions with the plugin reach each of them through a connector, with its rules and its sign-in. It comes and goes with the plugin, and nobody can take it away by itself. A connector that you have for the same address is used instead of a new one."
         >
           {remoteServers.map((server) => (
             <li key={server.name} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -73,7 +83,7 @@ export function PluginContentsView({ contents, harnesses, script, remote }: Plug
                 <span className="font-mono text-xs font-medium">{server.name}</span>
                 <span className="text-xs text-muted-foreground">{server.url}</span>
               </span>
-              {remote?.(server)}
+              {remote(server)}
             </li>
           ))}
         </Group>

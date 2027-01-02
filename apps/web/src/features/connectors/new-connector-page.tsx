@@ -116,7 +116,10 @@ function LoadServer({ pluginId, server: name }: { pluginId: string; server: stri
         if (plugin.scope !== 'personal' && !access.manageSharedConnectors) {
           return <NoPermission need="the administrator role to add a connector for a shared plugin" />;
         }
-        return <FirstSteps transports={['http']} of={{ plugin, server }} />;
+        const used = plugin.servers.find((one) => one.place === 'connector' && one.name === name)?.connector;
+        return (
+          <FirstSteps transports={['http']} of={{ plugin, server, replaces: used?.own ? used : undefined }} />
+        );
       }}
     </Loaded>
   );
@@ -279,6 +282,8 @@ function AccessFields({ of, values, problems, onChange }: FieldsProps) {
       {of ? (
         <Alert title={`Sessions with the plugin ${of.plugin.name} have it, and no others`}>
           {WHO_WITH_PLUGIN[of.plugin.scope]}
+          {of.replaces &&
+            ` It takes the place of ${of.replaces.displayName}: everybody’s credentials and all rules for that one are deleted.`}
         </Alert>
       ) : (
         <Field label="Who can use it" error={problems.scope}>

@@ -1,22 +1,71 @@
-import { pluginServersAllowed, resolveSettings } from '@yoke/domain';
+import type { ConnectorPlugin } from '@yoke/contracts';
+import {
+  connectorsForPlugins,
+  pluginFits,
+  pluginServersAllowed,
+  requiredBy,
+  resolveSettings,
+  type ServerCandidate,
+  type ServerNeed,
+} from '@yoke/domain';
 import type { TenantContext, TenantScope, Trx } from '../tenancy.ts';
 import { type Connector, notifyConnectorChange, toConnector } from './connectors.ts';
+import { type GrantedPlugin, listSessionPlugins } from './plugins.ts';
 import { listSettingLayers } from './settings.ts';
 
-export type GrantedConnector = Connector & { grantedAt: Date };
+export type GrantedConnector = Connector & {
+  grantedAt: Date;
+  /** Somebody chose it for the session, so it stays when a plugin that needs it goes. */
+  chosen: boolean;
+  /** The plugins of the session that need it. */
+  requiredBy: ConnectorPlugin[];
+};
+
+/** Connectors with an address that could serve the plugins of this person. */
+export async function listServerCandidates(
+  trx: Trx,
+  tenant: TenantScope,
+  userId: string,
+): Promise<ServerCandidate[]> {
+  const rows = await trx
+    .selectFrom('connectors as c')
+    .leftJoin('plugins as p', 'p.id', 'c.plugin_id')
+    .select([
+      ...(['c.id', 'c.name', 'c.owner_user_id as ownerUserId', 'c.url', 'c.harnesses'] as const),
+      ...(['c.disabled_at as disabledAt', 'p.project_id as pluginProjectId'] as const),
+      ...(['c.plugin_id', 'c.plugin_name', 'c.plugin_server'] as const),
+    ])
+    .where('c.organization_id', '=', tenant.organizationId)
+    .where('c.removed_at', 'is', null)
+    .where('c.transport', '=', 'http')
+    .where((eb) => eb.or([eb('c.owner_user_id', 'is', null), eb('c.owner_user_id', '=', userId)]))
+    .execute();
+  return rows.flatMap(({ url, plugin_id: id, plugin_name: name, plugin_server: server, ...row }) => {
+    const plugin = id === null || name === null || server === null ? null : { id, name, server };
+    return url === null ? [] : [{ ...row, url, plugin }];
+  });
+}
+
+/** What the session's agent may use now, and what the servers of its plugins use of it. */
+export interface SessionServers {
+  /** By name, disabled ones included. */
+  connectors: GrantedConnector[];
+  /** For the plugins that bring their servers to the session now. */
+  needs: ServerNeed<GrantedPlugin>[];
+}
 
 /**
- * What the session's agent may use now, disabled connectors included, by name: those that were chosen for
- * it, and those of its plugins, as long as the plugin is enabled, fits the session, is allowed by the
- * settings, and was given to the session by somebody who may use connectors. Of two with one name the
- * chosen one counts, since names begin the names of tools.
+ * The connectors that were chosen for a session, and those that its plugins need, as long as the plugin is
+ * enabled, fits the session, is allowed by the settings, and was given to the session by somebody who may use
+ * connectors. Nothing of the second kind is stored: a plugin brings them and takes them along in one step,
+ * and one that two plugins need stays until the last of them is gone.
  */
-export async function listSessionConnectors(
+export async function getSessionServers(
   trx: Trx,
   tenant: TenantScope,
   sessionId: string,
-): Promise<GrantedConnector[]> {
-  const chosen = await trx
+): Promise<SessionServers> {
+  const rows = await trx
     .selectFrom('session_connectors as g')
     .innerJoin('connectors as c', 'c.id', 'g.connector_id')
     .selectAll('c')
@@ -25,44 +74,63 @@ export async function listSessionConnectors(
     .where('g.session_id', '=', sessionId)
     .where('c.removed_at', 'is', null)
     .execute();
-  const ofPlugins = await trx
-    .selectFrom('session_plugins as g')
-    .innerJoin('sessions as s', 's.id', 'g.session_id')
-    .innerJoin('plugins as p', 'p.id', 'g.plugin_id')
-    .innerJoin('connectors as c', 'c.plugin_id', 'p.id')
-    .selectAll('c')
-    .select(['g.granted_at', 's.project_id as projectId', 's.owner_user_id as sessionOwnerId'])
-    .where('g.organization_id', '=', tenant.organizationId)
-    .where('g.session_id', '=', sessionId)
-    .where('c.organization_id', '=', tenant.organizationId)
-    .where('c.removed_at', 'is', null)
-    .where('p.removed_at', 'is', null)
-    .where('p.disabled_at', 'is', null)
-    .where('g.without_connectors', '=', false)
-    .where((eb) =>
-      eb.and([
-        eb.or([eb('p.owner_user_id', 'is', null), eb('p.owner_user_id', '=', eb.ref('s.owner_user_id'))]),
-        eb.or([eb('p.project_id', 'is', null), eb('p.project_id', '=', eb.ref('s.project_id'))]),
-      ]),
-    )
-    .orderBy('c.owner_user_id', (order) => order.asc().nullsLast())
-    .orderBy('c.id')
-    .execute();
-  const byName = new Map<string, GrantedConnector>();
-  const add = ({ granted_at, ...row }: (typeof chosen)[number]) => {
-    if (!byName.has(row.name)) byName.set(row.name, { ...toConnector(row), grantedAt: granted_at });
-  };
-  chosen.forEach(add);
-  const [first] = ofPlugins;
-  if (first) {
-    const whose = { projectId: first.projectId, userId: first.sessionOwnerId };
-    const settings = resolveSettings(await listSettingLayers(trx, tenant, whose));
-    ofPlugins
-      .filter(({ owner_user_id }) => pluginServersAllowed(settings, { ownerUserId: owner_user_id }))
-      .forEach(add);
+  const chosen = rows.map(({ granted_at: grantedAt, ...row }) => ({ ...toConnector(row), grantedAt }));
+  const needs = await needsOf(trx, tenant, sessionId, chosen);
+  const by = requiredBy(needs);
+  const granted = new Map<string, GrantedConnector>(
+    chosen.map((one) => [one.id, { ...one, chosen: true, requiredBy: by.get(one.id) ?? [] }]),
+  );
+  const brought = [...by.keys()].filter((id) => !granted.has(id));
+  if (brought.length > 0) {
+    const grantedAt = new Map(needs.map(({ plugin, connector }) => [connector?.id, plugin.grantedAt]));
+    const added = await trx
+      .selectFrom('connectors')
+      .selectAll()
+      .where('organization_id', '=', tenant.organizationId)
+      .where('id', 'in', brought)
+      .where('removed_at', 'is', null)
+      .execute();
+    for (const row of added) {
+      const { id, created_at: createdAt } = row;
+      granted.set(id, {
+        ...toConnector(row),
+        ...{ grantedAt: grantedAt.get(id) ?? createdAt, chosen: false, requiredBy: by.get(id) ?? [] },
+      });
+    }
   }
-  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+  return { connectors: [...granted.values()].sort((a, b) => (a.name < b.name ? -1 : 1)), needs };
 }
+
+async function needsOf(trx: Trx, tenant: TenantScope, sessionId: string, chosen: readonly Connector[]) {
+  const plugins = (await listSessionPlugins(trx, tenant, sessionId)).filter(
+    ({ contents, disabledAt, withoutConnectors }) =>
+      contents.remoteServers.length > 0 && !disabledAt && !withoutConnectors,
+  );
+  if (plugins.length === 0) return [];
+  const session = await trx
+    .selectFrom('sessions')
+    .select(['project_id as projectId', 'owner_user_id as ownerUserId', 'harness'])
+    .where('organization_id', '=', tenant.organizationId)
+    .where('id', '=', sessionId)
+    .executeTakeFirst();
+  if (!session) return [];
+  const { projectId, ownerUserId: userId, harness } = session;
+  const settings = resolveSettings(await listSettingLayers(trx, tenant, { projectId, userId }));
+  const working = plugins
+    .filter((plugin) => pluginFits(plugin, session) && pluginServersAllowed(settings, plugin))
+    // The person's own first, as for connectors with one name.
+    .sort((a, b) => Number(a.ownerUserId === null) - Number(b.ownerUserId === null));
+  return connectorsForPlugins(working, await listServerCandidates(trx, tenant, userId), {
+    ...{ chosen, harness, allowPersonal: settings['connector.allowPersonal'].value },
+  });
+}
+
+/** See `getSessionServers`. */
+export const listSessionConnectors = async (
+  trx: Trx,
+  tenant: TenantScope,
+  sessionId: string,
+): Promise<GrantedConnector[]> => (await getSessionServers(trx, tenant, sessionId)).connectors;
 
 /**
  * Replaces the session's connectors. Lock the session, and check that its owner may use every one of

@@ -5,7 +5,6 @@ import {
   type KeptMachineSignIn,
   type MachineSignIn,
   type MachineSignIns,
-  NAMES_OF_HARNESSES,
   type ServerOAuth,
   type Session,
 } from '@yoke/contracts';
@@ -24,7 +23,7 @@ import { endCommands, openForCommands, runCommand } from '../access/command.ts';
 import type { AccessHub } from '../access/hub.ts';
 import { signedIn } from '../auth/authenticate.ts';
 import { addressKindOf } from '../connector-address.ts';
-import { grantConnectors, personalConnectorRefused } from '../connectors.ts';
+import { freeName, grantConnectors, personalConnectorRefused } from '../connectors.ts';
 import type { ApiDependencies } from '../dependencies.ts';
 import { serverSignInsOf } from '../harness-access.ts';
 import { type HarnessConnector, isForHarness } from '../harness-connectors.ts';
@@ -123,8 +122,7 @@ export function registerMachineSignInRoutes(app: FastifyInstance, deps: Deps, hu
         await storeHarnessSignIn(deps, call, { connector, harness, credential, via: 'machine' });
         const given = await listSessionConnectors(call.trx, call.ctx, session.id);
         if (!given.some(({ id, name }) => id === connector.id || name === connector.name)) {
-          const ids = [...given.flatMap(({ id, plugin }) => (plugin ? [] : [id])), connector.id];
-          await grantConnectors(call, config, session.id, ids);
+          await grantConnectors(call, config, session.id, [...given.map(({ id }) => id), connector.id]);
         }
         return { ctx: call.ctx, connector, harness, created };
       });
@@ -214,20 +212,5 @@ export function registerMachineSignInRoutes(app: FastifyInstance, deps: Deps, hu
     };
     await audit(call, 'create', made.value.id, { ...detail, via: 'machine' });
     return { connector: made.value, created: true };
-  }
-}
-
-/** A name that a connector can have, like the one on the machine. */
-function freeName(wanted: string, taken: ReadonlySet<string>): string {
-  const base = wanted
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, 20)
-    .replace(/^-+|-+$/g, '');
-  const isFree = (name: string) => name !== '' && !taken.has(name) && !NAMES_OF_HARNESSES.includes(name);
-  if (isFree(base)) return base;
-  for (let count = 2; ; count++) {
-    const name = `${base || 'server'}-${String(count)}`;
-    if (isFree(name)) return name;
   }
 }

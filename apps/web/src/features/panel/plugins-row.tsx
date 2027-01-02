@@ -7,7 +7,8 @@ import { usePutSessionPlugins, useSessionPlugins, usePlugins } from '../../api/p
 import type { SessionAccess } from '../../lib/access.ts';
 import { useOrg } from '../shell/org-context.ts';
 import { SkillChoices } from '../skills/skill-choices.tsx';
-import { choiceOf } from '../plugins/plugins.ts';
+import { notReady, ServersOfChoice } from '../plugins/plugin-servers.tsx';
+import { withServers } from '../plugins/plugin-choice.tsx';
 import { fitsProject, SCOPE_NAMES } from '../skills/skills.ts';
 import { ExpandableRow, namesOf, type RowState } from './panel-row.tsx';
 
@@ -26,8 +27,8 @@ export function PluginsRow({ org, session, access, ...row }: PluginsRowProps) {
   const problem =
     !granted && plugins.isError
       ? 'They could not be loaded'
-      : granted?.some((plugin) => plugin.status === 'disabled' || isWithoutConnectors(plugin))
-        ? 'Not all of them can be used'
+      : granted?.some(({ status, servers }) => status === 'disabled' || notReady(servers).length > 0)
+        ? 'Not all of them are ready'
         : null;
   return (
     <ExpandableRow
@@ -74,13 +75,14 @@ const WithoutConnectors = ({ granted, canChange }: { granted: SessionPluginView[
 const Granted = ({ granted }: { granted: SessionPluginView[] }) => (
   <>
     <ul aria-label="Plugins" className="grid gap-3">
-      {granted.map(({ id, name, contents, scope, status }) => (
+      {granted.map(({ id, name, contents, scope, status, servers }) => (
         <li key={id} className="grid gap-0.5">
           <span className="font-mono font-medium wrap-anywhere">{name}</span>
           <span className="line-clamp-2 text-xs text-muted-foreground wrap-anywhere">
             {SCOPE_NAMES[scope]}
             {status === 'disabled' ? ', disabled' : ''}. {contents.description}
           </span>
+          {status === 'active' && <ServersOfChoice plugin={name} pluginId={id} servers={servers} />}
         </li>
       ))}
     </ul>
@@ -99,7 +101,11 @@ function Change({ org, session, granted }: { org: string; session: Session; gran
     ...known,
     // The catalogue may not have loaded. What the session has can be taken away all the same.
     ...granted.filter(({ id }) => !known.some((plugin) => plugin.id === id)),
-  ].map(choiceOf);
+  ].map((plugin) => {
+    // What the session has is known for this very session: its harness, its variables and its owner.
+    const held = granted.find(({ id }) => id === plugin.id);
+    return withServers(held ? { ...plugin, servers: held.servers } : plugin);
+  });
   return (
     <>
       {catalogue.isError && !catalogue.data && (
@@ -136,7 +142,9 @@ function Change({ org, session, granted }: { org: string; session: Session; gran
         </Alert>
       )}
       {choices.length > 0 && (
-        <p className="text-xs text-muted-foreground">A change applies from the next turn on.</p>
+        <p className="text-xs text-muted-foreground">
+          A change applies from the next turn on. The MCP servers of a plugin come and go with it.
+        </p>
       )}
     </>
   );

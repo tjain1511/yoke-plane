@@ -1,6 +1,6 @@
 import type { SkillScope } from '@yoke/contracts';
 import { Badge, Checkbox, Label } from '@yoke/ui';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { SCOPE_NAMES } from './skills.ts';
 
 export interface SkillChoice {
@@ -9,6 +9,8 @@ export interface SkillChoice {
   description: string;
   scope: SkillScope;
   disabled: boolean;
+  /** What else has to be known about it. */
+  more?: ReactNode;
 }
 
 export interface SkillChoicesProps {
@@ -31,7 +33,7 @@ export function SkillChoices({
   const listId = useId();
   return (
     <ul aria-label={label} className="grid gap-3">
-      {choices.map(({ id, name, description, scope, disabled }) => {
+      {choices.map(({ id, name, description, scope, disabled, more }) => {
         const checked = selected.includes(id);
         const inputId = `${listId}-${id}`;
         const hintId = `${inputId}-hint`;
@@ -57,6 +59,7 @@ export function SkillChoices({
                 {SCOPE_NAMES[scope]}
                 {disabled ? ', disabled' : ''}. {description}
               </p>
+              {more}
             </div>
             {disabled && checked && <Badge variant="warning">Not usable</Badge>}
           </li>

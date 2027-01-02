@@ -62,7 +62,7 @@ function useRefreshPlugins(org: string) {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.list(org) }),
       queryClient.invalidateQueries({ queryKey: keys.one(org, id) }),
-      // An update can take connectors along.
+      // An update can bring connectors, and take some along.
       queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org) }),
     ]);
 }
@@ -73,7 +73,12 @@ export function useCreatePlugin(org: string) {
   return useMutation({
     mutationFn: ({ input, idempotencyKey }: { input: CreatePlugin; idempotencyKey: string }) =>
       api.createPlugin(org, input, idempotencyKey),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.list(org) }),
+    // It can bring connectors.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.list(org) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.connectors(org) }),
+      ]),
   });
 }
 

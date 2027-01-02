@@ -13,6 +13,7 @@ import { ChoicePicker } from './choice-picker.tsx';
 import { ConnectorsChoice } from './connectors-choice.tsx';
 import type { ChoiceName } from './refusals.ts';
 import { PluginsChoice } from './plugins-choice.tsx';
+import { useChosenPlugins } from './use-chosen-plugins.ts';
 import { SecretsChoice } from './secrets-choice.tsx';
 import { SkillsChoice } from './skills-choice.tsx';
 import type { Choices } from './use-choices.ts';
@@ -66,6 +67,7 @@ export function ChoiceRow({
 }: ChoiceRowProps) {
   const { projects, project, offered, provider } = choices;
   const pickedRepository = useRef(false);
+  const plugins = useChosenPlugins(project?.id, pluginIds);
   const usable = offered.filter(({ problem }) => problem === null);
   return (
     <div
@@ -135,6 +137,10 @@ export function ChoiceRow({
           harness={choices.harness?.kind}
           selected={connectorIds}
           onChange={onConnectorsChange}
+          plugins={plugins}
+          onRemovePlugins={(pluginIds) => {
+            onPluginsChange(plugins.map(({ id }) => id).filter((id) => !pluginIds.includes(id)));
+          }}
           invalid={refused === 'connectors'}
           className={countClassName}
         />

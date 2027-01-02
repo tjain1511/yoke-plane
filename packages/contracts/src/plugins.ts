@@ -144,6 +144,60 @@ export type PluginRemoteServer = z.infer<typeof PluginRemoteServer>;
 /** The plugin expects a value of the machine in the address, which a connector cannot fill in. */
 export const hasPlaceholder = ({ url }: Pick<PluginRemoteServer, 'url'>): boolean => url.includes('${');
 
+/** How many of its servers can have an address. Each adds its tools to every request to the model. */
+export const MAX_PLUGIN_ADDRESSES = 20;
+
+/** What stands in the way of a server that a plugin needs, or `ready`. */
+export const PluginServerState = z.enum([
+  'ready',
+  /** The person has to sign in to its connector, or an administrator for everybody. */
+  'needs_sign_in',
+  /** The same with a credential that is pasted. */
+  'needs_credential',
+  /** A program on the machine that names variables which the session does not have. */
+  'needs_variables',
+  /** There is no connector for its address, for example because somebody deleted the one that was used. */
+  'missing',
+  /** Its connector is disabled. */
+  'disabled',
+  /** A setting, or the rights of whoever gave the session the plugin. */
+  'not_allowed',
+  /** The session has another connector with the same name, which is used. */
+  'name_taken',
+  /** Its address has a value of the machine in it. */
+  'unsupported',
+]);
+export type PluginServerState = z.infer<typeof PluginServerState>;
+
+/**
+ * An MCP server that a plugin needs. It is there exactly as long as the plugin is, and cannot be taken away
+ * by itself.
+ */
+export const PluginServerView = z.object({
+  /** The plugin's name for it. */
+  name: z.string(),
+  /** `machine`: a program that the harness starts. `connector`: at an address, through a connector. */
+  place: z.enum(['machine', 'connector']),
+  /** Null for a program. */
+  url: z.string().nullable(),
+  /** The connector that is used for it: the plugin's own, or one with the same address. */
+  connector: z
+    .object({
+      id: Id,
+      name: z.string(),
+      displayName: z.string(),
+      /** It was made for this plugin, and goes with it. */
+      own: z.boolean(),
+    })
+    .nullable(),
+  /** Variables that it names: in a session those that are missing, otherwise all. */
+  variables: z.array(z.string()),
+  state: PluginServerState,
+  /** Goes after a colon, without a full stop. Null when it is ready. */
+  reason: z.string().nullable(),
+});
+export type PluginServerView = z.infer<typeof PluginServerView>;
+
 const part = { name: z.string(), description: z.string() };
 /** What a plugin consists of, without its texts and files. */
 export const PluginContents = z.object({
@@ -155,7 +209,7 @@ export const PluginContents = z.object({
   agents: z.array(z.object(part)),
   hooks: z.array(PluginHook),
   servers: z.array(PluginServer),
-  /** Its MCP servers with an address. Sessions reach each of them once somebody adds a connector for it. */
+  /** Its MCP servers with an address. Sessions reach each of them through a connector, which comes with it. */
   remoteServers: z.array(PluginRemoteServer),
   /** Files that can be run, with a hash each. */
   scripts: z.array(z.object({ path: z.string(), digest: z.string() })),
@@ -205,6 +259,8 @@ export const PluginView = z.object({
   bytes: z.number().int().positive(),
   /** Whether the caller may change it. */
   manageable: z.boolean(),
+  /** The MCP servers that come with it, as they would be in a new session of the caller. */
+  servers: z.array(PluginServerView),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -364,6 +420,8 @@ export const SessionPluginView = PluginView.pick({
    * somebody who may use them changes that.
    */
   withoutConnectors: z.boolean(),
+  /** The MCP servers that it brings, as they are for the owner of the session. */
+  servers: z.array(PluginServerView),
 });
 export type SessionPluginView = z.infer<typeof SessionPluginView>;
 

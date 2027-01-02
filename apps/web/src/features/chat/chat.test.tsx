@@ -658,22 +658,44 @@ describe('a tool of a connector', () => {
     if ('role' in options && options.role === 'viewer') expect(server.callsTo(CONNECTORS)).toEqual([]);
   });
 
-  it('comes with a plugin and is no choice of its own', async () => {
+  it('that a plugin needs is locked, says why, and goes with the plugin', async () => {
     wide();
     const board = catalogue.find(({ plugin }) => plugin !== null);
-    if (!board) throw new Error('no example connector of a plugin');
-    const ofPlugin = { ...grantedOf(board, new Date(now).toISOString()), needsCredential: true };
+    const [delivery, notes] = pluginViews(now);
+    if (!board || !delivery || !notes) throw new Error('no examples');
+    const grantedAt = new Date(now).toISOString();
+    const ofPlugin = { ...grantedOf(board, grantedAt), needsCredential: true };
+    const held = [delivery, notes].map((plugin) => ({ ...plugin, grantedAt, withoutConnectors: false }));
     const server = new FakeServer();
     server.on(CONNECTORS_OF, () => page([ofPlugin]));
+    server.on(`GET ${path}/plugins`, () => page(held));
+    server.on(`PUT ${path}/plugins`, () => page(held.slice(1)));
     const { user } = await openChat({ server, connectors: [granted, ofPlugin] });
     const panel = await openRow('Connectors');
-    const list = await within(panel).findByRole('list', { name: 'Connectors of plugins' });
-    expect(list).toHaveTextContent('of the plugin delivery, without a credential');
-    expect(within(panel).queryByRole('checkbox', { name: 'Delivery board' })).toBeNull();
+    const list = await within(panel).findByRole('list', { name: 'MCP servers of plugins' });
+    // Also the program that the plugin starts on the machine.
+    expect(await within(list).findByRole('checkbox', { name: 'tickets' })).toBeChecked();
+    const box = within(list).getByRole('checkbox', { name: 'Delivery board' });
+    expect(box).toHaveAttribute('aria-disabled', 'true');
+    expect(box).toHaveAccessibleDescription(/without a credential\..*cannot be taken away by itself/);
+    expect(list).toHaveTextContent('Required by delivery');
     expect(await axeViolations(panel)).toEqual([]);
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(server.callsTo(CONNECTORS_OF)).toEqual([]);
+    // A change of something else names it along, or it would be refused.
     await user.click(within(panel).getByRole('checkbox', { name: 'GitHub' }));
     await waitFor(() => {
-      expect(server.callsTo(CONNECTORS_OF).map(({ body }) => body)).toEqual([{ connectorIds: [] }]);
+      expect(server.callsTo(CONNECTORS_OF).map(({ body }) => body)).toEqual([{ connectorIds: [board.id] }]);
+    });
+    const [remove] = within(panel).getAllByRole('button', { name: 'Remove the plugin delivery' });
+    if (!remove) throw new Error('no button');
+    await user.click(remove);
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(server.callsTo(`PUT ${path}/plugins`).map(({ body }) => body)).toEqual([
+        { pluginIds: [notes.id] },
+      ]);
     });
   });
 

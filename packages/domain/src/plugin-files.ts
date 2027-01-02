@@ -593,7 +593,7 @@ class FolderReader {
       return `${what}: its address has a value of the machine in it. Add it as a connector of its own, with the whole address.`;
     }
     const old = type === 'sse' ? ' It names an older way to connect, which connectors do not speak.' : '';
-    return `${what}: it is at an address. Sessions get it once somebody adds a connector for it.${old}`;
+    return `${what}: it is at an address. A connector for it comes with the plugin.${old}`;
   }
 
   #server(name: string, command: string, value: Json): PluginServer {

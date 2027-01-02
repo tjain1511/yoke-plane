@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-02. One section says how the product is now. The evidence log below it keeps what was measured, and when._
 
+## Servers of plugins (2027-01-02)
+
+A plugin brings the MCP servers it needs, and nobody can take one away while the plugin is there ([decision 0058](../architecture/decisions/0058-servers-of-plugins.md), [guide](../product/plugins.md#its-mcp-servers-stay-with-it)). Connectors for servers with an address are added with the plugin, or one for the same address is used. The panel, the choosers and the page of the plugin say what is not ready. Verified with tests of the domain, the database, the api, the gateway and the web app, a test of what each of the three adapters tells its CLI, and the real CLIs without a network and with a stand-in for the model, for programs on the machine. Not verified: the hosted installation (`HOSTED_STEPS=plugin-remote` is adapted and did not run), a sign-in at a real server, and a real screen reader. Limitations: plugins from before get their connectors when they are enabled or updated again; an address with `${…}` still needs a connector of its own; programs on the machine have no rules for single tools.
+
 ## Demo tooling checkpoint (2027-01-02)
 
 [Demo tooling](../../demo/README.md) is isolated from the product dependencies. Playwright captured two staged checkout conversations in Podman. Remotion rendered a silent 14-second preview on arm64 Linux. The model and compute labels describe fixtures. No live calls were made. Full CI passed on `f0e450a2` (run 53262958668). The full-screen revision captures 3840×2160 browser frames directly and exports at 60 fps. Only the sidebar captions move. Verified the 840-frame MP4 and compared decoded text from both chats against the captures. Full CI passed on `c39dcbf5` (run 53264588891). A separate local Explainroo project used the same stills for a 30.9-second narrated 4K60 cut and passed its verification. Generated media stays outside Git.

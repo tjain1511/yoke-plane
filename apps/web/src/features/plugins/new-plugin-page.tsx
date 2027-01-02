@@ -36,6 +36,7 @@ import { isPlaced, nameProblem, placed, type Placement, PlacementCard } from '..
 import { reasonOf } from '../skills/skill-problems.ts';
 import { nameFrom, readFiles, toBase64 } from '../skills/skills.ts';
 import { Acknowledge, PluginContentsView } from './plugin-contents.tsx';
+import { AddressNeeds } from './plugin-servers.tsx';
 import { partsText } from './plugins.ts';
 
 export function NewPluginPage() {
@@ -386,7 +387,11 @@ function AddForm({
     >
       <FormSection title={`What ${plugin.name} has`}>
         {plugin.description !== '' && <p className="text-sm wrap-anywhere">{plugin.description}</p>}
-        <PluginContentsView contents={contents} harnesses={harnesses} />
+        <PluginContentsView
+          contents={contents}
+          harnesses={harnesses}
+          remote={(server) => <AddressNeeds server={server} />}
+        />
         <Field
           label="Name"
           required

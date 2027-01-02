@@ -53,11 +53,20 @@ interface AskBeforeProps {
   title: string;
   description: ReactNode;
   action: string;
+  /** The way back. */
+  cancel?: string;
   onConfirm: () => void;
 }
 
 /** A question before something ends that cannot be had back. */
-export function AskBefore({ children, title, description, action, onConfirm }: AskBeforeProps) {
+export function AskBefore({
+  children,
+  title,
+  description,
+  action,
+  cancel = 'Keep running',
+  onConfirm,
+}: AskBeforeProps) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
@@ -67,7 +76,7 @@ export function AskBefore({ children, title, description, action, onConfirm }: A
           <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep running</AlertDialogCancel>
+          <AlertDialogCancel>{cancel}</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm}>{action}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

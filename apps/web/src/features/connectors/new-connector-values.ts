@@ -52,16 +52,18 @@ export const EMPTY: NewConnectorValues = {
 export interface OfPlugin {
   plugin: Pick<PluginView, 'id' | 'name' | 'scope'>;
   server: PluginRemoteServer;
+  /** The connector that the plugin has for it already. The new one takes its place. */
+  replaces?: { name: string; displayName: string } | undefined;
 }
 
 /** What is known from the plugin. Of the headers it wants, the names say how it is signed in to. */
-export function valuesFor({ plugin, server }: OfPlugin): NewConnectorValues {
-  const displayName = `${plugin.name} ${server.name}`;
+export function valuesFor({ plugin, server, replaces }: OfPlugin): NewConnectorValues {
+  const displayName = replaces?.displayName ?? `${plugin.name} ${server.name}`;
   const [header, ...others] = server.headers ?? [];
   const own = header !== undefined && others.length === 0 && header.toLowerCase() !== 'authorization';
   return {
     ...EMPTY,
-    ...{ url: server.url, displayName, name: suggestName(displayName) },
+    ...{ url: server.url, displayName, name: replaces?.name ?? suggestName(displayName) },
     scope: plugin.scope === 'personal' ? 'personal' : 'organization',
     ...(own && { auth: 'static_header', headerName: header }),
     ...(server.headers?.length === 0 && { auth: 'oauth' }),
@@ -102,7 +104,9 @@ function toCandidate(values: NewConnectorValues, of?: OfPlugin) {
         transport,
         url: values.url.trim(),
         ...(ofHarness && { harnesses: values.harnesses }),
-        ...(of && { plugin: { id: of.plugin.id, server: of.server.name } }),
+        ...(of && {
+          plugin: { id: of.plugin.id, server: of.server.name, ...(of.replaces && { replace: true }) },
+        }),
         ...(auth === 'static_header' && { headerName: values.headerName.trim() }),
       }
     : {

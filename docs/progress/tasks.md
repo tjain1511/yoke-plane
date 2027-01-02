@@ -278,6 +278,7 @@ Owner's request of 2026-12-30. Decisions 0035 and 0036.
 - M20-03 · review · Plugins in the web app: pages in the settings, choice beside the message box and in the details, commands after `/`, lines in the chat for hooks and commands. After M20-01
 - M20-04 · review · MCP servers with an address: offered as "connector of plugin X", through the gateway, with the address checks, the rules and the permission to add connectors; their secrets as references. After M20-02. Done when a remote server of a plugin is called through the gateway, is refused for a private address, and is gone with the plugin
 - M20-05 · review · Proof on a hosted installation with real models of all three harnesses (`e2e/gallery/hosted-plugins.mjs`): the start hook of superpowers is seen, a command from the menu works, a skill is used, a tool of a bundled server is called, and all of it is gone after switching off. After M20-03 and a deployment
+- M20-06 · review · The MCP servers of a plugin come with it, are shared with a connector for the same address, and are locked while a plugin needs them; "not ready" until somebody signs in; refused where they are not allowed. Decision 0058 (owner's request of 2027-01-02) — tests of the domain, the database, the api, the gateway, the web app and every adapter, the real CLIs with a stand-in for the model for programs on the machine. Missing: a hosted installation, and a sign-in at a real server
 
 ## M21 · Previews and artifacts of vendors
 

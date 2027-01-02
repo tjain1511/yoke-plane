@@ -60,3 +60,4 @@ One file per decision that is expensive to reverse. Format: context, decision, a
 | [0055](0055-delay-on-the-way-to-a-machine.md) | The delay on the way to a machine: measured in parts, a near region by default, no slow start after a pause; what was not built, with its gain and cost | |
 | [0056](0056-deleting-sessions.md) | Deleting a session: gone for everybody at once, its machines before its content, and a skeleton that stays for usage and the audit log | |
 | [0057](0057-values-on-the-whole-machine.md) | The values of a session on its whole machine: a file in memory, renewed and taken away while it runs, gone before it sleeps; a `GITHUB_TOKEN` from the owner's connection by default | Amends 0017, 0025 |
+| [0058](0058-servers-of-plugins.md) | The MCP servers of a plugin: they come with it, are shared with what is there, and cannot be taken away while it is there | Amends 0047 |

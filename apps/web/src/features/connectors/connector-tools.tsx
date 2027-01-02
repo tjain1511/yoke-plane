@@ -185,7 +185,7 @@ export const DEFAULT_HINTS: Record<ToolEffect, string> = {
 function PolicyFields({ connector }: { connector: ConnectorDetail }) {
   const { slug } = useOrg();
   const update = useUpdateConnector(slug, connector.id);
-  const { scope } = connector;
+  const { scope, plugin } = connector;
   // What was chosen last, so that a second choice while the first is on its way keeps it.
   const policy = (update.isPending ? update.variables.policy : undefined) ?? connector.policy;
   const change = (next: Partial<ConnectorPolicy>) => {
@@ -196,9 +196,12 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
       <Field
         label="Default for tools"
         hint={
-          policy.locked
+          (policy.locked
             ? 'Members can only be stricter for themselves. Unlock it to allow everything.'
-            : DEFAULT_HINTS[policy.defaultEffect]
+            : DEFAULT_HINTS[policy.defaultEffect]) +
+          (plugin && !policy.allowReadOnly
+            ? ` “Deny” would turn off everything, and the plugin ${plugin.name} needs it.`
+            : '')
         }
       >
         <Select
@@ -212,7 +215,14 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
           </SelectTrigger>
           <SelectContent>
             {EFFECTS.map((effect) => (
-              <SelectItem key={effect} value={effect} disabled={policy.locked && effect === 'allow'}>
+              <SelectItem
+                key={effect}
+                value={effect}
+                disabled={
+                  (policy.locked && effect === 'allow') ||
+                  (plugin !== null && !policy.allowReadOnly && effect === 'deny')
+                }
+              >
                 {EFFECT_NAMES[effect]}
               </SelectItem>
             ))}
@@ -226,6 +236,7 @@ function PolicyFields({ connector }: { connector: ConnectorDetail }) {
       >
         <Switch
           checked={policy.allowReadOnly}
+          disabled={plugin !== null && policy.allowReadOnly && policy.defaultEffect === 'deny'}
           onCheckedChange={(allowReadOnly) => {
             change({ allowReadOnly });
           }}

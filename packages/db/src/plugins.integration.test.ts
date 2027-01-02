@@ -4,19 +4,25 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   addPluginVersion,
+  type Connector,
   createConnector,
   createPlugin,
   databasePluginStore as store,
+  getConnector,
   getPlugin,
   getPluginPackage,
+  getSessionServers,
   giveTurnPlugins,
+  handOverConnector,
   listPlugins,
   listPluginVersions,
+  listServerCandidates,
   listSessionConnectors,
   listSessionPlugins,
   lockPlugin,
   type NewPlugin,
   type Plugin,
+  removeConnector,
   removePlugin,
   revokePersonalAccess,
   setSessionConnectors,
@@ -52,6 +58,31 @@ const contents: PluginContents = {
   ...{ notes: [], runs: null },
 };
 const origin = { kind: 'upload' } as const;
+const FAR = 'https://mcp.example.test/';
+const needing = (url = FAR): PluginContents => ({
+  ...contents,
+  remoteServers: [{ name: 'far', url, headers: [] }],
+});
+const connector = (
+  name: string,
+  of?: Plugin,
+  { tenant = acme, ...change }: Partial<Parameters<typeof createConnector>[2]> & { tenant?: TestTenant } = {},
+) =>
+  withTenant(db.app, tenant, (trx) =>
+    createConnector(trx, tenant, {
+      ...{ ownerUserId: null, name, displayName: name, transport: 'http', url: FAR },
+      ...{ command: null, args: [], environment: {}, auth: 'none', headerName: null, now },
+      ...{ credentialVariable: null, credentialMode: 'per_user' },
+      policy: { defaultEffect: 'ask', allowReadOnly: false, locked: false },
+      ...(of && { plugin: { id: of.id, name: of.name, server: 'far' } }),
+      ...change,
+    }),
+  );
+const connected = async (...input: Parameters<typeof connector>) => {
+  const created = await connector(...input);
+  if (!created.ok) throw new Error(created.error);
+  return created.value;
+};
 async function made(name: string, rest: Partial<NewPlugin> = {}, tenant = acme): Promise<Plugin> {
   const created = await withTenant(db.app, tenant, (trx) =>
     createPlugin(trx, tenant, store, {
@@ -163,31 +194,14 @@ describe('plugins', () => {
   });
 
   it('bring their connectors to the sessions that have them, for as long as they do', async () => {
-    const plugin = await made('remote', { projectId: acme.projectId });
+    const plugin = await made('remote', { projectId: acme.projectId, contents: needing() });
     const { sessionId } = await createTestSession(db.app, acme, now);
     const { sessionId: without } = await createTestSession(db.app, acme, now);
-    const connector = (name: string, of?: { plugin: Plugin; server: string }, tenant = acme) =>
-      withTenant(db.app, tenant, (trx) =>
-        createConnector(trx, tenant, {
-          ...{
-            ownerUserId: null,
-            name,
-            displayName: name,
-            transport: 'http',
-            url: 'https://mcp.example.test/',
-          },
-          ...{ command: null, args: [], environment: {}, auth: 'none', headerName: null, now },
-          ...{ credentialVariable: null, credentialMode: 'per_user' },
-          policy: { defaultEffect: 'ask', allowReadOnly: false, locked: false },
-          ...(of && { plugin: { id: of.plugin.id, name: of.plugin.name, server: of.server } }),
-        }),
-      );
-    const of = await connector('of-plugin', { plugin, server: 'far' });
-    if (!of.ok) throw new Error(of.error);
-    expect(of.value.plugin).toEqual({ id: plugin.id, name: 'remote', server: 'far' });
+    const own = await connected('of-plugin', plugin);
+    expect(own.plugin).toEqual({ id: plugin.id, name: 'remote', server: 'far' });
     // One connector for each server, and never for a plugin of somebody else.
-    expect(await connector('second', { plugin, server: 'far' })).toMatchObject({ ok: false });
-    await expect(connector('theirs', { plugin, server: 'far' }, globex)).rejects.toThrow(/foreign key/);
+    expect(await connector('second', plugin)).toMatchObject({ ok: false });
+    await expect(connector('theirs', plugin, { tenant: globex })).rejects.toThrow(/foreign key/);
 
     await inAcme(async (trx) => {
       const names = async (id = sessionId) =>
@@ -198,7 +212,7 @@ describe('plugins', () => {
       await give([plugin]);
       expect([await names(), await names(without)]).toEqual([['of-plugin'], []]);
       const chosen = await createConnector(trx, acme, {
-        ...of.value,
+        ...own,
         ownerUserId: acme.userId,
         harnesses: undefined,
         plugin: undefined,
@@ -236,5 +250,67 @@ describe('plugins', () => {
       await give([plugin]);
       expect(await names()).toEqual(['of-plugin']);
     });
+  });
+
+  it('need a connector together, and it stays until the last of them is gone', async () => {
+    const [first, second] = [
+      await made('counted-a', { contents: needing('https://counted.example.test/') }),
+      await made('counted-b', { contents: needing('https://COUNTED.example.test') }),
+    ];
+    const own = await connected('counted', first, { url: 'https://counted.example.test/' });
+    const { sessionId } = await createTestSession(db.app, acme, now);
+    await inAcme(async (trx) => {
+      const held = async () =>
+        (await listSessionConnectors(trx, acme, sessionId)).map(({ id, chosen, requiredBy }) => ({
+          ...{ id, chosen, by: requiredBy.map(({ name }) => name) },
+        }));
+      const give = (plugins: Plugin[]) =>
+        setSessionPlugins(trx, acme, { sessionId, plugins, withoutConnectors: false, now });
+      const choose = (connectors: Connector[]) =>
+        setSessionConnectors(trx, acme, { sessionId, connectors, now });
+      await give([first, second]);
+      expect(await held()).toEqual([{ id: own.id, chosen: false, by: ['counted-a', 'counted-b'] }]);
+      await give([second]);
+      expect(await held()).toEqual([{ id: own.id, chosen: false, by: ['counted-b'] }]);
+      await choose([own]);
+      await give([]);
+      // What somebody chose does not go with a plugin.
+      expect(await held()).toEqual([{ id: own.id, chosen: true, by: [] }]);
+      await choose([]);
+      expect(await held()).toEqual([]);
+    });
+  });
+
+  it('hand a connector over, and say what they have none for', async () => {
+    const url = 'https://handed.example.test/';
+    const [from, to] = [
+      await made('from', { contents: needing(url) }),
+      await made('to', { contents: needing(url) }),
+    ];
+    const own = await connected('handed', from, { url });
+    const { sessionId } = await createTestSession(db.app, acme, now);
+    await inAcme(async (trx) => {
+      const mine = { id: to.id, name: to.name, server: 'far' };
+      await handOverConnector(trx, acme, { connectorId: own.id, to: mine });
+      expect(await getConnector(trx, acme, own.id)).toMatchObject({ url, plugin: mine });
+      await setSessionPlugins(trx, acme, { sessionId, plugins: [to], withoutConnectors: false, now });
+      const { needs, connectors } = await getSessionServers(trx, acme, sessionId);
+      expect(needs).toMatchObject([{ plugin: { id: to.id }, connector: { id: own.id }, problem: null }]);
+      expect(connectors).toHaveLength(1);
+      await removeConnector(trx, acme, { connectorId: own.id, now });
+      expect(await getSessionServers(trx, acme, sessionId)).toMatchObject({
+        connectors: [],
+        needs: [{ connector: null, problem: 'missing' }],
+      });
+    });
+    // Nobody else's connectors are among those that could serve a plugin.
+    const theirs = await connected('elsewhere', undefined, { tenant: globex, url });
+    const candidates = await inAcme((trx) => listServerCandidates(trx, acme, acme.userId));
+    expect(candidates.map(({ id }) => id)).not.toContain(theirs.id);
+    await expect(
+      withTenant(db.app, acme, (trx) =>
+        sql`update connectors set url = 'https://x.example.test/'`.execute(trx),
+      ),
+    ).rejects.toThrow(/permission denied/);
   });
 });

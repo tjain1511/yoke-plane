@@ -642,7 +642,8 @@ const PAGES = [
       await page.getByRole('checkbox', { name: 'GitHub' }).click();
       await page.keyboard.press('Escape');
       await page.getByRole('textbox', { name: 'Message' }).focus();
-      return page.getByRole('button', { name: 'Connectors: 1 connector' });
+      // With the two servers of the plugin that is on by default.
+      return page.getByRole('button', { name: 'Connectors: 3 connectors' });
     },
   },
   {
@@ -1908,7 +1909,7 @@ const PAGES = [
     mobile: true,
     ready: async (page) => {
       await page.getByRole('button', { name: 'Allow', exact: true }).waitFor();
-      const list = (await openRow(page, 'Connectors')).getByRole('list', { name: 'Connectors of plugins' });
+      const list = (await openRow(page, 'Connectors')).getByRole('list', { name: 'MCP servers of plugins' });
       await list.scrollIntoViewIfNeeded();
       return list;
     },

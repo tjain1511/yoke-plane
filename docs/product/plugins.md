@@ -30,25 +30,31 @@ If a server needs a variable, the page names it. Give it to the session with a [
 
 It cannot allow anything, change the permission mode, or change your settings or connectors. If a hook tries, that is dropped, and the chat says so. A hook can refuse a call or a message.
 
-## MCP servers with an address
+## Its MCP servers stay with it
 
-Some plugins name a server on the internet instead of a program. The page of the plugin lists it with **Add connector**. The steps are those of every [connector](../architecture/decisions/0012-connector-gateway.md), with the address filled in: choose how to sign in, give it a name, add your credential. Its rules decide in every permission mode: by default it asks before every call, in Auto too, until you change that.
+A plugin that needs an MCP server does not work without it. So its servers come and go with the plugin, and nobody can turn one off by itself. The panel of the session and the choice of connectors list them with **Required by** and the name of the plugin. To be without one, remove the plugin there. If two plugins need the same server, it stays until both are gone. A connector that you chose yourself stays too.
 
-- Sessions have this connector while they have the plugin. You cannot choose it by itself.
-- A session started with an API token that has `plugin.use` but lacks `connector.use` has plugins without their connectors. The panel of the session says so; take the plugin out and choose it again to have them. Without `plugin.use` it has no plugins.
-- For a personal plugin you add it yourself. For a shared one an administrator does.
-- A plugin of a project also needs an administrator, because its connector belongs to the organization. Everybody sees it among the connectors, but only sessions with the plugin can use it.
-- If an update moves the server to another address, or removes it, the connector is deleted, and so are all credentials for it. Add it again if you trust the new address.
-- An address with a `${…}` in it cannot be filled in. Add a connector of its own.
+Each server adds the descriptions of its tools to every request to the model, which costs tokens. The page lists the servers before you add a plugin.
+
+Some servers are on the internet instead of a program on the machine. For each, adding the plugin also adds a [connector](../architecture/decisions/0012-connector-gateway.md). If you have one for the same address, the plugin uses that.
+
+- **Not ready** means that something is missing: a sign-in, a credential or a variable. The link beside it leads to where you add it. Until then the plugin works without that server.
+- The rules of the connector decide in every permission mode: by default it asks before every call, in Auto too. You can deny single tools, but not all of them.
+- For a shared plugin an administrator adds the connector, which comes with adding the plugin. A plugin of a project has one that belongs to the organization. Everybody sees it among the connectors, but only sessions with the plugin can use it.
+- A session started with an API token that has `plugin.use` but lacks `connector.use` has plugins without their connectors. The panel says so; take the plugin out and choose it again to have them. Without `plugin.use` it has no plugins.
+- If an update moves the server to another address, or removes it, its connector is deleted with all credentials for it, unless another plugin needs it. The new address gets a new one.
+- If signing in works in another way than the platform found out, open the connector and choose **Set up its sign-in in another way**.
+- An address with a `${…}` in it cannot be filled in. Add a connector of its own. The plugin stays "not ready".
+- A plugin that was added before its servers came along has **Add connector** on its page.
 
 ## Update, switch off, remove
 
 A plugin stays at the commit it was added from. **Read the repository again** shows what is newer: added, changed and removed hooks, servers and scripts. It is used only after you say so.
 
-A disabled or removed plugin is gone from the next message of every session, and calls of its connectors are refused at once. Removing it deletes its connectors and the credentials for them.
+A disabled or removed plugin is gone from the next message of every session, and calls of its connectors are refused at once. Removing it deletes the connectors that came with it and the credentials for them, unless another plugin needs them.
 
 ## For administrators
 
-**Settings → Rules and limits** has a group **Plugins**: whether they are allowed at all, personal ones, hooks, MCP servers, the ways to add one, the owners of repositories they may come from, and the largest size. Each can be locked. Adding, updating and removing is in the audit log.
+**Settings → Rules and limits** has a group **Plugins**: whether they are allowed at all, personal ones, hooks, MCP servers, the ways to add one, the owners of repositories they may come from, and the largest size. Each can be locked. If MCP servers are turned off, a plugin that needs one cannot be added, and the page says why. Adding, updating and removing is in the audit log.
 
 [Decision 0047](../architecture/decisions/0047-plugins.md) has the details and the table of what each harness supports.

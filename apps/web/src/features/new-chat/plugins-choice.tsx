@@ -6,7 +6,7 @@ import { ChoiceButton } from '../models/choice-button.tsx';
 import { useOrg } from '../shell/org-context.ts';
 import { SkillChoices } from '../skills/skill-choices.tsx';
 import { defaultSkills, fitsProject } from '../skills/skills.ts';
-import { choiceOf } from '../plugins/plugins.ts';
+import { withServers } from '../plugins/plugin-choice.tsx';
 import { Section } from './section.tsx';
 
 export interface PluginsChoiceProps {
@@ -75,7 +75,7 @@ export function PluginsChoice({ projectId, selected, onChange, invalid, classNam
           ) : (
             <SkillChoices
               label="Plugins"
-              choices={items.map(choiceOf)}
+              choices={items.map(withServers)}
               selected={chosen}
               onChange={onChange}
             />

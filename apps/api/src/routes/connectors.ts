@@ -42,6 +42,7 @@ import {
   canSeePlugin,
   decideInMode,
   decideTool,
+  deniesEverything,
   exposedToolName,
   isWithin,
   pluginServersAllowed,
@@ -51,7 +52,13 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { appendUserAction } from '../audit.ts';
-import { grantConnectors, personalConnectorRefused, removeConnectors } from '../connectors.ts';
+import {
+  grantConnectors,
+  lacksCredential,
+  personalConnectorRefused,
+  removeConnectors,
+  requiredByPlugins,
+} from '../connectors.ts';
 import { endGrants, type EndingGrant, takeGrants } from '../connector-oauth.ts';
 import { credentialView } from '../credential-view.ts';
 import type { ApiDependencies } from '../dependencies.ts';
@@ -108,9 +115,8 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
     tenant(async (call) => detailOf(call, (await usableConnector(call)).id)),
   );
 
-  app.post(
-    '/connectors',
-    tenant(async (call) => {
+  app.post('/connectors', async (request, reply) => {
+    const made = await runInTenant(deps, request, reply, async (call) => {
       const { trx, ctx, now } = call;
       requirePermission(call, 'connector.use');
       const input = parse(CreateConnector, call.request.body);
@@ -131,7 +137,8 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
         throw new ApiError('connector_not_allowed', 'the address of a connector has to start with https://');
       }
       call.reply.code(201);
-      return idempotent(call, input, async () => {
+      let ending: EndingGrant[] = [];
+      const view = await idempotent(call, input, async () => {
         const settings = await loadSettings(trx, ctx, config);
         const http = input.transport === 'http' ? input : undefined;
         const stdio = input.transport === 'stdio' ? input : undefined;
@@ -146,7 +153,10 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
         };
         requireEffect(settings, policy.defaultEffect);
         if (http?.harnesses) requireOffered(config, settings, http.harnesses);
-        const plugin = http?.plugin && (await pluginOfConnector(call, config, http, http.plugin));
+        const place = http?.plugin && (await pluginOfConnector(call, config, http, http.plugin));
+        const plugin = place?.plugin;
+        if (plugin && deniesEverything(policy)) throw deniedForPlugin(plugin);
+        if (place?.replaced) ending = await removeConnectors(deps, call, [place.replaced]);
         const created = await createConnector(trx, ctx, {
           ownerUserId: scope === 'personal' ? ctx.userId : null,
           name,
@@ -174,14 +184,20 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
         await audit(call, 'create', created.value.id, detail);
         return detailOf(call, created.value.id);
       });
-    }),
-  );
+      return { ctx, ending, view };
+    });
+    await endGrants(deps, made.ctx, made.ending, request.log);
+    return made.view;
+  });
 
   app.patch(
     '/connectors/:connectorId',
     tenant(async (call) => {
       const connector = await manageableConnector(call);
       const { status, displayName, ...patch } = parse(UpdateConnector, call.request.body);
+      // A plugin does not work without it. Whoever wants it gone turns off the plugin, which ends calls at once.
+      const isStopped = status === 'disabled' || (patch.policy && deniesEverything(patch.policy));
+      if (connector.plugin && isStopped) throw requiredByPlugins(connector, [connector.plugin]);
       if (patch.credentialMode === 'shared' && connector.ownerUserId !== null) {
         throw new ApiError('validation_failed', 'only connectors of the organization can share a credential');
       }
@@ -204,6 +220,7 @@ export function registerConnectorRoutes(app: FastifyInstance, tenant: TenantRout
   app.delete('/connectors/:connectorId', async (request, reply) => {
     const removed = await runInTenant(deps, request, reply, async (call) => {
       const connector = await manageableConnector(call);
+      if (connector.plugin) throw requiredByPlugins(connector, [connector.plugin]);
       return { ctx: call.ctx, ending: await removeConnectors(deps, call, [connector]) };
     });
     await endGrants(deps, removed.ctx, removed.ending, request.log);
@@ -359,14 +376,14 @@ function requireEffect(settings: ResolvedSettings, effect: ToolEffect): void {
 /**
  * The plugin whose server a new connector is for, locked until the transaction ends. The address and the
  * scope are the plugin's: one of a project becomes one of the organization, which only its administrators
- * can add, and only sessions with the plugin have it.
+ * can add, and only sessions with the plugin have it. Also the connector that the new one replaces.
  */
 async function pluginOfConnector(
   call: TenantCall,
   config: Deps['config'],
   { url, scope, name }: Pick<CreateConnector, 'scope' | 'name'> & { url: string },
-  wanted: { id: string; server: string },
-): Promise<ConnectorPlugin> {
+  wanted: { id: string; server: string; replace?: boolean | undefined },
+): Promise<{ plugin: ConnectorPlugin; replaced: Connector | undefined }> {
   const { trx, ctx } = call;
   requirePermission(call, 'plugin.use');
   const plugin = await lockPlugin(trx, ctx, wanted.id);
@@ -403,17 +420,24 @@ async function pluginOfConnector(
     throw new ApiError('conflict', 'the plugin has this server at another address now; look at it again');
   }
   const usable = await listConnectors(trx, ctx);
-  if (usable.some((one) => one.plugin?.id === plugin.id && one.plugin.server === server.name)) {
+  const there = usable.find((one) => one.plugin?.id === plugin.id && one.plugin.server === server.name);
+  if (there && wanted.replace !== true) {
     throw new ApiError('conflict', 'this server of the plugin has a connector already', {
       details: { reason: 'server_has_connector' },
     });
   }
   // Both could be in one session, where only one of them would be called by the name.
-  if (usable.some((one) => one.name === name)) {
+  if (usable.some((one) => one.name === name && one !== there)) {
     throw new ApiError('conflict', 'a connector with this name already exists');
   }
-  return { id: plugin.id, name: plugin.name, server: server.name };
+  return { plugin: { id: plugin.id, name: plugin.name, server: server.name }, replaced: there };
 }
+
+const deniedForPlugin = ({ name }: ConnectorPlugin): ApiError =>
+  new ApiError(
+    'validation_failed',
+    `the plugin "${name}" would not work with a connector that denies all tools; deny single tools instead`,
+  );
 
 /** True when the gateway did it, whatever the connector answered. */
 async function askGateway(
@@ -586,20 +610,10 @@ export async function saveToolRule(
 /** As the owner's calls would find them, whoever looks. */
 async function sessionConnectors(call: TenantCall, sessionId: string) {
   const { trx, ctx } = call;
-  const { ownerUserId, harness } = await readableSession(call, sessionId);
+  const { ownerUserId: userId, harness } = await readableSession(call, sessionId);
   const items: SessionConnectorView[] = [];
   for (const connector of await listSessionConnectors(trx, ctx, sessionId)) {
-    const holder = credentialHolder(connector, ownerUserId);
-    const signIns = await harnessViews(trx, ctx, connector, ownerUserId);
-    const stored =
-      connector.auth === 'none' || signIns
-        ? undefined
-        : await getConnectorCredential(trx, ctx, { connectorId: connector.id, holder });
-    // Signing in for another harness than the session's would not help it.
-    const signIn = signIns?.find((one) => one.harness === harness);
-    const needsCredential =
-      connector.auth !== 'none' &&
-      (signIns ? signIn !== undefined && signIn.status !== 'signed_in' : !stored || stored.signInRequired);
+    const needsCredential = await lacksCredential(trx, ctx, connector, { userId, harness });
     items.push({
       id: connector.id,
       name: connector.name,
@@ -607,6 +621,7 @@ async function sessionConnectors(call: TenantCall, sessionId: string) {
       scope: connector.ownerUserId === null ? 'organization' : 'personal',
       status: connector.disabledAt ? 'disabled' : 'active',
       plugin: connector.plugin,
+      requiredBy: connector.requiredBy,
       harnesses: connector.harnesses,
       needsCredential,
       grantedAt: connector.grantedAt.toISOString(),

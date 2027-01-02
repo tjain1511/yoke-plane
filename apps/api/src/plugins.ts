@@ -1,15 +1,17 @@
 import {
   MAX_SESSION_PLUGINS,
+  type PluginServerView,
   type PluginSupportByHarness,
   type PluginView,
+  type Session,
   type SessionPluginView,
   type TurnPlugin,
 } from '@yoke/contracts';
 import {
   getSession,
-  listPluginConnectors,
   giveTurnPlugins,
   type GrantedPlugin,
+  listSessionConnectors,
   listSessionPlugins,
   listPlugins,
   type RuntimeBinding,
@@ -24,6 +26,7 @@ import {
   PLUGIN_DENIALS,
   pluginAllowed,
   pluginFits,
+  pluginServersDenied,
   repeatedSkillName,
   type ResolvedSettings,
   skillScope,
@@ -34,13 +37,18 @@ import { appendUserAction } from './audit.ts';
 import { packagesForTurn, together } from './availability.ts';
 import { ApiError, notFound } from './http/errors.ts';
 import { type Action, requirePermission } from './http/tenant.ts';
-import { refusedBy } from './settings.ts';
+import { catalogueServers, serversRefused, sessionServers } from './plugin-servers.ts';
+import { refusedBy, type SettingsConfig } from './settings.ts';
 
 /** The answer to somebody who wants what a setting does not allow. */
 export const pluginRefused = (settings: ResolvedSettings, key: keyof typeof PLUGIN_DENIALS): ApiError =>
   refusedBy('not_allowed_by_policy', PLUGIN_DENIALS[key], key, settings[key]);
 
-export const pluginView = ({ ctx }: Pick<Action, 'ctx'>, plugin: Plugin): PluginView => ({
+const pluginView = (
+  { ctx }: Pick<Action, 'ctx'>,
+  plugin: Plugin,
+  servers: PluginServerView[],
+): PluginView => ({
   id: plugin.id,
   name: plugin.name,
   scope: skillScope(plugin),
@@ -53,11 +61,22 @@ export const pluginView = ({ ctx }: Pick<Action, 'ctx'>, plugin: Plugin): Plugin
   fileCount: plugin.fileCount,
   bytes: plugin.bytes,
   manageable: canManagePlugin(ctx, plugin),
+  servers,
   createdAt: plugin.createdAt.toISOString(),
   updatedAt: plugin.updatedAt.toISOString(),
 });
 
-export const sessionPluginView = (plugin: GrantedPlugin): SessionPluginView => ({
+/** As the caller sees them, with what their servers need. */
+export async function pluginViews(
+  call: Pick<Action, 'trx' | 'ctx'>,
+  config: SettingsConfig,
+  plugins: readonly Plugin[],
+): Promise<PluginView[]> {
+  const servers = await catalogueServers(call, config, plugins);
+  return plugins.map((plugin) => pluginView(call, plugin, servers.get(plugin.id) ?? []));
+}
+
+const sessionPluginView = (plugin: GrantedPlugin, servers: PluginServerView[]): SessionPluginView => ({
   id: plugin.id,
   name: plugin.name,
   scope: skillScope(plugin),
@@ -66,7 +85,18 @@ export const sessionPluginView = (plugin: GrantedPlugin): SessionPluginView => (
   contents: plugin.contents,
   grantedAt: plugin.grantedAt.toISOString(),
   withoutConnectors: plugin.withoutConnectors,
+  servers,
 });
+
+export async function sessionPluginViews(
+  call: Action,
+  config: SettingsConfig,
+  session: Session,
+): Promise<SessionPluginView[]> {
+  const plugins = await listSessionPlugins(call.trx, call.ctx, session.id);
+  const servers = await sessionServers(call, config, session, plugins);
+  return plugins.map((plugin) => sessionPluginView(plugin, servers.get(plugin.id) ?? []));
+}
 
 /** What each harness makes of plugins. */
 export const pluginSupport = (): PluginSupportByHarness =>
@@ -106,18 +136,16 @@ export async function grantPlugins(
         settings['plugin.enabled'].value ? 'plugin.allowPersonal' : 'plugin.enabled',
       );
     }
+    if (pluginServersDenied(settings, plugin.contents) && !kept.has(id)) throw serversRefused(settings);
     return plugin;
   });
   const twice = repeatedSkillName(plugins);
   if (twice !== undefined) {
     throw new ApiError('conflict', `a session cannot have two plugins with the name "${twice}"`);
   }
-  for (const { id } of plugins) {
-    // With such a plugin the agent can call other systems, which is a right of its own.
-    if (!kept.has(id) && (await listPluginConnectors(trx, ctx, id)).length > 0) {
-      requirePermission(call, 'connector.use', { type: 'session', id: session.id });
-    }
-  }
+  // With such a plugin the agent can call other systems, which is a right of its own.
+  const reaches = ({ id, contents }: Plugin) => !kept.has(id) && contents.remoteServers.length > 0;
+  if (plugins.some(reaches)) requirePermission(call, 'connector.use', { type: 'session', id: session.id });
   await setAndAudit(call, session, plugins);
 }
 
@@ -136,7 +164,7 @@ export async function grantDefaultPlugins(
   const specific = { personal: 2, project: 1, organization: 0 };
   for (const plugin of await listPlugins(trx, ctx, { projectId: session.projectId })) {
     if (!plugin.onByDefault || plugin.disabledAt || !canSeePlugin(ctx, plugin)) continue;
-    if (!pluginAllowed(settings, plugin)) continue;
+    if (!pluginAllowed(settings, plugin) || pluginServersDenied(settings, plugin.contents)) continue;
     const other = byName.get(plugin.name);
     if (!other || specific[skillScope(plugin)] > specific[skillScope(other)]) byName.set(plugin.name, plugin);
   }
@@ -150,17 +178,29 @@ async function setAndAudit(
 ): Promise<void> {
   // Also when the plugin has none yet: somebody may add one while the session runs.
   const withoutConnectors = !allows(ctx, 'connector.use');
+  const connectorsOf = async () => (await listSessionConnectors(trx, ctx, sessionId)).map(({ id }) => id);
+  const before = await connectorsOf();
   const { granted, revoked } = await setSessionPlugins(trx, ctx, {
     ...{ sessionId, plugins, withoutConnectors, now },
   });
   if (granted.length + revoked.length === 0) return;
+  // They come and go with the plugins.
+  const after = await connectorsOf();
+  const connectors = {
+    granted: after.filter((id) => !before.includes(id)),
+    revoked: before.filter((id) => !after.includes(id)),
+  };
   await appendUserAction(
     trx,
     {
       ...ctx,
       action: 'session.plugins',
       target: { type: 'session', id: sessionId },
-      detail: { granted, revoked, ...(granted.length > 0 && withoutConnectors && { withoutConnectors }) },
+      detail: {
+        ...{ granted, revoked },
+        ...(connectors.granted.length + connectors.revoked.length > 0 && { connectors }),
+        ...(granted.length > 0 && withoutConnectors && { withoutConnectors }),
+      },
     },
     now,
   );
