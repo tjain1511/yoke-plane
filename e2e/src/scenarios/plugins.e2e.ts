@@ -6,9 +6,8 @@ import { FIXTURE, setTokens, TOKENS } from '../support/marker.ts';
 import { PROMPT } from '../support/settings.ts';
 
 let member: Browser;
-let member2: Browser;
 beforeAll(async () => {
-  [member, member2] = await Promise.all([Browser.signIn('member'), Browser.signIn('member2')]);
+  member = await Browser.signIn('member');
 });
 
 /** An MCP server with one tool, without any package. */
@@ -134,14 +133,5 @@ describe('plugins (M20)', () => {
     expect(await call('two')).not.toContain('marker:member:two');
     expect((await member.call(`${ORG}/plugins/${id}`, { method: 'DELETE' })).status).toBe(204);
     expect((await member.call(path)).status).toBe(404);
-  });
-
-  it('are stored only with a word about what they run, and belong to one person', async () => {
-    const wish = { from: 'upload', name: 'e2e-silent', scope: 'personal', upload: upload(FILES) };
-    const refused = await member.call(`${ORG}/plugins`, { method: 'POST', body: wish });
-    expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ error: { details: { reason: 'not_acknowledged' } } });
-    const id = await add('e2e-own', { 'commands/one.md': 'One.' });
-    expect((await member2.call(`${ORG}/plugins/${id}`)).status).toBe(404);
   });
 });

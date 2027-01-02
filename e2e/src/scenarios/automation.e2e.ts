@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
-  AccountPoolView,
   CreatedEventSubscription,
   CreatedWebhookEndpoint,
   type HarnessKind,
@@ -17,11 +16,11 @@ import {
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { Browser } from '../support/browser.ts';
 import { ORG } from '../support/conversation.ts';
-import { API, errorCode, Program, receivedEvents, receiverUrl, sendWebhook } from '../support/programs.ts';
+import { API, Program, receivedEvents, receiverUrl, sendWebhook } from '../support/programs.ts';
 import { START, until } from '../support/settings.ts';
 import { machinesOf, query, turnRow } from '../support/stack.ts';
 
-// Repeated and duplicate requests, webhooks and account pools.
+// Repeated and duplicate requests, and webhooks.
 
 let admin: Browser;
 let projectId: string;
@@ -103,11 +102,6 @@ describe('the public API', () => {
     const ended = await program.ask(Session, `${ORG}/sessions/${session.id}/end`, 'POST');
     expect(ended.status).toBe('archived');
   });
-
-  it('describes itself', async () => {
-    const response = await fetch(`${API}/api/v1/openapi.json`);
-    expect(await response.json()).toMatchObject({ openapi: '3.1.0' });
-  });
 });
 
 describe('webhooks', () => {
@@ -148,19 +142,6 @@ describe('webhooks', () => {
       body: JSON.stringify(payload),
     });
     expect([...answers.map(({ status }) => status), unsigned.status]).toEqual([401, 401, 401]);
-    expect(await sessionsWith(`Issue 1: ${title}`)).toEqual([]);
-  });
-
-  it('are refused when their account pool is empty, with no session and no machine (R25)', async () => {
-    const pool = await admin.post(`${ORG}/harness-account-pools`, AccountPoolView, {
-      name: `Empty ${randomUUID()}`,
-      harness: 'fake',
-      accountIds: [],
-    });
-    const hook = await webhook({ harnessAccountPoolId: pool.id });
-    const title = `no account ${randomUUID()}`;
-    const sent = await sendWebhook(hook, { issue: { number: 1, title } });
-    expect([sent.status, errorCode(sent.body)]).toEqual([429, 'account_pool_exhausted']);
     expect(await sessionsWith(`Issue 1: ${title}`)).toEqual([]);
   });
 

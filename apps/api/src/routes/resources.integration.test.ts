@@ -71,7 +71,9 @@ describe('organizations and permissions', () => {
       expect(answer.status, path).toBe(403);
       expect(answer.body.error.code, path).toBe('forbidden');
     }
-    expect((await viewer.get(`${ORG}/audit`)).status).toBe(403);
+    for (const who of [viewer, member]) expect((await who.get(`${ORG}/audit`)).status).toBe(403);
+    expect((await admin.get<Page<AuditEntry>>(`${ORG}/audit`)).body.items.length).toBeGreaterThan(0);
+    expect((await viewer.get(`${ORG}/sessions/${session.id}`)).status).toBe(404);
     expect((await viewer.get(`${ORG}/projects`)).status).toBe(200);
     const denials = (await api.audit()).filter(({ action }) => action === 'permission.denied');
     expect(denials.map(({ detail }) => detail['permission'])).toEqual(
@@ -282,6 +284,10 @@ describe('idempotency', () => {
     expect(await count('sessions')).toBe(before + 1);
     const id = answers[0]?.body.id ?? '';
     expect([await count('messages', id), await count('turns', id)]).toEqual([1, 1]);
+
+    expect((await member.post<Session>(`${ORG}/sessions`, body, 'create-1')).body.id).toBe(id);
+    const reused = await member.post(`${ORG}/sessions`, { ...body, title: 'Another one' }, 'create-1');
+    expect([reused.status, reused.body.error.code]).toEqual([409, 'idempotency_key_reused']);
   });
 
   it('stores one message, turn and job for concurrent requests with one key', async () => {

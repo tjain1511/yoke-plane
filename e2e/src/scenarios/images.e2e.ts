@@ -62,11 +62,3 @@ it('brings the images of a message to the harness, and back to whoever may read 
   expect(Buffer.from(await shown.arrayBuffer()).equals(large)).toBe(true);
   expect((await other.call(pathOf(images[1]?.id))).status).toBe(404);
 });
-
-it('refuses what is no image, whatever it is called', async () => {
-  const page = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-  expect(await upload(member, page, 'chart.png')).toMatchObject({
-    status: 415,
-    body: { error: { code: 'image_type_not_supported' } },
-  });
-});

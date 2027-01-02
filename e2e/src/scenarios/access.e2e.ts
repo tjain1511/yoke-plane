@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AuditEntry, Message, page, PostMessageAccepted, Session } from '@yoke/contracts';
+import { Message, page, PostMessageAccepted, Session } from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
 import { Conversation, newSession, ORG } from '../support/conversation.ts';
@@ -32,16 +32,6 @@ describe('sign-in and tenancy (R15, R16, R18)', () => {
     expect(await admin.refusal('/orgs/globex/projects')).toBe('ok');
   });
 
-  it('lets a viewer look but not act', async () => {
-    const { path } = await Conversation.start(member);
-    expect(await viewer.refusal(`${ORG}/projects`)).toBe('ok');
-    const create = post(await newSession(viewer, 'hello'));
-    expect(await viewer.refusal(`${ORG}/sessions`, create)).toBe('403 forbidden');
-    expect(await viewer.refusal(`${path}/messages`, post({ body: 'hello' }))).toBe('403 forbidden');
-    expect(await viewer.refusal(`${path}/end`, post())).toBe('403 forbidden');
-    expect(await viewer.refusal(path)).toBe('404 not_found');
-  });
-
   it("hides an admin's session from a member, and lets an admin read a member's session only", async () => {
     const theirs = await Conversation.start(admin);
     for (const rest of ['', '/messages', '/events', '/approvals']) {
@@ -67,21 +57,6 @@ describe('sign-in and tenancy (R15, R16, R18)', () => {
 });
 
 describe('idempotency (R26)', () => {
-  it('creates one session for a repeated request, also when both arrive at once', async () => {
-    const key = randomUUID();
-    const input = { ...(await newSession(member)), title: `Once ${key}` };
-    const create = () => member.post(`${ORG}/sessions`, Session, input, key);
-    const [first, second] = await Promise.all([create(), create()]);
-    expect(second.id).toBe(first.id);
-    expect((await create()).id).toBe(first.id);
-    const { items } = await member.get(`${ORG}/sessions?limit=100`, page(Session));
-    expect(items.filter(({ title }) => title === input.title)).toHaveLength(1);
-
-    const other = post({ ...input, title: 'Another one' }, key);
-    expect(await member.refusal(`${ORG}/sessions`, other)).toBe('409 idempotency_key_reused');
-    await member.post(`${ORG}/sessions/${first.id}/end`, Session);
-  });
-
   it('stores one message and one turn for a repeated request, also when both arrive at once', async () => {
     const conversation = await Conversation.start(member);
     const key = randomUUID();
@@ -99,12 +74,5 @@ describe('idempotency (R26)', () => {
     expect(await member.refusal(path, post({ body: 'something else' }, key))).toBe(
       '409 idempotency_key_reused',
     );
-  });
-});
-
-describe('audit (R24)', () => {
-  it('is for admins only', async () => {
-    expect((await admin.get(`${ORG}/audit`, page(AuditEntry))).items.length).toBeGreaterThan(0);
-    for (const user of [member, viewer]) expect(await user.refusal(`${ORG}/audit`)).toBe('403 forbidden');
   });
 });

@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { CreatedApiToken, ErrorEnvelope, PublicEvent, type TokenScope } from '@yoke/contracts';
+import { CreatedApiToken, PublicEvent, type TokenScope } from '@yoke/contracts';
 import { onTestFinished } from 'vitest';
 import { z } from 'zod';
 import type { Browser } from './browser.ts';
@@ -78,7 +78,6 @@ export async function sendWebhook(
     body: await response.json(),
   };
 }
-export const errorCode = (body: unknown): string => ErrorEnvelope.parse(body).error.code;
 
 const Received = z.array(
   z.object({
