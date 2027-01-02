@@ -2,6 +2,10 @@
 
 _Last updated: 2027-01-02. One section says how the product is now. The evidence log below it keeps what was measured, and when._
 
+## Flows of the newest features in tests (2027-01-02)
+
+What a person does with compacting, deleting, renaming a connector, notes on providers, ports, values on the machine and the servers of plugins is tested from start to end, with the scripted harness and the local provider: three scenarios (`compaction`, `sessions-delete`, `connectors-rename`), steps in the browser walk-through (`e2e/gallery/recent-features.mjs`) and eight demo pages (`e2e/gallery/recent-pages.mjs`). Each scenario and each group of steps was seen to fail with a fault in the product. Not covered: the same with real providers and models, and a harness that takes no instructions for compacting, which only the tests of the api and the web app refuse, since a stack with only the scripted harness has none.
+
 ## Servers of plugins (2027-01-02)
 
 A plugin brings the MCP servers it needs, and nobody can take one away while the plugin is there ([decision 0058](../architecture/decisions/0058-servers-of-plugins.md), [guide](../product/plugins.md#its-mcp-servers-stay-with-it)). Connectors for servers with an address are added with the plugin, or one for the same address is used. The panel, the choosers and the page of the plugin say what is not ready. Verified with tests of the domain, the database, the api, the gateway and the web app, a test of what each of the three adapters tells its CLI, and the real CLIs without a network and with a stand-in for the model, for programs on the machine. Not verified: the hosted installation (`HOSTED_STEPS=plugin-remote` is adapted and did not run), a sign-in at a real server, and a real screen reader. Limitations: plugins from before get their connectors when they are enabled or updated again; an address with `${…}` still needs a connector of its own; programs on the machine have no rules for single tools.
