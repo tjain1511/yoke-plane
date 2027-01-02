@@ -1,7 +1,6 @@
-import { AuditEntry, page } from '@yoke/contracts';
 import { beforeAll, expect, it } from 'vitest';
 import { Browser } from '../support/browser.ts';
-import { Conversation, ORG } from '../support/conversation.ts';
+import { auditLog, Conversation } from '../support/conversation.ts';
 import { PROMPT } from '../support/settings.ts';
 
 const CREATE_ISSUE = '/tool github create_issue {"title":"x"}';
@@ -50,8 +49,7 @@ it('answers with another model from the next turn on, in the same conversation',
     '422 model_not_available',
   );
   const admin = await Browser.signIn('admin');
-  const { items } = await admin.get(`${ORG}/audit?limit=100`, page(AuditEntry));
-  expect(items).toContainEqual(
+  expect(await auditLog(admin)).toContainEqual(
     expect.objectContaining({ action: 'session.model', targetId: conversation.id, outcome: 'ok' }),
   );
 });

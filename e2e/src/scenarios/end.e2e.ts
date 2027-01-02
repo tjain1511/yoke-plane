@@ -1,7 +1,7 @@
-import { AuditEntry, page, Session } from '@yoke/contracts';
+import { Session } from '@yoke/contracts';
 import { expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
-import { Conversation, ORG } from '../support/conversation.ts';
+import { auditLog, Conversation } from '../support/conversation.ts';
 import { DESTROY_DELAY, SECRET, START } from '../support/settings.ts';
 import { localMachines, machinesOf, tablesContaining, turnRow } from '../support/stack.ts';
 
@@ -43,13 +43,7 @@ it('leaves a trail of who did what, without secrets (R21, R24)', async () => {
   await conversation.end();
   const machine = await conversation.machineToBe('destroyed', DESTROY_DELAY);
 
-  const entries: AuditEntry[] = [];
-  for (let cursor: string | null = ''; cursor !== null;) {
-    const next: string = cursor === '' ? '' : `&cursor=${cursor}`;
-    const { items, nextCursor } = await admin.get(`${ORG}/audit?limit=100${next}`, page(AuditEntry));
-    entries.push(...items);
-    cursor = nextCursor;
-  }
+  const entries = await auditLog(admin);
   const byMember = (action: string, targetId: string) =>
     expect.objectContaining({ action, targetId, actorUserId: member.me.user.id, outcome: 'ok' }) as unknown;
   const onMachine = (action: string, actorKind: string) =>

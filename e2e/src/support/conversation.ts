@@ -1,6 +1,7 @@
 import {
   type AnswerApproval,
   type Approval,
+  AuditEntry,
   type CreateSession,
   Message,
   page,
@@ -17,6 +18,18 @@ import { PROMPT, START, until } from './settings.ts';
 import { type MachineRow, machinesOf } from './stack.ts';
 
 export const ORG = `/orgs/${ORGANIZATION}`;
+
+/** All of it, newest first. A single page would miss an entry after which others wrote a hundred more. */
+export async function auditLog(admin: Browser): Promise<AuditEntry[]> {
+  const entries: AuditEntry[] = [];
+  for (let cursor: string | null = ''; cursor !== null;) {
+    const next: string = cursor === '' ? '' : `&cursor=${cursor}`;
+    const { items, nextCursor } = await admin.get(`${ORG}/audit?limit=100${next}`, page(AuditEntry));
+    entries.push(...items);
+    cursor = nextCursor;
+  }
+  return entries;
+}
 
 type HarnessChoice = Partial<
   Pick<

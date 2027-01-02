@@ -1,7 +1,7 @@
-import { AccessGrant, AccessOpened, AccessState, AuditEntry, page, SshOpened } from '@yoke/contracts';
+import { AccessGrant, AccessOpened, AccessState, SshOpened } from '@yoke/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Browser, post } from '../support/browser.ts';
-import { Conversation, ORG } from '../support/conversation.ts';
+import { auditLog, Conversation } from '../support/conversation.ts';
 import { PROMPT, until } from '../support/settings.ts';
 import { openssh } from '../support/ssh.ts';
 import { watchTerminal } from '../support/terminal.ts';
@@ -39,12 +39,12 @@ describe.each([
     const grant = await member.get(`${access}/${opened.grant.id}`, AccessGrant);
     expect(grant.endReason).toBe('ended_by_admin');
 
-    const { items } = await admin.get(`${ORG}/audit?limit=100`, page(AuditEntry));
-    const ours = items.filter((entry) => JSON.stringify(entry).includes(opened.grant.id));
+    const entries = await auditLog(admin);
+    const ours = entries.filter((entry) => JSON.stringify(entry).includes(opened.grant.id));
     expect(ours.map(({ action }) => action)).toEqual(
       expect.arrayContaining(['access.opened', 'access.connected', 'access.ended', 'access.revoked']),
     );
-    expect(JSON.stringify(items)).not.toContain('said-');
+    expect(JSON.stringify(entries)).not.toContain('said-');
   });
 });
 
@@ -70,8 +70,8 @@ describe('SSH with a one-time name', () => {
     expect(again.seen.out).toBe('');
     expect((await member.get(access, AccessState)).grants).toEqual([]);
 
-    const { items } = await admin.get(`${ORG}/audit?limit=100`, page(AuditEntry));
-    expect(JSON.stringify(items)).not.toContain(opened.username);
+    const entries = await auditLog(admin);
+    expect(JSON.stringify(entries)).not.toContain(opened.username);
     expect(admin.received.join('')).not.toContain(opened.username);
   });
 });
